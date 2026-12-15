@@ -1,0 +1,54 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#pragma once
+#include <stdint.h>
+#define PORT(a) (*(volatile uint32_t *)(a))
+#define GP0 PORT(PS1_GPU_BASE)
+#define GP1 PORT(PS1_GPU_BASE+4)
+#define TIME PORT(ARM60_TIMER_US)
+#define STATE 0x180000
+#define JOB ((volatile RaceBus *)(BASE + STATE))
+#define IDLE() __asm__ volatile("swi 0" ::: "memory")
+#define FENCE() __asm__ volatile("" ::: "memory")
+
+typedef struct {
+    int tick,phase,request,reply,keys,distance,lateral,speed;
+    int gear,rpm,boost,shake,rival,lights,skid,hits;
+    int opponent,place,elapsed,checkpoint,lap,wrong,late,fault;
+    int frame,render_us,max_us,sim_us,boosting,steer,segment,countdown;
+    int road, count, inverse, progress, hz_ticks, laps, traffic, collisions;
+    int best, mode, selection, rival_lane, road_y, pitch, horizon, style;
+    int flame, warning, turn, gate, shift, slip;
+    int damage, pace, lane, street, launch, wake, backup, rescue, marker, danger, wind, delta, heat;
+    int gate_pulse, urgency, corner_light, closing, avoidance;
+} RaceBus;
+static inline int bound(int x, int a, int b) { return x<a?a:x>b?b:x; }
+static inline int mag(int x) { return x<0?-x:x; }
+static inline unsigned rawxy(int x, int y) { return (x & 65535u) | ((unsigned)y<<16); }
+#ifdef NATIVE_480
+#define RES 2
+#else
+#define RES 1
+#endif
+static inline unsigned xy(int x, int y) {
+    return rawxy(bound(x,-185,510)*RES,bound(y,-6,247)*RES);
+}
+static inline unsigned span(int w,int h) {
+    return rawxy(bound(w*RES,1,1023),bound(h*RES,1,511));
+}
+#define RGB(c) ((((c)&255u)<<16)|((c)&65280u)|(((c)>>16)&255u))
+static inline void rect(int x,int y,int w,int h,unsigned rgb) {
+    if(x<0){ w+=x; x=0; } if(y<0){ h+=y; y=0; }
+    if(w<=0 || h<=0 || x>=320 || y>=240) return;
+    GP0=0x60000000|RGB(rgb); GP0=xy(x,y); GP0=span(w,h);
+}
+static inline void glow(int x,int y,int w,int h,unsigned rgb) {
+    if(x<0){ w+=x; x=0; } if(y<0){ h+=y; y=0; }
+    if(w<=0 || h<=0 || x>=320 || y>=240) return;
+    GP0=0x62000000|RGB(rgb); GP0=xy(x,y); GP0=span(w,h);
+}
+static inline void quad(unsigned a,unsigned b,unsigned c,unsigned d,unsigned rgb) {
+    GP0=0x28000000|RGB(rgb); GP0=a; GP0=b; GP0=c; GP0=d;
+}
+static inline void tri(unsigned a,unsigned b,unsigned c,unsigned rgb) {
+    GP0=0x20000000|RGB(rgb); GP0=a; GP0=b; GP0=c;
+}

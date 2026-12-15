@@ -1,0 +1,205 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * ARM60 input, race management, HUD, and synchronization. See docs/upstream.md.
+ */
+#define BASE 0
+#include "board.h"
+#include "course.h"
+#include "driving.h"
+#include "rival.h"
+#include "workers.h"
+
+#include "inverse.h"
+#define LENGTH (COURSE_COUNT*2048)
+_Static_assert(COURSE_COUNT >= 32 && COURSE_COUNT <= 4096 && SEGMENT_M == 8, "unexpected road scale");
+static Drive driver;
+static Workers w;
+static int previous, crash, ai_speed, ai_rem, other_rem;
+#include "display.h"
+
+static void fault(int reason) {
+    JOB->fault=reason;
+    JOB->phase=6;
+    rect(0,0,320,240,INK);
+    word(50,87,"BOARD LINK ERROR",3,PINK);
+    num(126,127,reason,3,4,WHITE);
+    PORT(ARM60_FRAME_PUBLISH)=JOB->frame+1;
+    for(;;) IDLE();
+}
+static void restart(void) {
+    drive_init(&driver);
+    JOB->laps=JOB->selection;
+    JOB->pace=3;
+    JOB->damage=JOB->lane=JOB->street=JOB->launch=JOB->wake=JOB->backup=0;
+    JOB->rescue=JOB->marker=JOB->danger=JOB->wind=JOB->delta=JOB->heat=0;
+    JOB->opponent=0; JOB->traffic=150*256;
+    JOB->rival_lane=780; JOB->collisions=0;
+    JOB->boosting=0; JOB->phase=1;
+    ai_rem=ai_speed=other_rem=crash=0;
+    unsigned error=workers_tick(&w,0,0,0,0,0,0,0,1);
+    if(error) fault(error);
+}
+static int section(int distance) {
+    int i=distance>>11;
+    while(i>=COURSE_COUNT) i-=COURSE_COUNT;
+    while(i<0) i+=COURSE_COUNT;
+    return i;
+}
+static void mute(void) {
+    unsigned e=workers_mute(&w);
+    if(e) fault(e);
+}
+static void update(int keys) {
+    int down=keys&~previous;
+    previous=keys;
+    JOB->keys=keys;
+    if(down&256) { restart(); return; }
+    if(down&64) {
+        if(JOB->phase==3) JOB->phase=driver.countdown?1:2;
+        else { mute(); JOB->phase=3; }
+        return;
+    }
+    if(JOB->phase==3) {
+        if(down&60) JOB->style^=1;
+        if(down&1) JOB->selection=JOB->selection==3?1:JOB->selection+1;
+        if(down&2) JOB->selection=JOB->selection==1?3:JOB->selection-1;
+        return;
+    }
+    if(driver.finish) { JOB->phase=3+driver.finish; return; }
+    ++JOB->tick;
+    int turn=!!(keys&40)-!!(keys&20), gas=keys&1, brake=!!(keys&2);
+#ifdef HOLD_THROTTLE
+    gas=0;
+#endif
+    int nitro=(keys&128) && gas && !driver.countdown;
+    int gate=driver.lap*LENGTH+(driver.checkpoint==2?LENGTH:
+        drive_fraction(LENGTH,driver.checkpoint?COURSE_SPLIT2_Q24:COURSE_SPLIT1_Q24));
+    int gap=JOB->traffic-driver.distance;
+    worker_sensors(gap<0?999:(gap>>8),course[section(driver.distance+24*256)].bend,
+                   mag(gate-driver.distance)>>8,(JOB->opponent-driver.distance)>>8);
+#ifdef NSFU_CREW
+    crew_inputs(driver.countdown,driver.speed<0,!!(down&512),driver.place,driver.checkpoint,
+                driver.lap,JOB->progress);
+#endif
+    unsigned err=workers_tick(&w,mag(drive_kmh(&driver)),gas,brake,turn,nitro,crash,
+                              driver.distance>JOB->opponent,0);
+    if(err) fault(err);
+#ifdef NSFU_CREW
+    if((unsigned)JOB->tick<=256) {
+        PORT(0x186000+4*(JOB->tick-1))=(unsigned)crew_data[10]|(w.wind<<8)|
+            ((unsigned)crew_data[11]<<16)|(w.delta<<24);
+    }
+    JOB->damage=w.damage; JOB->pace=w.pace; JOB->lane=w.lane; JOB->street=w.street;
+    JOB->launch=w.launch; JOB->wake=w.wake; JOB->backup=w.backup; JOB->rescue=w.rescue;
+    JOB->marker=w.marker; JOB->danger=w.danger; JOB->wind=w.wind; JOB->delta=w.delta;
+    JOB->heat=w.heat;
+    int lane=450+(int)w.lane*76;
+    JOB->rival_lane+=bound(lane-JOB->rival_lane,-24,24);
+#endif
+#ifdef NSFU_TWINS
+    JOB->gate_pulse=w.gate_pulse;
+    JOB->urgency=w.urgency;
+#endif
+#ifdef NSFU_GTE
+    JOB->corner_light=w.corner_light;
+#endif
+#ifdef NSFU_VECTOR
+    JOB->closing=w.closing;
+    JOB->avoidance=w.avoidance;
+#endif
+    driver.gear=w.gear;
+    int before=driver.hits;
+    JOB->boosting=nitro && w.boost;
+    for(int i=0;i<4;i++) {
+        if(!driver.countdown && !driver.finish) {
+            ai_speed=drive_ai_speed(ai_speed,w.rival,section(JOB->opponent),w.turn);
+            if(gas && w.slip && driver.speed<16000) driver.speed+=(int)w.slip;
+            JOB->opponent+=drive_integral(ai_speed,&ai_rem);
+            JOB->traffic+=drive_integral((17-JOB->pace)*256,&other_rem);
+            if(driver.distance-JOB->traffic>32*256) JOB->traffic+=280*256;
+            if(mag(JOB->traffic-driver.distance)<900 && mag(driver.lateral+900-JOB->avoidance*75)<390) {
+                driver.speed=driver.speed*3/5;
+                ++driver.hits; ++JOB->collisions;
+                JOB->traffic+=240*256;
+            }
+        }
+        const struct Road *r=&course[section(driver.distance)];
+        drive_step(&driver,gas,brake,turn,r->bend,!!(down&512) && !i,
+            bound(((r->width-90)*655)>>8,320,5632),LENGTH,JOB->laps,JOB->opponent,JOB->boosting);
+    }
+    crash=driver.hits!=before;
+    if(driver.best_lap && (!JOB->best || driver.best_lap<JOB->best)) JOB->best=driver.best_lap;
+    JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
+    if(driver.finish) mute();
+}
+static void snapshot(void) {
+    JOB->flame=w.flame; JOB->warning=w.warning; JOB->turn=w.turn;
+    JOB->gate=w.gate; JOB->shift=w.shift; JOB->slip=w.slip;
+    JOB->gear=w.gear; JOB->rpm=w.rpm; JOB->boost=w.boost; JOB->shake=w.shake;
+    JOB->rival=w.rival; JOB->lights=w.lights; JOB->skid=w.skid;
+
+    JOB->speed=drive_kmh(&driver); JOB->hits=driver.hits; JOB->countdown=driver.countdown;
+    JOB->place=driver.place; JOB->elapsed=driver.ticks; JOB->checkpoint=driver.checkpoint;
+    JOB->wrong=driver.wrong_way; JOB->lap=driver.lap;
+    JOB->steer=driver.steer; JOB->segment=section(JOB->distance);
+    int m=bound(driver.distance-LENGTH*driver.lap,0,LENGTH)>>8;
+    JOB->progress=driver.finish==1?133:(m*133)/(LENGTH>>8);
+}
+static void render(void) {
+    int seq=JOB->frame+1;
+    uint32_t start=TIME;
+    FENCE(); JOB->request=seq;
+    while(JOB->reply!=seq) {
+        if(TIME-start>=120000) fault(51);
+        IDLE();
+    }
+    FENCE();
+    JOB->render_us=TIME-start;
+    draw_car();
+    hud();
+    JOB->frame=seq;
+    FENCE();
+    PORT(ARM60_FRAME_PUBLISH)=seq;
+}
+
+__attribute__((section(".boot"),noreturn))
+void boot(void) {
+#ifdef NATIVE_480
+    PORT(PVR2_BASE+0x50)=384;
+    PORT(PVR2_BASE+0x5c)=(193u<<20)|(479u<<10)|319;
+    PORT(PVR2_BASE+0x44)=0x00800005;
+    GP1=0; GP1=0x08000027; GP1=0x05000000; GP1=0x03000000;
+    GP0=0xe3000000; GP0=0xe4000000|(479<<10)|639; GP0=0xe5000000; GP0=0xe6000000;
+#else
+    GP1=0; GP1=0x08000001; GP1=0x05000000; GP1=0x03000000;
+    GP0=0xe3000000; GP0=0xe403bd3f; GP0=0xe5000000; GP0=0xe6000000;
+#endif
+    JOB->road=(int)course; JOB->count=COURSE_COUNT; JOB->inverse=(int)inverse;
+    JOB->mode=COURSE_FIXTURE;
+    JOB->selection=1;
+    uint32_t due=100000;
+    int prev=0, side=0;
+    while((int32_t)(TIME-50000)<0) IDLE();
+    restart();
+    for(;;) {
+        while((int32_t)(TIME-due)<0) IDLE();
+        uint32_t start=TIME;
+        if(!(JOB->frame&1)) {
+            prev=driver.distance; side=driver.lateral;
+            update(PORT(ARM60_PLAY_CONTROLS));
+            JOB->sim_us=TIME-start;
+            if(!driver.ticks || driver.cooldown>=117) {prev=driver.distance; side=driver.lateral;}
+            JOB->distance=(prev+driver.distance)>>1;
+            JOB->lateral=(side+driver.lateral)>>1;
+        } else {
+            JOB->distance=driver.distance;
+            JOB->lateral=driver.lateral;
+        }
+        snapshot();
+        render();
+        int cost=(int)(TIME-start);
+        if(cost>JOB->max_us) JOB->max_us=cost;
+        if(JOB->frame<=4096) PORT(0x181000+(JOB->frame-1)*4)=cost;
+        due+=(JOB->frame&1)?33333:33334;
+        if((int32_t)(TIME-due)>0) { ++JOB->late; due=TIME; }
+    }
+}

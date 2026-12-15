@@ -1,0 +1,131 @@
+"""Audit backend registration and wiring independently of guest activity."""
+import argparse
+from collections import defaultdict
+import json
+from pathlib import Path
+import re
+
+if __package__:
+    from .roster import load_boards, require, unique
+else:
+    from roster import load_boards, require, unique
+
+
+ROOT = Path(__file__).resolve().parents[1]
+GROUPS = ("Backend missing", "Registered without a known path",
+          "Device-local storage bindings", "Explicit route or address map")
+
+
+def local_banks(source):
+    # These connections are made without individual lock routes. Do not infer
+    # access just because the catalog lists a required companion.
+    cart = (source / "board_cartridges.h").read_text(encoding="utf-8")
+    stores = cart.split("static constexpr Backing stores[] = {", 1)[-1].split("};", 1)[0]
+    links = {bank: owner for owner, bank in re.findall(r'\{"([\w.]+)",\s*"([\w.]+)"', stores)}
+    runner = (source / "custom_board.cpp").read_text(encoding="utf-8")
+    vdp = re.search(r'vdp\.reset\(banks\["([^"]+)"\].*?banks\["([^"]+)"\]', runner)
+    require(vdp and links, "review VDP and cartridge bindings for this BootHush revision")
+    links.update({bank: "genesis.vdp_315_5313" for bank in vdp.groups()})
+    return links
+
+
+def audit(bh, board_id):
+    lock, cpus, _ = load_boards(bh / "boards", board_id)
+    ledger = json.loads((bh / "boards" / (board_id + ".ledger.json")).read_bytes())
+    parts = unique(lock["instances"])
+    registered = {i["instance_id"] for i in ledger["rows"] if i["evidence_status"] == "registered"}
+    require(registered == {name for name, i in parts.items() if i["backend_kind"] != "unimplemented"},
+            "unexpected ledger registration statuses")
+    links = local_banks(bh / "src")
+    require(set(links) | set(links.values()) <= registered, "unregistered storage binding")
+    routes, windows, neighbors = defaultdict(list), defaultdict(list), defaultdict(set)
+    for name, part in parts.items():
+        for peer in part.get("requires", []):
+            neighbors[name].add(peer)
+            neighbors[peer].add(name)
+    for rows, fields, dest in [(lock["address_maps"], ("master_id", "target_id"), windows),
+                               (lock["routes"], ("from_id", "to_id"), routes)]:
+        for row in rows:
+            endpoints = {row[field] for field in fields}
+            if "via_id" in row:
+                endpoints.add(row["via_id"])
+            require(endpoints <= parts.keys(), "route or window references an unknown instance")
+            for name in endpoints:
+                dest[name].append(row)
+    groups = [[] for _ in GROUPS]
+    for name, part in sorted(parts.items()):
+        wired = bool(routes[name] or windows[name])
+        if name not in registered:
+            idx = 0
+        elif wired:
+            idx = 3
+        elif name in links:
+            idx = 2
+        else:
+            idx = 1
+        if routes[name]:
+            example = "`" + routes[name][0]["route_id"] + "`"
+        elif windows[name]:
+            w = windows[name][0]
+            example = f"`{w['master_id']}` at `0x{w['base']:08x}`"
+        elif name in links:
+            example = "`" + links[name] + "`"
+        else:
+            example = ", ".join(f"`{p}`" for p in sorted(neighbors[name])) or "None listed"
+        groups[idx].append(f"| `{name}` | {part['role']} | `{part['backend_kind']}` | "
+                           f"{len(routes[name])} | {len(windows[name])} | {example} |")
+    mapped = {m["master_id"] for m in lock["address_maps"] if m["exec"]} & cpus.keys()
+    lines = [
+        "# Full board wiring audit", "",
+        f"Board `{board_id}` at `{lock['lock_sha256']}`.", "",
+        f"**{len(parts)} instances** include board helpers, memory banks and chip subfunctions. "
+        f"The ledger lists {len(registered)} instances with registered backends. {len(groups[0])} instances still need backends "
+        f"and {len(groups[1])} registered instances lack a known data path. "
+        "Each instance still needs separate evidence of useful, consumed work in the running game.", "",
+        f"Of {len(cpus)} processor entries, {len(registered & cpus.keys())} have backends "
+        f"and {len(mapped)} have executable windows. "
+        "GTE shares the R3000A's COP2 instruction path. Its GPF vector multiply has no private program. "
+        "The little-endian ARM60 replaces the donor CPU under the same ID and counts once.", "",
+        "The Saturn and 32X secondaries each map the second 64 KiB of their own donor RAM. "
+        "The last 256 bytes at physical offset `0x1ff00` are shared with the corresponding primary. "
+        "The RSP has separate 4 KiB instruction and data banks. The VR4300 shares its data bank. "
+        "The Jaguar GPU shares 4 KiB with the Jaguar 68000. Each producer controls its local worker "
+        "through a register window. The other TOM functions and N64 graphics pipeline remain incomplete.", "",
+        f"The lock declares {len(lock['routes'])} routes and {len(lock['address_maps'])} address windows. "
+        "Counts include endpoints and intermediate bridges. A dependency alone establishes no data flow. "
+        "The local-storage group comes from `CartridgeBus::stores` and the Genesis VDP reset bindings. "
+        "These bindings still need guest-side use. The last group shows one example per instance.", "",
+        "Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the checked-in table.", "",
+        "## Display and auxiliary processor paths", "",
+        "| Route | Producer | Destination | Protocol | Width (bits) |",
+        "| --- | --- | --- | --- | ---: |",
+    ]
+    for route in lock["routes"]:
+        if (route["route_id"].startswith(("route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
+                route["protocol"] in {"arm60_shared_vram", "st018_vram", "arm60_publish", "mips_cop2"}):
+            lines.append(f"| `{route['route_id']}` | `{route['from_id']}` | `{route['to_id']}` | "
+                         f"`{route['protocol']}` | {route['width_bits']} |")
+    for i, (title, rows) in enumerate(zip(GROUPS, groups)):
+        label = "Required companions or dependents" if i < 2 else "Owner" if i == 2 else "Route or window"
+        lines.extend(["", f"## {title} ({len(rows)})", "",
+                      f"| Instance | Role | Backend | Routes | Windows | {label} |",
+                      "| --- | --- | --- | ---: | ---: | --- |", *rows])
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--boothush", type=Path, default=ROOT.parent / "boothush-nsfu-bh")
+    ap.add_argument("--check", action="store_true")
+    args = ap.parse_args()
+    target = ROOT / "docs" / "board-gaps.md"
+    content = audit(args.boothush, "idea0002-full-v13")
+    if args.check:
+        require(target.read_text(encoding="utf-8") == content, "stale full-board audit")
+    else:
+        target.write_text(content, encoding="utf-8", newline="\n")
+    print(target)
+
+
+if __name__ == "__main__":
+    main()

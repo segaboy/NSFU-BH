@@ -1,0 +1,87 @@
+# Night Garage
+
+Double-click **Garage-NSFU-BH.cmd** beside **Play-NSFU-BH.cmd**. Press the
+letter beside a car, the digit beside a circuit, then the tune level from
+**0** (stock) through **3**. The race opens automatically. Press **X** at
+any prompt to leave. The full garage offers 20 cars × 8 circuits × 4 tunes,
+or 640 choices. Selections apply to one launch. Close the game and reopen
+the garage to change the setup.
+
+The regular Play launcher and generated Start shortcut retain the original
+quick start. In a default build this opens an RX7 on circuit 1001 at stock
+power. To move the installation, keep the entire package together. Both
+package-relative launchers follow the folder. Regenerate any PC-specific
+Start shortcut if you move the installation.
+
+The garage uses Windows' built-in `choice.exe`. Play requires no Python,
+compiler, installer, disc access or network connection. Selection happens
+before BootHush starts. The running guest owns the race.
+
+## Build and check
+
+Use the same BootHush worktree, toolchain and data directory as the base
+build. Start from a fresh real-data package with its diagnostics directory.
+The example runs from the repository root.
+
+```powershell
+$data = (Resolve-Path ../.nsfu-bh-local/media/data).Path
+$package = (Resolve-Path ../.nsfu-bh-local).Path + "\Garage-01"
+python -B scripts/build.py --data $data --out $package --v13 --crew --music
+python -B scripts/garage.py --data $data --package $package --crew
+python -B scripts/garage.py --package $package --audit
+& "$package\Garage-NSFU-BH.cmd" --check
+& "$package\Garage-NSFU-BH.cmd" --check SKYLINE 1008 3
+```
+
+Replace `--check` with `--drive` for an explicit live launch. A check boots
+the selected guest headlessly for 300 ms and exercises the stream checker.
+The audit validates all profile and shared-object hashes without booting.
+It reconstructs each image map from the base package to check the wait
+cycles, worker bindings and memory addresses.
+Use `--boothush PATH` to specify a different matching worktree. The board ID
+comes from the base package. For v12 and v13 the garage enables the twin
+workers and PS1 geometry coprocessor in each circuit program. The v13 build
+requires `--crew` and reads the extended results from the N64 RSP and Jaguar
+TOM GPU workers.
+Older v10 and v11 packages retain their own compile settings. The presence
+of crew firmware enables its guest code automatically, and `--crew`
+additionally requires this firmware. Music, audio bindings and wait cycles
+come from the original image manifest.
+
+For a smaller package add, for example, `--cars RX7 SKYLINE --tracks 1001
+1008 --tunes 0 3` to the garage build. The menu lists only the converted
+set. See [conversion details](conversion.md) for the supported IDs. A missing
+required asset stops the build. To update inputs, use a new package directory.
+Existing garages are preserved.
+
+## Storage and guest execution
+
+The offline converter reads the city stream once, builds the route program
+once per circuit, and converts each vehicle mesh once. It bakes one table
+per car and tune, with the same torque samples, gear ratios and fixed-point
+scales used in the direct build. Each distinct shift threshold sequence is
+assembled into the NES worker firmware. SHA-256 filenames deduplicate
+identical results across profiles and reuse matching original images.
+
+| Location | Contents |
+| --- | --- |
+| `garage/index.json` | Digests of the inputs, sources, menu, manifests and shared images |
+| `garage/CAR-TRACK-TUNE.json` | BootHush image map for one selection, retaining original standby periods, polling delays and mix bindings |
+| 3DO DRAM below `0x140000` | ARM60 race program and selected circuit, constrained by the linker |
+| 3DO DRAM at `0x140000` | Twelve-byte car name, 32-bit triangle count and 20-byte face records |
+| 3DO DRAM at `0x144000` | Eight 32-bit scalar settings and 72 signed table entries, including padding |
+| NES boot ROM | Selected automatic shift thresholds in the same firmware as a direct build |
+
+Guest programs and tables use little-endian data. The two added DRAM
+segments have no CPU entry points. For a memory bank loaded in several parts,
+inspect `guest_image_segments` to see the digest and address of each segment.
+The single bank digest reflects the last loaded segment only. Keep the entire
+garage private, including its menu index, manifests and payloads.
+
+Run `python -B tests/test_garage.py` for the synthetic checks. Set the
+process environment variable `NSFU_TEST_GARAGE` to a trusted local package
+path to also audit every selection and boot the last choice. The test
+checks the observed segment digests and a headless video publication.
+Set `NSFU_TEST_GARAGE_SAMPLE=1` as well to boot a rotating sample covering
+each car, circuit and tune at least once. These checks stop after the first
+300 ms. They do not drive all 640 combinations.

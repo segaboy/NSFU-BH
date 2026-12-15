@@ -1,0 +1,90 @@
+# Processor verification
+
+Each build generates `processors.json` and `processors.md` next to the launcher. The JSON includes the role, clock, byte order, bus width, executable ranges, I/O paths, selected image, digest and job of every processor, plus the other 214 devices. The Markdown groups identical architectures by donor and retains the physical instance IDs. The build records packaging only. Runtime fields start at `null` for each fresh package.
+
+## What counts
+
+Each board lock contains 254 instance IDs. The 24 CPU, 6 audio CPU and 10 sub-CPU entries give **40** processor rows. V10 classifies all 40 as instruction-boundary entries. The board includes 39 programmable execution engines and one command coprocessor in this set. The denominator stays 40, including unsupported parts. A named backend means a model is registered. Its instruction set may still be partial.
+
+| Step | v10 | v11 | v12 | v13 | Check |
+| --- | ---: | ---: | ---: | ---: | --- |
+| IDs present | 40 | 40 | 40 | 40 | Compare every catalog ID, helper and replacement against the lock and ledger |
+| Declared backend | 37 | 37 | 38 | 40 | Cross-check generated toolchains, clocks, bus metadata and the GTE interface |
+| Executable address range | 35 | 35 | 37 | 39 | Require an executable mapping owned by that exact processor |
+| Command-driven backend | 0 | 0 | 1 | 1 | Check the COP2 instruction and resulting transfers in the R3000A stream |
+
+For each run the verifier compares program and segment hashes, counts positive instruction streams and records command activity separately. It credits useful work and causal verification only when one changed output affects the resulting picture, sound or motion.
+
+### Discrepancies and other programmable parts
+
+- `3do.cpu_arm60` is present once. The v8 generator excludes the big-endian catalog entry, then adds a little-endian replacement with that same ID and 12.5 MHz clock. The resolver appends explicit instances after donor filtering. All four locks, generated toolchains, executable maps and observed instruction counts agree.
+- V10 and v11 register SH-2 backends for `saturn.cpu_sh2_slave` and `sega32x.cpu_sh2_slave` without executable ranges. V12 adds distinct images at separate offsets in their respective shared RAMs. Each master sends the original tagged byte to RAM at offset `0x1ff00`, waits for the matching ACK one byte later and packs the secondary result from the third byte into bits 5–3 of its reply.
+- V12 reclassifies `ps1.gte_cop2` as command-driven. The R3000A issues two MTC2 transfers per live sample, executes GPF and reads RGB2 with MFC2. The lighting mask uses bits 5–4 of its reply. The verifier checks instruction words at offsets `0x70`, `0x74` and `0x80`, GTE reads, writes and five-cycle command count. Holding the lighting result preserves the same GPF work and the same corner penalty. The test for the penalty also preserves the GTE result.
+- V13 adds executable ranges and partial execution engines for `jaguar.tom_gpu` and `n64.rsp`. The Jaguar 68000 commands TOM through its control registers and local RAM. The VR4300 releases the RSP after posting in DMEM. Both post the tagged request at offset `0xf00`, check the reply at `0xf01` and return the secondary result in bits 5–3 of the main worker reply. The RSP task uses scalar instructions.
+- The VDP, PS1 GPU, PVR2 display and other video devices are outside those 40 rows. V11 adds the PVR2 display backend. Its framebuffer reads and PS1 GP0 packets are separate evidence. Neither is a CPU instruction count.
+- The six audio DSP rows include `3do.clio_dspp`, `dreamcast.aica_dsp`, `jaguar.jerry_asic`, `saturn.scsp_fh1`, `ps1.spu` and `snes.dsp_sdsp`. BootHush models their register or sample processing. A synthesizer producing a stem does not establish that its embedded DSP runs microcode.
+- The Saturn SCU has an unimplemented DSP function. The Genesis SVP and SNES CX4, DSP1 and DSP2 use command-level models. The SNES S-DD1 and SPC7110 provide hardware data operations. Display-list devices such as ANTIC and MARIA likewise lack independently scheduled CPU instruction streams. These parts remain visible in the JSON inventory. A future programmable backend must be reviewed separately.
+
+## Replay and evidence
+
+From the checkout, with the same build prerequisites as the game, use a fresh private destination.
+
+```powershell
+python -B tests/test_roster.py
+python -B scripts/causal.py --fixture --v13 --crew --ensemble --parallel 3 --out ..\.nsfu-bh-local\training-proof
+```
+
+For the historical display path, replace `--v13 --crew --ensemble` with `--v10`. For a quick intervention, append `--only lights` and choose a fresh output path. To test game data, replace `--fixture` with `--data PATH`. Gate proximity depends on the actual course. A short run on 1001 does not reach the first split warning. Use `--seconds` to adjust the replay within the emulator's evidence limits or choose jobs reached in the interval. An untriggered job or truncated trace causes the corresponding test to fail.
+
+The standard run lets the opponent start first, accelerates in its slipstream, empties the nitrous tank, catches traffic, steers into the wall, brakes and accelerates again. With `--crew` it also reverses briefly and uses recovery after impact. The fixture includes a short S-bend. Every variant starts from a clean boot and uses the same emulator, clock, driver input and data. The alternate input stays still. It pauses and restarts with `--crew` to vary the start lamps and the ACK timing of the free-running 6507 wind generator. The harness checks guest-observed button transitions, matched publications, final telemetry and every mailbox exchange. It repeats the baseline and compares the complete decoded manifest, including state, video hashes, audio and trace digest.
+
+Each intervention rebuilds one processor image. The comparator rejects changes to another guest, unexplained changes to unrelated state, missing replies, wrong tags, dropped trace events, missing frames, audio loss and faults. Picture comparisons use matching publication numbers. Audio comparisons require changes to the targeted register stream, the corresponding WAV stem and the final mix. See [worker programs and routes](workers.md) for the links between sensors and consumers.
+
+The ARM60 writes the first 256 accepted wind and gap samples to DRAM at `0x186000`. This also allows the comparator to discard mismatched rain directions when testing unrelated visual changes. The recovery wash is a full-screen effect. A frame with different rain can qualify for this test only if more than half its image bytes change. The comparator checks the 6507 ACK count, SH-4 release count and the final tagged results separately.
+
+The private output contains `causal.json` and `causal.md` with per-chip results. Individual `run-*` folders contain full manifests, sampled pictures, stems and trace IDs. Keep this entire tree private. Timed evidence captures include file I/O and instrumentation and should not be used as interactive performance measurements.
+
+## Intervention map
+
+| Instance | Held result | Consumer and observable effect |
+| --- | --- | --- |
+| `3do.cpu_arm60` | `throttle` | Ignore gas after reading controls. Travel and the rendered route change. |
+| `snes.addon_st018` | `view` | Freeze the road sample position. The PS1 output changes at unchanged vehicle coordinates. |
+| `genesis.cpu_m68000` | `bridge` | Gate the RPM payload forwarded to the exhaust Z80. Engine writes and sound change. |
+| `nes.cpu_2a03` | `gear` | Keep first gear. Rev response and engine pitch change. |
+| `colecovision.cpu_z80a` | `rpm` | Suppress rev integration. Both tachometer and exhaust change. |
+| `atari5200.cpu_6502c` | `boost` | Keep a full tank. Remaining nitrous and travel change. |
+| `atari7800.cpu_6502c` | `shake` | Remove camera shake after the same collision. |
+| `sms.cpu_z80a` | `rival` | Remove pursuit assistance. The opponent travels less. |
+| `gameboy.cpu_lr35902` | `lights` | Remove brake light brightening at the same road position. |
+| `gamegear.cpu_z80a` | `skid` | Remove the slip response. Tire noise changes. |
+| `genesis.cpu_z80a` | `engine` | Silence the PSG engine voice without changing the received RPM. |
+| `ngpc.cpu_z80a` | `tires` | Suppress the sliding tire voice on the T6W28. |
+| `neogeo.cpu_z80a` | `impact` | Suppress the impact voice on the modeled YM2610. |
+| `gbc.cpu_cgb` | `flame` | Hold the exhaust envelope at zero during acceleration with nitrous. |
+| `n64.cpu_vr4300` | `warning` | Remove the traffic distance indicator. |
+| `ps1.cpu_r3000a` | `turn` | Remove the bend warning derived from upcoming curvature. |
+| `saturn.cpu_sh2_master` | `gate` | Remove the countdown to the next split. |
+| `sega32x.cpu_sh2_master` | `shift` | Suppress the RPM-driven shift lamps. |
+| `snes.cpu_5a22` | `slip` | Remove the draft advantage while trailing the other car. Travel changes. |
+| `dreamcast.aica_arm7` | `pulse` | Keep music timing but silence the AICA bass pattern. |
+| `saturn.cpu_m68ec000` | `chords` | Mute SCSP chord stabs and preserve the tick acknowledgment. |
+| `snes.cpu_spc700` | `lead` | Mute the BRR drum and lead voice sequence while preserving SPC700 replies. |
+| `lynx.mikey_cpu` | `damage` | Clear the damage reading after the same wall impact. |
+| `jaguar.cpu_m68000` | `pace` | Skip bend-dependent traffic deceleration. The traffic car travels farther. |
+| `neogeo.cpu_m68000` | `lane` | Remove rival lane changes driven by place and checkpoint. |
+| `pce.cpu_huc6280` | `street` | Suppress roadside light falloff during travel. |
+| `intellivision.cpu_cp1610` | `launch` | Clear the starting lamps while the countdown continues. |
+| `snes.addon_superfx` | `wake` | Suppress speed-dependent motion streaks. |
+| `odyssey2.cpu_8048` | `backup` | Clear the white reversing light during the initial reverse maneuver. |
+| `wsc.cpu_v30mz` | `rescue` | Suppress the on-screen recovery flash after the crash. |
+| `ngpc.cpu_tlcs900h` | `marker` | Remove the checkpoint target readout. |
+| `segacd.cpu_m68000_sub` | `danger` | Remove the braking advisory on the S-bend. |
+| `atari2600.cpu_6507` | `wind` | Hold the wind sample at zero. The pattern of rain changes. |
+| `dreamcast.cpu_sh4` | `delta` | Remove the rival proximity lamps. |
+| `snes.addon_sa1` | `heat` | Suppress the brake temperature indicator under deceleration. |
+| `saturn.cpu_sh2_slave` | `gate_pulse` | Clear the pulsing line beneath the gate countdown. |
+| `sega32x.cpu_sh2_slave` | `urgency` | Clear the rising RPM warning above the shift lights. |
+| `ps1.gte_cop2` | `gte` | Mask GPF brightness in the R3000A consumer. The bend light changes. |
+| `n64.rsp` | `closing` | Suppress the approach flash when closing the gap to traffic. |
+| `jaguar.tom_gpu` | `avoidance` | Clear the lateral displacement of oncoming traffic in a curve. |

@@ -1,0 +1,171 @@
+"""CPU ledger integrity, reply pairing and negative controls. No game data."""
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "src"))
+import causal
+import crew
+import music
+import roster
+import workers
+
+
+BOARDS = Path(os.environ.get("BOOTHUSH_ROOT", ROOT.parent / "boothush-nsfu-bh")) / "boards"
+ID = "idea0002-full-v10"
+
+
+class Census(unittest.TestCase):
+    def test_roles(self):
+        for group, firmware in ((causal.JOBS, workers.JOBS), (causal.CREW, crew.JOBS)):
+            self.assertEqual(list(group.items()), [(j.name, j.cpu) for j in firmware])
+        self.assertEqual(causal.MUSIC, {k: v[0] for k, v in music.PARTS.items()})
+        self.assertEqual(causal.CHIPS.keys(), causal.PREDICT.keys())
+        self.assertEqual(causal.CHIPS.keys(), causal.ROUTES.keys())
+        self.assertEqual(len(set(causal.CHIPS.values())), len(causal.CHIPS))
+
+    def test_implicit_workers(self):
+        self.assertEqual(roster.image_owner({"target_id": "genesis.boot_rom_128k"}), roster.BRIDGE)
+        self.assertEqual(roster.image_owner({"target_id": "nes.boot_rom_32k"}), "nes.cpu_2a03")
+        self.assertIsNone(roster.image_owner({"target_id": "snes.aram_64k", "data_only": True}))
+        self.assertIsNone(roster.image_owner({"target_id": "dreamcast.main_ram_16m"}))
+
+    def test_duplicate_id(self):
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            roster.unique([{"instance_id": "one"}] * 2)
+
+    @unittest.skipUnless((BOARDS / "idea0002-full-v11.lock.json").is_file(), "optional BootHush v11 contract")
+    def test_successor(self):
+        board = roster.load_boards(BOARDS, "idea0002-full-v11")
+        report = roster.census(*board, {"board_lock_sha256": roster.V11_HASH,
+                                "images": [{"target_id": "dreamcast.vram_8m", "data_only": True}]}, {})
+        self.assertEqual(report["counts"]["enumerated"], 40)
+        self.assertEqual(report["counts"]["packaged"], 0)
+        pvr = next(x for x in report["other_devices"] if x["instance_id"] == "dreamcast.pvr2_clx2")
+        self.assertEqual(pvr["backend_kind"], "pvr2_display")
+        mapped = {row["instance_id"] for row in report["processors"] if row["mapped"]}
+        self.assertEqual(mapped, set((causal.CORE | causal.CREW | causal.MUSIC).values()))
+
+    @unittest.skipUnless((BOARDS / "idea0002-full-v12.lock.json").is_file(), "optional BootHush v12 contract")
+    def test_command_coprocessor(self):
+        board = roster.load_boards(BOARDS, "idea0002-full-v12")
+        report = roster.census(*board, {"board_lock_sha256": roster.V12_HASH, "images": []}, {})
+        self.assertEqual(report["counts"]["enumerated"], 40)
+        self.assertEqual(report["counts"]["implemented"], 38)
+        self.assertEqual(report["counts"]["mapped"], 37)
+        mapped = {row["instance_id"] for row in report["processors"] if row["mapped"]}
+        roles = causal.CORE | causal.CREW | causal.MUSIC | causal.ADDED
+        self.assertEqual(mapped, set(roles.values()) - {roster.GTE})
+        gte = next(row for row in report["processors"] if row["instance_id"] == roster.GTE)
+        self.assertEqual(gte["model"], "command")
+        self.assertFalse(gte["program"])
+        self.assertEqual(gte["status"], "COP2 via R3000A")
+
+    @unittest.skipUnless((BOARDS / "idea0002-full-v13.lock.json").is_file(), "optional BootHush v13 contract")
+    def test_full_v13(self):
+        board = roster.load_boards(BOARDS, "idea0002-full-v13")
+        report = roster.census(*board, {"board_lock_sha256": roster.V13_HASH, "images": []}, {})
+        self.assertEqual(report["counts"]["instances"], 254)
+        self.assertEqual(report["counts"]["enumerated"], 40)
+        self.assertEqual(report["counts"]["implemented"], 40)
+        self.assertEqual(report["counts"]["mapped"], 39)
+        self.assertEqual({row["instance_id"] for row in report["processors"]}, set(causal.CHIPS.values()))
+        self.assertEqual({row["instance_id"] for row in report["processors"] if not row["mapped"]},
+                         {roster.GTE})
+
+    @unittest.skipUnless((BOARDS / (ID + ".lock.json")).is_file(), "optional BootHush v10 contract")
+    def test_full_v10(self):
+        lock, cpus, strap = roster.load_boards(BOARDS, ID)
+        images = [dict(target_id="genesis.boot_rom_128k", path="bridge.bin", sha256="00"*32)]
+        manifest = dict(board_id=ID, board_lock_sha256=roster.V10_HASH, images=images)
+        report = roster.census(lock, cpus, strap, manifest, {})
+        counts = report["counts"]
+        self.assertEqual(counts["instances"], 254)
+        self.assertEqual(counts["enumerated"], 40)
+        self.assertEqual(counts["implemented"], 37)
+        self.assertEqual(counts["mapped"], 35)
+        self.assertEqual(counts["roles"], {"cpu": 24, "audio_cpu": 6, "sub_cpu": 10})
+        self.assertEqual(counts["packaged"], 1)
+        for key in ("executing", "consumed", "causally_verified"):
+            self.assertIsNone(counts[key])
+        self.assertEqual(strap[roster.ARM]["endianness"], ["big", "little"])
+        self.assertEqual({x["instance_id"] for x in report["processors"] if x["model"] == "command"},
+                         {"ps1.gte_cop2"})
+        self.assertEqual({x["instance_id"] for x in report["processors"] if not x["implemented"]},
+                         {"ps1.gte_cop2", "jaguar.tom_gpu", "n64.rsp"})
+        self.assertEqual(len(report["other_devices"]), 214)
+        self.assertIn("3do.cpu_arm60", roster.table(report))
+        for bad in ({"cpu_id": "n64.rsp"}, {"cpu_id": "bogus"}, {"cpu_id": "saturn.cpu_sh2_slave"}, images[0]):
+            with self.assertRaises(ValueError):
+                roster.census(lock, cpus, strap, {**manifest, "images": [*images, {**images[0], **bad}]}, {})
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for file in ("catalog-v10.json", *(f"{ID}.{k}.json" for k in
+                          ("selection", "ledger", "generated", "lock"))):
+                (folder / file).write_bytes((BOARDS / file).read_bytes())
+            ledger = folder / (ID + ".ledger.json")
+            doc = json.loads(ledger.read_bytes())
+            doc["rows"].pop()
+            ledger.write_text(json.dumps(doc), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "ledger"):
+                roster.load_boards(folder, ID)
+            lock["instances"].pop()
+            (folder / (ID + ".lock.json")).write_text(json.dumps(lock), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "lock"):
+                roster.load_boards(folder, ID)
+
+
+class ReplayProof(unittest.TestCase):
+    def test_wind_isolation(self):
+        base = dict(frames={1:"a",2:"b",3:"c"}, jobs={"wind":{"replies":[0,7]}})
+        variant = dict(frames={1:"d",2:"e",3:"f"}, jobs={"wind":{"replies":[6,7]}})
+        self.assertEqual(list(causal.picture_changes(base, variant, "turn", None)), [3])
+        self.assertEqual(list(causal.picture_changes(base, variant, "wind", None)), [1,2,3])
+
+    def test_protocol(self):
+        rows = [dict(value=x, master=who, time_ns=i, id=i) for i, (x, who) in enumerate((
+            (65, roster.BRIDGE), (67, "worker"), (130, roster.BRIDGE), (132, "worker")))]
+        self.assertEqual(causal.decode(rows, "worker"), [(1, 3, 0, 1, 1), (2, 4, 2, 3, 1)])
+        for bad in ([], rows[:3], rows[1:], rows[:2]*2, [rows[0], rows[3]]):
+            with self.assertRaises(ValueError):
+                causal.decode(bad, "worker")
+        with self.assertRaises(ValueError):
+            causal.decode(rows, "another")
+
+    def test_counterfactual(self):
+        # Isolate the brake light. Neither a reply nor a changed image alone
+        # can demonstrate that the guest's lamps were actually drawn.
+        base = dict(programs={"gameboy.cpu_lr35902": "firmware", roster.ARM: "sim"},
+                    jobs={"lights": dict(commands=[1, 2], replies=[0, 5],
+                                         request_events=[1, 3], reply_events=[2, 4])},
+                    host="emulator", input="replay", controls=[1, 2], lock="v10", data={}, config="original",
+                    state=dict.fromkeys(causal.FIELDS, 0), frames={2: "lit"})
+        idle = deepcopy(base)
+        idle["frames"][2] = "dark"
+        idle["jobs"]["lights"].update(commands=[1, 1], replies=[0, 0])
+        altered = deepcopy(base)
+        altered["programs"]["gameboy.cpu_lr35902"] = "hold"
+        with self.assertRaisesRegex(ValueError, "independent"):
+            causal.compare(base, idle, altered, "lights")
+        altered["jobs"]["lights"]["replies"][1] = 0
+        with self.assertRaisesRegex(ValueError, "picture"):
+            causal.compare(base, idle, altered, "lights")
+        altered["frames"][2] = "dark"
+        self.assertEqual(causal.compare(base, idle, altered, "lights")["reply_event"], 4)
+        altered["config"] = "different poll interval"
+        with self.assertRaisesRegex(ValueError, "workload"):
+            causal.compare(base, idle, altered, "lights")
+        altered["config"] = base["config"]
+        altered["programs"][roster.ARM] = "unrelated"
+        with self.assertRaisesRegex(ValueError, "target"):
+            causal.compare(base, idle, altered, "lights")
+
+
+if __name__ == "__main__":
+    unittest.main()

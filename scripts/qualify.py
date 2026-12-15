@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Isolated launcher, controller, frame repeatability and race integration tests."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+from replay import run, require, sha, dump, NO_WINDOW
+
+
+def launches(pkg,shortcut):
+    with tempfile.TemporaryDirectory() as home:
+        downloads=Path(home)/"Downloads"
+        downloads.mkdir()
+        start=downloads/"Race shortcut (2).cmd"
+        shutil.copy2(shortcut,start)
+        for name in ("Play-NSFU-BH.cmd","Start-NSFU-BH.cmd"):
+            (downloads/name).write_text("@exit /b 81\n",encoding="ascii")
+        def check(launcher,*args):
+            p=subprocess.run([os.environ["COMSPEC"],"/d","/c","call",launcher,"--check",*args],
+                cwd=downloads,capture_output=True,creationflags=NO_WINDOW,timeout=30)
+            require(p.returncode==0,f"launcher failed: {launcher}, exit {p.returncode}")
+            d=json.loads(p.stdout.splitlines()[-1])
+            require(d["status"]=="guest_time_limit" and d["video"]["published_frames"]>=4,
+                    f"no guest from {launcher}")
+            return d
+        a,b=check(start),check(pkg/"Play-NSFU-BH.cmd")
+        require(a==b,"movable shortcut launched a different board or different guest")
+        if (pkg/"Garage-NSFU-BH.cmd").is_file():
+            c=check(pkg/"Garage-NSFU-BH.cmd","SKYLINE","1008","3")
+            require(c["guest_image_hashes"]["3do.dram_2m"]!=a["guest_image_hashes"]["3do.dram_2m"],
+                    "garage did not load a different course")
+        print("PASS launchers, including stale neighbors",flush=True)
+
+
+def controls(pkg,out):
+    base=[(180,1)]
+    route=[*base,(3700,9),(4100,1)]
+    drive=run(pkg,out/"drive",5,base,"off",True,5)
+    turn=run(pkg,out/"turn",5,route,"paint",True,5)
+    again=run(pkg,out/"repeat",5,route,"off",True,5)
+    for k in ("state_sha256","frames_sha256","pcm_sha256","ticks","frames"):
+        require(turn[k]==again[k],f"monitor affected {k}")
+    require(drive["state"]["lateral"]!=turn["state"]["lateral"] and
+            drive["frames_sha256"]!=turn["frames_sha256"],"steering failed")
+    require(turn["state"]["speed"]>0,"failed to accelerate")
+    pause=run(pkg,out/"pause",5,[*route,(4300,65),(4600,0)],"off")["state"]
+    require(pause["phase"]==3 and pause["elapsed"]<turn["state"]["elapsed"],"pause failed")
+    recover=run(pkg,out/"recover",5,[*route,(4650,512),(4900,0)],"off")["state"]
+    require(abs(recover["lateral"])<8 and abs(recover["speed"])<3,"recovery failed")
+    back=run(pkg,out/"reverse",5,[(200,2)],"off")["state"]
+    require(back["speed"]<0 and back["wrong"],"reverse warning failed")
+    restart=run(pkg,out/"restart",5,[*route,(4300,256),(4500,0)],"off")["state"]
+    require(restart["phase"]==1 and restart["elapsed"]==0 and restart["distance"]==0,"restart failed")
+    print("PASS steering, throttle, pause, recovery, reverse, wrong-way and restart",flush=True)
+
+
+def race(pkg,out,fixture):
+    for mode, stop, phase in [("gas",33 if fixture else 110,4),("idle",40 if fixture else 157,5)]:
+        result=run(pkg,out/mode,stop,mode,"stats")
+        s=result["state"]
+        require(s["phase"]==phase and s["place"]==phase-3 and s["late"]==0, f"{mode}: {s}")
+        if mode=="gas":
+            require(s["lap"]==1 and s["hits"]>0,"no lap or contact evidence")
+        print(mode, "finish",s["elapsed"]/60, "seconds", flush=True)
+
+
+if __name__=="__main__":
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("package",type=Path)
+    ap.add_argument("output",type=Path)
+    ap.add_argument("--shortcut",type=Path)
+    ap.add_argument("--race",action="store_true",help="includes complete RX7/1001 or training win and loss")
+    ap.add_argument("--launch-only",action="store_true")
+    ap.add_argument("--skip-launch",action="store_true")
+    a=ap.parse_args()
+    package=a.package.resolve(strict=True)
+    if not a.skip_launch:
+        shortcut=a.shortcut or package.with_name(package.name+"-shortcut")/"Start-NSFU-BH.cmd"
+        launches(package,shortcut.resolve(strict=True))
+    if not a.launch_only:
+        controls(package,a.output)
+        if a.race:
+            fixture=json.loads((package/"diagnostics"/"course.manifest.json").read_bytes())["fixture"]
+            race(package,a.output,fixture)

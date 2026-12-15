@@ -1,0 +1,315 @@
+# Full board wiring audit
+
+Board `idea0002-full-v13` at `ddbf40404cd625cb835700bb5807f3c32aaa04a6bff65f0750e6cd8da6489337`.
+
+**254 instances** include board helpers, memory banks and chip subfunctions. The ledger lists 226 instances with registered backends. 28 instances still need backends and 20 registered instances lack a known data path. Each instance still needs separate evidence of useful, consumed work in the running game.
+
+Of 40 processor entries, 40 have backends and 39 have executable windows. GTE shares the R3000A's COP2 instruction path. Its GPF vector multiply has no private program. The little-endian ARM60 replaces the donor CPU under the same ID and counts once.
+
+The Saturn and 32X secondaries each map the second 64 KiB of their own donor RAM. The last 256 bytes at physical offset `0x1ff00` are shared with the corresponding primary. The RSP has separate 4 KiB instruction and data banks. The VR4300 shares its data bank. The Jaguar GPU shares 4 KiB with the Jaguar 68000. Each producer controls its local worker through a register window. The other TOM functions and N64 graphics pipeline remain incomplete.
+
+The lock declares 198 routes and 237 address windows. Counts include endpoints and intermediate bridges. A dependency alone establishes no data flow. The local-storage group comes from `CartridgeBus::stores` and the Genesis VDP reset bindings. These bindings still need guest-side use. The last group shows one example per instance.
+
+Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the checked-in table.
+
+## Display and auxiliary processor paths
+
+| Route | Producer | Destination | Protocol | Width (bits) |
+| --- | --- | --- | --- | ---: |
+| `route.v8_arm60_shared_vram` | `3do.cpu_arm60` | `dreamcast.vram_8m` | `arm60_shared_vram` | 32 |
+| `route.v8_arm60_publish` | `3do.cpu_arm60` | `board.play_controls` | `arm60_publish` | 32 |
+| `route.v9_st018_vram` | `snes.addon_st018` | `dreamcast.vram_8m` | `st018_vram` | 32 |
+| `route.v10_snes_addon_st018_gp0_gp1` | `snes.addon_st018` | `ps1.gpu` | `ps1_gp0_gp1` | 32 |
+| `route.v10_3do_cpu_arm60_gp0_gp1` | `3do.cpu_arm60` | `ps1.gpu` | `ps1_gp0_gp1` | 32 |
+| `route.v10_ps1_vram` | `ps1.gpu` | `ps1.vram_1m` | `bgr555_1024x512` | 16 |
+| `route.v11_3do_cpu_arm60_pvr2` | `3do.cpu_arm60` | `dreamcast.pvr2_clx2` | `pvr2_mmio` | 32 |
+| `route.v11_snes_addon_st018_pvr2` | `snes.addon_st018` | `dreamcast.pvr2_clx2` | `pvr2_mmio` | 32 |
+| `route.v11_pvr2_vram` | `dreamcast.pvr2_clx2` | `dreamcast.vram_8m` | `rgb565_640x480` | 64 |
+| `route.v11_ps1_overlay` | `ps1.gpu` | `dreamcast.pvr2_clx2` | `bgr555_640x480_keyed` | 16 |
+| `route.v11_pvr2_display` | `dreamcast.pvr2_clx2` | `board.play_controls` | `rgb565_640x480` | 16 |
+| `route.v12_saturn_sh2_master_ram` | `saturn.cpu_sh2_master` | `saturn.work_ram_high_1m` | `sh2_shared_ram` | 32 |
+| `route.v12_saturn_sh2_slave_ram` | `saturn.cpu_sh2_slave` | `saturn.work_ram_high_1m` | `sh2_shared_ram` | 32 |
+| `route.v12_sega32x_sh2_master_ram` | `sega32x.cpu_sh2_master` | `sega32x.sdram_256k` | `sh2_shared_ram` | 32 |
+| `route.v12_sega32x_sh2_slave_ram` | `sega32x.cpu_sh2_slave` | `sega32x.sdram_256k` | `sh2_shared_ram` | 32 |
+| `route.ps1_gte_cop2` | `ps1.cpu_r3000a` | `ps1.gte_cop2` | `mips_cop2` | 32 |
+| `route.v13_rsp_fetch` | `n64.rsp` | `n64.rsp_imem_4k` | `rsp_fetch` | 32 |
+| `route.v13_rsp_data` | `n64.rsp` | `n64.rsp_dmem_4k` | `rsp_data` | 32 |
+| `route.v13_vr4300_sp_dmem` | `n64.cpu_vr4300` | `n64.rsp_dmem_4k` | `vr4300_sp_dmem` | 32 |
+| `route.v13_vr4300_sp_status` | `n64.cpu_vr4300` | `n64.rsp` | `vr4300_sp_status` | 32 |
+| `route.v13_tom_gpu_local` | `jaguar.tom_gpu` | `jaguar.tom_local_ram_4k` | `tom_gpu_local` | 32 |
+| `route.v13_jaguar_m68k_gpu_ram` | `jaguar.cpu_m68000` | `jaguar.tom_local_ram_4k` | `jaguar_m68k_gpu_ram` | 16 |
+| `route.v13_jaguar_gpu_control` | `jaguar.cpu_m68000` | `jaguar.tom_gpu` | `jaguar_gpu_control` | 16 |
+
+## Backend missing (28)
+
+| Instance | Role | Backend | Routes | Windows | Required companions or dependents |
+| --- | --- | --- | ---: | ---: | --- |
+| `3do.madam` | gpu | `unimplemented` | 0 | 0 | `3do.vram_1m` |
+| `atari5200.antic` | video | `unimplemented` | 0 | 0 | `atari5200.gtia` |
+| `atari5200.gtia` | video | `unimplemented` | 0 | 0 | `atari5200.antic` |
+| `atari7800.maria` | video | `unimplemented` | 0 | 0 | None listed |
+| `colecovision.vdp_tms9928a` | video | `unimplemented` | 0 | 0 | `colecovision.vram_16k` |
+| `gameboy.ppu_dmg` | video | `unimplemented` | 0 | 0 | `gameboy.vram_8k` |
+| `gamegear.vdp_lcd` | video | `unimplemented` | 0 | 0 | `gamegear.psg_stereo`, `gamegear.vram_16k` |
+| `gbc.ppu_cgb` | video | `unimplemented` | 0 | 0 | `gbc.vram_16k` |
+| `intellivision.stic_8900` | video | `unimplemented` | 0 | 0 | None listed |
+| `jaguar.tom_asic` | gpu | `unimplemented` | 0 | 0 | `jaguar.tom_gpu` |
+| `lynx.suzy_blitter` | gpu | `unimplemented` | 0 | 0 | `lynx.dram_64k` |
+| `n64.rdp` | gpu | `unimplemented` | 0 | 0 | `n64.rsp` |
+| `n64.vi` | video | `unimplemented` | 0 | 0 | None listed |
+| `neogeo.lspc2_video` | video | `unimplemented` | 0 | 0 | `neogeo.vram_68k` |
+| `nes.ppu_2c02` | video | `unimplemented` | 0 | 0 | `nes.vram_2k` |
+| `ngpc.k2ge_video` | video | `unimplemented` | 0 | 0 | `ngpc.vram_16k` |
+| `odyssey2.vdc_8244` | video | `unimplemented` | 0 | 0 | `odyssey2.vdc_sound` |
+| `pce.vce_huc6260` | video | `unimplemented` | 0 | 0 | `pce.vdc_huc6270` |
+| `pce.vdc_huc6270` | video | `unimplemented` | 0 | 0 | `pce.vce_huc6260`, `pce.vram_64k` |
+| `saturn.scu` | helper | `unimplemented` | 0 | 0 | None listed |
+| `saturn.vdp1` | gpu | `unimplemented` | 0 | 0 | `saturn.vdp1_vram_512k` |
+| `saturn.vdp2` | video | `unimplemented` | 0 | 0 | `saturn.vdp2_vram_512k` |
+| `sega32x.vdp_315_5781` | video | `unimplemented` | 0 | 0 | `sega32x.fb_dram_0_128k`, `sega32x.fb_dram_1_128k`, `sega32x.pwm_audio` |
+| `segacd.asic_315_5548` | gpu | `unimplemented` | 0 | 0 | `segacd.word_ram_256k` |
+| `sms.vdp_315_5124` | video | `unimplemented` | 0 | 0 | `sms.psg_sn76489`, `sms.vram_16k` |
+| `snes.ppu1_5c77` | video | `unimplemented` | 0 | 0 | `snes.ppu2_5c78`, `snes.vram_64k` |
+| `snes.ppu2_5c78` | video | `unimplemented` | 0 | 0 | `snes.ppu1_5c77` |
+| `wsc.sphinx_video` | video | `unimplemented` | 0 | 0 | `wsc.sphinx_audio`, `wsc.sram_64k` |
+
+## Registered without a known path (20)
+
+| Instance | Role | Backend | Routes | Windows | Required companions or dependents |
+| --- | --- | --- | ---: | ---: | --- |
+| `3do.vram_1m` | vram | `memory_bank` | 0 | 0 | `3do.madam` |
+| `colecovision.vram_16k` | vram | `memory_bank` | 0 | 0 | `colecovision.vdp_tms9928a` |
+| `gameboy.vram_8k` | vram | `memory_bank` | 0 | 0 | `gameboy.ppu_dmg` |
+| `gamegear.vram_16k` | vram | `memory_bank` | 0 | 0 | `gamegear.vdp_lcd` |
+| `gbc.vram_16k` | vram | `memory_bank` | 0 | 0 | `gbc.ppu_cgb` |
+| `intellivision.gram_512b` | vram | `memory_bank` | 0 | 0 | None listed |
+| `jaguar.jerry_local_ram_8k` | scratchpad | `memory_bank` | 0 | 0 | `jaguar.jerry_asic` |
+| `neogeo.vram_68k` | vram | `memory_bank` | 0 | 0 | `neogeo.lspc2_video` |
+| `ngpc.vram_16k` | vram | `memory_bank` | 0 | 0 | `ngpc.k2ge_video` |
+| `pce.vram_64k` | vram | `memory_bank` | 0 | 0 | `pce.vdc_huc6270` |
+| `ps1.spu_ram_512k` | sound_ram | `memory_bank` | 0 | 0 | `ps1.spu` |
+| `saturn.vdp1_vram_512k` | vram | `memory_bank` | 0 | 0 | `saturn.vdp1` |
+| `saturn.vdp2_vram_512k` | vram | `memory_bank` | 0 | 0 | `saturn.vdp2` |
+| `saturn.work_ram_low_1m` | memory | `memory_bank` | 0 | 0 | None listed |
+| `sega32x.fb_dram_0_128k` | vram | `memory_bank` | 0 | 0 | `sega32x.vdp_315_5781` |
+| `sega32x.fb_dram_1_128k` | vram | `memory_bank` | 0 | 0 | `sega32x.vdp_315_5781` |
+| `segacd.pcm_ram_64k` | sound_ram | `memory_bank` | 0 | 0 | `segacd.pcm_rf5c164` |
+| `segacd.word_ram_256k` | memory | `memory_bank` | 0 | 0 | `segacd.asic_315_5548` |
+| `sms.vram_16k` | vram | `memory_bank` | 0 | 0 | `sms.vdp_315_5124` |
+| `snes.vram_64k` | vram | `memory_bank` | 0 | 0 | `snes.ppu1_5c77` |
+
+## Device-local storage bindings (12)
+
+| Instance | Role | Backend | Routes | Windows | Owner |
+| --- | --- | --- | ---: | ---: | --- |
+| `board.mbc7_tilt_input` | rom | `memory_rom` | 0 | 0 | `gameboy.addon_mbc7` |
+| `gameboy.mbc3_ram_32k` | memory | `memory_bank` | 0 | 0 | `gameboy.addon_mbc3` |
+| `gameboy.mbc3_rom_128k` | rom | `memory_rom` | 0 | 0 | `gameboy.addon_mbc3` |
+| `gameboy.mbc7_eeprom_256b` | memory | `memory_bank` | 0 | 0 | `gameboy.addon_mbc7` |
+| `gameboy.mbc7_rom_1m` | rom | `memory_rom` | 0 | 0 | `gameboy.addon_mbc7` |
+| `genesis.cram_128b` | vram | `memory_bank` | 0 | 0 | `genesis.vdp_315_5313` |
+| `genesis.vram_64k` | vram | `memory_bank` | 0 | 0 | `genesis.vdp_315_5313` |
+| `nes.mmc3_chr_rom_128k` | rom | `memory_rom` | 0 | 0 | `nes.addon_mmc3` |
+| `nes.mmc3_prg_ram_8k` | memory | `memory_bank` | 0 | 0 | `nes.addon_mmc3` |
+| `nes.mmc3_prg_rom_256k` | rom | `memory_rom` | 0 | 0 | `nes.addon_mmc3` |
+| `nes.vram_2k` | vram | `memory_bank` | 0 | 0 | `nes.addon_mmc3` |
+| `snes.obc1_ram_8k` | memory | `memory_bank` | 0 | 0 | `snes.addon_obc1` |
+
+## Explicit route or address map (194)
+
+| Instance | Role | Backend | Routes | Windows | Route or window |
+| --- | --- | --- | ---: | ---: | --- |
+| `3do.clio_dspp` | audio_dsp | `console_dsp_audio` | 3 | 2 | `route.3do_cpu_arm60_to_audio` |
+| `3do.cpu_arm60` | cpu | `cpu_arm32` | 8 | 9 | `route.bridge_m68k_to_3do` |
+| `3do.dram_2m` | memory | `memory_bank` | 1 | 2 | `route.v9_st018_dram` |
+| `atari2600.addon_dpc` | audio | `addon_dpc` | 2 | 2 | `route.atari2600_addon_dpc_to_mixer` |
+| `atari2600.addon_sara_ram_128b` | memory | `memory_bank` | 0 | 1 | `atari2600.cpu_6507` at `0x00000e00` |
+| `atari2600.boot_rom_4k` | rom | `memory_rom` | 0 | 1 | `atari2600.cpu_6507` at `0x00001000` |
+| `atari2600.cbs_ram_plus_256b` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_5b0000` |
+| `atari2600.cpu_6507` | cpu | `cpu_6507` | 1 | 8 | `route.2600_input_to_m68k` |
+| `atari2600.riot_6532` | io | `atari2600_riot` | 0 | 1 | `atari2600.cpu_6507` at `0x00000280` |
+| `atari2600.riot_ram_128b` | memory | `memory_bank` | 0 | 2 | `atari2600.cpu_6507` at `0x00000080` |
+| `atari2600.starpath_ram_6k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_5c0000` |
+| `atari2600.tia_audio` | audio | `atari2600_tia_audio` | 2 | 1 | `route.tia_audio_to_mixer` |
+| `atari2600.tia_co10444` | video | `atari2600_tia_video` | 1 | 1 | `route.tia_to_compositor` |
+| `atari5200.cpu_6502c` | cpu | `cpu_6502` | 2 | 3 | `route.bridge_m68k_to_5200` |
+| `atari5200.pokey` | audio | `atari_pokey` | 3 | 2 | `route.atari5200_to_audio` |
+| `atari5200.ram_16k` | memory | `memory_bank` | 0 | 1 | `atari5200.cpu_6502c` at `0x00000000` |
+| `atari7800.addon_pokey` | audio | `atari_pokey` | 3 | 2 | `route.v6_atari7800_cpu_6502c_004000` |
+| `atari7800.cpu_6502c` | cpu | `cpu_6502` | 3 | 4 | `route.bridge_m68k_to_7800` |
+| `atari7800.sram_4k` | memory | `memory_bank` | 0 | 1 | `atari7800.cpu_6502c` at `0x00000000` |
+| `atari7800.tia_audio` | audio | `atari2600_tia_audio` | 3 | 2 | `route.atari7800_cpu_6502c_to_audio` |
+| `board.addr_decoder_m68k` | decoder | `helper_decoder` | 2 | 99 | `route.m68k_to_vdp` |
+| `board.audio_mixer` | audio_mixer | `helper_mixer` | 36 | 0 | `route.sdsp_to_mixer` |
+| `board.bank_sel_m68k_xfer` | helper | `helper_bank_selector` | 0 | 2 | `genesis.cpu_m68000` at `0x00200000` |
+| `board.bridge_2600_to_m68k` | bridge | `helper_latch` | 1 | 2 | `route.2600_input_to_m68k` |
+| `board.bridge_m68k_to_32x` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_32x` |
+| `board.bridge_m68k_to_3do` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_3do` |
+| `board.bridge_m68k_to_5200` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_5200` |
+| `board.bridge_m68k_to_7800` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_7800` |
+| `board.bridge_m68k_to_aica` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_aica` |
+| `board.bridge_m68k_to_coleco` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_coleco` |
+| `board.bridge_m68k_to_gb` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_gb` |
+| `board.bridge_m68k_to_gbc` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_gbc` |
+| `board.bridge_m68k_to_gg` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_gg` |
+| `board.bridge_m68k_to_intv` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_intv` |
+| `board.bridge_m68k_to_jaguar` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_jaguar` |
+| `board.bridge_m68k_to_lynx` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_lynx` |
+| `board.bridge_m68k_to_n64` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_n64` |
+| `board.bridge_m68k_to_neogeo` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_neogeo` |
+| `board.bridge_m68k_to_neogeo_z80a` | bridge | `helper_mailbox` | 2 | 2 | `route.v7_neogeo_z80a_command` |
+| `board.bridge_m68k_to_nes` | bridge | `helper_mailbox` | 1 | 2 | `route.m68k_to_nes` |
+| `board.bridge_m68k_to_ngpc` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_ngpc` |
+| `board.bridge_m68k_to_ngpc_z80a` | bridge | `helper_mailbox` | 2 | 2 | `route.v7_ngpc_z80a_command` |
+| `board.bridge_m68k_to_o2` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_o2` |
+| `board.bridge_m68k_to_pce` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_pce` |
+| `board.bridge_m68k_to_ps1` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_ps1` |
+| `board.bridge_m68k_to_sa1` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_sa1` |
+| `board.bridge_m68k_to_sat68k` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_sat68k` |
+| `board.bridge_m68k_to_saturn` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_saturn` |
+| `board.bridge_m68k_to_segacd` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_segacd` |
+| `board.bridge_m68k_to_sms` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_sms` |
+| `board.bridge_m68k_to_snes5a22` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_snes5a22` |
+| `board.bridge_m68k_to_spc700` | bridge | `helper_bridge` | 1 | 1 | `route.m68k_to_spc700` |
+| `board.bridge_m68k_to_st018` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_st018` |
+| `board.bridge_m68k_to_superfx` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_superfx` |
+| `board.bridge_m68k_to_wsc` | bridge | `helper_mailbox` | 1 | 2 | `route.bridge_m68k_to_wsc` |
+| `board.bridge_m68k_to_z80` | bridge | `helper_mailbox` | 1 | 2 | `route.m68k_to_z80` |
+| `board.display_compositor` | display_compositor | `helper_compositor` | 3 | 0 | `route.vdp_to_compositor` |
+| `board.play_controls` | bridge | `helper_bridge` | 4 | 3 | `route.v8_arm60_play_input` |
+| `board.sh4_reset_ctrl` | helper | `helper_reset_ctrl` | 1 | 1 | `route.m68k_to_sh4_reset` |
+| `colecovision.adam_ram_64k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_5e0000` |
+| `colecovision.cpu_z80a` | cpu | `cpu_z80` | 2 | 3 | `route.bridge_m68k_to_coleco` |
+| `colecovision.psg_sn76489` | audio | `genesis_psg_sn76489` | 3 | 2 | `route.colecovision_cpu_z80a_to_audio` |
+| `colecovision.ram_1k` | memory | `memory_bank` | 0 | 1 | `colecovision.cpu_z80a` at `0x00000000` |
+| `dreamcast.aica_arm7` | audio_cpu | `cpu_arm32` | 2 | 3 | `route.bridge_m68k_to_aica` |
+| `dreamcast.aica_dsp` | audio_dsp | `console_dsp_audio` | 3 | 2 | `route.dreamcast_aica_arm7_to_audio` |
+| `dreamcast.audio_ram_2m` | sound_ram | `memory_bank` | 0 | 1 | `dreamcast.aica_arm7` at `0x00000000` |
+| `dreamcast.cpu_sh4` | cpu | `sh4_core` | 2 | 3 | `route.m68k_to_sh4_reset` |
+| `dreamcast.main_ram_16m` | memory | `memory_bank` | 1 | 3 | `route.v9_st018_scratch` |
+| `dreamcast.pvr2_clx2` | gpu | `pvr2_display` | 5 | 2 | `route.v11_3do_cpu_arm60_pvr2` |
+| `dreamcast.tmu0` | io | `helper_mailbox` | 1 | 2 | `route.v6_genesis_cpu_m68000_442020` |
+| `dreamcast.vram_8m` | vram | `memory_bank` | 3 | 3 | `route.v8_arm60_shared_vram` |
+| `gameboy.addon_mbc3` | cartridge | `addon_mbc3` | 2 | 2 | `route.v6_gameboy_cpu_lr35902_000000` |
+| `gameboy.addon_mbc7` | cartridge | `addon_mbc7` | 1 | 1 | `route.v6_genesis_cpu_m68000_470000` |
+| `gameboy.apu_dmg` | audio | `gb_apu` | 3 | 2 | `route.gameboy_to_audio` |
+| `gameboy.cpu_lr35902` | cpu | `cpu_lr35902` | 4 | 5 | `route.bridge_m68k_to_gb` |
+| `gameboy.wram_8k` | memory | `memory_bank` | 0 | 1 | `gameboy.cpu_lr35902` at `0x0000c000` |
+| `gamegear.cpu_z80a` | cpu | `cpu_z80` | 2 | 3 | `route.bridge_m68k_to_gg` |
+| `gamegear.psg_stereo` | audio | `genesis_psg_sn76489` | 3 | 2 | `route.gamegear_cpu_z80a_to_audio` |
+| `gamegear.ram_8k` | memory | `memory_bank` | 0 | 1 | `gamegear.cpu_z80a` at `0x00000000` |
+| `gbc.apu_cgb` | audio | `gb_apu` | 3 | 2 | `route.gbc_cpu_cgb_to_audio` |
+| `gbc.cpu_cgb` | cpu | `cpu_lr35902` | 2 | 3 | `route.bridge_m68k_to_gbc` |
+| `gbc.wram_32k` | memory | `memory_bank` | 0 | 1 | `gbc.cpu_cgb` at `0x0000c000` |
+| `genesis.addon_svp` | helper | `addon_svp` | 1 | 1 | `route.m68k_to_genesis_addon_svp` |
+| `genesis.boot_rom_128k` | rom | `memory_rom` | 0 | 1 | `genesis.cpu_m68000` at `0x00000000` |
+| `genesis.cpu_m68000` | cpu | `m68000_moira` | 98 | 101 | `route.2600_input_to_m68k` |
+| `genesis.cpu_z80a` | audio_cpu | `cpu_z80` | 3 | 4 | `route.m68k_to_z80` |
+| `genesis.fm_ym2612` | audio | `genesis_fm_ym2612` | 3 | 2 | `route.z80_to_ym2612` |
+| `genesis.psg_sn76489` | audio | `genesis_psg_sn76489` | 3 | 2 | `route.z80_to_psg` |
+| `genesis.svp_dram_128k` | memory | `memory_bank` | 0 | 1 | `genesis.cpu_m68000` at `0x00420000` |
+| `genesis.vdp_315_5313` | video | `genesis_vdp` | 2 | 1 | `route.m68k_to_vdp` |
+| `genesis.work_ram_64k` | memory | `memory_bank` | 1 | 2 | `route.v8_arm60_shared_ram` |
+| `genesis.z80_sram_8k` | sound_ram | `memory_bank` | 0 | 1 | `genesis.cpu_z80a` at `0x00000000` |
+| `intellivision.addon_ecs_psg` | audio | `ay3_8914` | 3 | 2 | `route.v6_intellivision_cpu_cp1610_000340` |
+| `intellivision.cpu_cp1610` | cpu | `cpu_cp1610` | 3 | 4 | `route.bridge_m68k_to_intv` |
+| `intellivision.ecs_ram_2k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_5d0000` |
+| `intellivision.psg_8914` | audio | `ay3_8914` | 3 | 2 | `route.intellivision_cpu_cp1610_to_audio` |
+| `intellivision.ram_scratch_240b` | memory | `memory_bank` | 0 | 1 | `intellivision.cpu_cp1610` at `0x00000000` |
+| `jaguar.cpu_m68000` | cpu | `m68000_moira` | 4 | 5 | `route.bridge_m68k_to_jaguar` |
+| `jaguar.dram_2m` | memory | `memory_bank` | 0 | 1 | `jaguar.cpu_m68000` at `0x00000000` |
+| `jaguar.jerry_asic` | audio_dsp | `console_dsp_audio` | 3 | 2 | `route.jaguar_cpu_m68000_to_audio` |
+| `jaguar.tom_gpu` | sub_cpu | `jaguar_gpu` | 2 | 2 | `route.v13_tom_gpu_local` |
+| `jaguar.tom_local_ram_4k` | scratchpad | `memory_bank` | 2 | 2 | `route.v13_tom_gpu_local` |
+| `lynx.dram_64k` | memory | `memory_bank` | 0 | 1 | `lynx.mikey_cpu` at `0x00000000` |
+| `lynx.mikey_audio` | audio | `lynx_mikey_audio` | 3 | 2 | `route.lynx_mikey_cpu_to_audio` |
+| `lynx.mikey_cpu` | cpu | `cpu_6502` | 2 | 3 | `route.bridge_m68k_to_lynx` |
+| `n64.addon_expansion_rdram_4m` | memory | `memory_bank` | 0 | 1 | `n64.cpu_vr4300` at `0x00400000` |
+| `n64.ai` | audio | `console_dsp_audio` | 3 | 2 | `route.n64_to_ai` |
+| `n64.cpu_vr4300` | cpu | `mips_vr4300` | 4 | 6 | `route.bridge_m68k_to_n64` |
+| `n64.rdram_4m` | memory | `memory_bank` | 0 | 1 | `n64.cpu_vr4300` at `0x00000000` |
+| `n64.rsp` | sub_cpu | `n64_rsp_scalar` | 3 | 3 | `route.v13_rsp_fetch` |
+| `n64.rsp_dmem_4k` | scratchpad | `memory_bank` | 2 | 2 | `route.v13_rsp_data` |
+| `n64.rsp_imem_4k` | scratchpad | `memory_bank` | 1 | 1 | `route.v13_rsp_fetch` |
+| `neogeo.cpu_m68000` | cpu | `m68000_moira` | 2 | 3 | `route.bridge_m68k_to_neogeo` |
+| `neogeo.cpu_z80a` | audio_cpu | `cpu_z80` | 4 | 3 | `route.v7_neogeo_z80a_command` |
+| `neogeo.fm_ym2610` | audio | `console_dsp_audio` | 4 | 3 | `route.neogeo_cpu_m68000_to_audio` |
+| `neogeo.work_ram_64k` | memory | `memory_bank` | 0 | 1 | `neogeo.cpu_m68000` at `0x00000000` |
+| `neogeo.z80_ram_2k` | sound_ram | `memory_bank` | 1 | 1 | `route.v7_neogeo_z80a_ram` |
+| `nes.addon_mmc3` | cartridge | `addon_mmc3` | 1 | 1 | `route.v6_genesis_cpu_m68000_460000` |
+| `nes.addon_mmc5` | audio | `console_dsp_audio` | 2 | 2 | `route.nes_addon_mmc5_to_mixer` |
+| `nes.addon_n163` | audio | `wavetable_psg` | 2 | 2 | `route.nes_addon_n163_to_mixer` |
+| `nes.addon_sunsoft5b` | audio | `ay3_8914` | 2 | 2 | `route.nes_addon_sunsoft5b_to_mixer` |
+| `nes.addon_vrc6` | audio | `addon_vrc6` | 2 | 2 | `route.nes_addon_vrc6_to_mixer` |
+| `nes.addon_vrc7` | audio | `addon_ym2413` | 2 | 2 | `route.nes_addon_vrc7_to_mixer` |
+| `nes.apu_2a03` | audio | `nes_apu` | 3 | 2 | `route.nes_to_apu` |
+| `nes.boot_rom_32k` | rom | `memory_rom` | 0 | 1 | `nes.cpu_2a03` at `0x00008000` |
+| `nes.cpu_2a03` | cpu | `cpu_6502` | 2 | 10 | `route.m68k_to_nes` |
+| `nes.fds_chr_ram_8k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_5a0000` |
+| `nes.fds_prg_ram_32k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_590000` |
+| `nes.mmc5_exram_1k` | memory | `memory_bank` | 0 | 1 | `nes.cpu_2a03` at `0x00005c00` |
+| `nes.ram_2k` | memory | `memory_bank` | 0 | 1 | `nes.cpu_2a03` at `0x00000000` |
+| `ngpc.cpu_tlcs900h` | cpu | `cpu_tlcs900h` | 2 | 3 | `route.bridge_m68k_to_ngpc` |
+| `ngpc.cpu_z80a` | audio_cpu | `cpu_z80` | 4 | 3 | `route.v7_ngpc_z80a_command` |
+| `ngpc.ram_12k` | memory | `memory_bank` | 0 | 1 | `ngpc.cpu_tlcs900h` at `0x00000000` |
+| `ngpc.t6w28_psg` | audio | `genesis_psg_sn76489` | 4 | 3 | `route.ngpc_cpu_tlcs900h_to_audio` |
+| `ngpc.z80_ram_4k` | sound_ram | `memory_bank` | 1 | 1 | `route.v7_ngpc_z80a_ram` |
+| `odyssey2.cpu_8048` | cpu | `cpu_8048` | 2 | 3 | `route.bridge_m68k_to_o2` |
+| `odyssey2.ram_ext_128b` | memory | `memory_bank` | 0 | 1 | `odyssey2.cpu_8048` at `0x00000000` |
+| `odyssey2.vdc_sound` | audio | `odyssey2_audio` | 3 | 2 | `route.odyssey2_cpu_8048_to_audio` |
+| `pce.addon_arcade_ram_2m` | memory | `memory_bank` | 0 | 1 | `pce.cpu_huc6280` at `0x00002000` |
+| `pce.cd_work_ram_64k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_5f0000` |
+| `pce.cpu_huc6280` | cpu | `cpu_6502` | 2 | 4 | `route.bridge_m68k_to_pce` |
+| `pce.psg_huc6280` | audio | `wavetable_psg` | 3 | 2 | `route.pce_cpu_huc6280_to_audio` |
+| `pce.ram_8k` | memory | `memory_bank` | 0 | 1 | `pce.cpu_huc6280` at `0x00000000` |
+| `pce.super_system_ram_192k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_600000` |
+| `ps1.cpu_r3000a` | cpu | `mips_r3000a` | 3 | 3 | `route.bridge_m68k_to_ps1` |
+| `ps1.gpu` | gpu | `ps1_gpu` | 4 | 2 | `route.v10_snes_addon_st018_gp0_gp1` |
+| `ps1.gte_cop2` | sub_cpu | `ps1_gte` | 1 | 0 | `route.ps1_gte_cop2` |
+| `ps1.main_ram_2m` | memory | `memory_bank` | 0 | 1 | `ps1.cpu_r3000a` at `0x00000000` |
+| `ps1.pocketstation_sram_2k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_7b0000` |
+| `ps1.spu` | audio_dsp | `ps1_spu` | 3 | 2 | `route.ps1_to_audio` |
+| `ps1.vram_1m` | vram | `memory_bank` | 1 | 0 | `route.v10_ps1_vram` |
+| `saturn.addon_backup_512k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_730000` |
+| `saturn.addon_ram_cart_1m` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_630000` |
+| `saturn.addon_ram_cart_4m` | memory | `memory_bank` | 0 | 1 | `saturn.cpu_sh2_master` at `0x02400000` |
+| `saturn.cpu_m68ec000` | audio_cpu | `m68000_moira` | 2 | 3 | `route.bridge_m68k_to_sat68k` |
+| `saturn.cpu_sh2_master` | cpu | `sh2_core` | 2 | 3 | `route.bridge_m68k_to_saturn` |
+| `saturn.cpu_sh2_slave` | sub_cpu | `sh2_core` | 1 | 1 | `route.v12_saturn_sh2_slave_ram` |
+| `saturn.scsp_fh1` | audio_dsp | `console_dsp_audio` | 3 | 2 | `route.saturn_cpu_m68ec000_to_audio` |
+| `saturn.sound_ram_512k` | sound_ram | `memory_bank` | 0 | 1 | `saturn.cpu_m68ec000` at `0x00000000` |
+| `saturn.work_ram_high_1m` | memory | `memory_bank` | 2 | 2 | `route.v12_saturn_sh2_master_ram` |
+| `sega32x.cpu_sh2_master` | sub_cpu | `sh2_core` | 3 | 3 | `route.bridge_m68k_to_32x` |
+| `sega32x.cpu_sh2_slave` | sub_cpu | `sh2_core` | 1 | 1 | `route.v12_sega32x_sh2_slave_ram` |
+| `sega32x.pwm_audio` | audio | `sega32x_pwm` | 3 | 2 | `route.sega32x_to_audio` |
+| `sega32x.sdram_256k` | memory | `memory_bank` | 2 | 2 | `route.v12_sega32x_sh2_master_ram` |
+| `segacd.cpu_m68000_sub` | sub_cpu | `m68000_moira` | 2 | 3 | `route.bridge_m68k_to_segacd` |
+| `segacd.pcm_rf5c164` | audio | `console_dsp_audio` | 3 | 2 | `route.segacd_cpu_m68000_sub_to_audio` |
+| `segacd.prg_ram_512k` | memory | `memory_bank` | 0 | 1 | `segacd.cpu_m68000_sub` at `0x00000000` |
+| `sms.addon_ym2413` | audio | `addon_ym2413` | 2 | 2 | `route.sms_addon_ym2413_to_mixer` |
+| `sms.cpu_z80a` | cpu | `cpu_z80` | 2 | 4 | `route.bridge_m68k_to_sms` |
+| `sms.psg_sn76489` | audio | `genesis_psg_sn76489` | 3 | 2 | `route.sms_to_audio` |
+| `sms.ram_8k` | memory | `memory_bank` | 0 | 1 | `sms.cpu_z80a` at `0x00000000` |
+| `snes.addon_cx4` | helper | `addon_cx4` | 1 | 1 | `route.m68k_to_snes_addon_cx4` |
+| `snes.addon_dsp1` | helper | `addon_dsp1` | 1 | 1 | `route.m68k_to_snes_addon_dsp1` |
+| `snes.addon_dsp2` | cartridge | `addon_dsp2` | 1 | 1 | `route.v6_genesis_cpu_m68000_442000` |
+| `snes.addon_obc1` | cartridge | `addon_obc1` | 1 | 1 | `route.v6_genesis_cpu_m68000_440000` |
+| `snes.addon_sa1` | sub_cpu | `cpu_6502` | 1 | 2 | `route.bridge_m68k_to_sa1` |
+| `snes.addon_sdd1` | helper | `addon_sdd1` | 1 | 1 | `route.m68k_to_snes_addon_sdd1` |
+| `snes.addon_spc7110` | helper | `addon_spc7110` | 1 | 1 | `route.m68k_to_snes_addon_spc7110` |
+| `snes.addon_srtc` | cartridge | `addon_srtc` | 1 | 1 | `route.v6_genesis_cpu_m68000_442010` |
+| `snes.addon_st018` | sub_cpu | `cpu_arm32` | 6 | 7 | `route.bridge_m68k_to_st018` |
+| `snes.addon_superfx` | sub_cpu | `cpu_superfx` | 1 | 2 | `route.bridge_m68k_to_superfx` |
+| `snes.aram_64k` | sound_ram | `memory_bank` | 0 | 1 | `snes.cpu_spc700` at `0x00000000` |
+| `snes.bs_psram_512k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_500000` |
+| `snes.bs_sram_32k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_580000` |
+| `snes.cpu_5a22` | cpu | `cpu_6502` | 1 | 2 | `route.bridge_m68k_to_snes5a22` |
+| `snes.cpu_spc700` | audio_cpu | `snes_spc700` | 2 | 2 | `route.m68k_to_spc700` |
+| `snes.dsp_sdsp` | audio_dsp | `snes_sdsp` | 3 | 1 | `route.spc700_to_sdsp` |
+| `snes.sa1_iram_2k` | scratchpad | `memory_bank` | 0 | 1 | `snes.addon_sa1` at `0x00000000` |
+| `snes.st018_ram_16k` | scratchpad | `memory_bank` | 0 | 1 | `snes.addon_st018` at `0x00000000` |
+| `snes.superfx_ram_64k` | memory | `memory_bank` | 0 | 1 | `snes.addon_superfx` at `0x00000000` |
+| `snes.wram_128k` | memory | `memory_bank` | 0 | 1 | `snes.cpu_5a22` at `0x00000000` |
+| `wsc.cpu_v30mz` | cpu | `cpu_v30mz` | 2 | 3 | `route.bridge_m68k_to_wsc` |
+| `wsc.sphinx_audio` | audio | `wavetable_psg` | 3 | 2 | `route.wsc_cpu_v30mz_to_audio` |
+| `wsc.sram_64k` | memory | `memory_bank` | 0 | 1 | `wsc.cpu_v30mz` at `0x00000000` |

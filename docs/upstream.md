@@ -1,0 +1,85 @@
+# Upstream and guest implementation
+
+NSFU-BH adapts Michael Malura's [re-nfsu at 7587ed4545e868df5ebd21ecae57d0c695b1506e](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e).
+This revision is a C++17 engine reimplementation for Windows and Direct3D 9.
+Its asset readers and simulation are separate from drawing. The guest adopts
+that division, with bounded Python conversion before boot and fixed-point C
+on the motherboard during play. No original executable or DLL runs.
+
+## Source review
+
+The pin was checked through GitHub, including the README, architecture and
+progress documents, CMake files, tests, and engine modules below. Upstream
+fetches [anvil v0.1.0](https://github.com/maluramichael/anvil/tree/v0.1.0)
+through CMake. Its NOTICE covers Apache-2.0, optional SDL2 and Lua 5.4.9.
+This port links none of those libraries. The upstream [LICENSE](../LICENSE)
+and [NOTICE](../NOTICE) are preserved verbatim, with Git blob IDs
+`d645695673349e3947e8e5ae42332d0ac3164cd7` and
+`d803e2c1bae5483103f5b175d3177d39ac019330`. Game art, data and trademarks
+remain with their owners. BootHush has its own dependencies and licensing.
+
+Useful source identifiers at this revision include the following Git blobs.
+
+| File | Blob |
+| --- | --- |
+| engine/game/race_simulation.h | 85b2462ca95c70fe3f2820b7e5405e22f016b4a5 |
+| engine/game/race.cpp | 9fd52e499c9c67bfe4c423f7575d69766bb5840a |
+| engine/physics/car_info.cpp | 4d8a79ab605bcd5bee8a374944df65e6c33a2497 |
+| engine/physics/vehicle.cpp | 2fee52794a9ec0fc708f1fef18a680a5ba002b49 |
+| engine/game/ai_driver.cpp | eab18c5915131652fa9938deb53a73dea2938549 |
+
+## Changes for NSFU-BH
+
+| Upstream | Guest counterpart | Scope and differences | Checks |
+| --- | --- | --- | --- |
+| assets/chunk, track_data, game/route | scripts/convert.py and scripts/markers.py | Project aligned 48-byte start and split markers onto the closest XY segment. Preserve the segment's stored route distance. Rotate the closed course to its actual start, scale to 8 m sectors and pass split fractions in Q24. Synthetic circuits without a marker block keep their original origin. | Wraparound and corrupt marker cases, 8 private circuit paths |
+| physics/car_info.cpp | scripts/powertrain.py | CarTypeInfo 0x34600, 16-byte alignment, 0xc90-byte records. Read mass, power curve, turbo, steering, tyres, gearing and drag. Levels 1–3 combine engine, ECU, turbo, transmission and mass upgrades. The quick race always equips at least level 1 nitrous. Suspension, individual tyre upgrades and Junkman bonuses are omitted. | Synthetic two-speed car, invalid floats and truncated records, private 20-car matrix |
+| physics/vehicle.cpp, dynamics_tables.h | scripts/powertrain.py and src/driving.h | Scan adjacent wheel-torque curves every 50 RPM starting halfway between idle and redline. Fall back to redline minus 100 RPM. Bake 9 torque samples per gear using the wheel-force term in compute_performance_class. The guest interpolates by live wheel RPM using the NES gear result, with a 12 m/s² acceleration cap. The NES shifts at 6 km/h bands rounded down. The host harness can use exact rounded thresholds. | Shift threshold, forced gears, nitrous, acceleration and stopping ranges |
+| Vehicle::step, steering, resolve_contact | src/driving.h | Digital pedal and reverse latch, speed-sensitive steering, input-edge rate, 1° dead band and angle quantization. A route-relative lateral velocity with speed-squared bend load replaces the suspension and free rigid body. Road limits use the width at this sector. Wall response preserves restitution 0.1, friction 0.3 and minimum impulse 0.3 m/s in a planar approximation. | Signed velocity, rest, steering, contact, recovery |
+| game/race.cpp and race_simulation.cpp | src/race.c and src/driving.h | Fixed 60 Hz updates grouped four per 15 Hz input tick. Display uses intermediate positions. Countdown digits last 0.9 s. Ordered splits, 25% crossing window, lap-best timing, checkpoint IDs 1, 2, 5, 6, 7, 10, stable grid tie and two-second reset hold. Recovery recentres the car at its current route distance. | Countdown, two laps, missed split, reversing across the line, win and loss freeze |
+| game/ai_driver.cpp | src/rival.h | One opponent evaluates corner speed with 9 m/s² lateral acceleration, 10 m/s² braking, 30 m horizon margin and a 220 m cap. Use 8 m samples, 41 m/s top target, Q4 squared speeds and an integer square root. Rival and caution replies adjust the target. Keep the 0.5 throttle and 0.3 brake gains. | Straight, curvature sign, wrap, future braking, worker corrections |
+| game/rubber_band, traffic, collision | src/workers.py and src/race.c | A bounded pursuit correction and a recycling obstacle. The full RacerAITuning curves, road graph, per-wheel slip and multi-vehicle impulses are outstanding. | Guest replay and worker holds |
+| gfx, scene, fx, hud, audio | src/streets.c, src/display.h, workers and music | Board-native geometry, HUD and synthesized sound. Missing original shader passes, music streams and many frontend details. | Guest image and audio comparisons |
+
+The player starts at the line. Progress uses the unwrapped signed distance,
+so backing across a completed gate cannot award it twice. An out-of-order
+crossing blocks advance until the missing gate is crossed correctly. This
+is stricter than upstream. The first finisher ends the race. The reverse
+warning uses the upstream 10 mph threshold and persists at low reverse
+speed. This guest cannot rotate 180° independently of the course, so it
+uses the direction of travel in place of upstream's heading and zone tests.
+
+## Qualification limits
+
+The public tests use original generated data. Run from the project root
+with LLVM-MinGW's bin directory in `BOOTHUSH_ARM_LLVM_BIN`.
+
+```powershell
+python -B tests/test_powertrain.py -v
+```
+
+The native C harness exercises the same header as ARM. It checks all
+signed 60 Hz integral inputs from −65535 to 65535, split fractions within
+one Q8 unit, the full-input steering edge within 12/256° and the settled
+angle within 32/256°. It checks a 4 m/s normal wall contact within 2/256 m/s
+and a braking-envelope point within 2/256 m/s.
+
+Private validation ran the host harness with integer overflow traps for
+20 cars at four levels, passing 80 of 80 combinations. On a straight with
+the stock RX7 and no nitrous, 100 km/h took 4.07 s, braking took 31.77 m,
+and speed at 60 s was 274 km/h. The corresponding bounds in upstream
+`tests/test_vehicle.cpp` are 3–9 s, 20–60 m and 180–340 km/h.
+These are handling checks against specified ranges. The original C++
+Windows test suite has not been built here. Exact trajectory equivalence
+and all 640 car, tuning and circuit combinations remain unverified.
+
+## Upstream gaps versus port gaps
+
+The pinned [progress report](https://github.com/maluramichael/re-nfsu/blob/7587ed4545e868df5ebd21ecae57d0c695b1506e/docs/progress.md)
+counts 58 of 68 upstream features passing. Its open entries include the
+rear-view mirror, time-trial records, scrape effects, split screen, some
+career movies, unique rewards, statistics and covers, commentary,
+installer qualification, and online play. Those counts belong to upstream.
+The board port also lacks the complete frontend, three-opponent simulation,
+career and saves, drag, drift, knockout, full garage customization, full
+traffic, movies and the original audio library.

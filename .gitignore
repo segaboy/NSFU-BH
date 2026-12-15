@@ -1,0 +1,25 @@
+# Reject all unreviewed content by default.
+*
+!*/
+!*.py
+!*.md
+!*.ps1
+!*.cmd
+!*.c
+!*.h
+!*.cpp
+!*.S
+!*.s
+!*.ld
+!.gitignore
+!.gitattributes
+!LICENSE
+!NOTICE
+!COPYING
+!src/dashboard.json
+/out/
+/cache/
+/private/
+/data/
+/build/
+**/__pycache__/

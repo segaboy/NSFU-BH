@@ -1,0 +1,20 @@
+re-nfsu
+Copyright 2026 Michael Malura (https://malura.de)
+
+This product includes software developed by Michael Malura. If you use or
+redistribute this code, keep this notice and credit Michael Malura.
+
+The code is licensed under the Apache License, Version 2.0 (LICENSE). The
+shared engine code (log, test runner, scaling, menu, lobby server core) comes
+from anvil (https://github.com/maluramichael/anvil, Apache-2.0, same author),
+fetched by CMake on a fixed tag.
+
+File formats, names and much of the game's behaviour were learned from the
+documentation and notes of need-for-speed-underground-browser by Caliko06
+(https://github.com/Caliko06/need-for-speed-underground-browser). No code from
+that project is included.
+
+Game data, art and trademarks belong to their owners and are not covered by
+this license. This project is not affiliated with or endorsed by Electronic
+Arts. Need for Speed is a trademark of Electronic Arts Inc. This repository
+ships no game files.
