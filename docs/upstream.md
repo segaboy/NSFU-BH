@@ -6,6 +6,12 @@ Its asset readers and simulation are separate from drawing. The guest adopts
 that division, with bounded Python conversion before boot and fixed-point C
 on the motherboard during play. No original executable or DLL runs.
 
+## V19 update
+
+The new instruments, start sounds and frame scheduling are port extensions.
+They operate on the guest's current controls, course and vehicle state.
+See [v19 instrumentation](machine.md) for the wiring and sampling details.
+
 ## V18 update
 
 The 0.9.0 build uses the new graphics and DMA backends for a segmented
@@ -15,11 +21,13 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.8.1 status |
+| Feature | 0.10.0 status |
 | --- | --- |
-| Hardware selection | All v17 entries selected by a pinned BootHush machine, with 25 backends still unavailable |
+| Port instrumentation | Steering, shift and pedal lights, course cues, 21 histories, start sounds and two-way lamp reflections on board v19 |
+| Display pacing | Guest alternates simulation and interpolated frames with a common 30 Hz publication phase |
+| Hardware selection | All 254 v19 entries registered and observed on a strict, pinned machine. Some backends implement only selected operations |
 | Windows player and capture | Existing 4:3 game and right-hand activity panel, 16:9 total. Headless launch and panel output checked |
-| Car and circuit selection | 640 audited v17 profiles, unchanged from 0.8.0 |
+| Car and circuit selection | 640 audited v19 profiles across 20 cars, 8 tracks and 4 tune levels |
 | Embedded host | C session example for controls, guest RAM, RGB and PCM. A separate frontend would be needed to display it |
 | Linux | Developer paths included. This revision was tested on Windows only |
 

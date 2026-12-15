@@ -108,10 +108,13 @@ int main(int argc, char **argv) {
     if (!join(board, sizeof board, argv[1], "nsfu.bhm") ||
         !join(images, sizeof images, argv[1], "nsfu.images.json")) return 2;
     if (frozen) {
-        if (!join(board, sizeof board, argv[1], "idea0002-full-v18.lock.json")) return 2;
-        FILE *v18 = fopen(board, "rb");
-        if (v18) fclose(v18);
-        else if (!join(board, sizeof board, argv[1], "idea0002-full-v17.lock.json")) return 2;
+        const char *locks[] = {"idea0002-full-v19.lock.json", "idea0002-full-v18.lock.json",
+                               "idea0002-full-v17.lock.json"};
+        for (size_t i = 0; i < sizeof locks / sizeof locks[0]; ++i) {
+            if (!join(board, sizeof board, argv[1], locks[i])) return 2;
+            FILE *file = fopen(board, "rb");
+            if (file) { fclose(file); break; }
+        }
     }
     bh_board *b = NULL;
     bh_board_result r = bh_board_open(board, images, &b, error, sizeof error);

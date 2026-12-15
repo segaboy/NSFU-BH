@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare a packaged v17 or v18 machine and lock, optionally against an earlier package."""
+"""Compare a packaged v17 through v19 machine and lock, optionally against an earlier package."""
 import argparse
 from hashlib import sha256
 import json
@@ -17,7 +17,7 @@ def probe(root, package, board, replay, evidence, board_id):
     # src/board.h extends the 74-word RaceBus with the six-car telemetry block.
     words = 164 if (package / "diagnostics/metro.json").is_file() else 74
     report = sdk.run(package / board, package / "nsfu.images.json", replay=replay,
-                     strict_full=board_id == machine.BOARD18, until_us=450_000, ticks=36_000_000, timeout_ms=15_000,
+                     strict_full=bool(machine.strict_args(board_id)), until_us=450_000, ticks=36_000_000, timeout_ms=15_000,
                      inspect=[("3do.dram_2m", 0x180000, words * 4)], evidence=evidence)
 
     def require(valid, message):
@@ -47,7 +47,7 @@ def probe(root, package, board, replay, evidence, board_id):
     require(ppm.startswith(header) and len(pixels) == 640 * 480 * 3
             and sha256(ppm).hexdigest() == video["frame_ppm_sha256"], "invalid 640x480 frame")
 
-    if board_id == machine.BOARD18:
+    if machine.strict_args(board_id):
         lock = machine.read(package / (board_id+".lock.json"))
         raster = [row["instance_id"] for row in lock["instances"] if row["backend_kind"].startswith("raster_")]
         require(len(raster) == 25, "missing raster devices")
@@ -60,6 +60,23 @@ def probe(root, package, board, replay, evidence, board_id):
         for i in range(25):
             offset = strip + i * 24
             require(pixels[offset:offset+3] != pixels[offset+9:offset+12], f"blank lamp {i}")
+
+    if board_id == machine.BOARD19:
+        devices = report["devices"]
+        require(devices["board.display_compositor"]["frames"] == frames
+                and devices["atari2600.riot_6532"]["io_reads"] >= frames
+                and devices["atari2600.tia_co10444"]["scanlines_rendered"] >= 5 * frames
+                and devices["genesis.vdp_315_5313"]["data_writes"] >= 4 * frames,
+                "incomplete pedal lamp scanout")
+        for bank in ("genesis.vram_64k", "genesis.cram_128b", "atari2600.addon_sara_ram_128b"):
+            stats = report["memory_banks"].get(bank, {})
+            require(stats.get("reads") and stats.get("writes"), "missing lamp traffic on " + bank)
+        # drive.json holds throttle only. Sample the center of each of
+        # the four lenses on both sides of the shift strip.
+        for x, color in ((190, (36, 36, 72)), (422, (120, 216, 216))):
+            for lens in range(4):
+                offset = (464 * 640 + x + 8 * lens) * 3
+                require(pixels[offset:offset+3] == bytes(color), f"bad pedal lamp at x={x + 8 * lens}")
 
     mix = report["audio"]["mix"]
     with wave.open(str(evidence / "mix.wav"), "rb") as sound:

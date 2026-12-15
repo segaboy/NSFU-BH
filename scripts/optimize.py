@@ -56,7 +56,7 @@ if __name__=="__main__":
     parser.add_argument("--boothush",type=Path,default=machine.default_root())
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--jobs",type=int,choices=range(1,9),default=3)
-    parser.add_argument("--version",type=int,choices=range(13,19),default=17)
+    parser.add_argument("--version",type=int,choices=range(13,20),default=17)
     parser.add_argument("--data",type=Path,help="exercise the retail-data path during private profile training")
     args=parser.parse_args()
     optimize(args.boothush.resolve(strict=True),args.out,args.jobs,args.version,args.data)

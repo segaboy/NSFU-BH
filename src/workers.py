@@ -177,14 +177,24 @@ def _mos(job, port, hold, shifts):
     return image
 
 
-def _voice(role, v):
+def _voice(role, v, start_cues=False):
     """Register curves for independent engine, skidding and crash voices."""
     if role == "impact":
+        if start_cues and 8 <= v <= 12:
+            # A4 and E5 over a quiet A3, with a longer release at launch.
+            hz = 440 if v < 10 else 660
+            level = (92, 32, 112, 62, 24)[v-8]
+            return [(0, hz & 255), (2, level), (3, 128),
+                    (8, 220), (10, level // 4), (11, 128), (1, hz >> 8)]
         v = min(7, v)
         # Two detuned descending partials on the board's diagnostic YM2610.
-        return [(0, 45 + v*11), (2, v*32), (3, 128),
-                (8, 86 + v*18), (10, v*21), (11, 129)]
+        curve = [(0, 45 + v*11), (2, v*32), (3, 128),
+                 (8, 86 + v*18), (10, v*21), (11, 129)]
+        return curve + [(1, 0)] if start_cues else curve
     if role == "tires":
+        if start_cues and 8 <= v <= 12:
+            # A brief noise attack, softer than full tire slip.
+            return [(0, 0xE4), (0, (0xFC, 0xFF, 0xFB, 0xFE, 0xFF)[v-8])]
         v = min(7, v)
         return [(0, 0xE4), (0, 0xFF - v)]
     values = []
@@ -196,7 +206,7 @@ def _voice(role, v):
     return values
 
 
-def _zilog(job, port, hold, device=0):
+def _zilog(job, port, hold, device=0, *, start_cues=False):
     """BC retains the tagged request and current value between polls."""
     a = ByteCode()
     gb = job.link in ("gb", "gbc")
@@ -211,7 +221,7 @@ def _zilog(job, port, hold, device=0):
     tables = []
     if job.sound:
         # One aligned page per register. L chooses the current sound level.
-        rows = [_voice(job.name, v) for v in range(64)]
+        rows = [_voice(job.name, v, start_cues) for v in range(64)]
         a.put(0x4F, 0x6F, 0x26, 1)                  # LD C,A / LD L,A / LD H,1
         for column in zip(*rows, strict=True):
             tables.append(bytes(value for _, value in column))
@@ -453,7 +463,53 @@ def _proximity():
     return bytes(out)
 
 
-def _bridge(ports, hold, audio=b"", road_ports=()):
+def _reflections(maps, address):
+    """v19. Feed the driver's light level through the last rendered wet road."""
+    arm = "board.bridge_m68k_to_3do"
+    st = "board.bridge_m68k_to_st018"
+    if (address("3do.cpu_arm60", arm) != 0x03400000
+            or address("snes.addon_st018", st) != 0x10000):
+        raise ValueError("unexpected ARM reflection mailboxes")
+    driver, street = address(BRIDGE, arm), address(BRIDGE, st)
+    selector = "board.bank_sel_m68k_xfer"
+    control = maps[BRIDGE, selector]
+    window = maps[BRIDGE, "dreamcast.main_ram_16m"]
+    timer = maps[BRIDGE, "dreamcast.tmu0"]
+    if (not control["write"] or 2 not in control["allowed_widths"]
+            or window.get("via_id") != selector or window.get("bank_register") != control["base"]
+            or window.get("bank_count") != 256 or window.get("bank_size") != 65536
+            or window.get("target_offset", 0) or not timer["read"]
+            or 2 not in timer["allowed_widths"] or timer["size"] < 4):
+        raise ValueError("expected banked Dreamcast SDRAM and split TMU0 counter")
+    history = address(BRIDGE, "dreamcast.main_ram_16m")
+    data = bytearray()
+
+    def select(bank):
+        data.extend(pack(">HHI", 0x33FC, bank, control["base"]))  # MOVE.W #bank,abs.l
+
+    def smooth(bank, port):
+        # Both producers keep their values below 128. No carry in the byte sum.
+        select(bank)
+        data.extend(pack(">HIHIH", 0x1039, port, 0xD039, history, 0xE208))
+        # MOVE.B port,D0 / ADD.B history,D0 / LSR.B #1,D0
+        data.extend(pack(">HI", 0x13C0, history))
+
+    # Each bidirectional latch retains the ARM's most recent completed frame.
+    # Sampling never stalls the 68000 waiting for a render inside a worker tick.
+    smooth(254, driver)
+    data.extend(pack(">HI", 0x13C0, street))
+    smooth(255, street)
+    select(0)  # the SH-4 draft worker uses bank 0, offsets $300 and $301
+    # The high word alone measures 65.536 ms steps. Fold five bits into a
+    # 2.097 s triangle wave and add the running-light floor before posting.
+    data.extend(pack(">HI", 0x3239, timer["base"] + 2))  # MOVE.W TMU0.hi,D1
+    data.extend(pack(">9H", 0x0201, 31, 0x0401, 16,     # ANDI.B / SUBI.B
+                     0x6A02, 0x4401, 0xD001, 0x0600, 16))  # BPL / NEG / ADD / ADDI
+    data.extend(pack(">HI", 0x13C0, driver))
+    return bytes(data)
+
+
+def _bridge(ports, hold, audio=b"", road_ports=(), *, start_cues=False):
     """68000 master. D6 is the sequence, D5 the phase, D0/D1 scratch."""
     data = bytearray(pack(">II", 0x110000, 8))
     box = 0x100700
@@ -530,6 +586,12 @@ def _bridge(ports, hold, audio=b"", road_ports=()):
         load(box+32+source, 0)
         op(0x0200)              # ANDI.B
         op(192 if hold and i == 7 else 255)
+        if start_cues and i in (8, 9):
+            op(0xB005)          # CMP.B D5,D0
+            op(0x660A)          # BNE.S +10, skid and collision take priority
+            load(box+5, 1)
+            op(0x6702)          # BEQ.S +2, no cue this batch
+            op(0x1001)          # MOVE.B D1,D0
         load(box+4, 1)
         op(0x6702)              # BEQ.S +2
         op(0x1005)              # MOVE.B D5,D0 (phase only)
@@ -552,8 +614,8 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
     """Append guest images and register private build diagnostics."""
     abi = contract["guest_abi"]
     version = abi["version"]
-    if version not in (10, 11, 12, 13, 14, 15, 16, 17, 18):
-        raise ValueError("expected board v10..v18")
+    if version not in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19):
+        raise ValueError("expected board v10..v19")
     urban = version >= 16 and any(m["path"] == "fleet.pvr" for m in manifest["images"])
     vector = version >= 13
     twins = version >= 12
@@ -584,7 +646,7 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
             ("arm60_genesis_ram_base", 0x06000000),
             ("m68k_work_ram_base", 0x100000), ("m68k_work_ram_size", 65536),
             ("arm60_timer_us", 0x05000004))):
-        raise ValueError("expected board v10..v18 Genesis work RAM and timer")
+        raise ValueError("expected board v10..v19 Genesis work RAM and timer")
     if twins and any(abi[k] != v for k,v in (
             ("sh2_secondary_base", 0x06000000), ("sh2_secondary_offset", 0x10000),
             ("sh2_secondary_size", 0x10000), ("sh2_exchange_size", 0x100),
@@ -645,7 +707,7 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
                          offset=slave["target_offset"])
         else:
             device = address(job.cpu, job.sound, True) if job.sound else 0
-            image = _zilog(job, local, hold == job.name, device)
+            image = _zilog(job, local, hold == job.name, device, start_cues=version >= 19 and crew)
             fields.update(entry_pc=address(job.cpu, job.bank))
             if job.link != "z80":
                 fields["cpu_id"] = job.cpu
@@ -666,4 +728,7 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
     if urban:
         road_ports = (ports[11], address(BRIDGE, "board.bridge_m68k_to_jaguar"))
         extra += _proximity()
-    emit("bridge.bin", _bridge(ports, hold == "bridge", extra + code, road_ports), "genesis.boot_rom_128k", **options)
+    if version >= 19:
+        extra += _reflections(maps, address)
+    image = _bridge(ports, hold == "bridge", extra + code, road_ports, start_cues=version >= 19 and crew)
+    emit("bridge.bin", image, "genesis.boot_rom_128k", **options)

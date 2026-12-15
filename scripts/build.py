@@ -68,7 +68,7 @@ def launcher(out, shortcut, manifest, records=False):
 
 
 def build(args):
-    version = next((n for n in range(10, 19) if getattr(args, f"v{n}", False)), None)
+    version = next((n for n in range(10, 20) if getattr(args, f"v{n}", False)), None)
     if version is None:
         version = 17
         args.crew = args.ensemble = True
@@ -80,8 +80,8 @@ def build(args):
     abi = contract["guest_abi"]
     if (abi != lock["guest_abi"] or abi["version"] != version
             or contract["board_lock_sha256"] != lock["lock_sha256"]
-            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH,15:roster.V15_HASH,16:roster.V16_HASH,17:roster.V17_HASH,18:roster.V18_HASH}[version]):
-        raise ValueError("Use the matching BootHush v10 through v18 contract and lock")
+            or lock["lock_sha256"] != getattr(roster, f"V{version}_HASH")):
+        raise ValueError("Use the matching BootHush v10 through v19 contract and lock")
     exe = machine.executable(bh, args.exe)
     if not exe.is_file():
         raise FileNotFoundError(exe)
@@ -93,8 +93,8 @@ def build(args):
     tmp.mkdir()
     reuse=getattr(args,"reuse",None)
     if reuse:
-        if version not in (17, 18) or (args.track,args.car,args.tune)!=(1001,"RX7",0):
-            raise ValueError("--reuse requires a v17 or v18 stock RX7 base")
+        if board not in machine.PINS or (args.track,args.car,args.tune)!=(1001,"RX7",0):
+            raise ValueError("--reuse requires a v17 through v19 stock RX7 base")
         import converted
         source=converted.Previous(reuse)
         source.headers(tmp)
@@ -118,6 +118,10 @@ def build(args):
         raise FileNotFoundError("Set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory")
     manifest = dict(schema_version="boothush.guest_images.v1", board_id=board,
                     board_lock_sha256=lock["lock_sha256"], images=[])
+    if version == 19:
+        import cart19
+        defines.extend(machine.aux_flags(abi))
+        cart19.add_images(out, manifest)
     if not args.v10:
         defines += ["-DPVR2_BASE="+str(abi["pvr2_base"]),"-DNATIVE_480"]
     if version >= 15 and args.data:
@@ -200,20 +204,29 @@ def build(args):
                    "saturn.cpu_sh2_slave":512, "sega32x.cpu_sh2_slave":512,
                    "saturn.cpu_sh2_master":1024, "sega32x.cpu_sh2_master":1024,
                    "ps1.cpu_r3000a":2048, "n64.cpu_vr4300":4096}
+        if version == 19:
+            periods.update({"saturn.cpu_sh2_slave":2048, "sega32x.cpu_sh2_slave":2048,
+                            "dreamcast.aica_arm7":1024})
         for image in manifest["images"]:
             if image.get("cpu_id") in periods:
                 image["standby_cycles"]=periods[image["cpu_id"]]
             if "sh4_entry" in image:
                 image["standby_cycles"]=4096
     if not args.v10 and not args.no_poll_wait:
+        poll_hz = 40000
+        if version == 19:
+            poll_hz = max(500, min(40000, int(os.environ.get("NSFU_POLL_HZ", "4000"))))
         clocks = {row["instance_id"]:row["clock_hz"] for row in lock["instances"] if "clock_hz" in row}
         sampled = {j.cpu for j in (*workers.JOBS,*crew.JOBS)
                    if j.name in ("rpm","boost","shake","rival","lights","skid","tires","impact","flame",
                                  "slip","damage","street","wake","backup","rescue","marker","heat")}
+        if version == 19:
+            sampled.update({"jaguar.cpu_m68000", "saturn.cpu_m68ec000",
+                            "segacd.cpu_m68000_sub", "neogeo.cpu_m68000"})
         for image in manifest["images"]:
             cpu = image.get("cpu_id")
             if cpu in sampled:
-                image["poll_wait_cycles"]=max(1,min(4096,clocks[cpu]//40000))
+                image["poll_wait_cycles"]=max(1,min(4096,clocks[cpu]//poll_hz))
     if "_ensemble" in manifest:
         raise ValueError("music.py lacks ensemble support")
     labels = workers.dashboard(twins=version>=12,crew=args.crew,vector=version>=13)
@@ -334,6 +347,7 @@ if __name__ == "__main__":
     versions.add_argument("--v16",action="store_true")
     versions.add_argument("--v17",action="store_true")
     versions.add_argument("--v18",action="store_true",help="full raster board, requires --crew")
+    versions.add_argument("--v19",action="store_true",help="full auxiliary board, requires --crew")
     versions.add_argument("--v15",action="store_true")
     versions.add_argument("--v14",action="store_true")
     versions.add_argument("--v13",action="store_true")

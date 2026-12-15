@@ -1,5 +1,66 @@
 # NSFU-BH engineering log
 
+## 2026-12-15 / 0.10.0
+
+The isolated BootHush branch `ports/nsfu-machine` contains dispatch and rendering
+changes in `0ad102a` and [v19](board-v19.md) in `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`.
+The Windows x64 build uses the updated resolver, machine and runtime objects
+with the existing local host libraries. CLI SHA-256 `3d563716b4728b5de4eb66e1778edf5d5095db80a6f8c0b76d0b10cafa3c2858`.
+Board DLL SHA-256 `08828477eda9bf48ccccd9b3147cd80d2f71da9ad008501c7a8f4155a2daae52`. The package ships the CLI.
+
+### Performance
+
+Three alternating 5.2 s runs used identical drive inputs with audio streaming
+and activity counters enabled. The CLI ran unthrottled. Each run includes
+startup. State, sample hashes and tick counts matched within each release.
+The comparison keeps the same car, track and controls. Guest logic and
+scheduler changes are measured together.
+
+| Measurement | 0.9.0 | 0.10.0 |
+| --- | ---: | ---: |
+| Published frames | 153 | 153 |
+| Median elapsed seconds | 5.616 | 3.049 |
+| Median host throughput, frames/s | 27.25 | 50.18 |
+| Median real-time multiple | 0.926 | 1.705 |
+| Scheduler steps | 50,844,649 | 32,710,690 |
+| Guest work, median / p95 in ms | 12.062 / 23.146 | 12.668 / 24.786 |
+| Late frames | 0 | 0 |
+
+Disabling monitor collection gave 51.60 frames/s in 0.10.0. The median
+collection cost was 2.8% in wall time. This test excludes window painting.
+The speedup comes from fewer repeated worker polls, more efficient time
+ordering, ARM register iteration and faster graphics paths. The new
+instrumentation adds a little guest work.
+
+The 20.2 s drive produced 603 frames in 13.049 wall seconds, 46.21
+frames/s of host throughput. Guest timestamps measured 29.99998 frames/s
+with 33.333 ms median, 33.361 ms p95 and 33.374 ms maximum intervals.
+Median guest work was 18.612 ms, p95 was 26.089 ms and no frame ran late.
+The activity report counted 8,181,144 distinct bytes populated in guest
+banks. This excludes host process memory. The headless mixer generated
+890,828 samples without rejected samples or output failures. Hardware audio
+underruns, live window refresh, physical controls and Linux remain untested.
+
+### Device evidence and packaging
+
+- A 10 s dashboard recording reached 172 km/h. It showed activity on all 254 entries. The [processor notes](processors.md) distinguish processor, device and bank evidence from independent causal tests.
+- The 21 history channels each received 149 writes and 298 reads. Both lighting bridges reported 297 reads and writes on their device ends and 150 in each direction on the Genesis. TMU0 returned 150 samples. The selector switched 450 times.
+- All 36 audio stems produced nonzero samples. YM2610 and T6W28 supplied 46,736 and 47,042 respectively. The mono mix had zero clipped samples.
+- The recording includes the initial warm-up and 297 game publications in 300 video frames. Exporting raw frames and monitoring at 30 Hz took 10.58 wall seconds before encoding. The panel took 1.286 s across 300 draws. Both H.264 files have 300 frames at 1920 by 1080 and 30 fps with identical AAC. Sizes were 36,941,662 and 19,800,000 bytes.
+- The installed machine and frozen lock returned matching state, RGB and PCM hashes. Both launchers and the renamed shortcut passed from a separate directory with stale neighbors. All 640 garage choices and 275 unique objects passed the audit. A boot sample covered all 20 cars, 8 circuits and 4 tune levels. Mirror swaps passed on the alternate course. Course 1008 retains its older combined panorama.
+- The game suite passed 149 tests and skipped 17 optional cases. A separate private garage run passed the previously skipped profile test. BootHush passed 26 machine tests including C API parity, six v18 and six v19 integration tests. The embedded synthetic driving and rejection tests passed. Standalone ARM, scheduler, graphics, PVR tile and TA regressions passed.
+- All six isolated Tideworks Vault reports matched their previous bytes. The full Tideworks campaign was not rerun. Both shared working trees stayed clean.
+
+To repeat the comparison from the game repository with fresh output paths, run
+
+~~~powershell
+$local = '..\.nsfu-bh-local'
+$pkg = "$local\NSFU-BH-0.10.0"
+python -B scripts/replay.py $pkg "$local\comparison-010-repeat" --seconds 5.2 --benchmark 3 --baseline "$local\NSFU-BH-0.9.0"
+python -B scripts/replay.py $pkg "$local\drive-010-repeat" --seconds 10 --fps 30 --film
+python -B scripts/participation.py $pkg "$local\drive-010-repeat"
+~~~
+
 ## 2026-12-15 / 0.9.0
 
 BootHush `a81e4d4582626fc5b2cb668f5cafd4fb6ad60b80` adds [v18](board-v18.md) on a local branch. The isolated Windows CLI was linked from the updated resolver, machine and runtime objects plus the matching existing host objects and libraries. CLI SHA-256 `5b4a0745b9d0742ac8055a8882a4ebb540de4a34d4981cab94f3c2e0c65f4e61`. The new C library SHA-256 is `bf85a47cfe568b026fe7c5968c7b6530a1e532e26aa61395340f049a4d0b515c`.

@@ -3,6 +3,9 @@
  */
 #pragma once
 static uint8_t crew_data[13];
+#ifdef NSFU_AUX19
+static uint8_t start_cue;
+#endif
 
 static inline void crew_inputs(int countdown_ticks, int reverse, int recover, int place,
                                int checkpoint, int lap, int progress)
@@ -11,6 +14,20 @@ static inline void crew_inputs(int countdown_ticks, int reverse, int recover, in
     crew_data[2] = 1 + (place == 1) + ((lap & 1) << 1) + ((checkpoint & 3) << 2);
     crew_data[4] = countdown_ticks <= 0 ? 1 : countdown_ticks <= 54 ? 2 :
                    countdown_ticks <= 108 ? 3 : 4;
+#ifdef NSFU_AUX19
+    /* The displayed digit follows this batch of four 60 Hz physics ticks.
+     * Two batches for each pip, three for GO. A restart retriggers three. */
+    int next = countdown_ticks - 4;
+    if (countdown_ticks > 0 && next <= 0)
+        start_cue = 10;
+    else if (countdown_ticks == 162 || (countdown_ticks > 108 && next <= 108)
+             || (countdown_ticks > 54 && next <= 54))
+        start_cue = 8;
+    else if (start_cue == 8 || start_cue == 10 || start_cue == 11)
+        ++start_cue;
+    else
+        start_cue = 0;
+#endif
     crew_data[6] = 1 + !!reverse;
     crew_data[7] = 1 + !!recover;
     crew_data[8] = 1 + (checkpoint & 3);

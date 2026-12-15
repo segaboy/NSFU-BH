@@ -48,6 +48,38 @@ def classify(chip, data):
             return "display", (f"{v['ta_renders']:,} renders, {v['ta_triangles']:,} triangles, "
                                f"{v['ta_visible_pixels']:,} visible pixels")
         return "display", f"{v['frames']:,} frames"
+    if data.get("board_id")=="idea0002-full-v19":
+        # Report only transfers that completed. Configuration alone cannot
+        # demonstrate that the mapped cartridge data reached the program.
+        observed={
+            "board.audio_mixer": ("mix", "nonzero_samples"),
+            "board.display_compositor": ("display", "frames"),
+            "board.bank_sel_m68k_xfer": ("bus", "writes"),
+            "dreamcast.tmu0": ("timer", "reads"),
+            "atari2600.riot_6532": ("input", "io_reads"),
+            "atari2600.tia_co10444": ("display", "wsync_writes", "scanlines_rendered"),
+            "genesis.vdp_315_5313": ("display", "ctrl_writes", "data_writes"),
+            "snes.addon_dsp2": ("cartridge", "commands", "data_reads"),
+            "snes.addon_sdd1": ("cartridge", "ops_executed"),
+            "snes.addon_srtc": ("timer", "writes", "reads"),
+            "snes.addon_obc1": ("cartridge", "indexed_writes", "packed_writes", "reads"),
+            "gameboy.addon_mbc3": ("cartridge", "rom_reads", "ram_writes", "ram_reads"),
+            "gameboy.addon_mbc7": ("cartridge", "rom_reads", "tilt_reads", "eeprom_reads", "eeprom_writes"),
+            "nes.addon_mmc3": ("cartridge", "bank_writes")
+        }
+        if key in observed:
+            category,*required=observed[key]
+            if any(v.get(f) for f in ("blocked_reads","blocked_writes","rejected","aborted","invalid_writes")):
+                return "unproven", "Rejected transaction"
+            if key=="nes.addon_mmc3" and not all(
+                    data["memory_banks"].get("nes.mmc3_"+bank,{}).get("reads")
+                    for bank in ("prg_rom_256k","chr_rom_128k","prg_ram_8k")):
+                return "unproven", "Missing MMC3 bus transfers"
+            if all(v.get(f) for f in required):
+                return category, ", ".join(f"{v[f]:,} {f}" for f in required)
+        if key in ("board.bridge_m68k_to_3do","board.bridge_m68k_to_st018"):
+            if not v.get("dev_reads") or not v.get("host_reads"):
+                return "unproven", "Incomplete duplex link"
     if key=="board.play_controls" and data["input_accounting"]["controls_reads"]:
         return "input", f"{data['input_accounting']['controls_reads']:,} reads"
     if key.startswith("board."):

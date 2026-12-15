@@ -211,6 +211,16 @@ void boot(void) {
         if(seq==JOB->reply) { IDLE(); continue; }
         FENCE();
         project();
+#ifdef NSFU_AUX19
+        // Return the incident light plus a contribution from the highlights
+        // actually queued on this road. The fixture has only a lamp band.
+        volatile uint8_t *const bridge=(volatile uint8_t *)0x10000;
+#ifdef NSFU_PACK
+        *bridge=(uint8_t)(*bridge+2*streaks);
+#else
+        *bridge=(uint8_t)(*bridge+2*JOB->street);
+#endif
+#endif
         FENCE();
         JOB->reply=seq;
     }

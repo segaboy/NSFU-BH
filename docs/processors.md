@@ -2,6 +2,22 @@
 
 Each build generates `processors.json` and `processors.md` next to the launcher. The JSON includes the role, clock, byte order, bus width, executable ranges, I/O paths, selected image, digest and job of every processor, plus the other 214 devices. The Markdown groups identical architectures by donor and retains the physical instance IDs. The build records packaging only. Runtime fields start at `null` for each fresh package.
 
+## V19 device evidence
+
+A ten-second instrumented drive observed the same 40 processor entries
+(39 instruction streams and the GTE), all 94 memory devices and 36
+non-silent sound stems. The separate mixer produced 435,371 nonzero samples.
+The new evidence covers all 51 previously unobserved entries. See
+[the device jobs](machine.md), [cartridge steering](cart19.md), [start and turn
+signals](aux19.md) and [reflections](bridge19.md). The right monitor prioritizes
+three workers, rotates the other rows and counts active jobs off the current page.
+Inspect the local `diagnostics/participation.md` for the per-device measurements.
+
+The 254 IDs include helpers, banks and chip subfunctions. The count is not a
+physical chip count or proof that every chip is necessary for the physics.
+The v19 audit requires actual reads, commands, nonzero samples or transfers.
+The original execution and causal verification columns retain their distinct meanings.
+
 ## V18 device evidence
 
 The processor count remains 40. The [v18 additions](board-v18.md) are

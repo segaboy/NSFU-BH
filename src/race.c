@@ -28,6 +28,13 @@ static int section(int distance);
 #include "proximity.h"
 #endif
 #include "display.h"
+#ifdef NSFU_AUX19
+#include "aux19.h"
+#include "cart19.h"
+#include "planes19.h"
+#include "bridge19.h"
+#include "history19.h"
+#endif
 #ifdef NSFU_RASTER_BASE
 #include "shift_lights.h"
 #endif
@@ -43,6 +50,9 @@ static void fault(int reason) {
 }
 static void restart(void) {
     drive_init(&driver);
+#ifdef NSFU_AUX19
+    history19_index=0;
+#endif
     JOB->laps=JOB->selection;
 #ifdef NSFU_MIRROR
     JOB->pro=JOB->next_pro;
@@ -231,6 +241,11 @@ static void snapshot(void) {
 #ifdef NSFU_MIRROR
 #include "mirror.h"
 #endif
+#ifdef NSFU_AUX19
+// Keep the half-step and physics frames on the same presentation phase.
+// The display wait is not time spent computing the guest frame.
+static uint32_t publish_at, display_wait;
+#endif
 static void render(void) {
     int seq=JOB->frame+1;
     uint32_t start=TIME;
@@ -252,11 +267,24 @@ static void render(void) {
     JOB->render_us=TIME-start;
     draw_car();
     hud();
+#ifdef NSFU_AUX19
+    bridge19_draw();
+    planes19_draw();
+    aux19_draw();
+    cart19_draw();
+    history19_draw();
+#endif
 #ifdef NSFU_RASTER_BASE
     shift_lights();
 #endif
 #ifdef NSFU_PACK
     proximity_draw();
+#endif
+#ifdef NSFU_AUX19
+    uint32_t ready=TIME;
+    while((int32_t)(TIME-publish_at)<0) IDLE();
+    display_wait=TIME-ready;
+    if(seq<=4096) PORT(0x18a000+(seq-1)*4)=TIME;
 #endif
     JOB->frame=seq;
     FENCE();
@@ -290,6 +318,9 @@ void boot(void) {
     JOB->selection=1;
 #endif
     uint32_t due=100000;
+#ifdef NSFU_AUX19
+    unsigned fraction=0;
+#endif
     int prev=0, side=0;
 #ifdef NSFU_TA
     int last_steer=0;
@@ -324,11 +355,22 @@ void boot(void) {
 #ifdef NSFU_PACK
         camera_step();
 #endif
+#ifdef NSFU_AUX19
+        publish_at=due+30000;
+#endif
         render();
         int cost=(int)(TIME-start);
+#ifdef NSFU_AUX19
+        cost-=(int)display_wait;
+#endif
         if(cost>JOB->max_us) JOB->max_us=cost;
         if(JOB->frame<=4096) PORT(0x181000+(JOB->frame-1)*4)=cost;
+#ifdef NSFU_AUX19
+        due+=33333;
+        if(++fraction==3) { ++due; fraction=0; }
+#else
         due+=(JOB->frame&1)?33333:33334;
+#endif
         if((int32_t)(TIME-due)>0) { ++JOB->late; due=TIME; }
     }
 }

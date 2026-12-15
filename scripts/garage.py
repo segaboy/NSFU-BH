@@ -25,7 +25,7 @@ BODY = 0x140000
 TUNE = 0x144000
 DRAM = "3do.dram_2m"
 MENU = "Garage-NSFU-BH.cmd"
-BOARDS = {f"idea0002-full-v{n}": n for n in range(10, 19)}
+BOARDS = {f"idea0002-full-v{n}": n for n in range(10, 20)}
 TUNES = (0, 1, 2, 3)
 PARAMS = ("GEARS", "IDLE", "REDLINE", "RPM_SCALE", "NITRO_SCALE", "STEER_Q8", "DRAG_Q20", "RPM_RATIO")
 TABLES = (("shift_kmh", 6), ("spin_q5", 6), ("force_q8", 54), ("nitro_q8", 6))
@@ -104,6 +104,7 @@ def board_flags(abi, crew):
         "ps1_gpu_base", "arm60_timer_us", "arm60_play_controls", "arm60_frame_publish",
         "arm60_genesis_ram_base", "st018_dram_base")]
     flags.extend(machine.raster_flags(abi))
+    flags.extend(machine.aux_flags(abi))
     if version >= 11:
         flags.extend([f"-DPVR2_BASE={int(abi['pvr2_base'])}", "-DNATIVE_480"])
     if version >= 12:
@@ -402,7 +403,7 @@ def main():
     parser.add_argument("--package", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--data", type=Path)
-    mode.add_argument("--reuse", type=Path, help="use an existing trusted 0.7 garage for v17 or v18")
+    mode.add_argument("--reuse", type=Path, help="use an existing trusted 0.7 garage for v17 through v19")
     mode.add_argument("--audit", action="store_true", help="verify all stored profiles without rebuilding")
     parser.add_argument("--crew", action="store_true", help="use with a --crew base package")
     parser.add_argument("--boothush", type=Path, default=machine.default_root())

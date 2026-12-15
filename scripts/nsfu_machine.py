@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Bind NSFU's v17 and v18 guest ABIs to BootHush machine SDK v1."""
+"""Bind NSFU's v17 through v19 guest ABIs to BootHush machine SDK v1."""
 from hashlib import sha256
 import importlib.util
 import json
@@ -20,12 +20,24 @@ MACHINE = "nsfu.bhm"
 CLI = "boothush.exe" if os.name == "nt" else "boothush"
 PIN = roster.V17_HASH
 BOARD18 = "idea0002-full-v18"
-PINS = {BOARD: PIN, BOARD18: roster.V18_HASH}
-TEMPLATES = {BOARD: (MACHINE, "boothush"), BOARD18: ("nsfu-v18.bhm", "boothush-nsfu-platform")}
+BOARD19 = "idea0002-full-v19"
+PINS = {BOARD: PIN, BOARD18: roster.V18_HASH, BOARD19: roster.V19_HASH}
+TEMPLATES = {BOARD: (MACHINE, "boothush"),
+             BOARD18: ("nsfu-v18.bhm", "boothush-nsfu-platform"),
+             BOARD19: ("nsfu-v19.bhm", "boothush-nsfu-platform")}
 
 
 def strict_args(board):
-    return ["--strict-full"] if board == BOARD18 else []
+    return ["--strict-full"] if board in (BOARD18, BOARD19) else []
+
+
+def aux_flags(abi):
+    if abi["version"] < 19:
+        return []
+    if (abi.get("aux_base"), abi.get("history_base"), abi.get("history_stride")) != (
+            0x18000000, 0x19000000, 4096):
+        raise ValueError("unexpected auxiliary register layout")
+    return ["-DNSFU_AUX19"]
 
 
 def raster_flags(abi):
@@ -104,7 +116,8 @@ def board_file(package, fallback=None):
             if board not in PINS or read(machine) != descriptor(fallback, board):
                 raise ValueError("NSFU machine supplied for the wrong board revision")
         return machine
-    if fallback == BOARD18+".lock.json" or (package/"diagnostics"/"platform.json").exists():
+    if ((fallback and strict_args(fallback.removesuffix(".lock.json")))
+            or (package/"diagnostics"/"platform.json").exists()):
         raise FileNotFoundError(machine)
     if fallback:
         return package/fallback
@@ -155,8 +168,8 @@ def stage(root, exe, out, manifest):
     if (not summary["valid"] or report["lock_sha256"] != pin
             or summary["counts"]["total_instances"] != len(lock["instances"])):
         raise ValueError("unexpected effective machine")
-    if board == BOARD18 and (not summary["full_board_runnable"] or summary["unsupported_instance_ids"]):
-        raise ValueError("v18 requires a runtime with all device backends")
+    if strict_args(board) and (not summary["full_board_runnable"] or summary["unsupported_instance_ids"]):
+        raise ValueError(f"{board} requires a runtime with all device backends")
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         resolved = Path(tmp)/filename
         api.resolve(out/MACHINE, resolved)

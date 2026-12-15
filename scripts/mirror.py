@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Verify a v14 through v18 RX7 / 1001 package in five headless replays.
+"""Verify a v14 through v19 RX7 / 1001 package in five headless replays.
 
 Use the stock tune and a fresh private output directory. Captures contain game
 data. The check never opens the player's battery save or the live window.
@@ -13,11 +13,11 @@ from struct import unpack_from
 if __package__:
     from . import nsfu_machine as machine
     from .causal import FIELDS, command, mirror_counters, read, save, segment_hashes, ta_counters
-    from .roster import V14_HASH, V15_HASH, V16_HASH, V17_HASH, V18_HASH, require
+    from .roster import V14_HASH, V15_HASH, V16_HASH, V17_HASH, V18_HASH, V19_HASH, require
 else:
     import nsfu_machine as machine
     from causal import FIELDS, command, mirror_counters, read, save, segment_hashes, ta_counters
-    from roster import V14_HASH, V15_HASH, V16_HASH, V17_HASH, V18_HASH, require
+    from roster import V14_HASH, V15_HASH, V16_HASH, V17_HASH, V18_HASH, V19_HASH, require
 
 
 W, H, X, Y = 128, 28, 192, 68
@@ -26,7 +26,7 @@ CITY_INSET = (12, 9, 8, 7, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9,
               9, 9, 10, 10, 10, 10, 11, 11, 11, 12, 12, 13, 14, 17)
 LOCKS = {V14_HASH: "idea0002-full-v14.lock.json", V15_HASH: "idea0002-full-v15.lock.json",
          V16_HASH: "idea0002-full-v16.lock.json", V17_HASH: machine.LOCK,
-         V18_HASH: machine.BOARD18 + ".lock.json"}
+         V18_HASH: machine.BOARD18 + ".lock.json", V19_HASH: machine.BOARD19 + ".lock.json"}
 BANKS = ("sega32x.fb_dram_0_128k", "sega32x.fb_dram_1_128k")
 VDP = "sega32x.vdp_315_5781"
 EVENTS = {"accelerate": [(100, 1), (3100, 129), (5000, 1)],
@@ -39,8 +39,8 @@ CASES = {"run": ("accelerate", 8_220_000, 2), "next": ("accelerate", 8_253_334, 
 
 def layout(pkg):
     key = read(pkg / "processors.json")["board_lock_sha256"]
-    require(key in LOCKS, "mirror capture requires v14 through v18")
-    city = key in (V15_HASH, V16_HASH, V17_HASH, V18_HASH) and not read(pkg / "diagnostics/course.manifest.json")["fixture"]
+    require(key in LOCKS, "mirror capture requires v14 through v19")
+    city = key in (V15_HASH, V16_HASH, V17_HASH, V18_HASH, V19_HASH) and not read(pkg / "diagnostics/course.manifest.json")["fixture"]
     return key, CITY_Y if city else Y
 
 
@@ -49,7 +49,7 @@ def window(name, key, top):
     # The game starts drawing at 100 ms and publishes every 33.333 ms.
     # A TA frame can take over 20 ms. Sample 30 ms into this same slot,
     # after the HUD and publication, before the next simulation request.
-    if key in (V16_HASH,V17_HASH,V18_HASH) and top == CITY_Y:
+    if key in (V16_HASH,V17_HASH,V18_HASH,V19_HASH) and top == CITY_Y:
         stop += 10_000
     return source, stop, phase
 
@@ -255,7 +255,7 @@ def observe(pkg, out, name):
     bank = "dreamcast.vram_8m"
     segments = segment_hashes(m)
     require(sha256(panorama).hexdigest() == segments.get((bank, 0)), "stale panorama")
-    if key in (V16_HASH,V17_HASH,V18_HASH) and top == CITY_Y:
+    if key in (V16_HASH,V17_HASH,V18_HASH,V19_HASH) and top == CITY_Y:
         # The same physical bank now contains a mesh and a writable render target.
         if phase == 2:
             ta_counters(m, pkg)
@@ -263,7 +263,7 @@ def observe(pkg, out, name):
         require(not m["memory_banks"][bank]["writes"], "unexpected panorama writes")
     origin = m["devices"]["dreamcast.pvr2_clx2"]["fb_r_sof1"]
     skyline=None
-    if key in (V17_HASH, V18_HASH) and (pkg/"sky.vdp2").is_file():
+    if key in (V17_HASH, V18_HASH, V19_HASH) and (pkg/"sky.vdp2").is_file():
         sky=(pkg/"sky.vdp2").read_bytes()
         require(sha256(sky).hexdigest()==segments.get(("saturn.vdp2_vram_512k",0)), "stale skyline")
         skyline=sky,m["devices"]["saturn.vdp2"]

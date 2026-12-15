@@ -77,11 +77,11 @@ def audit(bh, board_id):
         groups[idx].append(f"| `{name}` | {part['role']} | `{part['backend_kind']}` | "
                            f"{len(routes[name])} | {len(windows[name])} | {example} |")
     mapped = {m["master_id"] for m in lock["address_maps"] if m["exec"]} & cpus.keys()
+    abi = lock["guest_abi"]
     display = lock["output_contracts"]["play_display"]
     overlay = display.get("sega32x_overlay")
     video = []
     if overlay:
-        abi = lock["guest_abi"]
         video = [
             f"The ARM60 and ST018 share two {abi['sega32x_fb_size'] // 1024} KiB 32X framebuffer banks at "
             f"`0x{abi['sega32x_fb0_base']:08x}` and `0x{abi['sega32x_fb1_base']:08x}`. "
@@ -92,7 +92,6 @@ def audit(bh, board_id):
         ]
     sprites = display.get("saturn_vdp1_overlay")
     if sprites:
-        abi = lock["guest_abi"]
         video.extend([
             f"The same processors share the 512 KiB Saturn VDP1 command and texture bank at "
             f"`0x{abi['saturn_vdp1_vram_base']:08x}` and 1 MiB of low work RAM at "
@@ -102,7 +101,6 @@ def audit(bh, board_id):
             f"to PVR2 at {sprites['scale']}x scale.", "",
         ])
     if display.get("pvr2_ta_overlay"):
-        abi = lock["guest_abi"]
         video.extend([
             f"Both ARM chips can reach the existing 8 MiB Dreamcast VRAM through a 32-bit aperture at "
             f"`0x{abi['pvr2_vram_base']:08x}` and submit commands to the PowerVR2 tile accelerator at "
@@ -110,7 +108,7 @@ def audit(bh, board_id):
             f"`0x{abi['pvr2_base']:08x}` window can also start list DMA from VRAM. The renderer writes "
             "a keyed RGB565 layer between the PS1 scene and Saturn sprites.", "",
         ])
-    command = "python -B scripts/board_gaps.py" + (" --v18" if board_id.endswith("-v18") else "")
+    command = "python -B scripts/board_gaps.py" + (f" --v{abi['version']}" if abi["version"] >= 18 else "")
     lines = [
         "# Full board wiring audit", "",
         f"Board `{board_id}` at `{lock['lock_sha256']}`.", "",
@@ -131,14 +129,15 @@ def audit(bh, board_id):
         f"The lock declares {len(lock['routes'])} routes and {len(lock['address_maps'])} address windows. "
         "Counts include endpoints and intermediate bridges. A dependency alone establishes no data flow. "
         "The local-storage group comes from `CartridgeBus::stores` and the Genesis VDP reset bindings. "
-        "These bindings still need guest-side use. The last group shows one example per instance.", "",
+        + ("See the runtime participation report for actual traffic. " if abi["version"] >= 19 else
+           "These bindings still need guest-side use. ") + "The last group shows one example per instance.", "",
         f"Regenerate with `{command}`. Add `--check` to test the checked-in table.", "",
         "## Display and auxiliary processor paths", "",
         "| Route | Producer | Destination | Protocol | Width (bits) |",
         "| --- | --- | --- | --- | ---: |",
     ]
     for route in lock["routes"]:
-        if (route["route_id"].startswith(("route.v18.", "route.v17_", "route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
+        if (route["route_id"].startswith(("route.v19.", "route.v18.", "route.v17_", "route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
                 route["protocol"] in {"arm60_shared_vram", "st018_vram", "arm60_publish", "mips_cop2"}):
             lines.append(f"| `{route['route_id']}` | `{route['from_id']}` | `{route['to_id']}` | "
                          f"`{route['protocol']}` | {route['width_bits']} |")
@@ -153,11 +152,14 @@ def audit(bh, board_id):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--boothush", type=Path, default=default_root())
-    ap.add_argument("--v18", action="store_true")
+    versions = ap.add_mutually_exclusive_group()
+    versions.add_argument("--v18", action="store_true")
+    versions.add_argument("--v19", action="store_true")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
-    target = ROOT / "docs" / ("board-v18.md" if args.v18 else "board-gaps.md")
-    content = audit(args.boothush, "idea0002-full-v18" if args.v18 else "idea0002-full-v17")
+    version = 19 if args.v19 else 18 if args.v18 else 17
+    target = ROOT / "docs" / (f"board-v{version}.md" if version >= 18 else "board-gaps.md")
+    content = audit(args.boothush, f"idea0002-full-v{version}")
     if args.check:
         require(target.read_text(encoding="utf-8") == content, "stale full-board audit")
     else:

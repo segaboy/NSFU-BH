@@ -19,6 +19,7 @@
 !src/dashboard.json
 !boards/nsfu.bhm
 !boards/nsfu-v18.bhm
+!boards/nsfu-v19.bhm
 !examples/embedded/CMakeLists.txt
 /out/
 /cache/

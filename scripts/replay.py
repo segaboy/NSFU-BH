@@ -75,8 +75,12 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     args = [exe,"--machine","custom","--board",lock,*machine.strict_args(board),"--images",package/"nsfu.images.json",
             "--input",source,"--ticks",str(ceil(80_000_000*seconds)),"--until-us",str(round(seconds*1e6)),
             "--timeout-ms",str(timeout*1000),"--inspect-bank",f"3do.dram_2m:0x180000:{4*len(fields)}"]
-    for i in range(ceil(min(4096,seconds*30)/1024)):
+    timing_pages=ceil(min(4096,seconds*30)/1024)
+    for i in range(timing_pages):
         args += ["--inspect-bank",f"3do.dram_2m:0x{0x181000+i*4096:x}:4096"]
+    if board==machine.BOARD19:
+        for i in range(timing_pages):
+            args += ["--inspect-bank",f"3do.dram_2m:0x{0x18a000+i*4096:x}:4096"]
     if film:
         args += ["--extended-audio","--evidence",output/"movie","--video-fps",str(fps)]
         if panel == "paint":
@@ -103,7 +107,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     frames = d["video"]["published_frames"]
     require(frames and frames==s["frame"] and s["request"]-s["reply"] in (0,1), "incomplete frame")
     require(d["input_accounting"]["controls_reads"]>0, "no guest input read")
-    costs = [v for (v,) in struct.iter_unpack("<I",b"".join(pieces[1:])) if v]
+    costs = [v for (v,) in struct.iter_unpack("<I",b"".join(pieces[1:1+timing_pages])) if v]
     require(costs,"missing frame timings")
     act = json.loads((output/"activity.json").read_bytes()) if panel!="off" else {}
     pcm = sha(output/"movie"/"mix.wav") if film else d["play"]["pcm_sha256"]
@@ -114,6 +118,16 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
                 video=d["video"],profile=act.get("host_profile"),ticks=d["ticks_completed"],
                 populated_bytes=sum(a["populated_bytes"] for a in act.get("banks",{}).values()) or None,
                 audio=d.get("play"),host_sha256=sha(exe))
+    if board==machine.BOARD19:
+        raw=b"".join(pieces[1+timing_pages:])
+        stamps=[v for (v,) in struct.iter_unpack("<I",raw)][:min(frames,4096)]
+        gaps=[b-a for a,b in zip(stamps,stamps[1:])]
+        if gaps:
+            require(min(gaps)>0,"non-monotonic guest presentation timer")
+            stat.update(guest_interval_us_median=median(gaps),
+                        guest_interval_us_p95=sorted(gaps)[ceil(.95*len(gaps))-1],
+                        guest_interval_us_max=max(gaps),
+                        guest_present_fps=1e6*len(gaps)/sum(gaps))
     if film:
         movie=output/"movie"
         pictures=sorted((movie/"frames").glob("*.ppm"))
@@ -144,20 +158,30 @@ def encode(output,fps):
                    check=True,creationflags=NO_WINDOW,timeout=300)
 
 
-def benchmark(pkg,output,seconds,repeats,old=None):
+def benchmark(pkg,output,seconds,repeats,old=None,baseline=None):
+    if baseline:
+        require(sha(pkg/"drive.json")==sha(baseline/"drive.json"), "different input schedules")
     samples={}
     for i in range(repeats):
-        cases=[("off",None),("stats",None)]
+        cases=[("off",pkg,"off",None),("stats",pkg,"stats",None)]
         if old:
-            cases.insert(0,("old",old.resolve(strict=True)))
-        for name,exe in (reversed(cases) if i%2 else cases):
-            item=run(pkg,output/f"{name}-{i}",seconds,panel="off" if name=="old" else name,exe=exe)
+            cases.insert(0,("old",pkg,"off",old.resolve(strict=True)))
+        if baseline:
+            cases.insert(0,("baseline",baseline,"stats",None))
+        for name,target,panel,exe in (reversed(cases) if i%2 else cases):
+            item=run(target,output/f"{name}-{i}",seconds,panel=panel,exe=exe)
             samples.setdefault(name,[]).append(item)
-    for k in ("state_sha256","pcm_sha256","frames","ticks"):
-        require(len({s[k] for group in samples.values() for s in group})==1, f"replay changed {k}")
-    summary={name:{k:median(s[k] for s in group) for k in (
-              "realtime","headless_fps","wall_s","guest_work_us_median","guest_work_us_p95","late")}
-              for name,group in samples.items()}
+    # Firmware and audio can differ between releases. Require every repeat
+    # of a given version to match, including both monitor settings.
+    for is_baseline in (False,True):
+        runs=[s for name,group in samples.items() if (name=="baseline")==is_baseline for s in group]
+        for k in ("state_sha256","pcm_sha256","frames","ticks"):
+            require(len({s[k] for s in runs})<=1, f"replay changed {k}")
+    metrics=("realtime","headless_fps","wall_s","frames","ticks","guest_work_us_median",
+             "guest_work_us_p95","late","guest_present_fps","guest_interval_us_median",
+             "guest_interval_us_p95","guest_interval_us_max")
+    summary={name:{k:median(s[k] for s in group) for k in metrics if k in group[0]}
+             for name,group in samples.items()}
     summary["collection_cost_pct"]=(summary["stats"]["wall_s"]/summary["off"]["wall_s"]-1)*100
     dump(output/"benchmark.json",summary)
     print(summary)
@@ -170,14 +194,18 @@ if __name__=="__main__":
     p.add_argument("--seconds",type=float,default=10)
     p.add_argument("--input",choices=["gas","idle","drive"],default="drive")
     p.add_argument("--fps",type=int,choices=[10,15,30],default=15)
-    p.add_argument("--compare-exe",type=Path)
+    comparison=p.add_mutually_exclusive_group()
+    comparison.add_argument("--compare-exe",type=Path)
+    comparison.add_argument("--baseline",type=Path,help="prior package with the same drive.json")
     g=p.add_mutually_exclusive_group()
     g.add_argument("--film",action="store_true")
     g.add_argument("--benchmark",type=int,choices=range(2,11))
     args=p.parse_args()
     require(.3<=args.seconds<=(60 if args.film else 600),"duration outside supported bounds")
     if args.benchmark:
-        benchmark(args.package,args.output,args.seconds,args.benchmark,args.compare_exe)
+        benchmark(args.package,args.output,args.seconds,args.benchmark,args.compare_exe,args.baseline)
+    elif args.baseline or args.compare_exe:
+        p.error("comparison requires --benchmark")
     else:
         run(args.package,args.output,args.seconds,args.input,"paint",args.film,args.fps)
         if args.film:

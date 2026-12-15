@@ -58,7 +58,12 @@ static unsigned workers_submit(Workers *out, const uint8_t commands[16], unsigne
 {
     volatile uint8_t *const box = (volatile uint8_t *)0x06000700u;
     volatile uint32_t *const timer = (volatile uint32_t *)0x05000004u;
-    static const uint8_t maximum[] = {6, 62, 30, 7, 3, 5, 7, 62, 7, 7, 7,
+    static const uint8_t maximum[] = {6, 62, 30, 7, 3, 5, 7, 62,
+#if defined(NSFU_AUX19) && defined(NSFU_CREW)
+        12, 12, 7,  /* Tire and impact voices also acknowledge cue rows 8..12. */
+#else
+        7, 7, 7,
+#endif
 #ifdef NSFU_VECTOR
         61,
 #else
@@ -81,6 +86,9 @@ static unsigned workers_submit(Workers *out, const uint8_t commands[16], unsigne
     unsigned start = *timer;
     box[3] = (uint8_t)tag;
     box[4] = (uint8_t)mute;
+#if defined(NSFU_AUX19) && defined(NSFU_CREW)
+    box[5] = start_cue && !mute ? (uint8_t)(tag | start_cue) : 0;
+#endif
     for (unsigned j = 0; j < 7; ++j)
         box[16+j] = (uint8_t)(tag | commands[j]);
     for (unsigned j = 10; j < 16; ++j)

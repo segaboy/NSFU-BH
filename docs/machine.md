@@ -1,5 +1,73 @@
 # BootHush integration
 
+## V19 instruments and timing
+
+The isolated v19 board adds 32 ARM60 windows. Its lock SHA-256 is
+`cede2a10eb89029444576d3810c07b36f9e513cb8bd707bdae4d1ea8fed1a7cc`.
+The [steering strip](cart19.md) consumes the MBC3, MBC7 and MMC3 outputs.
+The [turn arrows and starting tones](aux19.md) use the SNES cartridge devices
+and two sound channels. The [reflection path](bridge19.md) connects the two
+ARM processors to the Genesis 68000, Dreamcast TMU0 and the bank selector.
+The two-way mailbox counters include reads and writes on both sides.
+
+Each 32-bit ARM button read also supplies four active-low RIOT pins.
+Two SARA bytes hold pedal decay. Genesis Plane A fetches the brake lamp
+from VRAM and CRAM, and the TIA latches five throttle scanlines.
+The v19 compositor copies both 32 by 5 insets after the mirror layer.
+The game remains 640 by 480. The monitor fills the remaining quarter of
+the 16:9 client. The compositor counts completed frames and the mixer
+reports nonzero PCM samples in evidence mode.
+
+### Race histories
+
+The ARM60 stores a normalized byte for each channel in a 256-sample
+ring at `0x19000000 + 4096 * channel` every active 15 Hz input update.
+The two strips flanking the wheel use half of the current sample, one
+quarter from two updates ago and one quarter from six updates ago.
+The first valid sample extends to the left of the time origin. Restart resets
+the index. Pausing freezes history. In the synthetic training guest the last
+four channels use slope, bend, previous turn and shake.
+
+| Channel | Race signal | Backing bank |
+| ---: | --- | --- |
+| 0 | Throttle | `atari2600.cbs_ram_plus_256b` |
+| 1 | Brake | `atari2600.starpath_ram_6k` |
+| 2 | RPM band | `colecovision.adam_ram_64k` |
+| 3 | Gear | `genesis.svp_dram_128k` |
+| 4 | Speed | `intellivision.ecs_ram_2k` |
+| 5 | Boost reserve | `jaguar.jerry_local_ram_8k` |
+| 6 | Nitrous active | `n64.addon_expansion_rdram_4m` |
+| 7 | Crosswind | `nes.fds_chr_ram_8k` |
+| 8 | Draft wake | `nes.fds_prg_ram_32k` |
+| 9 | Heat | `nes.mmc5_exram_1k` |
+| 10 | Wheel deflection | `pce.addon_arcade_ram_2m` |
+| 11 | Lateral position | `pce.cd_work_ram_64k` |
+| 12 | Lateral speed | `pce.super_system_ram_192k` |
+| 13 | Skid intensity | `ps1.pocketstation_sram_2k` |
+| 14 | Impact cooldown | `ps1.spu_ram_512k` |
+| 15 | Damage | `saturn.addon_backup_512k` |
+| 16 | Danger | `saturn.addon_ram_cart_1m` |
+| 17 | Roll | `saturn.addon_ram_cart_4m` |
+| 18 | Pitch | `segacd.pcm_ram_64k` |
+| 19 | Slip angle | `snes.bs_psram_512k` |
+| 20 | Suspension travel | `snes.bs_sram_32k` |
+
+### Playback and profiling
+
+A 100 ms warm-up precedes the first slot. The ARM60 waits until 30 ms
+into each slot before publication, with slot lengths of 33,333, 33,333
+and 33,334 microseconds. Each 100 ms group produces three new frames.
+Late work still publishes and increments the overrun count if the next
+slot has already begun. The first 4,096 work durations are stored at
+`0x181000`, excluding the display wait. Pre-publication timestamps start at
+`0x18a000`. Both use the emulated microsecond clock.
+
+For v19 the builder requests repeat-read delays on 21 worker mailboxes,
+including four extra 68000s. The nominal polling rate defaults to 4 kHz.
+Use `NSFU_POLL_HZ` (500 through 40,000) or `--no-poll-wait` to compare.
+Delays are capped at 4,096 cycles. Every worker still runs its own program.
+The guest's clock, physics rate and control sampling rate are unchanged.
+
 ## V18 and the shift lights
 
 The local 0.9.0 game requests `--strict-full` on the [v18 board](board-v18.md).

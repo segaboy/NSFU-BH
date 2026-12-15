@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Migrate a complete private v16 (0.7) garage into a fresh v17 or v18 package.
+"""Migrate a complete private v16 (0.7) garage into a fresh v17 through v19 package.
 
 Reads only previously converted images. The caller supplies the new visual
 layers via art(track). Reject unfamiliar layouts instead of inventing a route.
@@ -135,7 +135,7 @@ def prepare(old: Path, package: Path, boothush: Path, art):
     base = local(package,"nsfu.images.json").read_bytes()
     manifest = json.loads(base)
     board = manifest["board_id"]
-    require(board in g.machine.PINS, "need a v17 or v18 destination")
+    require(board in g.machine.PINS, "need a v17 through v19 destination")
     contract = g.machine.contract(boothush, board)
     abi = contract["guest_abi"]
     require(abi["version"] == g.BOARDS[board] and contract["board_lock_sha256"] == manifest["board_lock_sha256"]
@@ -144,7 +144,7 @@ def prepare(old: Path, package: Path, boothush: Path, art):
             "board contract mismatch")
     slots = [img["path"] for img in manifest["images"]]
     require(all(slots.count(name)==1 for name in LAYERS | {"race.arm","gear.bin","mesh.pvr","damage.bin"}),
-            "incomplete v17 or v18 base")
+            "incomplete v17 through v19 base")
     records = (package/"diagnostics"/"records.json").is_file()
     menu = g.picker(board, cars, tracks, tunes,
                     machine_file=g.machine.board_file(package, board+".lock.json").suffix == ".bhm",
