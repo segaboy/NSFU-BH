@@ -136,9 +136,12 @@ class GarageTests(unittest.TestCase):
                    arm60_frame_publish=4, arm60_genesis_ram_base=5, st018_dram_base=6, pvr2_base=7)
         mirror = dict(sega32x_fb0_base=0x09000000, sega32x_fb1_base=0x09020000,
                       sega32x_vdp_base=0x09040000, sega32x_fb_size=0x20000)
-        for version in (10, 11, 12, 13, 14):
-            if version == 14:
+        for version in (10, 11, 12, 13, 14, 15):
+            if version >= 14:
                 abi.update(mirror)
+            if version == 15:
+                abi.update(saturn_vdp1_base=0xa080000,saturn_vdp1_vram_base=0xa000000,
+                           saturn_low_base=0xb000000)
             board = f"idea0002-full-v{version}"
             self.assertIn((board + ".lock.json").encode(), garage.picker(board, ["RX7"], [1001], [0]))
             for crew in (False, True):
@@ -152,11 +155,12 @@ class GarageTests(unittest.TestCase):
                 self.assertEqual("-DNSFU_TWINS=1" in flags, version >= 12)
                 self.assertEqual("-DNSFU_GTE=1" in flags, version >= 12)
                 self.assertEqual("-DNSFU_VECTOR=1" in flags, version >= 13)
-                self.assertEqual("-DNSFU_MIRROR=1" in flags, version == 14)
+                self.assertEqual("-DNSFU_MIRROR=1" in flags, version >= 14)
                 for key, addr in mirror.items():
                     if key.endswith("_base"):
-                        self.assertEqual(f"-D{key.upper()}=0x{addr:08X}" in flags, version == 14)
+                        self.assertEqual(f"-D{key.upper()}=0x{addr:08X}" in flags, version >= 14)
                 self.assertEqual("-DNSFU_CREW=1" in flags, crew)
+                self.assertEqual("-DNSFU_CITY" in flags, version >= 15)
         with self.assertRaisesRegex(ValueError, "unsupported board"):
             garage.board_flags(dict(abi, version=99), False)
         for key in mirror:
@@ -206,7 +210,7 @@ class GarageTests(unittest.TestCase):
                 if sample != (car, track, tune):
                     with self.subTest(profile=sample):
                         self.check_boot(root, *sample)
-            if garage.BOARDS[index["board"]] == 14:
+            if garage.BOARDS[index["board"]] >= 14:
                 self.check_mirror(root, index["board"], f"{car}-{track}-{tune}.json")
 
     def check_mirror(self, root, board, profile):

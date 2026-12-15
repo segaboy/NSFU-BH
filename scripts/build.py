@@ -67,7 +67,7 @@ def launcher(out, shortcut, manifest, records=False):
 
 def build(args):
     global ID, LOCK
-    version = 14 if args.v14 else 13 if args.v13 else 10 if args.v10 else 12 if args.v12 else 11
+    version = 15 if args.v15 else 14 if args.v14 else 13 if args.v13 else 10 if args.v10 else 12 if args.v12 else 11
     ID = "idea0002-full-v"+str(version)
     LOCK = ID + ".lock.json"
     bh = args.boothush.resolve(strict=True)
@@ -77,8 +77,8 @@ def build(args):
     abi = contract["guest_abi"]
     if (abi != lock["guest_abi"] or abi["version"] != version
             or contract["board_lock_sha256"] != lock["lock_sha256"]
-            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH}[version]):
-        raise ValueError("Use the matching BootHush v10/v11/v12/v13/v14 contract and lock")
+            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH,15:roster.V15_HASH}[version]):
+        raise ValueError("Use the matching BootHush v10/v11/v12/v13/v14/v15 contract and lock")
     exe = args.exe or bh/"out"/("guest" if args.v10 else "arm")/"boothush.exe"
     if not exe.is_file():
         raise FileNotFoundError(exe)
@@ -107,6 +107,14 @@ def build(args):
                     board_lock_sha256=lock["lock_sha256"], images=[])
     if not args.v10:
         defines += ["-DPVR2_BASE="+str(abi["pvr2_base"]),"-DNATIVE_480"]
+    if version == 15 and args.data:
+        import visuals
+        defines.extend(visuals.flags(abi))
+        for name,target,raw in visuals.images(args.data,args.track,args.car,out.parent/"art-cache",tmp):
+            (out/name).write_bytes(raw)
+            manifest["images"].append(dict(target_id=target,offset=0,path=name,data_only=True,
+                sha256=sha256(raw).hexdigest()))
+    elif not args.v10:
         (out/"night.rgb565").write_bytes(panorama())
         dump(tmp/"asphalt.json",surfaces.bake(args.data,args.track,out/"asphalt.bin"))
         for target,offset,name in [("dreamcast.vram_8m",0,"night.rgb565"),
@@ -124,7 +132,7 @@ def build(args):
     (tmp/"inverse.h").write_text("static const int inverse[2048]={"+inv+"};\n", encoding="ascii")
     if args.records:
         if version<13 or not args.data:
-            raise ValueError("--records requires v13 or v14 with game data")
+            raise ValueError("--records requires v13 or later with game data")
         defines.append("-DNSFU_RECORDS=1")
         dump(tmp/"records.json",dict(offset=0x1a0000,size=1024,bank="3do.dram_2m"))
     if args.hold in ("view","throttle"):
@@ -136,7 +144,7 @@ def build(args):
                     ("sega32x_fb0_base","sega32x_fb1_base","sega32x_vdp_base")]
     if version>=13:
         if not args.crew:
-            raise ValueError("v13 and v14 require --crew for Jaguar control")
+            raise ValueError("v13 and later require --crew for Jaguar control")
         defines += ["-DNSFU_VECTOR=1"]
     if args.crew:
         defines += ["-DNSFU_CREW=1"]
@@ -195,6 +203,9 @@ def build(args):
     if version>=14:
         for i in (0,1):
             labels[f"sega32x.fb_dram_{i}_128k"]=dict(system="32X", name=f"Mirror {i}",priority=5-i)
+    if version == 15 and args.data:
+        labels["saturn.vdp1_vram_512k"]=dict(system="Saturn",name="VDP1 VRAM",priority=6)
+        labels["saturn.work_ram_low_1m"]=dict(system="Saturn",name="City mesh",priority=5)
     labels["dreamcast.vram_8m"]=dict(system="DC",name="PVR2 VRAM")
     for priority, cpu, bank in [
         (9,"3do.cpu_arm60","3do.dram_2m"),
@@ -254,6 +265,7 @@ if __name__ == "__main__":
     p.add_argument("--music",action="store_true")
     p.add_argument("--crew",action="store_true")
     versions=p.add_mutually_exclusive_group()
+    versions.add_argument("--v15",action="store_true")
     versions.add_argument("--v14",action="store_true")
     versions.add_argument("--v13",action="store_true")
     versions.add_argument("--v12",action="store_true")

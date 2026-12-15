@@ -1,0 +1,82 @@
+"""Board texture layout, cache integrity and full-lock driving regression."""
+import json
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+import replay
+try:
+    import visuals
+except ModuleNotFoundError as e:
+    if e.name not in ("numpy","PIL"):
+        raise
+    visuals=None
+
+
+@unittest.skipUnless(visuals,"retail asset tools require NumPy and Pillow")
+class TextureTests(unittest.TestCase):
+    def test_pages(self):
+        pairs=[(bytes([i+1])*65536,bytes([i+11])*512) for i in range(6)]
+        data=visuals.surface(pairs)
+        self.assertEqual(len(data),1048576)
+        for i,(x,y,c) in enumerate(visuals.PAGES):
+            for row in (0,127,255):
+                pos=(row+y)*2048+2*x
+                self.assertEqual(data[pos:pos+256],pairs[i][0][:256])
+            self.assertEqual(data[c*2048:c*2048+512],pairs[i][1])
+        for y in range(480):
+            self.assertFalse(any(data[2048*y:2048*y+1280]))
+        for bad in (pairs[:-1],pairs[:-1]+[(bytes(10),bytes(512))]):
+            with self.assertRaises(ValueError):
+                visuals.surface(bad)
+
+    def test_saturn(self):
+        view=dict(lights=[[18,58],[158,58]],exhaust=[[132,89]])
+        frames=b"".join(bytes([i+1])*36608 for i in range(11))
+        vram=visuals.saturn(frames,dict(views=[view]*11))
+        self.assertEqual(len(vram),524288)
+        self.assertEqual(vram[4096:4096+len(frames)],frames)
+        self.assertEqual(struct.unpack_from("<8h",vram,2048+10*16),(18,58,158,58,132,89,-256,-256))
+        self.assertFalse(any(vram[:2048]))
+        with self.assertRaises(ValueError):
+            visuals.saturn(frames[:-1],dict(views=[view]*11))
+
+    def test_cache_damage_and_invalidation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)
+            lib=visuals.Library(p,p/"cache")
+            (p/"sample").write_bytes(b"first")
+            key=lib.key(["sample"])
+            self.assertEqual(lib.cached("x",key,lambda:(b"ok",{})),b"ok")
+            self.assertEqual(lib.cached("x",key,lambda:self.fail("cache missed")),b"ok")
+            (lib.cache/(key+".dat")).write_bytes(bytes(64))
+            self.assertEqual(lib.cached("x",key,lambda:(b"fixed",{})),b"fixed")
+            (p/"sample").write_bytes(b"changed")
+            self.assertNotEqual(visuals.Library(p,p/"cache").key(["sample"]),key)
+
+
+@unittest.skipUnless(os.environ.get("NSFU_TEST_V15"),"requires local v15 package")
+class DriveTests(unittest.TestCase):
+    def test_steering_and_devices(self):
+        pkg=Path(os.environ["NSFU_TEST_V15"])
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/"turns"
+            # Both stops previously sampled outside the eleven-frame bank.
+            run=replay.run(pkg,out,7.55,"drive","stats")
+            m=json.loads((out/"result.json").read_bytes())
+            self.assertEqual(run["late"],0)
+            self.assertEqual(run["state"]["fault"],0)
+            self.assertEqual(run["video"]["native_width"],640)
+            self.assertEqual(run["video"]["native_height"],480)
+            self.assertEqual(run["master_count"],39)
+            v=m["devices"]["saturn.vdp1"]
+            self.assertEqual(v["swaps"],run["frames"])
+            self.assertGreater(v["visible_pixels"],run["frames"]*5000)
+            self.assertGreater(m["memory_banks"]["saturn.work_ram_low_1m"]["reads"],0)
+            self.assertGreater(m["devices"]["sega32x.vdp_315_5781"]["swaps"],0)
+            self.assertGreater(m["devices"]["ps1.gpu"]["triangles"],run["frames"]*100)
+            self.assertEqual(m["devices"]["dreamcast.pvr2_clx2"]["frames"],run["frames"])

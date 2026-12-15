@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Train Clang on a synthetic drive, using a new private output tree."""
+"""Train Clang on a private drive, using a new private output tree."""
 import argparse
 import json
 import os
@@ -10,7 +10,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def optimize(bh,out,jobs,version):
+def optimize(bh,out,jobs,version,data=None):
     out=out.resolve()
     if out.is_relative_to(ROOT) and not out.is_relative_to(ROOT/"out"):
         raise ValueError("choose a private output outside the checkout")
@@ -33,7 +33,7 @@ def optimize(bh,out,jobs,version):
     call(*config,"-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG -fprofile-generate")
     call(*make)
     call(sys.executable,"-B",ROOT/"scripts"/"build.py",f"--v{version}","--ensemble","--crew",
-         "--fixture","--out",seed,"--exe",exe,"--boothush",bh)
+         *(["--data",data.resolve(strict=True),"--records"] if data else ["--fixture"]),"--out",seed,"--exe",exe,"--boothush",bh)
     with (out/"training.json").open("xb") as result:
         call(exe,"--machine","custom","--board",f"idea0002-full-v{version}.lock.json","--images","nsfu.images.json",
              "--input","drive.json","--dashboard-labels","dashboard.json","--activity-json","activity.json",
@@ -53,6 +53,7 @@ if __name__=="__main__":
     parser.add_argument("--boothush",type=Path,default=ROOT.parent/"boothush-nsfu-bh")
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--jobs",type=int,choices=range(1,9),default=3)
-    parser.add_argument("--version",type=int,choices=(13,14),default=14)
+    parser.add_argument("--version",type=int,choices=(13,14,15),default=14)
+    parser.add_argument("--data",type=Path,help="exercise the retail-data path during private profile training")
     args=parser.parse_args()
-    optimize(args.boothush.resolve(strict=True),args.out,args.jobs,args.version)
+    optimize(args.boothush.resolve(strict=True),args.out,args.jobs,args.version,args.data)

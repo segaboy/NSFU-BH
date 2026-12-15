@@ -88,6 +88,17 @@ def audit(bh, board_id):
             f"direct-color window through its line table. The custom bridge applies the color key, priority and "
             f"{overlay['scale']}× scaling for the {display['width']}×{display['height']} PVR2 output.", "",
         ]
+    sprites = display.get("saturn_vdp1_overlay")
+    if sprites:
+        abi = lock["guest_abi"]
+        video.extend([
+            f"The same processors share the 512 KiB Saturn VDP1 command and texture bank at "
+            f"`0x{abi['saturn_vdp1_vram_base']:08x}` and 1 MiB of low work RAM at "
+            f"`0x{abi['saturn_low_base']:08x}`. The VDP1 registers at "
+            f"`0x{abi['saturn_vdp1_base']:08x}` take 16-bit writes. The sprite engine renders into "
+            f"two internal {sprites['width']}x{sprites['height']} buffers and sends the front buffer "
+            f"to PVR2 at {sprites['scale']}x scale.", "",
+        ])
     lines = [
         "# Full board wiring audit", "",
         f"Board `{board_id}` at `{lock['lock_sha256']}`.", "",
@@ -115,7 +126,7 @@ def audit(bh, board_id):
         "| --- | --- | --- | --- | ---: |",
     ]
     for route in lock["routes"]:
-        if (route["route_id"].startswith(("route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
+        if (route["route_id"].startswith(("route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
                 route["protocol"] in {"arm60_shared_vram", "st018_vram", "arm60_publish", "mips_cop2"}):
             lines.append(f"| `{route['route_id']}` | `{route['from_id']}` | `{route['to_id']}` | "
                          f"`{route['protocol']}` | {route['width_bits']} |")
@@ -133,7 +144,7 @@ def main():
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     target = ROOT / "docs" / "board-gaps.md"
-    content = audit(args.boothush, "idea0002-full-v14")
+    content = audit(args.boothush, "idea0002-full-v15")
     if args.check:
         require(target.read_text(encoding="utf-8") == content, "stale full-board audit")
     else:

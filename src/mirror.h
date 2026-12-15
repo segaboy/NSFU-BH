@@ -32,6 +32,9 @@ static void rear_vehicle(volatile uint16_t *fb, int gap, int off, int lane, unsi
         }
     }
 }
+#ifdef NSFU_CITY
+#include "rear.h"
+#else
 static void rear_view(void) {
     if(JOB->phase!=2 || JOB->wrong || driver.missed || JOB->elapsed<=45) {
         VDP_WORD(0)=0;
@@ -99,3 +102,4 @@ static void rear_view(void) {
     FENCE();
     VDP_WORD(10)=next;
 }
+#endif

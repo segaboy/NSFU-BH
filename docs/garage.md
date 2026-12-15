@@ -27,7 +27,7 @@ The example runs from the repository root.
 ```powershell
 $data = (Resolve-Path ../.nsfu-bh-local/media/data).Path
 $package = (Resolve-Path ../.nsfu-bh-local).Path + "\Garage-01"
-python -B scripts/build.py --data $data --out $package --v13 --crew --ensemble --records
+python -B scripts/build.py --data $data --out $package --v15 --crew --ensemble --records
 python -B scripts/garage.py --data $data --package $package --crew
 python -B scripts/garage.py --package $package --audit
 & "$package\Garage-NSFU-BH.cmd" --check
@@ -40,13 +40,12 @@ The audit validates all profile and shared-object hashes without booting.
 It reconstructs each image map from the base package to check the wait
 cycles, worker bindings and memory addresses.
 Use `--boothush PATH` to specify a different matching worktree. The board ID
-comes from the base package. For v12 through v14 the garage enables the twin
+comes from the base package. For v12 through v15 the garage enables the twin
 workers and PS1 geometry coprocessor in each circuit program. Builds for
-v13 and v14 require `--crew` and read the extended results from the N64 RSP
+v13 through v15 require `--crew` and read the extended results from the N64 RSP
 and Jaguar TOM GPU workers.
 
-For the 32X rear-view mirror, build a fresh package with `--v14` in place
-of `--v13`. The garage validates both 128 KiB framebuffer addresses and the
+V14 and v15 use the 32X rear-view mirror. The garage validates both 128 KiB framebuffer addresses and the
 VDP register base, compiles each race program with the mirror enabled, and
 shares the base package's street renderer across all selections.
 
@@ -61,9 +60,18 @@ set. See [conversion details](conversion.md) for the supported IDs. A missing
 required asset stops the build. To update inputs, use a new package directory.
 Existing garages are preserved.
 
+## Private artwork on v15
+
+The circuit determines the skyline, map, sector geometry and texture pages.
+The vehicle determines its Saturn chase views and lamp locations. Only the
+guest selects the visible view and submits the draw commands. These banks
+share their inputs across all tune levels. The private garage index records
+their input hashes and per-track and per-car bindings. The old reduced mesh
+slot remains for address compatibility. The v15 driver reads its name there.
+
 ## Storage and guest execution
 
-The offline converter reads the city stream once, builds the route program
+The offline converter parses the city stream and builds the route program
 once per circuit, and converts each vehicle mesh once. It bakes one table
 per car and tune, with the same torque samples, gear ratios and fixed-point
 scales used in the direct build. Each distinct shift threshold sequence is
@@ -91,7 +99,7 @@ path to also audit every selection and boot the last choice. The test
 checks the observed segment digests and a headless video publication.
 Set `NSFU_TEST_GARAGE_SAMPLE=1` as well to boot a rotating sample covering
 each car, circuit and tune at least once. The short checks stop after the first
-300 ms. On v14 the sample also drives the final selection for 6.1 guest
+300 ms. On v14 and v15 the sample also drives the final selection for 6.1 guest
 seconds and checks visible mirror pixels, swaps and traffic on both banks.
 For a records build it checks that a temporary save was written, without
 accessing your `Circuit.sav`. This covers a subset of the 640 combinations.

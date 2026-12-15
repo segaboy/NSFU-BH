@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Compile the private board's texture pages, display data and Saturn assets."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import struct
+import tempfile
+
+import numpy as np
+import PIL
+from PIL import Image
+
+import convert
+from convert import require
+from textures import TextureIndex
+
+STREAM = "Tracks/STREAML1RA.BUN"
+PAGES = [(640,0,500),(768,0,501),(896,0,502),(768,256,503),(640,256,504),(896,256,511)]
+DEST = {"night.rgb565":"dreamcast.vram_8m","surface.vram":"ps1.vram_1m",
+        "city.bin":"saturn.work_ram_low_1m","car.vram":"saturn.vdp1_vram_512k"}
+
+
+def flags(abi):
+    return ["-DNSFU_CITY","-DNSFU_INSTRUMENTS","-DNSFU_RADAR"] + ["-D"+key.upper()+"="+str(int(abi[key]))
+        for key in ("saturn_vdp1_vram_base","saturn_vdp1_base","saturn_low_base")]
+
+
+def pack555(rgb):
+    r,g,b = np.asarray(rgb).clip(0,255).astype(np.uint16).T >> 3
+    return 0x8000 | r | (g << 5) | (b << 10)
+
+
+def indexed(picture):
+    art = picture.convert("RGB").quantize(255)
+    table = np.zeros(256,"<u2")
+    rgb = np.array(art.getpalette()).reshape(-1,3)[:255]
+    table[1:len(rgb)+1] = pack555(rgb)
+    pixels = np.where(np.asarray(picture.convert("RGBA"))[:,:,3] >= 96,
+                      np.asarray(art)+1, 0).astype(np.uint8)
+    return pixels.tobytes(),table.tobytes()
+
+
+def road(idx):
+    # Two lanes per tile. Feather the original worn painted strip into the
+    # pavement, with a subdued specular response on the two sets of wheel ruts.
+    layer = idx.require("RDP_ROAD_AA").convert("RGB")
+    tex = np.asarray(layer.resize((256,256),Image.Resampling.BICUBIC),float)
+    # The source has an existing blurred centre stripe at its left edge.
+    # Sample clean material before replacing paint at the reduced lane scale.
+    tex[:,:26] = tex[:,26:52]
+    y,x = np.indices((256,256))
+    wear = (np.cos((x+34)*np.pi/32)*.5+.5)**3
+    noise = np.random.default_rng(2003).normal(0,1.9,x.shape)
+    base = tex*[.76,.8,.88]+(noise-5*wear)[:,:,None]+[1,2,4]
+    paint = np.asarray(idx.require("RDP_RD_INTERSECT_MA").convert("L"),float)
+    change = (paint[:,:4]+56).clip(70,168)[:,:,None]
+    base[76:171,126:130] = change[76:171]*[1.17,1.18,1.14]
+    base[:,1:3] = base[:,8:10]*.5+change[:,:2]*[1.13,.96,.54]
+    base[:,250:253] = base[:,245:248]*.5+change[:,:3]*[1.08,1.1,1.1]
+    return indexed(Image.fromarray(base.clip(0,255).astype(np.uint8)))
+
+
+def effects(idx, vehicles):
+    # Additive headlight and sodium-lamp falloff. The anisotropic reflection
+    # is broken up with the real road's luminance before 8-bit quantization.
+    y,x = np.mgrid[-1:1:128j,-1:1:128j]
+    rng = np.random.default_rng(2003)
+    def mono(l,threshold=6):
+        pic = Image.fromarray(l.clip(0,255).astype(np.uint8)).convert("RGBA")
+        pic.putalpha(Image.fromarray(np.where(l>threshold,255,0).astype(np.uint8)))
+        return pic
+    page = Image.new("RGBA",(256,256))
+    distance = np.sqrt(x*x+y*y)
+    halo = (np.exp(-distance*4.8)*.72+np.exp(-distance*distance*80)*.36+
+            np.exp(-abs(y)*68-abs(x)*3)*.32)
+    # Narrow the outer fringe where keyed display pixels have no PS1
+    # background to blend against. The lower half is used for reflections.
+    page.paste(mono(halo*285,17+rng.uniform(0,25,x.shape)),(0,0))
+    rough = np.asarray(idx.require("RDP_ROAD_BA").convert("L").resize((128,128)),float)
+    ripples = rng.normal(size=(128,1))*0.36 + rng.normal(size=x.shape)*.12
+    streak = np.exp(-np.abs(x)*4.9-y*y*2.4)*(rough*3+120)*(1+ripples)
+    page.paste(mono(streak),(128,0))
+    page.paste(idx.require("WAL_GUARDRAILOLD").convert("RGB").resize((128,64)),(0,128))
+    page.paste(idx.require("RDP_WATERFRONTPAVEMENT").convert("RGB").resize((128,64)),(0,192))
+    for j,raw in enumerate(vehicles):
+        body = np.frombuffer(raw,dtype="<u2",count=176*104,offset=4096+5*176*104*2).reshape(104,176)
+        r,g,b = [(body >> shift & 31).astype(float)*8 for shift in (0,5,10)]
+        body_color = b>r+20
+        tone = [b,g*.76,r*.45] if not j else [b*.83,b*.87,b*.95]
+        pix = np.stack([np.where(body_color,t,c) for t,c in zip(tone,[r,g,b])]+
+                       [np.where(body,255,0)],axis=-1).astype(np.uint8)
+        art = Image.fromarray(pix)
+        page.paste(art.crop(art.getbbox()).resize((128,64),Image.Resampling.LANCZOS),(128,128+64*j))
+    return indexed(page)
+
+
+def surface(atlases):
+    require(len(atlases)==len(PAGES),"expected six pages")
+    buf = bytearray(1<<20)
+    for (x,y,c),(page,pal) in zip(PAGES,atlases):
+        require(len(page)==65536 and len(pal)==512,"bad texture page")
+        for row in range(256):
+            off = 2048*(y+row)+2*x
+            buf[off:off+256] = page[row*256:row*256+256]
+        buf[c*2048:c*2048+512] = pal
+    return bytes(buf)
+
+
+def saturn(frames,info):
+    require(len(frames)==11*176*104*2 and len(info["views"])==11,"bad chase views")
+    mem = bytearray(524288)
+    mem[4096:4096+len(frames)] = frames
+    for i,view in enumerate(info["views"]):
+        points = view["lights"][:2]+view["exhaust"][:2]
+        require(len(points) in (3,4) and len(view["lights"])==2,"missing body anchors")
+        if len(points)==3:
+            points.append([-256,-256])
+        struct.pack_into("<8h",mem,2048+i*16,*(n for pt in points for n in pt))
+    def stamp(offset,rgb,mask):
+        tex = np.where(mask,pack555(rgb.reshape(-1,3)).reshape(mask.shape),0).astype("<u2")
+        require(offset>=4096+len(frames) and offset+tex.nbytes<=len(mem),"tail atlas overflow")
+        mem[offset:offset+tex.nbytes] = tex.tobytes()
+    y,x = np.mgrid[-1:1:24j,-1:1:48j]
+    r = np.sqrt(x*x+y*y)
+    for i,color in enumerate(([240,14,4],[255,59,21],[234,236,231])):
+        power = (np.exp(-r*3.4)*1.3+np.exp(-abs(y)*23-abs(x)*1.2)*.7)
+        stamp(0x64000+0x1000*i,power[:,:,None]*color,r<.81)
+    y,x = np.mgrid[0:1:48j,-1:1:32j]
+    hot = (1-y)*np.exp(-x*x*(4+y*7))
+    stamp(0x67000,np.stack([hot**3*320,hot*248,100+hot*300],axis=-1),hot>.13)
+    y,x = np.mgrid[-1:1:44j,-1:1:128j]
+    stamp(0x68000,np.zeros((*x.shape,3)),x**4+y**4<1)
+    return bytes(mem)
+
+
+class Library:
+    """Immutable per-input cache. Never deserialize programs or object graphs."""
+    def __init__(self,data,cache):
+        self.root = Path(data).resolve(strict=True)
+        self.cache = Path(cache)
+        self.cache.mkdir(exist_ok=True,parents=True)
+        require(self.cache.resolve().parent==self.cache.parent.resolve(),"unsafe cache path")
+        self.dependencies = {}
+        self.metadata = {}
+        self.common = None
+
+    def key(self,files):
+        stamp = sha256((np.__version__+"/"+PIL.__version__).encode())
+        for name in ["visuals.py","textures.py","convert.py",*files]:
+            if name not in self.dependencies:
+                base = Path(__file__).resolve().parent if name.endswith(".py") else self.root
+                p = base
+                for part in name.split("/"):
+                    found = [f for f in p.iterdir() if f.name.casefold()==part.casefold()]
+                    require(len(found)==1,"missing or ambiguous "+name)
+                    p = found[0].resolve(strict=True)
+                    require(p.is_relative_to(base),"unsafe asset "+name)
+                require(p.is_file() and 0<p.stat().st_size<=convert.MAX_BYTES,"invalid asset "+name)
+                self.dependencies[name] = sha256(p.read_bytes()).hexdigest()
+            stamp.update((name+"="+self.dependencies[name]).encode())
+        return stamp.hexdigest()
+
+    def cached(self,label,key,generate):
+        path = self.cache/(key+".dat")
+        if path.is_file() and not path.is_symlink() and 38<=path.stat().st_size<4000000:
+            blob = path.read_bytes()
+            if sha256(key.encode()+blob[32:]).digest()==blob[:32]:
+                n = struct.unpack_from("<I",blob,32)[0]
+                self.metadata[label] = json.loads(blob[36:36+n])
+                return blob[36+n:]
+        data,info = generate()
+        self.metadata[label] = info
+        header = json.dumps(info,sort_keys=True).encode()
+        blob = struct.pack("<I",len(header))+header+data
+        with tempfile.NamedTemporaryFile(dir=self.cache,delete=False) as output:
+            output.write(sha256(key.encode()+blob).digest()+blob)
+        Path(output.name).replace(path)
+        return data
+
+    def vehicle(self,car):
+        require(car in convert.CARS,"unrecognized car")
+        key = self.key(["car_art.py","Cars/TEXTURES.BIN","Cars/PLATES/GEOMETRY.BIN","Global/GLOBALB.BUN",
+                        f"Cars/{car}/GEOMETRY.BIN",f"Cars/{car}/TEXTURES.BIN"])
+        def build():
+            import car_art
+            frames,info = car_art.bake(self.root,car)
+            return saturn(frames,info),info
+        return self.cached(car,key,build)
+
+    def course(self,track):
+        require(track in convert.TRACKS,"unrecognized circuit")
+        if self.common is None:
+            variants = [self.vehicle(c) for c in ("SKYLINE","GOLF")]
+            self.common = self.key(["rear.py","city.py","nightscape.py","instruments.py","markers.py",
+                STREAM,"Global/INGAMEB.BUN","Languages/LanguageTextures.bin","Languages/English.bin"])
+            self.common += "".join(sha256(v).hexdigest() for v in variants)
+            self.variants = variants
+        key = sha256((self.common+self.key([f"Tracks/TRACKB{track}.lzc",
+                         f"Tracks/TEX{track}TRACK.BIN"])).encode()).hexdigest()
+        def build():
+            import instruments, nightscape, city
+            idx = TextureIndex(self.root,[STREAM])
+            pages,pal,data = city.bake(self.root,track)
+            require(0<len(data)<=1048576 and not len(data)%580,"invalid city size")
+            video = surface([road(idx),*zip(pages,pal),effects(idx,self.variants),instruments.bake(self.root,track)])
+            back = nightscape.panorama(self.root,track)
+            require(len(back)==983040,"invalid panorama size")
+            counts = [c[0] for c in struct.iter_unpack("<I576x",data)]
+            require(max(counts)<=16,"invalid geometry count")
+            return back+video+data,dict(sectors=len(counts),panels=sum(counts),populated=sum(map(bool,counts)))
+        result = self.cached(str(track),key,build)
+        return {"night.rgb565":result[:983040],"surface.vram":result[983040:2031616],
+                "city.bin":result[2031616:]}
+
+
+def headers(data,track,diagnostics):
+    import instruments, rear
+    instruments.radar(data,track,diagnostics/"radar.h")
+    rear.bake(data,track,diagnostics/"rear_art.h")
+
+
+def images(data,track,car,cache,diagnostics):
+    headers(data,track,diagnostics)
+    library = Library(data,cache)
+    body = library.vehicle(car)
+    blobs = library.course(track)
+    blobs["car.vram"] = body
+    meta = dict(inputs=library.dependencies,assets=library.metadata,layout=PAGES)
+    (diagnostics/"art.json").write_text(json.dumps(meta,indent=2)+"\n")
+    return [(label,DEST[label],value) for label,value in blobs.items()]

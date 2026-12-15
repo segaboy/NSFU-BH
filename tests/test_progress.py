@@ -36,6 +36,15 @@ class Progress(unittest.TestCase):
         chip["backend_kind"]="unimplemented"
         self.assertEqual(classify(chip,data)[0],"unsupported")
 
+    def test_sprite_visibility(self):
+        chip=dict(instance_id="saturn.vdp1",backend_kind="saturn_vdp1")
+        counters=dict(swaps=3,sprites=3,visible_pixels=120)
+        data=dict(masters={},devices={"saturn.vdp1":counters},memory_banks={},audio={"stems":{}})
+        self.assertEqual(classify(chip,data)[0],"display")
+        for field in counters:
+            data["devices"]["saturn.vdp1"]=counters | {field:0}
+            self.assertEqual(classify(chip,data)[0],"unproven")
+
     def test_both_directions(self):
         chip=dict(instance_id="board.bridge",backend_kind="mailbox")
         data=dict(masters={},devices={"board.bridge":dict(host_writes=1,dev_writes=0)},

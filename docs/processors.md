@@ -6,7 +6,7 @@ Each build generates `processors.json` and `processors.md` next to the launcher.
 
 Each board lock contains 254 instance IDs. The 24 CPU, 6 audio CPU and 10 sub-CPU entries give **40** processor rows. V10 classifies all 40 as instruction-boundary entries. The board includes 39 programmable execution engines and one command coprocessor in this set. The denominator stays 40, including unsupported parts. A named backend means a model is registered. Its instruction set may still be partial.
 
-| Step | v10 | v11 | v12 | v13 | v14 | Check |
+| Step | v10 | v11 | v12 | v13 | v14 and v15 | Check |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | IDs present | 40 | 40 | 40 | 40 | 40 | Compare every catalog ID, helper and replacement against the lock and ledger |
 | Declared backend | 37 | 37 | 38 | 40 | 40 | Cross-check generated toolchains, clocks, bus metadata and the GTE interface |
@@ -17,7 +17,7 @@ For each run the verifier compares program and segment hashes, counts positive i
 
 ### Discrepancies and other programmable parts
 
-- `3do.cpu_arm60` is present once. The v8 generator excludes the big-endian catalog entry, then adds a little-endian replacement with that same ID and 12.5 MHz clock. The resolver appends explicit instances after donor filtering. All five locks, generated toolchains, executable maps and observed instruction counts agree.
+- `3do.cpu_arm60` is present once. The v8 generator excludes the big-endian catalog entry, then adds a little-endian replacement with that same ID and 12.5 MHz clock. The resolver appends explicit instances after donor filtering. All six locks, generated toolchains, executable maps and observed instruction counts agree.
 - V10 and v11 register SH-2 backends for `saturn.cpu_sh2_slave` and `sega32x.cpu_sh2_slave` without executable ranges. V12 adds distinct images at separate offsets in their respective shared RAMs. Each master sends the original tagged byte to RAM at offset `0x1ff00`, waits for the matching ACK one byte later and packs the secondary result from the third byte into bits 5–3 of its reply.
 - V12 reclassifies `ps1.gte_cop2` as command-driven. The R3000A issues two MTC2 transfers per live sample, executes GPF and reads RGB2 with MFC2. The lighting mask uses bits 5–4 of its reply. The verifier checks instruction words at offsets `0x70`, `0x74` and `0x80`, GTE reads, writes and five-cycle command count. Holding the lighting result preserves the same GPF work and the same corner penalty. The test for the penalty also preserves the GTE result.
 - V13 adds executable ranges and partial execution engines for `jaguar.tom_gpu` and `n64.rsp`. The Jaguar 68000 commands TOM through its control registers and local RAM. The VR4300 releases the RSP after posting in DMEM. Both post the tagged request at offset `0xf00`, check the reply at `0xf01` and return the secondary result in bits 5–3 of the main worker reply. The RSP task uses scalar instructions.
@@ -107,3 +107,14 @@ Each baseline published 454 frames at 640×480, read controls 227 times and comp
 | `ps1.gte_cop2` | `gte` | 227 | frame 264 | Mask GPF brightness in the R3000A consumer. The bend light changes. |
 | `n64.rsp` | `closing` | 228 | frame 267 | Suppress the approach flash when closing the gap to traffic. |
 | `jaguar.tom_gpu` | `avoidance` | 228 | frame 264 | Clear the lateral displacement of oncoming traffic in a curve. |
+
+## v15 quick-race replay
+
+The 14-second Market Street replay recorded 39 retiring CPU programs plus R3000A COP2 operations and readback. VDP1 is a command device outside the 40. The 37 auxiliary firmware images match the v14 build. ARM60 and ST018 have new rendering code. The intervention table above records earlier controlled runs. It does not certify all 40 results under the revised visual workload. The replay also recorded 36 nonzero audio stems, 47 accessed banks, four display devices, three bus signals, thirty bridges and input. This gives 161 measured board IDs. Sixty-seven IDs lack a qualifying observation and another 26 lack backends.
+
+The 7.22 s v15 real-data interventions below independently exercised both updated guest programs. The other 38 roles retain their historical control experiments above.
+
+| Processor | Instructions | Completed | Held output | First different frame |
+| --- | ---: | ---: | --- | ---: |
+| 3do.cpu_arm60 | 3,291,815 | 107 | throttle | 99 |
+| snes.addon_st018 | 10,967,406 | 214 | camera movement | 84 |

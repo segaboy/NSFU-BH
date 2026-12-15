@@ -86,4 +86,13 @@ traffic, movies and the original audio library.
 
 ## Additions on the board
 
-The optional challenge profile keeps course wins and best laps across cars. The v14 rear-view camera projects signed gaps, line markings and the rear road in guest code, using a clipped 32X direct-color surface. It is an independent implementation. The Pro AI preset and scrape penalty extend the port's Club controller. These additions are separate from the feature counts at the pinned revision. The display still uses symbolic building silhouettes and the mirror uses a reduced road model.
+The optional challenge profile keeps course wins and best laps across cars. The v14 rear-view camera projects signed gaps, line markings and the rear road in guest code, using a clipped 32X direct-color surface. It is an independent implementation. The Pro AI preset and scrape penalty extend the port's Club controller. These additions are separate from the feature counts at the pinned revision. The v15 display uses textured facade strips and the mirror uses a reduced rear projection.
+
+## v15 presentation
+
+| PC source area | Guest implementation | Verification and limits |
+| --- | --- | --- |
+| Asset texture packs and static city geometry | scripts/textures.py, scripts/city.py, src/downtown.h | Pack bounds and formats, eight circuits, vertical quads and approximated widths |
+| Vehicle part solids and transforms | scripts/car_art.py, src/body.h | 220 offline projections, real wheel and exhaust mounts, discrete yaw and approximated lighting |
+| HUD assets and course data | scripts/instruments.py, src/instruments.h | Original font, gauge, course map and markers with custom layout |
+| Display and materials | scripts/nightscape.py, scripts/visuals.py, src/rear.h | Guest command streams on four devices. Keyed VRAM, affine textured surfaces, simplified light pools and no Direct3D renderer |

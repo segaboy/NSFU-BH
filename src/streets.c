@@ -5,6 +5,9 @@
 #define BASE ST018_DRAM_BASE
 #include "board.h"
 struct Route { int16_t bend,slope,width; uint16_t scenery; };
+#ifdef NSFU_CITY
+#include "downtown.h"
+#else
 typedef struct { int x,y,w,s,id,flags; } Slice;
 static Slice line[32];
 static int front, horizon;
@@ -200,6 +203,7 @@ static void project(void) {
     }
     JOB->horizon=horizon;
 }
+#endif
 __attribute__((section(".boot"),noreturn))
 void boot(void) {
     for(;;) {

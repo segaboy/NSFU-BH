@@ -102,6 +102,28 @@ class Census(unittest.TestCase):
                 self.assertEqual(bank["size"], 0x20000)
                 self.assertTrue(bank["read"] and bank["write"] and not bank["exec"])
 
+    @unittest.skipUnless((BOARDS / "idea0002-full-v15.lock.json").is_file(), "optional BootHush v15 contract")
+    def test_sprite_display_v15(self):
+        board = roster.load_boards(BOARDS, "idea0002-full-v15")
+        images = [{"target_id": bank, "data_only": True}
+                  for bank in ("saturn.vdp1_vram_512k", "saturn.work_ram_low_1m")]
+        report = roster.census(*board, {"board_lock_sha256": roster.V15_HASH, "images": images}, {})
+        self.assertEqual(report["counts"]["instances"], 254)
+        self.assertEqual(report["counts"]["implemented"], 40)
+        self.assertEqual(report["counts"]["mapped"], 39)
+        self.assertEqual(report["counts"]["packaged"], 0)
+        other = {r["instance_id"]: r["backend_kind"] for r in report["other_devices"]}
+        self.assertEqual(other["saturn.vdp1"], "saturn_vdp1")
+        self.assertEqual(other["sega32x.vdp_315_5781"], "sega32x_vdp_direct")
+        for owner in (roster.ARM, roster.ST):
+            maps = {m["target_id"]: m for m in board[0]["address_maps"] if m["master_id"] == owner}
+            for target, address, size, widths in (("saturn.vdp1_vram_512k", 0x0A000000, 0x80000, [2, 4]),
+                                                  ("saturn.vdp1", 0x0A080000, 64, [2]),
+                                                  ("saturn.work_ram_low_1m", 0x0B000000, 0x100000, [1, 2, 4])):
+                w = maps[target]
+                self.assertEqual((w["base"], w["size"], w["allowed_widths"]), (address, size, widths))
+                self.assertTrue(w["read"] and w["write"] and not w["exec"])
+
     @unittest.skipUnless((BOARDS / (ID + ".lock.json")).is_file(), "optional BootHush v10 contract")
     def test_full_v10(self):
         lock, cpus, strap = roster.load_boards(BOARDS, ID)
@@ -158,6 +180,25 @@ class ReplayProof(unittest.TestCase):
                     dict(line_reads=0), dict(bank0_reads=0), dict(bank1_reads=0)):
             with self.assertRaisesRegex(ValueError, "32X"):
                 checked(vdp | bad)
+
+    def test_sprite_counters(self):
+        banks = ("saturn.vdp1_vram_512k", "saturn.work_ram_low_1m")
+        sprite = dict(swaps=3, starts=3, frames=7, commands=6, command_reads=96, sprites=3,
+                      texture_reads=128, pixels_written=64, visible_pixels=120)
+        m = dict(video=dict(published_frames=7), devices={"saturn.vdp1": sprite},
+                 guest_image_hashes={bank: "12"*32 for bank in banks},
+                 memory_banks={bank: dict(reads=224) for bank in banks})
+        self.assertEqual(causal.sprite_counters(m), sprite)
+        for bad in (dict(swaps=0), dict(starts=2), dict(frames=8), dict(command_reads=95),
+                    dict(sprites=0), dict(texture_reads=0), dict(pixels_written=0),
+                    dict(visible_pixels=0), dict(visible_pixels=7*512*256+1)):
+            with self.assertRaisesRegex(ValueError, "Saturn VDP1"):
+                causal.sprite_counters(m | dict(devices={"saturn.vdp1": sprite | bad}))
+        for bank in banks:
+            missing = deepcopy(m)
+            missing["memory_banks"][bank]["reads"] = 0
+            with self.assertRaisesRegex(ValueError, "unread Saturn"):
+                causal.sprite_counters(missing)
 
     def test_wind_isolation(self):
         base = dict(frames={1:"a",2:"b",3:"c"}, jobs={"wind":{"replies":[0,7]}})

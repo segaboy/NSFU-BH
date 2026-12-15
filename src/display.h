@@ -29,6 +29,9 @@ static void num(int x,int y,int n,int digits,int k,unsigned color) {
     while(digits) { s[--digits]='0'+n%10; n/=10; }
     word(x,y,s,k,color);
 }
+#ifdef NSFU_CITY
+#include "body.h"
+#else
 static void clock_text(int x,int y,int t,int scale,unsigned color) {
     int seconds=t/60;
     num(x,y,seconds/60,2,scale,color);
@@ -96,6 +99,10 @@ static void draw_car(void) {
     }
     GP0=0xe1000000;
 }
+#endif
+#ifdef NSFU_INSTRUMENTS
+#include "instruments.h"
+#else
 static void hud(void) {
     int speed=mag(JOB->speed);
     rect(7,7,80,24,INK);
@@ -240,3 +247,4 @@ static void hud(void) {
     }
 #endif
 }
+#endif

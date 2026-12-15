@@ -24,7 +24,7 @@ BODY = 0x140000
 TUNE = 0x144000
 DRAM = "3do.dram_2m"
 MENU = "Garage-NSFU-BH.cmd"
-BOARDS = {f"idea0002-full-v{n}": n for n in (10, 11, 12, 13, 14)}
+BOARDS = {f"idea0002-full-v{n}": n for n in (10, 11, 12, 13, 14, 15)}
 TUNES = (0, 1, 2, 3)
 PARAMS = ("GEARS", "IDLE", "REDLINE", "RPM_SCALE", "NITRO_SCALE", "STEER_Q8", "DRAG_Q20", "RPM_RATIO")
 TABLES = (("shift_kmh", 6), ("spin_q5", 6), ("force_q8", 54), ("nitro_q8", 6))
@@ -109,7 +109,10 @@ def board_flags(abi, crew):
     if version >= 13:
         require(crew, f"v{version} requires a --crew base package for Jaguar control")
         flags.append("-DNSFU_VECTOR=1")
-    if version == 14:
+    if version == 15:
+        import visuals
+        flags.extend(visuals.flags(abi))
+    if version >= 14:
         mirror = {"sega32x_fb0_base": 0x09000000, "sega32x_fb1_base": 0x09020000,
                   "sega32x_vdp_base": 0x09040000}
         require(abi.get("sega32x_fb_size") == 0x20000 and
@@ -213,7 +216,7 @@ class Store:
         return dict(path=self.entries[key], sha256=key)
 
 
-def selection(manifest, program, body, tune, shifts):
+def selection(manifest, program, body, tune, shifts, art=None):
     images = []
     for source in manifest["images"]:
         entry = dict(source, path="../" + source["path"])
@@ -221,6 +224,8 @@ def selection(manifest, program, body, tune, shifts):
             entry.update(program)
         if source["path"] == "gear.bin":
             entry.update(shifts)
+        if art and source["path"] in art:
+            entry.update(art[source["path"]])
         images.append(entry)
     images.extend([dict(target_id=DRAM, offset=BODY, **body), dict(target_id=DRAM, offset=TUNE, **tune)])
     return dict(manifest, images=images)
@@ -260,11 +265,16 @@ def audit(package):
         require(len(images) == len(slots) + 2 and manifest["board_id"] == index["board"] and
                 all(index["images"].get(item["sha256"]) == item["path"] for item in images),
                 f"wrong board or dangling object in {name}")
-        # Only the two executable payloads and two new DRAM segments may vary.
+        art = None
+        if BOARDS[index["board"]] == 15:
+            car, track, _ = name.split("-")
+            art = dict(index["courses"][track], **{"car.vram": index["views"][car]})
+            require(set(art) == {"car.vram","city.bin","surface.vram","night.rgb565"}
+                    and all(set(i)=={"path","sha256"} for i in art.values()),"bad garage art map")
         # Reconstruct the expected map without trusting any timing or CPU fields.
         refs = [dict(path=images[i]["path"], sha256=images[i]["sha256"])
                 for i in (program, -2, -1, shifts)]
-        require(manifest == selection(base, *refs), f"wrong image map or timing in {name}")
+        require(manifest == selection(base, *refs, art=art), f"wrong image map or timing in {name}")
     print(f"{len(expected)} choices, {len(index['images'])} unique images including base files")
     return index
 
@@ -324,7 +334,14 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         garage.mkdir()
         store = Store(garage, package, manifest)
         programs = {}
+        if BOARDS[board] == 15:
+            import visuals
+            library = visuals.Library(data,package.parent/"art-cache")
+            index.update(courses={}, views={}, version=2)
         for track in tracks:
+            if BOARDS[board] == 15:
+                visuals.headers(data,track,tmp)
+                index["courses"][str(track)]={k:store.put(v) for k,v in library.course(track).items()}
             meta = {"course": str(track)}
             road = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), stream, meta)
             programs[track] = store.put(course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records))
@@ -335,6 +352,8 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         for car in cars:
             mesh = convert.car_shell(read(f"Cars/{car}/GEOMETRY.BIN"), {}, car)
             body = store.put(body_image(car, mesh))
+            if BOARDS[board] == 15:
+                index["views"][car] = store.put(library.vehicle(car))
             record = powertrain.find_record(engine, car)
             for level in tunes:
                 header, thresholds = powertrain.compile_record(record, level)
@@ -344,9 +363,14 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
                 gear = store.put(workers._mos(job, port, False, thresholds))
                 for track in tracks:
                     name = f"{car}-{track}-{level}.json"
-                    raw = encoded(selection(manifest, programs[track], body, tune, gear))
+                    art = None
+                    if BOARDS[board] == 15:
+                        art = dict(index["courses"][str(track)], **{"car.vram":index["views"][car]})
+                    raw = encoded(selection(manifest, programs[track], body, tune, gear, art))
                     (garage / name).write_bytes(raw)
                     index["profiles"][name] = digest(raw)
+        if BOARDS[board] == 15:
+            index["art_sources"] = library.dependencies
         index["images"] = store.entries
         (garage / "index.json").write_bytes(encoded(index))
         (tmp / MENU).write_bytes(menu)

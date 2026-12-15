@@ -155,7 +155,7 @@ def build(out, name, opts):
     args = [sys.executable, "-B", BUILD, "--out", pkg]
     if opts.boothush:
         args.extend(["--boothush", opts.boothush.resolve()])
-    for flag in ("v10", "v12", "v13", "v14", "ensemble", "music", "crew", "records"):
+    for flag in ("v10", "v12", "v13", "v14", "v15", "ensemble", "music", "crew", "records"):
         if getattr(opts, flag, False):
             args.append("--" + flag)
     args.extend(["--data", opts.data.resolve()] if opts.data else ["--fixture"])
@@ -216,6 +216,22 @@ def mirror_counters(manifest):
             and 0 < vdp["visible_pixels"] <= vdp["pixels_read"]
             and vdp["output_pixels"] == 4 * vdp["visible_pixels"],
             "missing, unflipped or incomplete 32X rear view")
+    return vdp
+
+
+def sprite_counters(manifest):
+    """Require both the command/texture fetches and visible VDP1 output."""
+    vdp = manifest["devices"]["saturn.vdp1"]
+    vram, low = "saturn.vdp1_vram_512k", "saturn.work_ram_low_1m"
+    images, banks = manifest["guest_image_hashes"], manifest["memory_banks"]
+    require(vram in images and low in images and banks[vram]["reads"] and banks[low]["reads"],
+            "missing or unread Saturn guest data")
+    require(0 < vdp["swaps"] <= vdp["starts"] and vdp["swaps"] <= vdp["frames"]
+            and vdp["frames"] <= manifest["video"]["published_frames"]
+            and 0 < vdp["sprites"] < vdp["commands"] and vdp["command_reads"] == 16 * vdp["commands"]
+            and vdp["texture_reads"] and vdp["pixels_written"]
+            and 0 < vdp["visible_pixels"] <= 512 * 256 * vdp["frames"],
+            "missing or incomplete Saturn VDP1 sprite output")
     return vdp
 
 
@@ -280,6 +296,9 @@ def observe(out, name):
         require(pvr["frames"] and pvr["pixels_read"] and manifest["video"]["native_width"] == 640
                 and manifest["video"]["native_height"] == 480, "no 640x480 PVR display")
     mirror = mirror_counters(manifest) if version >= 14 else None
+    sprites = None
+    if version >= 15 and not read(pkg / "diagnostics" / "course.manifest.json")["fixture"]:
+        sprites = sprite_counters(manifest)
     samples = {s["publication"]: s["sha256"] for s in manifest["video"]["samples"]}
     frames = {s["publication"]: s["file"] for s in manifest["video"]["samples"]}
     trace = evidence / "trace.jsonl"
@@ -398,7 +417,7 @@ def observe(out, name):
                 lock=manifest["lock_sha256"], input=manifest["input_sha256"], controls=controls,
                 programs={k: v["program"]["sha256"] for k, v in chips.items()},
                 instructions={k: m["instructions"] for k, m in manifest["masters"].items()},
-                state=state, jobs=jobs, frames=samples, files=frames, gpu=gp, coprocessor=coprocessor, mirror=mirror,
+                state=state, jobs=jobs, frames=samples, files=frames, gpu=gp, coprocessor=coprocessor, mirror=mirror, sprites=sprites,
                 pcm=manifest["audio"]["mix"]["wav_sha256"],
                 music=ticks, nonzero={k: stems[v]["nonzero_samples"] for k,v in AUDIO.items() if v in stems},
                 stems={k: stems[v]["wav_sha256"] for k, v in AUDIO.items() if v in stems},
@@ -566,6 +585,8 @@ def check(out, jobs):
                   configuration=base["config"], results=measurements)
     if base["mirror"]:
         result["mirror"] = base["mirror"]
+    if base["sprites"]:
+        result["sprites"] = base["sprites"]
     for role, cpu in (JOBS | CREW | ADDED | LOCAL).items():
         if cpu in measurements:
             record = base["jobs"][role]
@@ -607,6 +628,7 @@ def main():
     revision.add_argument("--v12", action="store_true")
     revision.add_argument("--v13", action="store_true")
     revision.add_argument("--v14", action="store_true")
+    revision.add_argument("--v15", action="store_true")
     ap.add_argument("--music", action="store_true", help="include the three board music players")
     ap.add_argument("--ensemble", action="store_true", help="include music players and additional accents")
     ap.add_argument("--crew", action="store_true", help="include the secondary race workers")
@@ -619,9 +641,9 @@ def main():
     ap.add_argument("--analyze", action="store_true", help="inspect an existing, unreported capture")
     opts = ap.parse_args()
     STOP_US = opts.seconds * 1_000_000 + 220_000
-    vector = opts.v13 or opts.v14
-    require(not vector or opts.crew, "v13 and v14 require --crew for Jaguar control")
-    require(not opts.records or (vector and opts.data), "--records requires --data with v13 or v14")
+    vector = opts.v13 or opts.v14 or opts.v15
+    require(not vector or opts.crew, "v13 through v15 require --crew for Jaguar control")
+    require(not opts.records or (vector and opts.data), "--records requires --data with v13 through v15")
     enabled = [*CORE, *(MUSIC if opts.music or opts.ensemble else ()), *(CREW if opts.crew else ()),
                *(ADDED if opts.v12 or vector else ()), *(LOCAL if vector else ())]
     out, jobs = opts.out.resolve(), opts.only or enabled
@@ -629,7 +651,7 @@ def main():
     require(len(set(jobs)) == len(jobs), "duplicate intervention")
     if opts.analyze:
         package = out / "base"
-        version = next((v for v in (10, 12, 13, 14) if getattr(opts, f"v{v}")), 11)
+        version = next((v for v in (10, 12, 13, 14, 15) if getattr(opts, f"v{v}")), 11)
         require(read(package / "processors.json")["board_id"] == f"idea0002-full-v{version}",
                 "capture uses a different board revision")
         require(opts.records == (package / "diagnostics" / "records.json").is_file(),

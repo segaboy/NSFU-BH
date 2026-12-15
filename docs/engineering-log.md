@@ -1,5 +1,19 @@
 # NSFU-BH engineering log
 
+## 2026-12-15 / 0.5.0
+
+This build replaces the stand-in city and chase car from 0.4.0. The player starts on Market Street. Input includes stock geometry and material packs, wheel and exhaust mounts, the PC gauge and lettering, circuit map, sky, pavement and static track meshes. The RX7 assembly has 6,261 indexed triangles. VDP1 displays eleven prelit steering angles with guest-selected lighting and effects. The ST018 projects 6,879 textured panels distributed across 548 of the 551 sectors. The three empty sectors have no qualifying upright surfaces. See [display checks](visuals.md) and [coverage](board-gaps.md).
+
+The v15 lock SHA-256 is 9c832de6bd705f9b07819cbb9d1bcb6582bc0522360e10eb9dbf7039d6f3de3b. Local BootHush 09471a7845031f452003e0579ef217e963476928 includes indexed PS1 rasterization and a bounded VDP1 sprite model. The executable SHA-256 is f5f1ee868e043d2d0d234d45cc130be35133919f4a1ebf79341f57f9663f9f26. Profile training used a fresh private race.
+
+The 14-second movie has a 1920 by 1080 canvas, 30 samples per second and 44.1 kHz AAC. BootHush published 417 guest frames, no drops, through a 640 by 480 PVR2 scanout. VDP1 consumed 2,139 sprites and exposed 5,645,316 pixels over 417 swaps. The overview pinned three processors and showed 26 active processors off the first page. The board audit found 161 measured IDs among 254. These include 39 executing instruction streams, 209 GTE commands and reads, 36 sound sources and four displays. 26 devices lack a backend and 67 lack a qualifying signal. Activity does not establish causal use.
+
+Seven-second controlled real-data runs held the two changed processors separately. Freezing ST018 projection changed frame 84 without changing distance. Removing ARM60 throttle changed frame 99 and reduced travel from 74.55 to -1.60 m. The full v14 synthetic intervention results remain historical. They do not qualify the remaining 38 roles on v15.
+
+The 109-test suite passed after correcting a tiny-cache-entry length check. Full-lock steering previously selected an invalid twelfth view and is covered by regression. All 640 manifests passed the garage audit, with boot samples covering every car, track and tune. All three launchers passed, including the renamed shortcut beside stale scripts. Accelerating, steering, pause, restart, recovery, reverse, wrong way, Club and Pro selection, save corruption and a full RX7 win passed. That win recorded a best lap and unlocked a paint choice. Monitor-on and monitor-off runs produced identical sampled frames, state and audio. Nine native board test groups passed. All 224 Tideworks campaign artifacts matched the original in both instrumented and uninstrumented runs of the released executable. All six Vault tests passed.
+
+Three alternating 5.9-second runs using the same guest code measured 0.881x on the earlier synthetic-profiled v15 emulator, 1.037x on the new build without collection and 0.971x with collection. This comparison includes both the renderer and profile changes. The respective median wall times were 6.698, 5.688 and 6.076 s. All nine runs published 174 frames with identical state, ticks and audio. Modeled work per guest frame measured 6.080 ms median and 7.648 ms p95, with no late frames. A separate hidden test measured 863.5 ms over 153 panel draws, including synchronization. In the film 3,051,699 distinct bank bytes were loaded or written. Visible desktop pacing, audio underruns and physical controller handling remain unverified.
+
 ## 2026-12-15 / 0.4.0
 
 The v14 lock SHA-256 is be0f7ca1f0cebaa348dd182d6eb95ff077a87efa6bbff42e7ffc734ebedf4dd3. BootHush build 4027ec1e4edf50e2f23468a4377dc0312c3fc7b3 used LLVM profile data from a synthetic v14 race. Executable SHA-256 is 77070a9f38cf4b2e461ae3332da9c1c3dae96400c57edd04c0da35fbd9c1ab98.
@@ -48,7 +62,7 @@ A three-pass alternating 5.9-second RX7 drive measured 5.646 s median wall time 
 From the repository root, with the tools described in the README and a fresh private output path, run the following to repeat the processor experiment.
 
 ```powershell
-python -B scripts/causal.py --fixture --v14 --crew --ensemble --parallel 3 --out ..\.nsfu-bh-local\proof-next
+python -B scripts/causal.py --data ..\.nsfu-bh-local\media\data --records --v15 --crew --ensemble --parallel 2 --out ..\.nsfu-bh-local\proof-next
 ```
 
-Keep the 40 processor tests distinct from non-CPU work. The 32X framebuffer pair is now routed. A next hardware candidate is the Saturn VDP1 with its own 512 KiB VRAM. Exercise a visible command stream before crediting either chip. Other open work includes remaining video devices, programmable add-ons, exact collision surfaces, richer AI, event types, full career, recorded media and real-world pacing. The game package is private. No public push is established by this log.
+Keep the 40 processor tests distinct from non-CPU work. The 32X framebuffer pair, Saturn VDP1, its VRAM and the Saturn low work bank now have measured effects. The next display milestone is to improve close-range geometry and camera continuity. Other open work includes remaining video devices, programmable add-ons, exact collision surfaces, richer AI, event types, full career, recorded media and real-world pacing. The game package is private. No public push is established by this log.

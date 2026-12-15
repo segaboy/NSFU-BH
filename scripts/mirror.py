@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Verify a v14 RX7 / 1001 package in five headless replays.
+"""Verify a v14 or v15 RX7 / 1001 package in five headless replays.
 
 Use the stock tune and a fresh private output directory. Captures contain game
 data. The check never opens the player's battery save or the live window.
@@ -12,13 +12,17 @@ from struct import unpack_from
 
 if __package__:
     from .causal import FIELDS, command, mirror_counters, read, save
-    from .roster import V14_HASH, require
+    from .roster import V14_HASH, V15_HASH, require
 else:
     from causal import FIELDS, command, mirror_counters, read, save
-    from roster import V14_HASH, require
+    from roster import V14_HASH, V15_HASH, require
 
 
 W, H, X, Y = 128, 28, 192, 68
+CITY_Y = 48
+CITY_INSET = (12, 9, 8, 7, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9,
+              9, 9, 10, 10, 10, 10, 11, 11, 11, 12, 12, 13, 14, 17)
+LOCKS = {V14_HASH: "idea0002-full-v14.lock.json", V15_HASH: "idea0002-full-v15.lock.json"}
 BANKS = ("sega32x.fb_dram_0_128k", "sega32x.fb_dram_1_128k")
 VDP = "sega32x.vdp_315_5781"
 EVENTS = {"accelerate": [(100, 1), (3100, 129), (5000, 1)],
@@ -29,9 +33,17 @@ CASES = {"run": ("accelerate", 8_220_000, 2), "next": ("accelerate", 8_253_334, 
          "paused": ("pause", 8_220_000, 3)}
 
 
+def layout(pkg):
+    key = read(pkg / "processors.json")["board_lock_sha256"]
+    require(key in LOCKS, "mirror capture requires v14 or v15")
+    city = key == V15_HASH and not read(pkg / "diagnostics/course.manifest.json")["fixture"]
+    return key, CITY_Y if city else Y
+
+
 def capture(pkg, out, name):
+    key, top = layout(pkg)
     source, stop, _ = CASES[name]
-    args = [pkg / "boothush.exe", "--machine", "custom", "--board", "idea0002-full-v14.lock.json",
+    args = [pkg / "boothush.exe", "--machine", "custom", "--board", LOCKS[key],
             "--images", "nsfu.images.json", "--input", out / (source + ".json"), "--ticks", "1000000000",
             "--until-us", str(stop), "--timeout-ms", "160000", "--coalesce-polls",
             "--evidence", out / name, "--video-fps", "1", "--extended-audio"]
@@ -47,7 +59,7 @@ def capture(pkg, out, name):
         for offset in range(0, end, 4096):
             inspect(bank, offset, min(4096, end - offset))
     for y in range(H):
-        inspect("ps1.vram_1m", (Y + 2*y) * 2048 + 2 * (X - 2), 2048 + 4 * (W + 2))
+        inspect("ps1.vram_1m", (top + 2*y) * 2048 + 2 * (X - 2), 2048 + 4 * (W + 2))
     command(args, pkg)
 
 
@@ -79,14 +91,18 @@ def decode_page(parts):
     return samples
 
 
-def pixels(frame, pages, fs, ps1, panorama, origin):
+def pixels(frame, pages, fs, ps1, panorama, origin, top=Y):
     """Check every output pixel and two columns on each side independently."""
     covered = keyed = margin = different = 0
     for y in range(H*2):
         for x in range(-2, W*2 + 2):
-            index = 3 * ((Y + y) * 640 + X + x)
+            index = 3 * ((top + y) * 640 + X + x)
             rgb = frame[index:index+3]
             sample = pages[fs][y//2][x//2] if pages and 0 <= x < W*2 else 0
+            if pages and top == CITY_Y:
+                edge = CITY_INSET[y // 2] * 2
+                require(bool(sample & 32767) == (edge <= x < W*2 - edge),
+                        "incorrect tapered city mirror silhouette")
             if sample & 32767:
                 require(sample & 32768, "direct color lacks through flag")
                 expected = rgb555(sample)
@@ -95,26 +111,29 @@ def pixels(frame, pages, fs, ps1, panorama, origin):
                 different += bool(other and sample != other)
             else:
                 offset = 2048 * (y % 2) + 2 * (x + 2)
-                address = origin + (Y + y)*2048 + (X + x)*2
+                address = origin + (top + y)*2048 + (X + x)*2
                 expected = underlying(unpack_from("<H", ps1[y//2], offset)[0],
                                       unpack_from("<H", panorama, address)[0])
                 if 0 <= x < W*2:
                     keyed += 1
                 else:
                     margin += 1
-            require(rgb == expected, f"RGB mismatch at {x+X},{y+Y}: expected {expected.hex()}, got {rgb.hex()}")
+            require(rgb == expected, f"RGB mismatch at {x+X},{y+top}: expected {expected.hex()}, got {rgb.hex()}")
     if pages:
-        require(covered == 14176 and keyed == 160, "incorrect mirror coverage or cut corners")
+        expected_keyed = sum(CITY_INSET)*8 if top == CITY_Y else 160
+        require(covered == W*H*4 - expected_keyed and keyed == expected_keyed,
+                "incorrect mirror coverage or cut corners")
     else:
         require(keyed == W*H*4, "overlay visible when disabled")
     return dict(checked_rgb=covered, checked_keyed=keyed, checked_margin=margin, active_vs_inactive=different)
 
 
 def observe(pkg, out, name):
+    key, top = layout(pkg)
     folder = out / name
     m = read(folder / "run_manifest.json")
     source, stop, phase = CASES[name]
-    require(m["lock_sha256"] == V14_HASH and m["status"] == "guest_time_limit"
+    require(m["lock_sha256"] == key and m["status"] == "guest_time_limit"
             and m["requested_stop_us"] == stop, f"{name} did not reach the requested boundary")
     pending = sum(t * 1000 > stop for t, _ in EVENTS[source])
     require(m["input_sha256"] == sha256((out / (source + ".json")).read_bytes()).hexdigest()
@@ -156,7 +175,7 @@ def observe(pkg, out, name):
     require(sha256(panorama).hexdigest() == m["guest_image_hashes"]["dreamcast.vram_8m"]
             and not m["memory_banks"]["dreamcast.vram_8m"]["writes"], "stale panorama")
     origin = m["devices"]["dreamcast.pvr2_clx2"]["fb_r_sof1"]
-    result = pixels(frame, pages, vdp["fs"], ps1, panorama, origin)
+    result = pixels(frame, pages, vdp["fs"], ps1, panorama, origin, top)
     traffic, = unpack_from("<i", ram, 152)
     lamps = []
     gap = state["distance"] - state["opponent_distance"]
@@ -183,8 +202,8 @@ def main():
     opts = parser.parse_args()
     pkg, out = opts.package.resolve(), opts.out.resolve()
     roster = read(pkg / "processors.json")
-    require(roster["board_lock_sha256"] == V14_HASH and roster["counts"]["packaged"] == 39,
-            "expected a complete v14 package")
+    key, _ = layout(pkg)
+    require(roster["counts"]["packaged"] == 39, "expected a complete mirror package")
     if not opts.analyze:
         out.mkdir(parents=True)
         for kind, events in EVENTS.items():
@@ -207,7 +226,7 @@ def main():
     require(frames["run"][fs] == frames["next"][fs], "scanned bank overwritten too early")
     require(frames["run"][fs] != frames["idle"][idle["vdp"]["fs"]], "rear image independent of player")
     require(frames["run"][fs] != frames["next"][fs ^ 1], "consecutive rear images identical")
-    result = dict(schema_version="nsfu.mirror.v2", board=V14_HASH,
+    result = dict(schema_version="nsfu.mirror.v2", board=key,
                   host=sha256((pkg / "boothush.exe").read_bytes()).hexdigest(), replays=results)
     report = out / "mirror-v2.json"
     if report.exists():

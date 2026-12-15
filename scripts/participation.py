@@ -29,6 +29,8 @@ def classify(chip, data):
         return "display", f"{v['pixels_written']:,} pixels written"
     if key=="sega32x.vdp_315_5781" and v.get("output_pixels") and v.get("swaps"):
         return "display", f"{v['swaps']:,} swaps, {v['output_pixels']:,} output pixels"
+    if key=="saturn.vdp1" and v.get("sprites") and v.get("swaps") and v.get("visible_pixels"):
+        return "display", f"{v['sprites']:,} sprites, {v['swaps']:,} swaps, {v['visible_pixels']:,} visible pixels"
     if key=="dreamcast.pvr2_clx2" and v.get("frames") and v.get("pixels_read"):
         return "display", f"{v['frames']:,} frames"
     if key=="board.play_controls" and data["input_accounting"]["controls_reads"]:
