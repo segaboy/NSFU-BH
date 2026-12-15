@@ -183,6 +183,9 @@ static void render(void) {
     int seq=JOB->frame+1;
     uint32_t start=TIME;
     FENCE(); JOB->request=seq;
+#ifdef NSFU_TA
+    pvr_prepare();
+#endif
 #ifdef NSFU_MIRROR
     rear_view();
 #endif
@@ -203,6 +206,9 @@ __attribute__((section(".boot"),noreturn))
 void boot(void) {
 #ifdef NATIVE_480
     PORT(PVR2_BASE+0x50)=384;
+#ifdef NSFU_TA
+    PVR(0x48)=1; PVR(0x4c)=160; PVR(0x60)=0x500000;
+#endif
     PORT(PVR2_BASE+0x5c)=(193u<<20)|(479u<<10)|319;
     PORT(PVR2_BASE+0x44)=0x00800005;
     GP1=0; GP1=0x08000027; GP1=0x05000000; GP1=0x03000000;
@@ -224,6 +230,9 @@ void boot(void) {
 #endif
     uint32_t due=100000;
     int prev=0, side=0;
+#ifdef NSFU_TA
+    int last_steer=0;
+#endif
     while((int32_t)(TIME-50000)<0) IDLE();
     restart();
     for(;;) {
@@ -241,6 +250,13 @@ void boot(void) {
             JOB->lateral=driver.lateral;
         }
         snapshot();
+#ifdef NSFU_TA
+        // Match the camera, road and lights to the half-step already used
+        // for distance and lateral position. Steering physics stays at 60 Hz.
+        if(!(JOB->frame&1) && driver.ticks && driver.cooldown<117)
+            JOB->steer=(last_steer+driver.steer)>>1;
+        last_steer=driver.steer;
+#endif
         render();
         int cost=(int)(TIME-start);
         if(cost>JOB->max_us) JOB->max_us=cost;

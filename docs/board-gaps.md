@@ -1,6 +1,6 @@
 # Full board wiring audit
 
-Board `idea0002-full-v15` at `9c832de6bd705f9b07819cbb9d1bcb6582bc0522360e10eb9dbf7039d6f3de3b`.
+Board `idea0002-full-v16` at `e4c331b90c729fe0df6d220ce5d0ec81ac5168347cf38ec1e691a9796d531601`.
 
 **254 instances** include board helpers, memory banks and chip subfunctions. The ledger lists 228 instances with registered backends. 26 instances still need backends and 16 registered instances lack a known data path. Each instance still needs separate evidence of useful, consumed work in the running game.
 
@@ -12,7 +12,9 @@ The ARM60 and ST018 share two 128 KiB 32X framebuffer banks at `0x09000000` and 
 
 The same processors share the 512 KiB Saturn VDP1 command and texture bank at `0x0a000000` and 1 MiB of low work RAM at `0x0b000000`. The VDP1 registers at `0x0a080000` take 16-bit writes. The sprite engine renders into two internal 512x256 buffers and sends the front buffer to PVR2 at 1x scale.
 
-The lock declares 215 routes and 249 address windows. Counts include endpoints and intermediate bridges. A dependency alone establishes no data flow. The local-storage group comes from `CartridgeBus::stores` and the Genesis VDP reset bindings. These bindings still need guest-side use. The last group shows one example per instance.
+Both ARM chips can reach the existing 8 MiB Dreamcast VRAM through a 32-bit aperture at `0x0d000000` and submit commands to the PowerVR2 tile accelerator at `0x10000000`. Board registers in the existing `0x08000000` window can also start list DMA from VRAM. The renderer writes a keyed RGB565 layer between the PS1 scene and Saturn sprites.
+
+The lock declares 221 routes and 253 address windows. Counts include endpoints and intermediate bridges. A dependency alone establishes no data flow. The local-storage group comes from `CartridgeBus::stores` and the Genesis VDP reset bindings. These bindings still need guest-side use. The last group shows one example per instance.
 
 Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the checked-in table.
 
@@ -60,6 +62,12 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | `route.v15_snes_addon_st018_low` | `snes.addon_st018` | `saturn.work_ram_low_1m` | `saturn_low_le` | 32 |
 | `route.v15_vdp1_vram` | `saturn.vdp1` | `saturn.vdp1_vram_512k` | `saturn_vdp1_words` | 16 |
 | `route.v15_vdp1_overlay` | `saturn.vdp1` | `dreamcast.pvr2_clx2` | `saturn_vdp1_bgr555_overlay` | 16 |
+| `route.v16_3do_cpu_arm60_vram` | `3do.cpu_arm60` | `dreamcast.vram_8m` | `pvr2_vram32` | 32 |
+| `route.v16_3do_cpu_arm60_fifo` | `3do.cpu_arm60` | `dreamcast.pvr2_clx2` | `pvr2_ta_fifo` | 32 |
+| `route.v16_snes_addon_st018_vram` | `snes.addon_st018` | `dreamcast.vram_8m` | `pvr2_vram32` | 32 |
+| `route.v16_snes_addon_st018_fifo` | `snes.addon_st018` | `dreamcast.pvr2_clx2` | `pvr2_ta_fifo` | 32 |
+| `route.v16_pvr2_render` | `dreamcast.pvr2_clx2` | `dreamcast.vram_8m` | `pvr2_ta_render` | 64 |
+| `route.v16_pvr2_list` | `dreamcast.vram_8m` | `dreamcast.pvr2_clx2` | `pvr2_ta_list_dma` | 64 |
 
 ## Backend missing (26)
 
@@ -135,7 +143,7 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | Instance | Role | Backend | Routes | Windows | Route or window |
 | --- | --- | --- | ---: | ---: | --- |
 | `3do.clio_dspp` | audio_dsp | `console_dsp_audio` | 3 | 2 | `route.3do_cpu_arm60_to_audio` |
-| `3do.cpu_arm60` | cpu | `cpu_arm32` | 14 | 15 | `route.bridge_m68k_to_3do` |
+| `3do.cpu_arm60` | cpu | `cpu_arm32` | 16 | 17 | `route.bridge_m68k_to_3do` |
 | `3do.dram_2m` | memory | `memory_bank` | 1 | 2 | `route.v9_st018_dram` |
 | `atari2600.addon_dpc` | audio | `addon_dpc` | 2 | 2 | `route.atari2600_addon_dpc_to_mixer` |
 | `atari2600.addon_sara_ram_128b` | memory | `memory_bank` | 0 | 1 | `atari2600.cpu_6507` at `0x00000e00` |
@@ -202,9 +210,9 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | `dreamcast.audio_ram_2m` | sound_ram | `memory_bank` | 0 | 1 | `dreamcast.aica_arm7` at `0x00000000` |
 | `dreamcast.cpu_sh4` | cpu | `sh4_core` | 2 | 3 | `route.m68k_to_sh4_reset` |
 | `dreamcast.main_ram_16m` | memory | `memory_bank` | 1 | 3 | `route.v9_st018_scratch` |
-| `dreamcast.pvr2_clx2` | gpu | `pvr2_display` | 7 | 2 | `route.v11_3do_cpu_arm60_pvr2` |
+| `dreamcast.pvr2_clx2` | gpu | `pvr2_ta` | 11 | 4 | `route.v11_3do_cpu_arm60_pvr2` |
 | `dreamcast.tmu0` | io | `helper_mailbox` | 1 | 2 | `route.v6_genesis_cpu_m68000_442020` |
-| `dreamcast.vram_8m` | vram | `memory_bank` | 3 | 3 | `route.v8_arm60_shared_vram` |
+| `dreamcast.vram_8m` | vram | `memory_bank` | 7 | 5 | `route.v8_arm60_shared_vram` |
 | `gameboy.addon_mbc3` | cartridge | `addon_mbc3` | 2 | 2 | `route.v6_gameboy_cpu_lr35902_000000` |
 | `gameboy.addon_mbc7` | cartridge | `addon_mbc7` | 1 | 1 | `route.v6_genesis_cpu_m68000_470000` |
 | `gameboy.apu_dmg` | audio | `gb_apu` | 3 | 2 | `route.gameboy_to_audio` |
@@ -319,7 +327,7 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | `snes.addon_sdd1` | helper | `addon_sdd1` | 1 | 1 | `route.m68k_to_snes_addon_sdd1` |
 | `snes.addon_spc7110` | helper | `addon_spc7110` | 1 | 1 | `route.m68k_to_snes_addon_spc7110` |
 | `snes.addon_srtc` | cartridge | `addon_srtc` | 1 | 1 | `route.v6_genesis_cpu_m68000_442010` |
-| `snes.addon_st018` | sub_cpu | `cpu_arm32` | 12 | 13 | `route.bridge_m68k_to_st018` |
+| `snes.addon_st018` | sub_cpu | `cpu_arm32` | 14 | 15 | `route.bridge_m68k_to_st018` |
 | `snes.addon_superfx` | sub_cpu | `cpu_superfx` | 1 | 2 | `route.bridge_m68k_to_superfx` |
 | `snes.aram_64k` | sound_ram | `memory_bank` | 0 | 1 | `snes.cpu_spc700` at `0x00000000` |
 | `snes.bs_psram_512k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_500000` |

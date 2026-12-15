@@ -155,12 +155,14 @@ def build(out, name, opts):
     args = [sys.executable, "-B", BUILD, "--out", pkg]
     if opts.boothush:
         args.extend(["--boothush", opts.boothush.resolve()])
-    for flag in ("v10", "v12", "v13", "v14", "v15", "ensemble", "music", "crew", "records"):
+    for flag in ("v10", "v12", "v13", "v14", "v15", "v16", "ensemble", "music", "crew", "records"):
         if getattr(opts, flag, False):
             args.append("--" + flag)
     args.extend(["--data", opts.data.resolve()] if opts.data else ["--fixture"])
     if name != "base":
         args.extend(["--hold", name, "--exe", out / "base" / "boothush.exe"])
+    elif getattr(opts,"exe",None):
+        args.extend(["--exe", opts.exe.resolve(strict=True)])
     if opts.basic:
         args.append("--basic")
     command(args, BUILD.parents[1])
@@ -235,6 +237,40 @@ def sprite_counters(manifest):
     return vdp
 
 
+def segment_hashes(manifest):
+    """A bank can contain multiple programs or data images, each with its own digest."""
+    rows = manifest["guest_image_segments"]
+    segments = {(s["target_id"], s["offset"]): s["sha256"] for s in rows}
+    require(len(segments) == len(rows), "duplicate boot segment")
+    return segments
+
+
+def data_digests(segments, program_banks):
+    # Retain the original key for each single-image bank. Include the offset
+    # for each image in a split bank so neither image can mask a changed peer.
+    by_bank = defaultdict(dict)
+    for (bank, offset), digest in sorted(segments.items()):
+        if bank not in program_banks:
+            by_bank[bank][offset] = digest
+    return {bank if len(rows) == 1 else f"{bank}@0x{offset:x}": digest
+            for bank, rows in by_bank.items() for offset, digest in rows.items()}
+
+
+def ta_counters(manifest, pkg):
+    """Validate both Dreamcast VRAM preloads and the rendered PVR2 layer."""
+    pvr = manifest["devices"]["dreamcast.pvr2_clx2"]
+    segments = segment_hashes(manifest)
+    for offset, name in ((0, "night.rgb565"), (0x100000, "mesh.pvr")):
+        require(segments.get(("dreamcast.vram_8m", offset)) == sha256((pkg / name).read_bytes()).hexdigest(),
+                f"stale or absent {name} at 0x{offset:x}")
+    for key in ("ta_renders", "ta_vertices", "ta_triangles", "ta_tiles", "ta_pixels",
+                "ta_texture_reads", "ta_writes", "ta_visible_pixels", "ta_dma_words"):
+        require(pvr.get(key, 0) > 0, f"missing PowerVR2 work in {key}")
+    # The guest can submit entire lists by DMA, leaving the CPU FIFO idle.
+    require(pvr.get("ta_fifo_words", -1) >= 0, "missing PowerVR2 FIFO accounting")
+    return pvr
+
+
 def observe(out, name):
     pkg = out / ("base" if name in ("repeat", "idle") else name)
     evidence = out / ("run-" + name)
@@ -251,8 +287,7 @@ def observe(out, name):
             f"{name}: incomplete capture or mismatched board")
     # A pair of SH-2s boots at distinct offsets in the same physical bank.
     # The bank-level digest alone identifies only the last loaded segment.
-    segments = {(s["target_id"], s["offset"]): s["sha256"] for s in manifest["guest_image_segments"]}
-    require(len(segments) == len(manifest["guest_image_segments"]), "duplicate boot segment")
+    segments = segment_hashes(manifest)
     config = read(pkg / "nsfu.images.json")
     offsets = {s["path"]: s.get("offset", 0) for s in config["images"]}
     # Retain mixer gains, sleep periods, start PCs, offsets and routing in
@@ -267,8 +302,7 @@ def observe(out, name):
         require(segments.get((program["target_id"], offset)) == program["sha256"]
                 and program.get("offset", offset) == offset,
                 f"{name}: stale program for {cpu}")
-    data_banks = set(manifest["guest_image_hashes"]) - {r["program"]["target_id"] for r in chips.values()}
-    data = {k: manifest["guest_image_hashes"][k] for k in sorted(data_banks)}
+    data = data_digests(segments, {r["program"]["target_id"] for r in chips.values()})
     state_raw, box_raw, *extra = [bytes.fromhex(i["bytes"]) for i in manifest["inspections"]]
     state = dict(zip(FIELDS, struct.unpack_from("<32i", state_raw), strict=True))
     crew = CREW["damage"] in chips
@@ -296,9 +330,11 @@ def observe(out, name):
         require(pvr["frames"] and pvr["pixels_read"] and manifest["video"]["native_width"] == 640
                 and manifest["video"]["native_height"] == 480, "no 640x480 PVR display")
     mirror = mirror_counters(manifest) if version >= 14 else None
-    sprites = None
+    sprites = ta = None
     if version >= 15 and not read(pkg / "diagnostics" / "course.manifest.json")["fixture"]:
         sprites = sprite_counters(manifest)
+        if version >= 16:
+            ta = ta_counters(manifest, pkg)
     samples = {s["publication"]: s["sha256"] for s in manifest["video"]["samples"]}
     frames = {s["publication"]: s["file"] for s in manifest["video"]["samples"]}
     trace = evidence / "trace.jsonl"
@@ -417,7 +453,7 @@ def observe(out, name):
                 lock=manifest["lock_sha256"], input=manifest["input_sha256"], controls=controls,
                 programs={k: v["program"]["sha256"] for k, v in chips.items()},
                 instructions={k: m["instructions"] for k, m in manifest["masters"].items()},
-                state=state, jobs=jobs, frames=samples, files=frames, gpu=gp, coprocessor=coprocessor, mirror=mirror, sprites=sprites,
+                state=state, jobs=jobs, frames=samples, files=frames, gpu=gp, coprocessor=coprocessor, mirror=mirror, sprites=sprites, ta=ta,
                 pcm=manifest["audio"]["mix"]["wav_sha256"],
                 music=ticks, nonzero={k: stems[v]["nonzero_samples"] for k,v in AUDIO.items() if v in stems},
                 stems={k: stems[v]["wav_sha256"] for k, v in AUDIO.items() if v in stems},
@@ -587,6 +623,8 @@ def check(out, jobs):
         result["mirror"] = base["mirror"]
     if base["sprites"]:
         result["sprites"] = base["sprites"]
+    if base["ta"]:
+        result["pvr2_ta"] = base["ta"]
     for role, cpu in (JOBS | CREW | ADDED | LOCAL).items():
         if cpu in measurements:
             record = base["jobs"][role]
@@ -629,21 +667,25 @@ def main():
     revision.add_argument("--v13", action="store_true")
     revision.add_argument("--v14", action="store_true")
     revision.add_argument("--v15", action="store_true")
+    revision.add_argument("--v16", action="store_true")
     ap.add_argument("--music", action="store_true", help="include the three board music players")
     ap.add_argument("--ensemble", action="store_true", help="include music players and additional accents")
     ap.add_argument("--crew", action="store_true", help="include the secondary race workers")
     ap.add_argument("--records", action="store_true", help="enable the records guest with blank private RAM")
     ap.add_argument("--boothush", type=Path)
+    ap.add_argument("--exe", type=Path, help="use one specific emulator build for all runs")
     ap.add_argument("--parallel", type=int, choices=(1, 2, 3), default=1)
     ap.add_argument("--seconds", type=int, choices=range(5, 60), default=15, metavar="5..59",
-                    help="guest time before a final 220 ms settling interval")
+                    help="guest time plus 220 ms to settle (230 ms for v16 game data)")
     ap.add_argument("--only", nargs="+", choices=tuple(CHIPS))
     ap.add_argument("--analyze", action="store_true", help="inspect an existing, unreported capture")
     opts = ap.parse_args()
-    STOP_US = opts.seconds * 1_000_000 + 220_000
-    vector = opts.v13 or opts.v14 or opts.v15
-    require(not vector or opts.crew, "v13 through v15 require --crew for Jaguar control")
-    require(not opts.records or (vector and opts.data), "--records requires --data with v13 through v15")
+    # Observe the same frame at +30 ms with TA data. +20 ms can land
+    # between the ST018 reply and the ARM60 publishing the HUD and car.
+    STOP_US = opts.seconds * 1_000_000 + (230_000 if opts.v16 and opts.data else 220_000)
+    vector = opts.v13 or opts.v14 or opts.v15 or opts.v16
+    require(not vector or opts.crew, "v13 through v16 require --crew for Jaguar control")
+    require(not opts.records or (vector and opts.data), "--records requires --data with v13 through v16")
     enabled = [*CORE, *(MUSIC if opts.music or opts.ensemble else ()), *(CREW if opts.crew else ()),
                *(ADDED if opts.v12 or vector else ()), *(LOCAL if vector else ())]
     out, jobs = opts.out.resolve(), opts.only or enabled
@@ -651,7 +693,7 @@ def main():
     require(len(set(jobs)) == len(jobs), "duplicate intervention")
     if opts.analyze:
         package = out / "base"
-        version = next((v for v in (10, 12, 13, 14, 15) if getattr(opts, f"v{v}")), 11)
+        version = next((v for v in (10, 12, 13, 14, 15, 16) if getattr(opts, f"v{v}")), 11)
         require(read(package / "processors.json")["board_id"] == f"idea0002-full-v{version}",
                 "capture uses a different board revision")
         require(opts.records == (package / "diagnostics" / "records.json").is_file(),

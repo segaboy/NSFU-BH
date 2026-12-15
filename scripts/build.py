@@ -67,7 +67,7 @@ def launcher(out, shortcut, manifest, records=False):
 
 def build(args):
     global ID, LOCK
-    version = 15 if args.v15 else 14 if args.v14 else 13 if args.v13 else 10 if args.v10 else 12 if args.v12 else 11
+    version = next((n for n in (10,12,13,14,15,16) if getattr(args,f"v{n}")),11)
     ID = "idea0002-full-v"+str(version)
     LOCK = ID + ".lock.json"
     bh = args.boothush.resolve(strict=True)
@@ -77,8 +77,8 @@ def build(args):
     abi = contract["guest_abi"]
     if (abi != lock["guest_abi"] or abi["version"] != version
             or contract["board_lock_sha256"] != lock["lock_sha256"]
-            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH,15:roster.V15_HASH}[version]):
-        raise ValueError("Use the matching BootHush v10/v11/v12/v13/v14/v15 contract and lock")
+            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH,15:roster.V15_HASH,16:roster.V16_HASH}[version]):
+        raise ValueError("Use the matching BootHush v10/v11/v12/v13/v14/v15/v16 contract and lock")
     exe = args.exe or bh/"out"/("guest" if args.v10 else "arm")/"boothush.exe"
     if not exe.is_file():
         raise FileNotFoundError(exe)
@@ -107,13 +107,16 @@ def build(args):
                     board_lock_sha256=lock["lock_sha256"], images=[])
     if not args.v10:
         defines += ["-DPVR2_BASE="+str(abi["pvr2_base"]),"-DNATIVE_480"]
-    if version == 15 and args.data:
+    if version >= 15 and args.data:
         import visuals
         defines.extend(visuals.flags(abi))
-        for name,target,raw in visuals.images(args.data,args.track,args.car,out.parent/"art-cache",tmp):
+        for name,target,raw in visuals.images(args.data,args.track,args.car,out.parent/"art-cache",tmp,ta=version>=16):
             (out/name).write_bytes(raw)
-            manifest["images"].append(dict(target_id=target,offset=0,path=name,data_only=True,
+            manifest["images"].append(dict(target_id=target,offset=(0x100000 if name=="mesh.pvr" else 0),path=name,data_only=True,
                 sha256=sha256(raw).hexdigest()))
+        if version>=16:
+            model = json.loads((tmp/"art.json").read_bytes())["assets"]["mesh-"+args.car]
+            print(f"Live TA {args.car}: {model['vertices']} positions, {model['faces']} triangles")
     elif not args.v10:
         (out/"night.rgb565").write_bytes(panorama())
         dump(tmp/"asphalt.json",surfaces.bake(args.data,args.track,out/"asphalt.bin"))
@@ -203,7 +206,7 @@ def build(args):
     if version>=14:
         for i in (0,1):
             labels[f"sega32x.fb_dram_{i}_128k"]=dict(system="32X", name=f"Mirror {i}",priority=5-i)
-    if version == 15 and args.data:
+    if version >= 15 and args.data:
         labels["saturn.vdp1_vram_512k"]=dict(system="Saturn",name="VDP1 VRAM",priority=6)
         labels["saturn.work_ram_low_1m"]=dict(system="Saturn",name="City mesh",priority=5)
     labels["dreamcast.vram_8m"]=dict(system="DC",name="PVR2 VRAM")
@@ -265,6 +268,7 @@ if __name__ == "__main__":
     p.add_argument("--music",action="store_true")
     p.add_argument("--crew",action="store_true")
     versions=p.add_mutually_exclusive_group()
+    versions.add_argument("--v16",action="store_true")
     versions.add_argument("--v15",action="store_true")
     versions.add_argument("--v14",action="store_true")
     versions.add_argument("--v13",action="store_true")

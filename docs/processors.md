@@ -6,7 +6,7 @@ Each build generates `processors.json` and `processors.md` next to the launcher.
 
 Each board lock contains 254 instance IDs. The 24 CPU, 6 audio CPU and 10 sub-CPU entries give **40** processor rows. V10 classifies all 40 as instruction-boundary entries. The board includes 39 programmable execution engines and one command coprocessor in this set. The denominator stays 40, including unsupported parts. A named backend means a model is registered. Its instruction set may still be partial.
 
-| Step | v10 | v11 | v12 | v13 | v14 and v15 | Check |
+| Step | v10 | v11 | v12 | v13 | v14 through v16 | Check |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | IDs present | 40 | 40 | 40 | 40 | 40 | Compare every catalog ID, helper and replacement against the lock and ledger |
 | Declared backend | 37 | 37 | 38 | 40 | 40 | Cross-check generated toolchains, clocks, bus metadata and the GTE interface |
@@ -21,7 +21,7 @@ For each run the verifier compares program and segment hashes, counts positive i
 - V10 and v11 register SH-2 backends for `saturn.cpu_sh2_slave` and `sega32x.cpu_sh2_slave` without executable ranges. V12 adds distinct images at separate offsets in their respective shared RAMs. Each master sends the original tagged byte to RAM at offset `0x1ff00`, waits for the matching ACK one byte later and packs the secondary result from the third byte into bits 5–3 of its reply.
 - V12 reclassifies `ps1.gte_cop2` as command-driven. The R3000A issues two MTC2 transfers per live sample, executes GPF and reads RGB2 with MFC2. The lighting mask uses bits 5–4 of its reply. The verifier checks instruction words at offsets `0x70`, `0x74` and `0x80`, GTE reads, writes and five-cycle command count. Holding the lighting result preserves the same GPF work and the same corner penalty. The test for the penalty also preserves the GTE result.
 - V13 adds executable ranges and partial execution engines for `jaguar.tom_gpu` and `n64.rsp`. The Jaguar 68000 commands TOM through its control registers and local RAM. The VR4300 releases the RSP after posting in DMEM. Both post the tagged request at offset `0xf00`, check the reply at `0xf01` and return the secondary result in bits 5–3 of the main worker reply. The RSP task uses scalar instructions.
-- The VDP, PS1 GPU, PVR2 display and other video devices are outside those 40 rows. V11 adds the PVR2 display backend. V14 adds direct-color scanout on the existing 32X VDP. Framebuffer reads and PS1 GP0 packets are separate evidence. Neither is a CPU instruction count.
+- The VDP, PS1 GPU, PVR2 display and other video devices are outside those 40 rows. V11 adds the PVR2 display backend. V14 adds direct-color scanout on the existing 32X VDP. V15 enables the Saturn sprite engine. V16 adds the PVR2 polygon path and a custom list DMA port. Framebuffer reads and PS1 GP0 packets are separate evidence. Neither is a CPU instruction count.
 - The six audio DSP rows include `3do.clio_dspp`, `dreamcast.aica_dsp`, `jaguar.jerry_asic`, `saturn.scsp_fh1`, `ps1.spu` and `snes.dsp_sdsp`. BootHush models their register or sample processing. A synthesizer producing a stem does not establish that its embedded DSP runs microcode.
 - The Saturn SCU has an unimplemented DSP function. The Genesis SVP and SNES CX4, DSP1 and DSP2 use command-level models. The SNES S-DD1 and SPC7110 provide hardware data operations. Display-list devices such as ANTIC and MARIA likewise lack independently scheduled CPU instruction streams. These parts remain visible in the JSON inventory. A future programmable backend must be reviewed separately.
 
@@ -118,3 +118,17 @@ The 7.22 s v15 real-data interventions below independently exercised both update
 | --- | ---: | ---: | --- | ---: |
 | 3do.cpu_arm60 | 3,291,815 | 107 | throttle | 99 |
 | snes.addon_st018 | 10,967,406 | 214 | camera movement | 84 |
+
+## v16 vehicle and city checks
+
+The 14-second film recorded all 39 firmware streams and 209 GTE commands with readback. The 254-ID inventory reports 161 observations, including 36 sound stems and 47 memory banks. Of the remaining 93 IDs, 26 have no backend. No additional processor was invented for the PVR2 polygon path.
+
+The 7.23-second replay held five outputs separately, using the same executable as the release. Base, repeat and idle controls were also captured. Holding throttle changed travel from 74.55 to -1.60 metres. Holding the ST018 camera changed the picture at the same distance. Each lighting test affected its expected image. These five rows give a lower bound on verified consumed results for this version. The remaining 35 require longer or different tests on v16.
+
+| Processor | Instructions | Completed | Held output | First different frame |
+| --- | ---: | ---: | --- | ---: |
+| 3do.cpu_arm60 | 5,271,404 | 107 | throttle | 95 |
+| snes.addon_st018 | 11,447,299 | 214 | camera movement | 84 |
+| gameboy.cpu_lr35902 | 665,879 | 108 | brake lamps | 84 |
+| gbc.cpu_cgb | 753,859 | 108 | boost plume | 117 |
+| odyssey2.cpu_8048 | 389,736 | 108 | reverse lamps | 87 |

@@ -32,6 +32,12 @@ def classify(chip, data):
     if key=="saturn.vdp1" and v.get("sprites") and v.get("swaps") and v.get("visible_pixels"):
         return "display", f"{v['sprites']:,} sprites, {v['swaps']:,} swaps, {v['visible_pixels']:,} visible pixels"
     if key=="dreamcast.pvr2_clx2" and v.get("frames") and v.get("pixels_read"):
+        if chip["backend_kind"]=="pvr2_ta":
+            if not all(v.get(f) for f in ("ta_renders","ta_triangles","ta_pixels","ta_visible_pixels",
+                    "ta_texture_reads","ta_dma_words","ta_fifo_words")):
+                return "unproven", "Missing polygon activity"
+            return "display", (f"{v['ta_renders']:,} renders, {v['ta_triangles']:,} triangles, "
+                               f"{v['ta_visible_pixels']:,} visible pixels")
         return "display", f"{v['frames']:,} frames"
     if key=="board.play_controls" and data["input_accounting"]["controls_reads"]:
         return "input", f"{data['input_accounting']['controls_reads']:,} reads"

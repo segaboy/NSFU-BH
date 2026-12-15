@@ -1,5 +1,6 @@
 """CPU ledger integrity, reply pairing and negative controls. No game data."""
 from copy import deepcopy
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "src"))
 import causal
 import crew
+import mirror
 import music
 import roster
 import workers
@@ -124,6 +126,25 @@ class Census(unittest.TestCase):
                 self.assertEqual((w["base"], w["size"], w["allowed_widths"]), (address, size, widths))
                 self.assertTrue(w["read"] and w["write"] and not w["exec"])
 
+    @unittest.skipUnless((BOARDS / "idea0002-full-v16.lock.json").is_file(), "optional BootHush v16 contract")
+    def test_power_vr_v16(self):
+        board = roster.load_boards(BOARDS, "idea0002-full-v16")
+        images = [dict(target_id="dreamcast.vram_8m", offset=offset, data_only=True) for offset in (0, 0x100000)]
+        report = roster.census(*board, {"board_lock_sha256": roster.V16_HASH, "images": images}, {})
+        counts = report["counts"]
+        self.assertEqual((counts["instances"], counts["implemented"], counts["mapped"], counts["packaged"]),
+                         (254, 40, 39, 0))
+        other = {r["instance_id"]: r["backend_kind"] for r in report["other_devices"]}
+        self.assertEqual(other["dreamcast.pvr2_clx2"], "pvr2_ta")
+        for owner in (roster.ARM, roster.ST):
+            maps = {m["base"]: m for m in board[0]["address_maps"] if m["master_id"] == owner}
+            for base, target, size, readable in ((0x0D000000, "dreamcast.vram_8m", 8 << 20, True),
+                                                 (0x10000000, "dreamcast.pvr2_clx2", 32, False)):
+                w = maps[base]
+                self.assertEqual((w["target_id"], w["size"], w["allowed_widths"]), (target, size, [4]))
+                self.assertEqual(w["read"], readable)
+                self.assertTrue(w["write"] and not w["exec"])
+
     @unittest.skipUnless((BOARDS / (ID + ".lock.json")).is_file(), "optional BootHush v10 contract")
     def test_full_v10(self):
         lock, cpus, strap = roster.load_boards(BOARDS, ID)
@@ -199,6 +220,46 @@ class ReplayProof(unittest.TestCase):
             missing["memory_banks"][bank]["reads"] = 0
             with self.assertRaisesRegex(ValueError, "unread Saturn"):
                 causal.sprite_counters(missing)
+
+    def test_mirror_publication_slot(self):
+        self.assertEqual(mirror.window("next", roster.V15_HASH, mirror.CITY_Y), mirror.CASES["next"])
+        self.assertEqual(mirror.window("next", roster.V16_HASH, mirror.Y), mirror.CASES["next"])
+        for name in ("run", "next"):
+            source, stop, phase = mirror.window(name, roster.V16_HASH, mirror.CITY_Y)
+            self.assertEqual((source, phase), ("accelerate", 2))
+            self.assertEqual(stop - mirror.CASES[name][1], 10_000)
+
+    def test_power_vr_counters_and_split_vram(self):
+        bank, gpu = "dreamcast.vram_8m", "dreamcast.pvr2_clx2"
+        stats = dict(ta_renders=2, ta_vertices=8, ta_triangles=4, ta_tiles=4, ta_pixels=30,
+                     ta_texture_reads=40, ta_writes=30, ta_visible_pixels=28, ta_dma_words=64,
+                     ta_fifo_words=0)
+        rows = []
+        with TemporaryDirectory() as tmp:
+            pkg = Path(tmp)
+            for name, offset in (("night.rgb565", 0), ("mesh.pvr", 0x100000)):
+                payload = name.encode("ascii")
+                (pkg / name).write_bytes(payload)
+                rows.append(dict(target_id=bank, offset=offset, sha256=sha256(payload).hexdigest()))
+            # A bank-level digest identifies only the final segment.
+            manifest = dict(devices={gpu: stats}, guest_image_hashes={bank: rows[1]["sha256"]},
+                            guest_image_segments=rows)
+            self.assertEqual(causal.ta_counters(manifest, pkg), stats)
+            segments = causal.segment_hashes(manifest)
+            segments["program", 0] = "ignored"
+            self.assertEqual(causal.data_digests(segments, {"program"}),
+                             {f"{bank}@0x0": rows[0]["sha256"], f"{bank}@0x100000": rows[1]["sha256"]})
+            self.assertEqual(causal.data_digests({(bank, 0): "one"}, set()), {bank: "one"})
+            for key in stats.keys() - {"ta_fifo_words"}:
+                with self.assertRaisesRegex(ValueError, key):
+                    causal.ta_counters(manifest | dict(devices={gpu: stats | {key: 0}}), pkg)
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                causal.ta_counters(manifest | dict(guest_image_segments=rows + rows), pkg)
+            for row in rows:
+                changed = deepcopy(manifest)
+                changed["guest_image_segments"][rows.index(row)]["sha256"] = "00"*32
+                with self.assertRaisesRegex(ValueError, "stale"):
+                    causal.ta_counters(changed, pkg)
 
     def test_wind_isolation(self):
         base = dict(frames={1:"a",2:"b",3:"c"}, jobs={"wind":{"replies":[0,7]}})

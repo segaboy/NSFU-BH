@@ -81,6 +81,21 @@ class CityTests(unittest.TestCase):
         self.assertEqual(len(sector), 16)
         self.assertEqual([k for _, _, k, _ in sector[:2]], [0, 40])
 
+    def test_ta_culling_and_draw_order(self):
+        def card(x, top, key, kind="detail", base=0):
+            coords = [(x, h, z, 0, 0) for h in (top, base) for z in (-4, 4)]
+            return (10 - key, x > 0, key, coords, kind)
+
+        items = [card(-30, 15, 1, "facade", -1), card(-40, 10, 2),
+                 card(-39, 23, 3, "sign", 19), card(10, 2, 4),
+                 card(30, .9, 5), card(15, 5, 6, "detail", 4)]
+        kept = city._layered([items])[0]
+        # An opaque building hides the short wall but leaves a sign above
+        # the roof visible. The guest traverses this list in reverse.
+        self.assertEqual([k for _, _, k, _ in kept], [4, 1, 3])
+        dense = [card(5 + i, 4, i) for i in range(36)]
+        self.assertEqual(len(city._layered([dense])[0]), 10)
+
     def test_palette_and_cutout(self):
         image = Image.new("RGBA", (64, 64), (255, 0, 0, 255))
         image.paste((0, 0, 0, 255), (0, 0, 16, 64))
@@ -93,9 +108,41 @@ class CityTests(unittest.TestCase):
         lut = struct.unpack("<256H", cluts[0])
         self.assertEqual([lut[pages[0][i]] for i in (5, 32, 55)], [0x8000, 31, 0])
 
+    def test_billboard_rows_keep_their_source_mapping(self):
+        def section(start, end):
+            points = [(10 + 6 * u, 16 - 12 * v, 0, u, v)
+                      for v in (start, end) for u in (0, 1)]
+            return (end - start, True, 40, points, "sign")
+        merged = city._merge_billboards([section(.5, 1), section(0, .5)])
+        self.assertEqual(merged, [section(0, 1)])
+        self.assertEqual(len(city._merge_billboards([section(0, .4), section(.5, 1)])), 2)
+
+    def test_ta_extra_billboard_row_has_no_atlas_overlap(self):
+        image = Image.new("RGBA", (8, 8), (40, 130, 160, 255))
+        tex = {k: SimpleNamespace(name="TEST", image=lambda: image) for k in range(312)}
+        tex[311].name = "SGN_ADV_EXAMPLE"
+        _, _, loc = city._atlas([[(1, -1, k, []) for k in tex]], tex, ta=True)
+        self.assertEqual(len(loc), len(tex))
+        self.assertEqual(loc[311][-1], 63)
+        occupancy = np.zeros((3, 256, 256), dtype="u1")
+        for page, x, y, edge in loc.values():
+            occupancy[page, y:y + edge + 1, x:x + edge + 1] += 1
+        self.assertTrue(np.all(occupancy == 1))
+
 
 @unittest.skipUnless(os.getenv("NSFU_TEST_DATA"), "private media is optional")
 class PrivateCityTests(unittest.TestCase):
+    def test_v16_layout(self):
+        pages, cluts, blob = city.bake(Path(os.environ["NSFU_TEST_DATA"]), 1001, ta=True)
+        self.assertEqual(len(blob), 551 * 580)
+        self.assertEqual([len(page) for page in pages], [65536] * 3)
+        self.assertEqual([len(clut) for clut in cluts], [512] * 3)
+        counts = [row[0] for row in struct.iter_unpack("<I576x", blob)]
+        self.assertLessEqual(max(counts), 10)
+        self.assertGreater(sum(bool(n) for n in counts), 530)
+        for i, n in enumerate(counts):
+            self.assertEqual(blob[i * 580 + 4 + n * 36:(i + 1) * 580], bytes((16 - n) * 36))
+
     def test_route_1001(self):
         pages, cluts, blob = city.bake(Path(os.environ["NSFU_TEST_DATA"]), 1001)
         self.assertEqual(len(blob), 551 * 580)

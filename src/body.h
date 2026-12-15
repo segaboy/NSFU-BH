@@ -17,6 +17,9 @@ static void part(int src,int w,int h,int x,int y,int mode,int zoom) {
     car_list=cmd+16;
 }
 
+#ifdef NSFU_TA
+#include "chase.h"
+#else
 static void draw_car(void) {
     int yaw=bound(JOB->steer>>8,-17,17);
     int view=bound(5+(yaw+(yaw<0?-1:1))/3,0,10);
@@ -50,3 +53,4 @@ static void draw_car(void) {
     FENCE();
     SATREG(0x20)=64; SATREG(0x22)=224; SATREG(0x24)=1; SATREG(4)=1;
 }
+#endif

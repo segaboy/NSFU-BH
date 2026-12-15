@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Verify a v14 or v15 RX7 / 1001 package in five headless replays.
+"""Verify a v14 through v16 RX7 / 1001 package in five headless replays.
 
 Use the stock tune and a fresh private output directory. Captures contain game
 data. The check never opens the player's battery save or the live window.
@@ -11,18 +11,19 @@ from pathlib import Path
 from struct import unpack_from
 
 if __package__:
-    from .causal import FIELDS, command, mirror_counters, read, save
-    from .roster import V14_HASH, V15_HASH, require
+    from .causal import FIELDS, command, mirror_counters, read, save, segment_hashes, ta_counters
+    from .roster import V14_HASH, V15_HASH, V16_HASH, require
 else:
-    from causal import FIELDS, command, mirror_counters, read, save
-    from roster import V14_HASH, V15_HASH, require
+    from causal import FIELDS, command, mirror_counters, read, save, segment_hashes, ta_counters
+    from roster import V14_HASH, V15_HASH, V16_HASH, require
 
 
 W, H, X, Y = 128, 28, 192, 68
 CITY_Y = 48
 CITY_INSET = (12, 9, 8, 7, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9,
               9, 9, 10, 10, 10, 10, 11, 11, 11, 12, 12, 13, 14, 17)
-LOCKS = {V14_HASH: "idea0002-full-v14.lock.json", V15_HASH: "idea0002-full-v15.lock.json"}
+LOCKS = {V14_HASH: "idea0002-full-v14.lock.json", V15_HASH: "idea0002-full-v15.lock.json",
+         V16_HASH: "idea0002-full-v16.lock.json"}
 BANKS = ("sega32x.fb_dram_0_128k", "sega32x.fb_dram_1_128k")
 VDP = "sega32x.vdp_315_5781"
 EVENTS = {"accelerate": [(100, 1), (3100, 129), (5000, 1)],
@@ -35,14 +36,24 @@ CASES = {"run": ("accelerate", 8_220_000, 2), "next": ("accelerate", 8_253_334, 
 
 def layout(pkg):
     key = read(pkg / "processors.json")["board_lock_sha256"]
-    require(key in LOCKS, "mirror capture requires v14 or v15")
-    city = key == V15_HASH and not read(pkg / "diagnostics/course.manifest.json")["fixture"]
+    require(key in LOCKS, "mirror capture requires v14 through v16")
+    city = key in (V15_HASH, V16_HASH) and not read(pkg / "diagnostics/course.manifest.json")["fixture"]
     return key, CITY_Y if city else Y
+
+
+def window(name, key, top):
+    source, stop, phase = CASES[name]
+    # The game starts drawing at 100 ms and publishes every 33.333 ms.
+    # A TA frame can take over 20 ms. Sample 30 ms into this same slot,
+    # after the HUD and publication, before the next simulation request.
+    if key == V16_HASH and top == CITY_Y:
+        stop += 10_000
+    return source, stop, phase
 
 
 def capture(pkg, out, name):
     key, top = layout(pkg)
-    source, stop, _ = CASES[name]
+    source, stop, _ = window(name, key, top)
     args = [pkg / "boothush.exe", "--machine", "custom", "--board", LOCKS[key],
             "--images", "nsfu.images.json", "--input", out / (source + ".json"), "--ticks", "1000000000",
             "--until-us", str(stop), "--timeout-ms", "160000", "--coalesce-polls",
@@ -132,7 +143,7 @@ def observe(pkg, out, name):
     key, top = layout(pkg)
     folder = out / name
     m = read(folder / "run_manifest.json")
-    source, stop, phase = CASES[name]
+    source, stop, phase = window(name, key, top)
     require(m["lock_sha256"] == key and m["status"] == "guest_time_limit"
             and m["requested_stop_us"] == stop, f"{name} did not reach the requested boundary")
     pending = sum(t * 1000 > stop for t, _ in EVENTS[source])
@@ -172,8 +183,15 @@ def observe(pkg, out, name):
 
     ps1 = [row for _, row in sorted(banks["ps1.vram_1m"].items())]
     panorama = (pkg / "night.rgb565").read_bytes()
-    require(sha256(panorama).hexdigest() == m["guest_image_hashes"]["dreamcast.vram_8m"]
-            and not m["memory_banks"]["dreamcast.vram_8m"]["writes"], "stale panorama")
+    bank = "dreamcast.vram_8m"
+    segments = segment_hashes(m)
+    require(sha256(panorama).hexdigest() == segments.get((bank, 0)), "stale panorama")
+    if key == V16_HASH and top == CITY_Y:
+        # The same physical bank now contains a mesh and a writable render target.
+        if phase == 2:
+            ta_counters(m, pkg)
+    else:
+        require(not m["memory_banks"][bank]["writes"], "unexpected panorama writes")
     origin = m["devices"]["dreamcast.pvr2_clx2"]["fb_r_sof1"]
     result = pixels(frame, pages, vdp["fs"], ps1, panorama, origin, top)
     traffic, = unpack_from("<i", ram, 152)

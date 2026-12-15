@@ -70,3 +70,30 @@ Entry zero marks transparency. Opaque black uses `0x8000`. A page holds four
 material type determine tile size. Lower-ranked materials above the 372-tile
 limit are omitted. The conversion sharpens the reduced textures and cools
 shadows while preserving highlights and sign colors.
+
+## v16 road rendering
+
+Use `city.bake(data, track, ta=True)` with `NSFU_TA` on the ST018. The
+256 × 256 texture pages and 580-byte sector layout remain unchanged. The
+default converter and compiler settings retain the v15 path.
+
+The converter rejects low detail hidden by a street-level facade, distant
+slivers and unsupported wall fragments. Adjacent billboard rows rejoin
+where the geometry and UVs meet. If the circuit leaves enough atlas space,
+64 small slots become four 64 × 64 tiles per spare row. Billboard lettering
+gets priority in these larger tiles. The converter lifts shadow colors and orders
+the visible surfaces within three distance groups. The guest draws up to
+three panels in the distance, six in the middle and ten nearby. It reverses
+the chosen prefix so that a sign in front of a facade can cover it. This
+approximation can still produce overlap errors at sharp turns.
+
+The guest interpolates the current grade and bend at the camera position.
+It continues the preceding road sector through the bottom of the frame,
+subdivides the nearest road to one-meter intervals and clips its texture
+coordinates along with its position. The center stripes use a narrow
+separate strip in the foreground. Road widths still come from the collision
+samples. Lamp reflections are queued until all asphalt strips have been
+drawn. Three subtractive patches form the contact shadow under the player.
+The rear axle moves about 1.75 screen pixels per degree of steering. The
+front beams follow the nose, while the tail reflections and skid marks trail
+the rear axle.

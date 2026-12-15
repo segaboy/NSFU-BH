@@ -1,5 +1,25 @@
 # NSFU-BH engineering log
 
+## 2026-12-15 / 0.6.0
+
+The v16 board renders the player vehicle as a textured mesh. The ARM60 transforms the exterior and projects the 3D mounts. PVR2 receives one header and a VRAM list per frame, rasterizes into a 640 by 480 target and composites the scene. Saturn VDP1 draws lights and plumes. ST018 and PS1 GPU project and draw the road, buildings and reflections while the 32X supplies the mirror. A keyed board adapter combines these paths. See [rendering](ta.md), [coverage](board-gaps.md) and [processor checks](processors.md).
+
+The v16 lock is e4c331b90c729fe0df6d220ce5d0ec81ac5168347cf38ec1e691a9796d531601. The isolated BootHush worktree is at f39071b783aa91447a33908130ff7653d07dad1f. The profile-optimized executable SHA-256 is fafd80d423e60bb407f6c786c0884a096c712a1e947fbebcac11555eb10c42ce. The executable was trained on a private race. The public source alone does not include this dependency or any retail assets.
+
+The RX7 uses 661 positions and 933 triangles, reduced from 6,261 assembled triangles. Opposite steering changed vertex positions, inverse depths and shades with identical commands and UV fields. The first course draws from 4,734 textured panels in 548 of 551 sectors. Five independent layer controls passed. Removing the car texture changed 12,264 pixels, removing only the two lamp stamps changed 739, and both retained the same race state, audio and sampled publication as the control.
+
+The 14-second private 1920 by 1080 video contains 30 fps H.264 and 44.1 kHz AAC. The guest published 417 frames with zero dropped or late frames. PVR2 submitted 389,061 triangles, accessed 31,486,556 texture words and composited 5,007,811 nonzero pixels. Saturn issued 888 sprites. The panel showed 14 of 40 processors with 26 active off-page. The audit measured 161 of 254 IDs and all 40 processor interfaces. Five controlled processor interventions passed on v16. All-chip use remains open.
+
+Three alternating runs of a 7.55-second drive with left and right turns gave the following medians. All nine runs had identical state, PCM, 224 guest publications and tick count, with zero missed deadlines. Guest work measured 7.34 ms median and 19.90 ms p95. Activity collection increased median wall time by 5.0%. A separate hidden-window test spent 1.023 s on 153 distinct panel paints including synchronization. The capture touched 6,438,745 distinct bytes of loaded or written guest memory. Host resident memory, physical audio underruns, controller handling and visible-window performance remain unmeasured.
+
+| Executable and measurement | Seconds on host | Real-time ratio | Frames per host second |
+| --- | ---: | ---: | ---: |
+| Ordinary release, collection off | 9.259 | 0.815 | 24.19 |
+| Profiled release, collection off | 7.129 | 1.059 | 31.42 |
+| Profiled release, collection on | 7.486 | 1.009 | 29.92 |
+
+The 127-test port suite and three additional synthetic mesh-layout tests passed. Eleven native board test groups passed. The garage audit verified all 640 selections and booted samples covering every car, course and tune. The direct, garage and relocated launchers passed, including a renamed copy beside stale scripts. Steering, braking, reverse, restart, recovery, pause, wrong-way detection, both AI presets, a complete stock RX7 win, a persistent lap record, paint unlock, cross-course isolation and corrupt profile rejection passed. Toggling instrumentation retained identical sampled frames, PCM and state. All 224 campaign artifacts matched the Tideworks baseline and all six Vault checks passed against the packaged emulator.
+
 ## 2026-12-15 / 0.5.0
 
 This build replaces the stand-in city and chase car from 0.4.0. The player starts on Market Street. Input includes stock geometry and material packs, wheel and exhaust mounts, the PC gauge and lettering, circuit map, sky, pavement and static track meshes. The RX7 assembly has 6,261 indexed triangles. VDP1 displays eleven prelit steering angles with guest-selected lighting and effects. The ST018 projects 6,879 textured panels distributed across 548 of the 551 sectors. The three empty sectors have no qualifying upright surfaces. See [display checks](visuals.md) and [coverage](board-gaps.md).
@@ -62,7 +82,7 @@ A three-pass alternating 5.9-second RX7 drive measured 5.646 s median wall time 
 From the repository root, with the tools described in the README and a fresh private output path, run the following to repeat the processor experiment.
 
 ```powershell
-python -B scripts/causal.py --data ..\.nsfu-bh-local\media\data --records --v15 --crew --ensemble --parallel 2 --out ..\.nsfu-bh-local\proof-next
+python -B scripts/causal.py --data ..\.nsfu-bh-local\media\data --records --v16 --crew --ensemble --exe ..\.nsfu-bh-local\NSFU-BH-0.6.0\boothush.exe --parallel 2 --out ..\.nsfu-bh-local\proof-v16-all-next
 ```
 
-Keep the 40 processor tests distinct from non-CPU work. The 32X framebuffer pair, Saturn VDP1, its VRAM and the Saturn low work bank now have measured effects. The next display milestone is to improve close-range geometry and camera continuity. Other open work includes remaining video devices, programmable add-ons, exact collision surfaces, richer AI, event types, full career, recorded media and real-world pacing. The game package is private. No public push is established by this log.
+Keep the 40 processor tests distinct from non-CPU work. The 32X framebuffer pair, Saturn VDP1, its VRAM and the Saturn low work bank now have measured effects. The next display milestone is to move the rival and passing traffic from sprites to depth-tested geometry, then measure the transform and tile costs under close passing. Other open work includes remaining video devices, programmable add-ons, exact collision surfaces, richer AI, event types, full career, recorded media and real-world pacing. The game package is private. No public push is established by this log.

@@ -373,7 +373,73 @@ def _select(sectors):
     return result
 
 
-def _atlas(sectors, textures):
+def _merge_billboards(cards):
+    """Rejoin vertically split sign rows before applying the sector draw limit."""
+    result = []
+    columns = {}
+    for card in cards:
+        score, side, key, points, kind = card
+        if kind != "sign" or abs(points[0][0] - points[1][0]) < 2:
+            result.append(card)
+            continue
+        column = (key, side, *(round(pt[i] * 5) for pt in points[:2] for i in (0, 2)))
+        columns.setdefault(column, []).append(card)
+    for column in columns.values():
+        column.sort(key=lambda c: -c[3][0][1])
+        score, side, key, points, kind = column[0]
+        for weight, _, _, below, _ in column[1:]:
+            if all(abs(a[1] - b[1]) < .10 and abs(a[3] - b[3]) < .02
+                   and abs(a[4] - b[4]) < .02 for a, b in zip(points[2:], below[:2])):
+                points = points[:2] + below[2:]
+                score += weight
+            else:
+                result.append((score, side, key, points, kind))
+                score, points = weight, below
+        result.append((score, side, key, points, kind))
+    return result
+
+
+def _layered(sectors):
+    """Cull hidden detail, then group priority pairs in near-to-far painter order."""
+    result = []
+    for sector in sectors:
+        walls = {}
+        for _, side, _, vertices, kind in sector:
+            # Lower facade panels are opaque and span the sector. Upper tiers
+            # and cutout materials cannot be used as occluders.
+            if kind == "facade" and vertices[-1][1] < 0:
+                walls[side] = max(abs(v[0]) for v in vertices), vertices[0][1]
+        visible = []
+        for card in sector:
+            _, side, _, vertices, kind = card
+            if kind == "building":
+                continue
+            top, base = vertices[0][1], vertices[-1][1]
+            if kind != "facade":
+                if side in walls:
+                    edge, roof = walls[side]
+                    if min(abs(v[0]) for v in vertices) > edge + 1.5 and top < roof:
+                        continue
+                # Far slivers collapse to a single scanline at driving speed.
+                if top < 1.0 and max(abs(v[0]) for v in vertices) > 23:
+                    continue
+                if kind == "detail" and base > 1 and side not in walls:
+                    continue
+            visible.append(card)
+        ranked = _select([_merge_billboards(visible)])[0][:10]
+        # The guest draws a reversed prefix. Keep the best three visible at
+        # long range, the next three in the middle, and four close up.
+        def depth(card):
+            pts = card[-1]
+            return abs(pts[0][0] + pts[1][0]) + .5 * (pts[0][2] + pts[1][2])
+        ordered = []
+        for lo, hi in ((0, 3), (3, 6), (6, 10)):
+            ordered.extend(sorted(ranked[lo:hi], key=depth))
+        result.append(ordered)
+    return result
+
+
+def _atlas(sectors, textures, ta=False):
     frequency = Counter()
     for sector in sectors:
         for rank, score, key, _ in sector:
@@ -382,15 +448,27 @@ def _atlas(sectors, textures):
             if any(word in name for word in ("CONCRET", "WALL", "ROOF", "STWL", "SHINGLE")):
                 detail *= .32
             frequency[key] += detail * (1 - score) / rank
-    # Give the most visible surfaces more texels. Each 256x256 page holds four
-    # 64px squares, twenty-four 32px squares and ninety-six 16px squares.
+    # Billboards are readable across several sectors. Preserve their lettering
+    # in the large tiles when the circuit has room for another row of them.
+    extra = min(3, max(0, (372 - len(frequency)) // 60)) if ta else 0
+    if ta:
+        for key in frequency:
+            if textures[key].name.startswith("SGN_ADV_"):
+                frequency[key] += 100
+    # Base layout per page is four 64px, twenty-four 32px and ninety-six
+    # 16px tiles. Each optional row trades 64 small tiles for four large ones.
     locations = {}
     pages, cluts = [], []
     order = iter(k for k, _ in frequency.most_common())
     images = [Image.new("RGBA", (256, 256)) for _ in range(3)]
+    tint = (.58, .68, .87) if ta else (.47, .59, .85)
+    curves = [[round(v * (level + (1.0 - level) * (v / 255) ** 2)) for v in range(256)]
+              for level in tint]
     for size, top, end in ((64, 0, 64), (32, 64, 160), (16, 160, 256)):
         for page, img in enumerate(images):
-            for y in range(top, end, size):
+            begin = top + (64 if page < extra and size != 64 else 0)
+            limit = end + (64 if page < extra and size != 16 else 0)
+            for y in range(begin, limit, size):
                 for x in range(0, 256, size):
                     key = next(order, None)
                     if key is None:
@@ -408,8 +486,6 @@ def _atlas(sectors, textures):
                     tile = ImageEnhance.Color(tile).enhance(1.35)
                     # Keep bright windows and illuminated signs, cool the shadow tones.
                     if not textures[key].name.startswith(("SGN_", "ANM_")):
-                        curves = [[round(v * (tint + (1.0 - tint) * (v / 255) ** 2)) for v in range(256)]
-                                  for tint in (.47, .59, .85)]
                         tile = tile.point(sum(curves, []) + list(range(256)))
                     img.paste(tile, (x, y))
                     locations[key] = page, x, y, size - 1
@@ -444,7 +520,7 @@ def _pack(sectors, locations):
     return bytes(result)
 
 
-def bake(data, track=1001):
+def bake(data, track=1001, *, ta=False):
     """Return three 8bpp pages, three 256-color CLUTs and sector records."""
     require(type(track) is int and track in TRACKS, "unknown circuit")
     root = Path(data).resolve(strict=True)
@@ -462,7 +538,8 @@ def bake(data, track=1001):
     textures = TextureIndex(root, [STREAM]).by_hash
     require(textures, "missing track texture pack")
     world = _world(next(iter(textures.values())).raw, route, textures)
-    sectors = _select(_route_cards(route, forward, heights, widths, _panels(*world), textures))
+    candidates = _route_cards(route, forward, heights, widths, _panels(*world), textures)
+    sectors = _layered(candidates) if ta else _select(candidates)
     require(any(sectors), "no roadside panels on route")
-    pages, cluts, locations = _atlas(sectors, textures)
+    pages, cluts, locations = _atlas(sectors, textures, ta=ta)
     return pages, cluts, _pack(sectors, locations)

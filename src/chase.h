@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Live ARM60 model transform, lighting and Dreamcast TA list submission.
+ * Model coordinates are Q10 metres. Depth is positive away from the lens.
+ */
+#pragma once
+#include "optics.h"
+
+#define PVR(reg) PORT(PVR2_BASE+(reg))
+#define PVR_MODEL ((const volatile int *)(PVR2_VRAM_BASE+0x300000))
+#define LIST_ADDR 0x340000u
+#define PVR_LIST ((volatile unsigned *)(PVR2_VRAM_BASE+LIST_ADDR))
+
+static int mount_x[4],mount_y[4],pipes;
+// Reuse the transformed list when the driver and illumination hold still.
+// The TA still receives and renders a full list into its target every frame.
+static void pvr_transform(void) {
+    static int last_cx,last_cy,last_camera,last_yaw;
+    static const unsigned *last_light;
+    const volatile int *model=PVR_MODEL;
+    int vertices=model[0];
+    pipes=model[2];
+    model+=4;
+    int steer=JOB->steer;
+    int yaw=bound(steer>>6,-96,96);
+    int cs=yaw_cs[192+yaw*2],sn=yaw_cs[193+yaw*2];
+    int cx=(320-bound(steer>>8,-17,17))*16;
+    int cy=(316+JOB->shake*((JOB->frame&1)?1:-1))*16;
+    int camera=7987+(bound(JOB->speed,0,320)&~63)+(JOB->boosting?128:0);
+    int phase=((JOB->distance>>8)&31)-16;
+    int shine=(32+(yaw>>3)+((16-mag(phase))>>2))&31;
+    const unsigned *light=finish_lut+((JOB->style&3)*96*64+shine)*2;
+    if(cx==last_cx && cy==last_cy && camera==last_camera && yaw==last_yaw && light==last_light)
+        return;
+    last_cx=cx; last_cy=cy; last_camera=camera; last_yaw=yaw; last_light=light;
+    // The converter links a position to all its UV seams / hard edges.
+    // Share a single transform, scatter to packed 32-byte vertex records.
+    for(int i=0;i<vertices;++i) {
+        int x=model[0],y=model[1],z=model[2],count=model[3];
+        model+=4;
+        int side=(sn*x-cs*y)>>14, fwd=camera+((cs*x+sn*y)>>14);
+        int down=2867-z;
+        int depth=(fwd*15705+down*4669)>>14;
+        int vertical=(down*15705-fwd*4669)>>14;
+        const unsigned *d=lens+2*(bound(depth,3072,13311)-3072);
+        int scale=d[0]+(d[0]>>3);
+        int sx=cx+((side*scale)>>16),sy=cy+((vertical*scale)>>16);
+        if(i<2+pipes) {
+            mount_x[i]=(sx+8)>>4; mount_y[i]=(sy+8)>>4;
+            continue;
+        }
+        unsigned px=pixels[bound(sx,0,10239)],py=pixels[bound(sy,0,7679)],pz=d[1];
+        for(int j=0;j<count;++j) {
+            unsigned ref=*model++;
+            volatile unsigned *v=PVR_LIST+((ref&65535)*8);
+            const unsigned *tint=light+((ref>>16)*2);
+            v[1]=px; v[2]=py; v[3]=pz;
+            v[6]=tint[0]; v[7]=tint[1];
+        }
+    }
+}
+
+static void pvr_prepare(void) {
+    int triangles=PVR_MODEL[1];
+    pvr_transform();
+    FENCE();
+    PVR(0x144)=0x80000000;
+    // Textured Gouraud punch-through. GEQUAL inverse depth, bilinear
+    // clamped, untwiddled 1024 x 1024 ARGB1555 at byte address 0x100000.
+    PORT(PVR2_FIFO_BASE)=0x8484000e;
+    PORT(PVR2_FIFO_BASE+4)=0xc2000000;
+    PORT(PVR2_FIFO_BASE+8)=0x2091a0ff;
+    PORT(PVR2_FIFO_BASE+12)=0x04020000;
+    for(unsigned i=4;i<8;i++) PORT(PVR2_FIFO_BASE+4*i)=0;
+    PVR(0x1000)=LIST_ADDR;
+    PVR(0x1004)=triangles*96+32;  // includes the end-of-list record
+    PVR(0x14)=1;
+}
+
+static void draw_car(void) {
+    car_list=SATPTR(0);
+    int light=bound(JOB->lights,0,5);
+    for(int j=0;j<2;j++) {
+        int x=mount_x[j],y=mount_y[j];
+        part(0x64000+(light>=3)*0x1000,48,24,x-24,y-8-light,0xab,16+2*light);
+        if(JOB->backup) part(0x66000,48,24,x-24,y,0xab,11);
+    }
+    if(JOB->flame)
+        for(int j=2;j<2+pipes;j++)
+            part(0x67000,32,48,mount_x[j]-16,mount_y[j]-3,0xab,13+JOB->flame*5+((JOB->frame*7)&7));
+    *car_list=0x8000;
+    FENCE();
+    SATREG(0x20)=64; SATREG(0x22)=224; SATREG(0x24)=1; SATREG(4)=1;
+}

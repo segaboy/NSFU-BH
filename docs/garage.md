@@ -8,6 +8,10 @@ or 640 choices. Selections apply to one launch. A records build shares the
 local `Circuit.sav` across cars and tracks. Close the game and reopen the
 garage to change the setup.
 
+In 0.6 each car has a distinct PVR2 mesh, texture atlas and 3D mounts.
+The shared Saturn effect sheet stays installed. Course selection changes the
+road, city panels, panorama and instruments independently of the car model.
+
 The regular Play launcher and generated Start shortcut retain the original
 quick start. In a default build this opens an RX7 on circuit 1001 at stock
 power. To move the installation, keep the entire package together. Both

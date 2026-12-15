@@ -36,13 +36,20 @@ def launches(pkg,shortcut):
 
 
 def supports_duel(pkg):
-    return any((pkg/f"idea0002-full-v{version}.lock.json").is_file() for version in (14,15))
+    return any((pkg/f"idea0002-full-v{version}.lock.json").is_file() for version in (14,15,16))
 
 
 def controls(pkg,out):
     base=[(180,1)]
     route=[*base,(3700,9),(4100,1)]
     drive=run(pkg,out/"drive",5,base,"off",True,5)
+    if (pkg/"idea0002-full-v16.lock.json").is_file() and not json.loads(
+            (pkg/"diagnostics/course.manifest.json").read_bytes())["fixture"]:
+        from causal import ta_counters, sprite_counters
+        result=json.loads((out/"drive/result.json").read_bytes())
+        ta=ta_counters(result,pkg)
+        sprite_counters(result)
+        print("PASS PowerVR2",ta["ta_triangles"],"triangles,",ta["ta_visible_pixels"],"visible pixels",flush=True)
     turn=run(pkg,out/"turn",5,route,"paint",True,5)
     again=run(pkg,out/"repeat",5,route,"off",True,5)
     for k in ("state_sha256","frames_sha256","pcm_sha256","ticks","frames"):
@@ -76,7 +83,7 @@ def rival_selection(pkg,out):
 
 
 def duel(pkg,out):
-    require(supports_duel(pkg), "requires v14 or v15")
+    require(supports_duel(pkg), "requires v14 through v16")
     meta=json.loads((pkg/"diagnostics"/"course.manifest.json").read_bytes())
     require(str(meta["course"])=="1001" and meta["car"]=="RX7", "RX7 and track 1001 required")
     start=[(135,64),(270,0),(385,128),(520,0),(670,256),(790,1)]
@@ -110,7 +117,7 @@ if __name__=="__main__":
     ap.add_argument("output",type=Path)
     ap.add_argument("--shortcut",type=Path)
     ap.add_argument("--race",action="store_true",help="includes complete RX7/1001 or training win and loss")
-    ap.add_argument("--duel",action="store_true",help="two complete v14 or v15 RX7 Pro races with different inputs")
+    ap.add_argument("--duel",action="store_true",help="two complete v14 through v16 RX7 Pro races with different inputs")
     ap.add_argument("--launch-only",action="store_true")
     ap.add_argument("--skip-launch",action="store_true")
     a=ap.parse_args()

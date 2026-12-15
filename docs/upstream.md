@@ -96,3 +96,12 @@ The optional challenge profile keeps course wins and best laps across cars. The 
 | Vehicle part solids and transforms | scripts/car_art.py, src/body.h | 220 offline projections, real wheel and exhaust mounts, discrete yaw and approximated lighting |
 | HUD assets and course data | scripts/instruments.py, src/instruments.h | Original font, gauge, course map and markers with custom layout |
 | Display and materials | scripts/nightscape.py, scripts/visuals.py, src/rear.h | Guest command streams on four devices. Keyed VRAM, affine textured surfaces, simplified light pools and no Direct3D renderer |
+
+## v16 presentation
+
+| PC source area | Adaptation | Evidence and remaining differences |
+| --- | --- | --- |
+| Car part geometry, normals, textures and mounts | scripts/mesh.py and scripts/polygons.py compile each car, src/chase.h transforms it on ARM60 | The garage audit checks 640 profiles. The 20 models use 867 to 1,027 triangles. Thin geometry and wheels are simplified. |
+| Chase camera and shading | ARM60 yaw, height, steering interpolation and illumination, PVR2 textured triangles | Opposite steering changes vertex positions, depth and light values in VRAM while preserving UVs. This is a custom chase camera. |
+| Road and city | ST018 sector interpolation and staggered detail levels, PS1 lights and shadows | The first course uses 4,734 panels. Upright panels and a rearranged distant skyline limit accuracy. |
+| Vehicle effects | VDP1 draws lamps and boost plumes at projected mounts | The isolated lamp mask changes emitted light. Other cars remain sprites. |

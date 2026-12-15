@@ -254,6 +254,14 @@ class GarageTests(unittest.TestCase):
         self.assertEqual({s["sha256"] for s in report["guest_image_segments"]}, expected)
         self.assertGreater(report["video"]["published_frames"], 0)
         self.assertEqual(report["play"]["input"], "headless")
+        if report["board_id"] == "idea0002-full-v16":
+            pvr = report["devices"]["dreamcast.pvr2_clx2"]
+            self.assertGreaterEqual(pvr["ta_renders"], report["video"]["published_frames"])
+            self.assertGreater(pvr["ta_visible_pixels"], 0)
+            self.assertEqual(pvr["ta_vertices"], pvr["ta_triangles"]*3)
+            self.assertEqual(pvr["ta_fifo_words"], pvr["ta_renders"]*8)
+            self.assertEqual(pvr["ta_dma_words"], (pvr["ta_vertices"]+pvr["ta_renders"])*8)
+            self.assertGreater(report["devices"]["saturn.vdp1"]["visible_pixels"], 0)
 
 
 if __name__ == "__main__":

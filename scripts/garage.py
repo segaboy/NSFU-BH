@@ -24,7 +24,7 @@ BODY = 0x140000
 TUNE = 0x144000
 DRAM = "3do.dram_2m"
 MENU = "Garage-NSFU-BH.cmd"
-BOARDS = {f"idea0002-full-v{n}": n for n in (10, 11, 12, 13, 14, 15)}
+BOARDS = {f"idea0002-full-v{n}": n for n in (10, 11, 12, 13, 14, 15, 16)}
 TUNES = (0, 1, 2, 3)
 PARAMS = ("GEARS", "IDLE", "REDLINE", "RPM_SCALE", "NITRO_SCALE", "STEER_Q8", "DRAG_Q20", "RPM_RATIO")
 TABLES = (("shift_kmh", 6), ("spin_q5", 6), ("force_q8", 54), ("nitro_q8", 6))
@@ -109,7 +109,7 @@ def board_flags(abi, crew):
     if version >= 13:
         require(crew, f"v{version} requires a --crew base package for Jaguar control")
         flags.append("-DNSFU_VECTOR=1")
-    if version == 15:
+    if version >= 15:
         import visuals
         flags.extend(visuals.flags(abi))
     if version >= 14:
@@ -266,10 +266,11 @@ def audit(package):
                 all(index["images"].get(item["sha256"]) == item["path"] for item in images),
                 f"wrong board or dangling object in {name}")
         art = None
-        if BOARDS[index["board"]] == 15:
+        if BOARDS[index["board"]] >= 15:
             car, track, _ = name.split("-")
-            art = dict(index["courses"][track], **{"car.vram": index["views"][car]})
-            require(set(art) == {"car.vram","city.bin","surface.vram","night.rgb565"}
+            slot = "mesh.pvr" if BOARDS[index["board"]] >= 16 else "car.vram"
+            art = dict(index["courses"][track], **{slot: index["views"][car]})
+            require(set(art) == {slot,"city.bin","surface.vram","night.rgb565"}
                     and all(set(i)=={"path","sha256"} for i in art.values()),"bad garage art map")
         # Reconstruct the expected map without trusting any timing or CPU fields.
         refs = [dict(path=images[i]["path"], sha256=images[i]["sha256"])
@@ -334,13 +335,15 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         garage.mkdir()
         store = Store(garage, package, manifest)
         programs = {}
-        if BOARDS[board] == 15:
+        if BOARDS[board] >= 15:
             import visuals
-            library = visuals.Library(data,package.parent/"art-cache")
+            ta = BOARDS[board] >= 16
+            slot = "mesh.pvr" if ta else "car.vram"
+            library = visuals.Library(data,package.parent/"art-cache",ta=ta)
             index.update(courses={}, views={}, version=2)
         for track in tracks:
-            if BOARDS[board] == 15:
-                visuals.headers(data,track,tmp)
+            if BOARDS[board] >= 15:
+                visuals.headers(data,track,tmp,ta=ta)
                 index["courses"][str(track)]={k:store.put(v) for k,v in library.course(track).items()}
             meta = {"course": str(track)}
             road = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), stream, meta)
@@ -352,8 +355,8 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         for car in cars:
             mesh = convert.car_shell(read(f"Cars/{car}/GEOMETRY.BIN"), {}, car)
             body = store.put(body_image(car, mesh))
-            if BOARDS[board] == 15:
-                index["views"][car] = store.put(library.vehicle(car))
+            if BOARDS[board] >= 15:
+                index["views"][car] = store.put(library.model(car) if ta else library.vehicle(car))
             record = powertrain.find_record(engine, car)
             for level in tunes:
                 header, thresholds = powertrain.compile_record(record, level)
@@ -364,12 +367,12 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
                 for track in tracks:
                     name = f"{car}-{track}-{level}.json"
                     art = None
-                    if BOARDS[board] == 15:
-                        art = dict(index["courses"][str(track)], **{"car.vram":index["views"][car]})
+                    if BOARDS[board] >= 15:
+                        art = dict(index["courses"][str(track)], **{slot:index["views"][car]})
                     raw = encoded(selection(manifest, programs[track], body, tune, gear, art))
                     (garage / name).write_bytes(raw)
                     index["profiles"][name] = digest(raw)
-        if BOARDS[board] == 15:
+        if BOARDS[board] >= 15:
             index["art_sources"] = library.dependencies
         index["images"] = store.entries
         (garage / "index.json").write_bytes(encoded(index))

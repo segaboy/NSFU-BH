@@ -99,6 +99,15 @@ def audit(bh, board_id):
             f"two internal {sprites['width']}x{sprites['height']} buffers and sends the front buffer "
             f"to PVR2 at {sprites['scale']}x scale.", "",
         ])
+    if display.get("pvr2_ta_overlay"):
+        abi = lock["guest_abi"]
+        video.extend([
+            f"Both ARM chips can reach the existing 8 MiB Dreamcast VRAM through a 32-bit aperture at "
+            f"`0x{abi['pvr2_vram_base']:08x}` and submit commands to the PowerVR2 tile accelerator at "
+            f"`0x{abi['pvr2_fifo_base']:08x}`. Board registers in the existing "
+            f"`0x{abi['pvr2_base']:08x}` window can also start list DMA from VRAM. The renderer writes "
+            "a keyed RGB565 layer between the PS1 scene and Saturn sprites.", "",
+        ])
     lines = [
         "# Full board wiring audit", "",
         f"Board `{board_id}` at `{lock['lock_sha256']}`.", "",
@@ -126,7 +135,7 @@ def audit(bh, board_id):
         "| --- | --- | --- | --- | ---: |",
     ]
     for route in lock["routes"]:
-        if (route["route_id"].startswith(("route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
+        if (route["route_id"].startswith(("route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
                 route["protocol"] in {"arm60_shared_vram", "st018_vram", "arm60_publish", "mips_cop2"}):
             lines.append(f"| `{route['route_id']}` | `{route['from_id']}` | `{route['to_id']}` | "
                          f"`{route['protocol']}` | {route['width_bits']} |")
@@ -144,7 +153,7 @@ def main():
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     target = ROOT / "docs" / "board-gaps.md"
-    content = audit(args.boothush, "idea0002-full-v15")
+    content = audit(args.boothush, "idea0002-full-v16")
     if args.check:
         require(target.read_text(encoding="utf-8") == content, "stale full-board audit")
     else:

@@ -16,12 +16,14 @@ from textures import TextureIndex
 
 STREAM = "Tracks/STREAML1RA.BUN"
 PAGES = [(640,0,500),(768,0,501),(896,0,502),(768,256,503),(640,256,504),(896,256,511)]
-DEST = {"night.rgb565":"dreamcast.vram_8m","surface.vram":"ps1.vram_1m",
+DEST = {"mesh.pvr":"dreamcast.vram_8m","night.rgb565":"dreamcast.vram_8m","surface.vram":"ps1.vram_1m",
         "city.bin":"saturn.work_ram_low_1m","car.vram":"saturn.vdp1_vram_512k"}
 
 
 def flags(abi):
-    return ["-DNSFU_CITY","-DNSFU_INSTRUMENTS","-DNSFU_RADAR"] + ["-D"+key.upper()+"="+str(int(abi[key]))
+    ta = (["-DNSFU_TA", "-DPVR2_FIFO_BASE="+str(int(abi["pvr2_fifo_base"])),
+           "-DPVR2_VRAM_BASE="+str(int(abi["pvr2_vram_base"]))] if abi.get("version",15)>=16 else [])
+    return ta + ["-DNSFU_CITY","-DNSFU_INSTRUMENTS","-DNSFU_RADAR"] + ["-D"+key.upper()+"="+str(int(abi[key]))
         for key in ("saturn_vdp1_vram_base","saturn_vdp1_base","saturn_low_base")]
 
 
@@ -106,8 +108,11 @@ def surface(atlases):
     return bytes(buf)
 
 
-def saturn(frames,info):
-    require(len(frames)==11*176*104*2 and len(info["views"])==11,"bad chase views")
+def saturn(frames=None,info=None):
+    if frames is None:
+        frames,info = b"",{"views":[]}
+    else:
+        require(len(frames)==11*176*104*2 and len(info["views"])==11,"bad chase views")
     mem = bytearray(524288)
     mem[4096:4096+len(frames)] = frames
     for i,view in enumerate(info["views"]):
@@ -135,7 +140,8 @@ def saturn(frames,info):
 
 class Library:
     """Immutable per-input cache. Never deserialize programs or object graphs."""
-    def __init__(self,data,cache):
+    def __init__(self,data,cache,ta=False):
+        self.ta=ta
         self.root = Path(data).resolve(strict=True)
         self.cache = Path(cache)
         self.cache.mkdir(exist_ok=True,parents=True)
@@ -187,20 +193,30 @@ class Library:
             return saturn(frames,info),info
         return self.cached(car,key,build)
 
+    def model(self,car):
+        require(car in convert.CARS,"unrecognized car")
+        key = self.key(["mesh.py","polygons.py","car_art.py","Cars/TEXTURES.BIN",
+                        "Cars/PLATES/GEOMETRY.BIN","Global/GLOBALB.BUN",
+                        f"Cars/{car}/GEOMETRY.BIN",f"Cars/{car}/TEXTURES.BIN"])
+        def build():
+            import polygons, mesh
+            return polygons.pack(*mesh.bake(self.root,car))
+        return self.cached("mesh-"+car,key,build)
+
     def course(self,track):
         require(track in convert.TRACKS,"unrecognized circuit")
         if self.common is None:
             variants = [self.vehicle(c) for c in ("SKYLINE","GOLF")]
             self.common = self.key(["rear.py","city.py","nightscape.py","instruments.py","markers.py",
                 STREAM,"Global/INGAMEB.BUN","Languages/LanguageTextures.bin","Languages/English.bin"])
-            self.common += "".join(sha256(v).hexdigest() for v in variants)
+            self.common += ("ta" if self.ta else "")+"".join(sha256(v).hexdigest() for v in variants)
             self.variants = variants
         key = sha256((self.common+self.key([f"Tracks/TRACKB{track}.lzc",
                          f"Tracks/TEX{track}TRACK.BIN"])).encode()).hexdigest()
         def build():
             import instruments, nightscape, city
             idx = TextureIndex(self.root,[STREAM])
-            pages,pal,data = city.bake(self.root,track)
+            pages,pal,data = city.bake(self.root,track,ta=self.ta)
             require(0<len(data)<=1048576 and not len(data)%580,"invalid city size")
             video = surface([road(idx),*zip(pages,pal),effects(idx,self.variants),instruments.bake(self.root,track)])
             back = nightscape.panorama(self.root,track)
@@ -213,18 +229,23 @@ class Library:
                 "city.bin":result[2031616:]}
 
 
-def headers(data,track,diagnostics):
+def headers(data,track,diagnostics,ta=False):
+    if ta:
+        import polygons
+        polygons.optics(diagnostics/"optics.h")
     import instruments, rear
     instruments.radar(data,track,diagnostics/"radar.h")
     rear.bake(data,track,diagnostics/"rear_art.h")
 
 
-def images(data,track,car,cache,diagnostics):
-    headers(data,track,diagnostics)
-    library = Library(data,cache)
-    body = library.vehicle(car)
+def images(data,track,car,cache,diagnostics,ta=False):
+    headers(data,track,diagnostics,ta=ta)
+    library = Library(data,cache,ta=ta)
+    body = saturn() if ta else library.vehicle(car)
     blobs = library.course(track)
     blobs["car.vram"] = body
+    if ta:
+        blobs["mesh.pvr"] = library.model(car)
     meta = dict(inputs=library.dependencies,assets=library.metadata,layout=PAGES)
     (diagnostics/"art.json").write_text(json.dumps(meta,indent=2)+"\n")
     return [(label,DEST[label],value) for label,value in blobs.items()]
