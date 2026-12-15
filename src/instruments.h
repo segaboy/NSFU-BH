@@ -108,6 +108,45 @@ static void h_dash(void) {
     }
 }
 
+#ifdef NSFU_PACK
+// Stable car identities follow the mesh/atlas order. Place comes from the
+// simulation, so inserting the player in that slot keeps ties and the final
+// classification consistent even on interpolated display frames.
+static const unsigned h_paint[4]={0x73abff,0xabf334,0xff852b,0x50eaff};
+static void h_standings(void) {
+    static const char *const names[]={"SKYLINE","ECLIPSE","SUPRA"};
+    int order[3],dist[3],slot=bound(JOB->place,1,4)-1;
+    for(int id=0;id<3;id++) {
+        int j=id;
+        dist[id]=JOB->field[id].distance;
+        while(j && dist[order[j-1]]<dist[id]) {
+            order[j]=order[j-1];
+            --j;
+        }
+        order[j]=id;
+    }
+    glow(8,22,77,34,0x02091a);
+    glow(8,22,77,34,0x02091a);
+    int player=driver.distance;
+    for(int i=0;i<4;i++) {
+        int id=i==slot?3:order[i-(i>slot)];
+        int y=44+17*i;
+        if(id==3) h_line(16,y,154,16,0x0b3653);
+        h_line(16,y+1,4,14,h_paint[id]);
+        h_char(23,y,'1'+i,id==3?H_WHITE:H_COOL);
+        h_text(42,y,id==3?CAR_NAME:names[id],H_WHITE);
+        if(id==3) {
+            h_text(131,y,"YOU",0x328080);
+        } else {
+            int metres=bound((mag(dist[id]-player)+128)>>8,0,9999);
+            int digits=1+(metres>=10)+(metres>=100)+(metres>=1000);
+            h_number(153,y,metres,digits,H_COOL);
+            h_char(153,y,'M',H_COOL);
+        }
+    }
+}
+#endif
+
 #ifdef NSFU_RADAR
 #include "radar.h"
 _Static_assert(sizeof(radar_nodes)/sizeof(radar_nodes[0])==COURSE_COUNT,"map and route disagree");
@@ -121,16 +160,48 @@ static const struct RadarPoint *h_point(int distance) {
 
 static void h_markers(void) {
     const struct RadarPoint *p=radar_nodes+JOB->segment;
+#ifndef NSFU_PACK
     const struct RadarPoint *r=h_point(JOB->opponent);
+#endif
     const struct RadarPoint *t=h_point(JOB->traffic);
     int x=16+p->x, y=356+p->y, dx=p->dx, dy=p->dy;
     int gx=bound(JOB->marker,1,3);
     int dst=gx==3?0:drive_fraction(LENGTH,gx==1?COURSE_SPLIT1_Q24:COURSE_SPLIT2_Q24);
     const struct RadarPoint *g=h_point(dst);
     if(JOB->marker) h_line(14+g->x,354+g->y,5,5,0xa0ef5d);
+#ifdef NSFU_PACK
+    if(mag(JOB->traffic-JOB->distance)<128*256) h_line(15+t->x,355+t->y,3,3,0xa4b5ce);
+    int last_x[3],last_y[3];
+    for(int i=0;i<3;i++) {
+        int distance=JOB->scene[i].distance;
+        const struct RadarPoint *r=h_point(distance);
+        int rx=16+r->x,ry=356+r->y;
+        // Fan the close pack across the road normal, keeping the player
+        // arrow clear. One course-map pixel can cover several car lengths.
+        if(mag(rx-x)<9 && mag(ry-y)<9) {
+            int side=distance>=JOB->distance?1:-1;
+            rx=x+side*(dx+(dx>>1))+(i-1)*dy;
+            ry=y+side*(dy+(dy>>1))-(i-1)*dx;
+        } else {
+            for(int j=0;j<i;j++) {
+                if(mag(rx-last_x[j])<5 && mag(ry-last_y[j])<5) {
+                    int sign=i==1?-1:1;
+                    rx+=sign*r->dy;
+                    ry-=sign*r->dx;
+                }
+            }
+        }
+        last_x[i]=rx=bound(rx,20,119);
+        last_y[i]=ry=bound(ry,360,459);
+        h_line(rx-3,ry-3,7,7,0x071429);
+        h_line(rx-2,ry-2,5,5,h_paint[i]);
+        h_line(rx-1,ry-1,2,1,0xffffff);
+    }
+#else
     if(mag(JOB->traffic-JOB->distance)<128*256) h_line(15+t->x,355+t->y,3,3,0xff684e);
     h_sprite(8+r->x,348+r->y,188,188,16,16,H_GOLD);
     h_line(14+r->x,354+r->y,5,5,0xff8d24);
+#endif
     int ax=x-(dx>>1), ay=y-(dy>>1);
     tri(rawxy(x+dx+(dx>>1),y+dy+(dy>>1)),rawxy(ax-dy,ay+dx),rawxy(ax+dy,ay-dx),0x05142b);
     tri(rawxy(x+dx,y+dy),rawxy(ax-((dy*3)>>2),ay+((dx*3)>>2)),
@@ -213,7 +284,11 @@ static void h_stats(void) {
     h_corner(14,168,0);
     h_sprite(20,19,56,188,34,16,H_COOL);
     h_big(56,16,JOB->place,H_WHITE);
+#ifdef NSFU_PACK
+    h_text(75,21,"/4",H_WHITE);
+#else
     h_text(75,21,"/2",H_WHITE);
+#endif
     h_sprite(100,19,92,188,34,16,H_COOL);
     h_big(136,16,bound(JOB->lap+1,1,JOB->laps),H_WHITE);
     h_char(153,21,'/',H_WHITE);
@@ -228,9 +303,14 @@ static void h_stats(void) {
     h_char(580,44,'0'+JOB->checkpoint,H_WHITE);
     h_text(590,44,"/2",H_WHITE);
 
+#ifdef NSFU_PACK
+    h_standings();
+    if(JOB->pro) h_text(436,19,"PRO",H_GOLD);
+#else
     h_text(21,44,CAR_NAME,H_WHITE);
 #ifdef NSFU_MIRROR
     if(JOB->pro) h_text(122,44,"PRO",H_GOLD);
+#endif
 #endif
     h_sprite(220,18,56,240,200,16,H_WHITE);
     h_line(253,40,133,2,0x2c475f);
@@ -242,30 +322,98 @@ static void h_stats(void) {
     }
     if(JOB->gate) h_line(573,72,7*JOB->gate,3,0xffc947);
     if(JOB->gate_pulse) h_line(573,76,6*JOB->gate_pulse,2,0xfcfcff);
+#ifdef NSFU_PACK
+    const int bend_y=115;
+#else
+    const int bend_y=65;
+#endif
     if(JOB->turn>1) {
-        h_text(21,65,"BEND",H_GOLD);
-        h_line(72,72,3*JOB->turn,3,0xff9748);
+        h_text(21,bend_y,"BEND",H_GOLD);
+        h_line(72,bend_y+7,3*JOB->turn,3,0xff9748);
     }
-    if(JOB->corner_light) glow(10,40,37,2,JOB->corner_light*0x451809);
-    if(JOB->danger) h_text(128,65,"SLOW",JOB->danger>=2?H_HOT:H_GOLD);
+    if(JOB->corner_light) glow(10,(bend_y+15)>>1,37,2,JOB->corner_light*0x451809);
+    if(JOB->danger) h_text(128,bend_y,"SLOW",JOB->danger>=2?H_HOT:H_GOLD);
+#ifdef NSFU_PACK
+    if(JOB->drift>=16 && JOB->phase==2) {
+        int strength=bound(JOB->drift,16,256);
+        h_text(295,435,"DRIFT",strength>=192?H_HOT:H_GOLD);
+        h_line(288,453,64,3,0x212b40);
+        h_line(288,453,strength>>2,3,strength>=192?0xff603c:0xffca45);
+        return;
+    }
+#endif
     if(JOB->slip && JOB->speed>0) h_text(288,435,"DRAFT",H_COOL);
     if(JOB->delta) h_line(294,454,JOB->delta*7,2,0x7cefff);
 }
 
-/* Countdown stays below the 32X mirror (x192..447, y68..123). */
+/* The 32X mirror is disabled until the start signal has cleared. */
 static void h_start(void) {
+#ifdef NSFU_PACK
+    const int dy=-53;
+#else
+    const int dy=0;
+#endif
     int u=56+20*bound(drive_digit(&driver),0,3);
     GP0=0x2e000000|RGB(0x80a8bf);
-    GP0=rawxy(296,131); GP0=H_CLUT|u|(164<<8);
-    GP0=rawxy(344,131); GP0=(H_TEX<<16)|(u+19)|(164<<8);
-    GP0=rawxy(296,186); GP0=u|(186<<8);
-    GP0=rawxy(344,186); GP0=(u+19)|(186<<8);
+    GP0=rawxy(296,131+dy); GP0=H_CLUT|u|(164<<8);
+    GP0=rawxy(344,131+dy); GP0=(H_TEX<<16)|(u+19)|(164<<8);
+    GP0=rawxy(296,186+dy); GP0=u|(186<<8);
+    GP0=rawxy(344,186+dy); GP0=(u+19)|(186<<8);
     for(int i=0;i<3;i++)
-        h_sprite(292+20*i,185,188,188,16,16,i<JOB->launch?H_HOT:0x292d32);
-    h_text(214,210,"W  THROTTLE     E  RACE MENU",H_WHITE);
+        h_sprite(292+20*i,185+dy,188,188,16,16,i<JOB->launch?H_HOT:0x292d32);
+    h_text(214,210+dy,"W  THROTTLE     E  RACE MENU",H_WHITE);
 }
 
 static void h_menu(void) {
+#ifdef NSFU_PACK
+    // Leave the chase model unobstructed at the bottom of the screen.
+    static const char *const title[]={"FIRST PLACE","SECOND PLACE","THIRD PLACE","FOURTH PLACE"};
+    int pause=JOB->phase==3;
+    glow(89,29,142,87,0x061325);
+    glow(89,29,142,87,0x061325);
+    h_line(178,58,284,2,pause?0x6bd9ff:0xffcd57);
+    h_text(192,65,pause?"QUICK RACE":title[bound(JOB->place,1,4)-1],H_WHITE);
+    h_text(366,65,CAR_NAME,H_COOL);
+    h_line(190,86,260,1,0x43617c);
+    if(pause) {
+        h_text(192,90,"F     RIVALS",H_COOL);
+        h_text(392,90,JOB->next_pro?"PRO":"CLUB",H_GOLD);
+        h_text(192,110,"A/D   PAINT",H_COOL);
+        h_char(392,110,'1'+JOB->style,H_GOLD);
+#ifdef NSFU_RECORDS
+        h_char(403,110,'/',H_COOL);
+        h_char(414,110,'0'+paint_count(RECORDS->beaten),H_WHITE);
+#endif
+        h_text(192,130,"W/S   LAPS",H_COOL);
+        h_char(392,130,'0'+JOB->selection,H_GOLD);
+        h_text(192,151,"R  NEW RACE",H_GOLD);
+        h_text(357,151,"E  RESUME",H_WHITE);
+    } else {
+        h_text(192,93,"TIME",H_WHITE);
+        h_clock(372,93,JOB->elapsed,H_WHITE);
+        h_text(192,116,"BEST LAP",H_COOL);
+        if(JOB->best) h_clock(372,116,JOB->best,H_COOL);
+        else h_text(372,116,"--:--.--",H_COOL);
+        h_text(192,148,"R  RACE AGAIN",H_GOLD);
+    }
+#ifdef NSFU_RECORDS
+    if(circuit>=0) {
+        h_line(190,172,260,1,0x43617c);
+        h_text(192,178,"CIRCUIT",H_COOL);
+        h_char(267,178,'0'+trophies(RECORDS->beaten),H_GOLD);
+        h_text(278,178,"/8",H_WHITE);
+        h_text(327,178,"WINS",H_COOL);
+        h_number(444,178,RECORDS->wins,6,H_WHITE);
+        for(int i=0;i<8;i++) {
+            h_line(193+14*i,205,11,5,(RECORDS->beaten&(1u<<i))?0xffce55:0x405e7a);
+            if(i==circuit) h_line(193+14*i,213,11,2,0xffffff);
+        }
+        h_text(312,201,"BEST",H_COOL);
+        if(JOB->best) h_clock(365,201,JOB->best,H_WHITE);
+        else h_text(365,201,"--:--.--",H_WHITE);
+    }
+#endif
+#else
     glow(78,66,164,105,0x061325);
     glow(78,66,164,105,0x061325);
     h_line(156,132,328,2,0x6bd9ff);
@@ -310,6 +458,7 @@ static void h_menu(void) {
         if(JOB->best) h_clock(381,303,JOB->best,H_WHITE);
         else h_text(381,303,"--:--.--",H_WHITE);
     }
+#endif
 #endif
 }
 

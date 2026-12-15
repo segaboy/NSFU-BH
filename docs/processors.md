@@ -119,7 +119,26 @@ The 7.22 s v15 real-data interventions below independently exercised both update
 | 3do.cpu_arm60 | 3,291,815 | 107 | throttle | 99 |
 | snes.addon_st018 | 10,967,406 | 214 | camera movement | 84 |
 
-## v16 vehicle and city checks
+## 0.7 field and proximity evidence
+
+The 15 s RX7 capture observed all 39 instruction streams and 224 GPF commands with 224 readbacks on the existing GTE. The original 40-row denominator stays fixed. The extra math units below are command devices outside it. The board reported 165 observed IDs across 254 instances. They comprise 39 instruction engines, one GTE, 36 sound sources, 47 banks, four display engines, four math devices, 30 bridges, three buses and one input device. Of the other 89 instances, 26 lack a backend and 63 lack an observed signal. A bank preload or bus event alone does not demonstrate an effect on play.
+
+### Side warning
+
+The ARM60 selects the smallest sum of absolute lateral and longitudinal separations across the three rivals and traffic. Before posting the regular Genesis request it writes four big-endian words to Genesis work RAM offset 0x780. These are yaw in 1/65536 turns, signed lateral and forward offsets in 1/64 m and a positive approach divisor in 1/4 m/s with a floor of one. The 68000 reads at 0x100780 and writes the four-word result at 0x100788 before acknowledging the sequence. These chip windows take the low half of a signed 32-bit value first. The ordinary mailbox wait covers this transaction. The ARM reads the reply bytes on acknowledgment. The HUD can reuse a result for both video frames of a 15 Hz update.
+
+| Command unit | Genesis port | Transform and downstream use | Operations in 15 s |
+| --- | --- | --- | ---: |
+| snes.addon_dsp1 | 0x410100 | Yaw to sine and cosine, shifted from Q15 to Q12 | 225 |
+| genesis.addon_svp | 0x410000 | Rotate the pair into driver space for arrow side and height | 225 |
+| snes.addon_cx4 | 0x410200 | Range for the 12 m display limit and close conflict | 225 |
+| snes.addon_spc7110 | 0x410400 | Range divided by approach gives sixteenths of a second for the urgency threshold | 225 |
+
+At 6.659 s the four inputs were (4368, -175, 104, 15). Independent fixed-point checks in tests/test_proximity.py reproduced the returned (-203, 23, 204, 13) and matched all four words in ARM memory. That resolves to a red warning on the left, 3.19 m away. The 15 s run counted 339 alert draws. The two runs with identical controls matched across all 57 sampled pictures and the audio mix. Changing the controls changed 53 pictures and the mix.
+
+A complete held-output series is still needed on the new race. No individually isolated processor result is credited to 0.7 yet. The six independent visual layer checks measure rendering effects. They do not isolate the processors that issue the draws.
+
+## v16 vehicle and city checks in 0.6
 
 The 14-second film recorded all 39 firmware streams and 209 GTE commands with readback. The 254-ID inventory reports 161 observations, including 36 sound stems and 47 memory banks. Of the remaining 93 IDs, 26 have no backend. No additional processor was invented for the PVR2 polygon path.
 

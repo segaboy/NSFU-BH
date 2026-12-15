@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * ST018 transforms all visible field models into separate TA lists.
+ * Units match the PS1 road pass (cm), sharing grade and bend samples.
+ */
+#pragma once
+#define FLEET_MEM(offset) ((volatile unsigned *)(PVR2_VRAM_BASE+(offset)))
+
+static void vehicle3d(int index) {
+    const volatile RaceCar *car=JOB->scene+index;
+    int gap=car->distance-JOB->distance;
+    if(gap < -3*256 || gap>122*256 || JOB->phase>=3) return;
+    int z=800+((gap*100)>>8)+((JOB->camera_z*100)>>10);
+    int k=bound((gap+front)>>11,0,15), f=gap+front-k*2048;
+    Ground *g=&line[k];
+    int x=g->x+(((g[1].x-g->x)*f)>>11)+((car->lateral*100)>>8);
+    int h=g->h+(((g[1].h-g->h)*f)>>11);
+    if(mag(x)>z+180) return;
+    int dir=g->dir+(((g[1].dir-g->dir)*f)>>11);
+    int yaw=bound((car->yaw>>8)+((dir*57)>>10),-40,40);
+    const volatile int *rot=(const volatile int *)FLEET_MEM(0x470000)+80+2*yaw;
+    int cs=rot[0],sn=rot[1];
+    int base=0x400000+(index<<16);
+    volatile unsigned *packet=FLEET_MEM(base+8192);
+    const volatile int *m=(const volatile int *)FLEET_MEM(base);
+    int count=m[0],triangles=m[1];
+    m+=4;
+    int floor=300-h;
+    // Attach shadows below the tires and cast red streaks into the road
+    // material. Draw those in the PS1 pass before the PVR2 depth pass.
+    Projected p=point(x,z,h,0);
+    int w=(p.s>>8)+1;
+    if(p.x+3*w<0 || p.x-3*w>=640 || p.y<155) return;
+    int rear_x=p.x-((sn*w)>>11);
+    fx(p.x,p.y,2*w,(w*3)>>2,0x5c5550,2,0);
+    for(int side=-1;side<=1;side+=2)
+        fx(rear_x+side*((w*3)>>2),p.y+w,w>>1,w+2,0x430504,1,1);
+    // Scalar conversion tables in shared VRAM. Scatter projected Q3
+    // positions to the corners which share them, retaining the UV seams.
+    const volatile unsigned *screen=FLEET_MEM(0x460000)+4096;
+    const volatile unsigned *lens=FLEET_MEM(0x440000);
+    int cx=center*8, cy=horizon*8;
+    static int cache[4][6];
+    int *key=cache[index];
+    if(key[0]!=x || key[1]!=z || key[2]!=floor || key[3]!=yaw || key[4]!=cx || key[5]!=cy) {
+        key[0]=x; key[1]=z; key[2]=floor; key[3]=yaw; key[4]=cx; key[5]=cy;
+        for(int i=0;i<count;i++) {
+            int a=m[0],b=m[1],c=m[2],uses=m[3]; m+=4;
+            int side=x+((sn*a-cs*b)>>12), depth=z+((cs*a+sn*b)>>12);
+            const volatile unsigned *d=lens+2*bound(depth,175,16383);
+            int focal=d[0];
+            unsigned u=screen[bound(cx+((side*focal)>>16),-4096,12287)];
+            unsigned v=screen[bound(cy+(((floor-c)*focal)>>16),-4096,12287)];
+            unsigned q=d[1];
+            while(uses-->0) {
+                volatile unsigned *dst=packet+8*(*m++);
+                dst[1]=u; dst[2]=v; dst[3]=q;
+            }
+        }
+    }
+    JOB->submitted[index]=triangles;
+    JOB->visible|=1<<index;
+}

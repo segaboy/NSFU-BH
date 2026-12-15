@@ -115,6 +115,9 @@ def build(args):
             manifest["images"].append(dict(target_id=target,offset=(0x100000 if name=="mesh.pvr" else 0),path=name,data_only=True,
                 sha256=sha256(raw).hexdigest()))
         if version>=16:
+            import grid
+            defines.append("-DNSFU_PACK")
+            grid.install(args.data,out,tmp,manifest)
             model = json.loads((tmp/"art.json").read_bytes())["assets"]["mesh-"+args.car]
             print(f"Live TA {args.car}: {model['vertices']} positions, {model['faces']} triangles")
     elif not args.v10:
@@ -153,7 +156,7 @@ def build(args):
         defines += ["-DNSFU_CREW=1"]
     for name, cpu, bank, sp, budget in [
             ("race","3do.cpu_arm60","3do.dram_2m",0x1ffff0,0x180000),
-            ("streets","snes.addon_st018","snes.st018_ram_16k",0x3ff0,0x3000)]:
+            ("streets","snes.addon_st018","snes.st018_ram_16k",0x3ff0,0x3800 if version>=16 and args.data else 0x3000)]:
         filename = name+".arm"
         options = ["-include", "car.h"] if args.data and name=="race" else []
         tool([clang,"--target=arm-none-eabi","-march=armv4","-marm","-O2","-std=c11",
@@ -200,6 +203,9 @@ def build(args):
     labels["snes.addon_st018"] = dict(system="SNES",name="ST018",role="City + road",
         monitor="3do.dram_2m:0x18000c:4",request="3do.dram_2m:0x180008:4",
         reply="3do.dram_2m:0x18000c:4",depends="ARM60")
+    if version>=16 and args.data:
+        labels["3do.cpu_arm60"]["role"]="Race + camera"
+        labels["snes.addon_st018"]["role"]="City + cars"
     labels["ps1.vram_1m"] = dict(system="PS1",name="VRAM")
     labels["3do.dram_2m"] = dict(system="3DO",name="Race RAM")
     labels["snes.st018_ram_16k"] = dict(system="SNES",name="City RAM")
@@ -230,7 +236,13 @@ def build(args):
              simulation="3do.dram_2m:0x180000:4",phase="3do.dram_2m:0x180004:1",
              phase_names=["Menu","Countdown","Racing","Paused","Victory","Defeat","Fault"])
     dump(out/"dashboard.json",labels)
-    dump(out/"drive.json",schedule([(1,76),(129,21),(5,4),(9,3),(1,27),(2,9),(1,100)]))
+    if version>=16 and args.data:
+        # The demonstration launches, boosts, taps the brake into a right
+        # bend and countersteers under power before the next boost.
+        dump(out/"drive.json",schedule([(1,76),(129,18),(10,4),(0,2),(5,2),(1,8),(129,21),
+                                        (1,24),(2,9),(1,100)]))
+    else:
+        dump(out/"drive.json",schedule([(1,76),(129,21),(5,4),(9,3),(1,27),(2,9),(1,100)]))
     dump(out/"gas.json",schedule([(1,1800)]))
     dump(out/"idle.json",schedule([(0,1800)]))
     report = roster.write(boards,out)

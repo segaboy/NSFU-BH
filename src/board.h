@@ -10,6 +10,9 @@
 #define IDLE() __asm__ volatile("swi 0" ::: "memory")
 #define FENCE() __asm__ volatile("" ::: "memory")
 
+#ifdef NSFU_PACK
+typedef struct { int distance,lateral,speed,yaw; } RaceCar;
+#endif
 typedef struct {
     int tick,phase,request,reply,keys,distance,lateral,speed;
     int gear,rpm,boost,shake,rival,lights,skid,hits;
@@ -21,6 +24,16 @@ typedef struct {
     int damage, pace, lane, street, launch, wake, backup, rescue, marker, danger, wind, delta, heat;
     int gate_pulse, urgency, corner_light, closing, avoidance;
     int pro, next_pro;
+#ifdef NSFU_PACK
+    // Append-only diagnostic block. Keep the original 74 words stable.
+    RaceCar field[4],scene[4];
+    int passes,blocks,contacts,bumps;
+    int drift,roll,heave,slip_angle;
+    int camera_x,camera_y,camera_z,body_yaw;
+    int visible,submitted[4],draws[4],four_frames;
+    int drift_ticks,peak_slip,peak_roll,peak_pitch,peak_heave;
+    int near_side,near_forward,range_q6,approach_q4,alerts;
+#endif
 } RaceBus;
 static inline int bound(int x, int a, int b) { return x<a?a:x>b?b:x; }
 static inline int mag(int x) { return x<0?-x:x; }

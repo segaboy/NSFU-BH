@@ -20,17 +20,39 @@ static void pvr_transform(void) {
     int vertices=model[0];
     pipes=model[2];
     model+=4;
+#ifdef NSFU_PACK
+    int steer=JOB->body_yaw;
+#else
     int steer=JOB->steer;
+#endif
     int yaw=bound(steer>>6,-96,96);
     int cs=yaw_cs[192+yaw*2],sn=yaw_cs[193+yaw*2];
+#ifdef NSFU_PACK
+    static int last_pitch,last_roll,last_bob;
+    int cx=JOB->camera_x*16,cy=(JOB->camera_y+109)*16;
+    int camera=7987+JOB->camera_z;
+    // Small-angle suspension about the chassis center. Q8 degree to
+    // Q14 radian conversion, quantized at 1/8 degree to reject chatter.
+    int tilt=(JOB->pitch&~31)*286>>8;
+    int roll=(JOB->roll&~31)*286>>8;
+    int bob=JOB->heave&~7;
+    cy+=JOB->camera_z>>2;
+#else
     int cx=(320-bound(steer>>8,-17,17))*16;
     int cy=(316+JOB->shake*((JOB->frame&1)?1:-1))*16;
     int camera=7987+(bound(JOB->speed,0,320)&~63)+(JOB->boosting?128:0);
+#endif
     int phase=((JOB->distance>>8)&31)-16;
     int shine=(32+(yaw>>3)+((16-mag(phase))>>2))&31;
     const unsigned *light=finish_lut+((JOB->style&3)*96*64+shine)*2;
-    if(cx==last_cx && cy==last_cy && camera==last_camera && yaw==last_yaw && light==last_light)
-        return;
+    if(cx==last_cx && cy==last_cy && camera==last_camera && yaw==last_yaw && light==last_light
+#ifdef NSFU_PACK
+       && last_pitch==tilt && last_roll==roll && last_bob==bob
+#endif
+       ) return;
+#ifdef NSFU_PACK
+    last_pitch=tilt; last_roll=roll; last_bob=bob;
+#endif
     last_cx=cx; last_cy=cy; last_camera=camera; last_yaw=yaw; last_light=light;
     // The converter links a position to all its UV seams / hard edges.
     // Share a single transform, scatter to packed 32-byte vertex records.
@@ -39,6 +61,9 @@ static void pvr_transform(void) {
         model+=4;
         int side=(sn*x-cs*y)>>14, fwd=camera+((cs*x+sn*y)>>14);
         int down=2867-z;
+#ifdef NSFU_PACK
+        down-=bob+((tilt*x+roll*y)>>14);
+#endif
         int depth=(fwd*15705+down*4669)>>14;
         int vertical=(down*15705-fwd*4669)>>14;
         const unsigned *d=lens+2*(bound(depth,3072,13311)-3072);
@@ -60,10 +85,36 @@ static void pvr_transform(void) {
 }
 
 static void pvr_prepare(void) {
-    int triangles=PVR_MODEL[1];
     pvr_transform();
+#ifndef NSFU_PACK
+    int triangles=PVR_MODEL[1];
+#endif
     FENCE();
     PVR(0x144)=0x80000000;
+#ifdef NSFU_PACK
+}
+
+static void pvr_field(void) {
+    // ST018 has acknowledged this frame and released the four VRAM lists.
+    // Each visible vehicle carries its own polygon header. The player's
+    // strip group below closes the single shared depth pass.
+    int mask=JOB->visible;
+    for(int i=0;i<4;i++) {
+        if((mask&(1<<i)) && JOB->scene[i].distance-JOB->distance<5*256) {
+            PVR(0x1000)=0x470800;
+            PVR(0x1004)=32+42*96;
+            break;
+        }
+    }
+    if((mask&7)==7) ++JOB->four_frames;
+    for(int i=0;i<4;i++) {
+        if(!(mask&(1<<i))) continue;
+        PVR(0x1000)=0x401fe0+(i<<16);
+        PVR(0x1004)=32+96*JOB->submitted[i];
+        ++JOB->draws[i];
+    }
+    int triangles=PVR_MODEL[1];
+#endif
     // Textured Gouraud punch-through. GEQUAL inverse depth, bilinear
     // clamped, untwiddled 1024 x 1024 ARGB1555 at byte address 0x100000.
     PORT(PVR2_FIFO_BASE)=0x8484000e;

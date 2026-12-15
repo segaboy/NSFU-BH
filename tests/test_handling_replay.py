@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Opt-in check of the ARM60's actual suspension and brake slide on Market Street."""
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from replay import FIELDS, NO_WINDOW
+
+# Milliseconds and button masks. Accelerate and boost, brake into the first
+# right-hand bend, coast briefly, countersteer under power and release.
+ENTRY = [(122, 1), (5189, 129), (6389, 10)]
+EXIT = [(6656, 0), (6789, 5), (6922, 1)]
+MOTION = "drift roll heave slip_angle camera_x camera_y camera_z body_yaw".split()
+PEAKS = "drift_ticks peak_slip peak_roll peak_pitch peak_heave".split()
+
+
+def sample(package, events, end_ms):
+    with tempfile.TemporaryDirectory() as tmp:
+        controls = Path(tmp) / "slide.json"
+        controls.write_text(json.dumps(dict(schema_version="boothush.input_replay.v1",
+            events=[dict(device_id="board.play_controls", pin="buttons",
+                         time_ns=ms*1_000_000, value=buttons) for ms, buttons in events])),
+            encoding="utf-8")
+        args = [package / "boothush.exe", "--machine", "custom",
+                "--board", next(package.glob("*.lock.json")), "--images", "nsfu.images.json",
+                "--input", controls, "--ticks", str(80_000*end_ms), "--until-us", str(1000*end_ms),
+                "--timeout-ms", "100000", "--coalesce-polls", "--check-stream",
+                "--inspect-bank", "3do.dram_2m:0x180000:532"]
+        run = subprocess.run(args, cwd=package, capture_output=True,
+                             creationflags=NO_WINDOW, timeout=110)
+    if run.returncode:
+        raise AssertionError(f"BootHush exited {run.returncode}: {run.stderr[:300]}")
+    report = json.loads(run.stdout)
+    # RaceBus appends 8 cars of 4 words each to the legacy 74 words. Then
+    # come 4 race counters, 8 motion words, 10 rendering counts and 5 peaks.
+    words = struct.unpack("<133i", bytes.fromhex(report["inspections"][0]["bytes"]))
+    state = dict(zip(FIELDS, words[:len(FIELDS)], strict=True))
+    state.update(zip(MOTION, words[110:118], strict=True))
+    state.update(zip(PEAKS, words[128:133], strict=True))
+    return report, state
+
+
+@unittest.skipUnless(os.getenv("NSFU_TEST_PACK"), "requires the four-car RX7 package")
+class GuestHandling(unittest.TestCase):
+    def test_brake_slide_and_exit(self):
+        package = Path(os.environ["NSFU_TEST_PACK"]).resolve(strict=True)
+        first, entry = sample(package, ENTRY, 6659)
+        second, leave = sample(package, ENTRY+EXIT, 7295)
+        for report, state in ((first, entry), (second, leave)):
+            self.assertEqual(report["status"], "guest_time_limit")
+            self.assertEqual((state["phase"], state["fault"], state["late"]), (2, 0, 0))
+            self.assertGreater(report["devices"]["dreamcast.pvr2_clx2"]["ta_visible_pixels"], 0)
+            for name, ceiling in (("peak_slip", 3584), ("peak_roll", 768),
+                                  ("peak_pitch", 768), ("peak_heave", 48)):
+                self.assertGreater(state[name], 0, name)
+                self.assertLessEqual(state[name], ceiling, name)
+        self.assertEqual(entry["keys"], 10)
+        self.assertGreater(entry["drift"], 128)
+        self.assertGreater(entry["slip_angle"], 8*256)
+        self.assertGreater(entry["body_yaw"], 12*256)
+        self.assertLess(entry["pitch"], 0)
+        self.assertLess(entry["roll"], 0)
+        self.assertGreater(entry["drift_ticks"], 0)
+        self.assertEqual(leave["keys"], 1)
+        self.assertEqual((leave["drift"], leave["slip_angle"]), (0, 0))
+        self.assertLess(abs(leave["body_yaw"]), abs(entry["body_yaw"]))
+        self.assertGreater(leave["drift_ticks"], entry["drift_ticks"])
+        self.assertGreater(leave["distance"], entry["distance"])
+        self.assertNotEqual(leave["camera_x"], entry["camera_x"])
+
+
+if __name__ == "__main__":
+    unittest.main()

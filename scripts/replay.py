@@ -17,6 +17,15 @@ lights skid hits opponent place elapsed checkpoint lap wrong late fault frame re
 max_us sim_us boosting steer segment countdown road count inverse progress hz_ticks laps
 traffic collisions best mode selection rival_lane road_y pitch horizon style flame warning
 turn gate shift slip""".split()
+FIELD_NAMES = ["skyline","eclipse","supra","golf"]
+PACK_FIELDS = ("""damage pace lane street launch wake backup rescue marker danger wind delta heat
+                gate_pulse urgency corner_light closing avoidance pro next_pro""".split()
+               +[phase+name+"_"+field for phase in ("","view_") for name in FIELD_NAMES
+                 for field in ("distance","lateral","speed","yaw")]
+               +"""passes blocks contacts bumps drift roll heave slip_angle camera_x camera_y camera_z body_yaw visible
+               skyline_tri eclipse_tri supra_tri golf_tri skyline_frames eclipse_frames supra_frames golf_frames
+               four_frames drift_ticks peak_slip peak_roll peak_pitch peak_heave
+               near_side near_forward range_q6 approach_q4 alerts""".split())
 NO_WINDOW = getattr(subprocess,"CREATE_NO_WINDOW",0)
 
 
@@ -45,9 +54,11 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
                      for ms,value in inputs]))
     exe = exe or package/"boothush.exe"
     timeout = max(60,ceil(seconds*10))
+    pack=(package/"fleet.pvr").is_file()
+    fields=FIELDS+PACK_FIELDS if pack else FIELDS
     args = [exe,"--machine","custom","--board",lock,"--images",package/"nsfu.images.json",
             "--input",source,"--ticks",str(ceil(80_000_000*seconds)),"--until-us",str(round(seconds*1e6)),
-            "--timeout-ms",str(timeout*1000),"--inspect-bank","3do.dram_2m:0x180000:216"]
+            "--timeout-ms",str(timeout*1000),"--inspect-bank",f"3do.dram_2m:0x180000:{4*len(fields)}"]
     for i in range(ceil(min(4096,seconds*30)/1024)):
         args += ["--inspect-bank",f"3do.dram_2m:0x{0x181000+i*4096:x}:4096"]
     if film:
@@ -71,7 +82,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     d = json.loads(p.stdout)
     require(d["status"]=="guest_time_limit" and not d["trace"]["dropped"],"fault, timeout or incomplete trace")
     pieces = [bytes.fromhex(a["bytes"]) for a in d["inspections"]]
-    s = dict(zip(FIELDS,struct.unpack("<54i",pieces[0]),strict=True))
+    s = dict(zip(fields,struct.unpack(f"<{len(fields)}i",pieces[0]),strict=True))
     require(not s["fault"] and s["phase"]!=6, f"guest fault {s['fault']}")
     frames = d["video"]["published_frames"]
     require(frames and frames==s["frame"] and s["request"]-s["reply"] in (0,1), "incomplete frame")

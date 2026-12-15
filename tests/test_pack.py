@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Run the unmodified race decision and contact code on a synthetic circuit."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Pack(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cc = shutil.which("clang", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("cc")
+        if not cc:
+            raise unittest.SkipTest("requires a host C compiler")
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.exe = Path(tmp.name)/"pack.exe"
+        subprocess.run([cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-I", ROOT/"src", ROOT/"tests/pack.c", "-o", cls.exe],
+                       cwd=tmp.name, timeout=30, check=True)
+
+    def check_case(self, scenario):
+        subprocess.run([self.exe, scenario], cwd=self.exe.parent, timeout=10, check=True)
+
+    def test_grid_qualifiers_and_restart(self):
+        self.check_case("grid")
+
+    def test_apex_defense_passing_and_pursuit(self):
+        self.check_case("plan")
+
+    def test_pair_impulses_and_debounce(self):
+        self.check_case("contact")
+
+    def test_order_and_finish(self):
+        self.check_case("ranking")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -21,6 +21,12 @@ typedef struct Drive {
     int speed_rem, distance_rem, side_rem;
     int lap_start, lap_time, best_lap, split_time, max_checkpoint;
     int contact, missed;
+#ifdef NSFU_PACK
+    /* Signed Q8 degrees: roll right down, pitch nose up, slip nose right.
+     * Suspension travel is Q10 metres up. Rates are per 60 Hz step. */
+    int roll, pitch, slip_angle, heave, drift;
+    int roll_rate, pitch_rate, heave_rate, grade;
+#endif
 } Drive;
 
 static inline int drive_mag(int n) { return n < 0 ? -n : n; }
@@ -30,6 +36,13 @@ static inline int drive_kmh(const Drive *d) {
     return d->speed < 0 ? -n : n;
 }
 
+#ifdef NSFU_PACK
+static inline void drive_settle(Drive *d) {
+    d->roll = d->pitch = d->slip_angle = d->heave = d->drift = 0;
+    d->roll_rate = d->pitch_rate = d->heave_rate = d->grade = 0;
+}
+#endif
+
 static inline void drive_init(Drive *d) {
     d->distance = d->lateral = d->speed = d->steer = 0;
     d->ticks = d->checkpoint = d->lap = d->wrong_way = 0;
@@ -38,6 +51,9 @@ static inline void drive_init(Drive *d) {
     d->speed_rem = d->distance_rem = d->side_rem = 0;
     d->lap_start = d->lap_time = d->best_lap = d->split_time = d->max_checkpoint = 0;
     d->contact = d->missed = 0;
+#ifdef NSFU_PACK
+    drive_settle(d);
+#endif
     d->place = 1;
     d->countdown = 3*54; /* RaceConfig::countdown_step = 0.9 s */
 }
@@ -86,6 +102,12 @@ static inline int drive_steering(Drive *d, int turn, int gas, int brake) {
     int step = turn ? 774 : 469;
     if (turn != d->prev_turn) step = (step*9) >> 1;
     step = (step*rate + 128) >> 8;
+#ifdef NSFU_PACK
+    /* A digital countersteer tap unwinds a loaded wheel quickly. End the
+     * assist at centre so the opposite lock retains its normal rate. */
+    if (turn*d->steer<0 && d->drift)
+        step += drive_clamp(drive_mag(d->steer)-step,0,d->drift*4);
+#endif
     d->prev_turn = turn;
     int next = drive_clamp(turn*limit, d->steer - step, d->steer + step);
     if (drive_mag(next) < 256) return 0;
@@ -125,6 +147,17 @@ static inline int drive_force(const Drive *d, int gas, int boost) {
 /* Vehicle::step, automatic pedal / reverse latch, reduced longitudinal model. */
 static inline void drive_pedals(Drive *d, int gas, int brake, int turn, int boost) {
     int v = d->speed, reverse = 0, braking = brake;
+#ifdef NSFU_PACK
+    /* Keep W held through a brake tap for a clean power-on exit. */
+    if (gas && brake && v>=-128) {
+        gas = boost = 0;
+        if (v <= 128) {
+            d->speed = d->speed_rem = d->reverse_latch = 0;
+            d->steer = drive_steering(d, turn, 0, 1);
+            return;
+        }
+    }
+#endif
     if (brake) d->reverse_latch = 1;
     else if (v > -2*256) d->reverse_latch = 0;
     if (v <= 128) {
@@ -143,8 +176,15 @@ static inline void drive_pedals(Drive *d, int gas, int brake, int turn, int boos
     int drag_k = 700;
 #endif
     int resist = (((v*v) >> 12) * drag_k) >> 16;
+#ifdef NSFU_PACK
+    /* Sliding tyres scrub speed. Braking and cornering share grip. */
+    resist += (d->drift * drive_mag(d->slip_angle)) >> 11;
+    if (braking) resist += 12*256 - d->drift*3;
+    else if (!force) resist += 256;
+#else
     if (braking) resist += 12*256;
     else if (!force) resist += 256;
+#endif
     if (v > 0) force -= resist;
     if (v < 0) force += resist;
     int next = v + drive_integral(force, &d->speed_rem);
@@ -177,6 +217,73 @@ static inline void drive_wall(Drive *d, int width) {
     if (d->contact != side) ++d->hits;
     d->contact = side;
 }
+
+#ifdef NSFU_PACK
+/* The road stores centimetres of rise over 8 m. Only a change of grade
+ * excites the vertical spring. Carry suspension motion across sectors. */
+static inline void drive_road(Drive *d, int slope) {
+    if (d->finish || d->countdown) return;
+    int grade = drive_clamp(slope,-55,55);
+    int kick = ((d->grade-grade)*d->speed + 8192) >> 14;
+    d->heave_rate = drive_clamp(d->heave_rate+kick,-16,16);
+    d->grade = grade;
+}
+
+/* Damped body mode, semi-implicit Euler. Snap only inside the fixed-point
+ * dead band, where further acceleration would round to zero. */
+static inline int drive_spring(int x, int target, int *rate, int limit) {
+    int r = *rate*47 + (target-x)*4;
+    *rate = r<0 ? -((-r+32)>>6) : (r+32)>>6;
+    if (!*rate && drive_mag(target-x)<8) return target;
+    int next = drive_clamp(x+*rate,-limit,limit);
+    if (next == limit || next == -limit) *rate = 0;
+    return next;
+}
+
+/* Reduced route-frame analogue of Vehicle::step. A loaded front axle
+ * initiates oversteer. Lateral velocity retains inertia while the rear
+ * slips. Countersteering damps yaw faster than power or coasting alone. */
+static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend,
+                                int width, int previous_speed) {
+    int v = d->speed;
+    int counter = turn*d->slip_angle < 0;
+    int enter = brake && turn && v >= 12*256 && !counter;
+    int fade = counter ? 36 : gas ? 15 : 8;
+    d->drift = v < 8*256 ? 0 : drive_clamp(d->drift+(enter ? 24 : -fade),0,256);
+    int sign = enter ? turn : (d->slip_angle>0)-(d->slip_angle<0);
+    int yaw = sign*d->drift*14;
+    int rate = counter ? 560 : enter ? 384 : 256;
+    d->slip_angle += drive_clamp(yaw-d->slip_angle,-rate,rate);
+
+    /* The nose turns farther than the velocity vector in a slide.
+     * Limit tyre force in addition to the desired lateral speed. */
+    int wheel = (d->steer*(512-d->drift)) >> 9;
+    int wanted = (v*(wheel+(d->slip_angle>>2))) >> 14;
+    int load = (drive_clamp(bend,-127,127)*((v*v)>>16)) >> 9;
+    int target = drive_clamp(wanted-load,-9*256,9*256);
+    int grip = 69 - (d->drift>>3) - (brake ? 10 : 0) - (d->pitch>>6);
+    int force = ((target-d->side_speed)*(32-(d->drift>>4))+128) >> 8;
+    force = drive_clamp(force,-grip,grip);
+    d->side_speed += force;
+    if (drive_mag(d->side_speed)<5 && !target) d->side_speed=0;
+    d->lateral += drive_integral(d->side_speed,&d->side_rem);
+    int hits = d->hits;
+    drive_wall(d,width);
+    if (d->hits!=hits) {
+        d->roll_rate += d->contact*96;
+        d->heave_rate += 8;
+        d->drift >>= 1;
+    }
+
+    /* Combine transient acceleration with the sustained turn implied by
+     * the road. The chase camera follows much of the underlying grade. */
+    int roll = drive_clamp(-force*8-load,-640,640);
+    int pitch = drive_clamp((d->speed-previous_speed)*9 + d->grade*6,-640,640);
+    d->roll = drive_spring(d->roll,roll,&d->roll_rate,3*256);
+    d->pitch = drive_spring(d->pitch,pitch,&d->pitch_rate,3*256);
+    d->heave = drive_spring(d->heave,0,&d->heave_rate,48);
+}
+#endif
 
 /* Q24 fractions split into 12-bit limbs to stay inside single ARM MUL. */
 static inline int drive_fraction(int length, int factor) {
@@ -227,12 +334,22 @@ static inline void drive_step(Drive *d, int throttle, int brake, int turn, int b
         d->lateral = d->speed = d->side_speed = d->steer = d->prev_turn = 0;
         d->speed_rem = d->distance_rem = d->side_rem = d->reverse_latch = 0;
         d->contact = d->wrong_way = 0;
+#ifdef NSFU_PACK
+        drive_settle(d);
+#endif
         d->cooldown = 120;
     } else {
+#ifdef NSFU_PACK
+        int previous_speed = d->speed;
+        turn = drive_clamp(turn,-1,1);
+#endif
         drive_pedals(d, !!throttle, !!brake, drive_clamp(turn,-1,1), !!boost);
         int v = d->speed;
         d->distance += drive_integral(v, &d->distance_rem);
         if (d->distance < -length) d->distance = -length;
+#ifdef NSFU_PACK
+        drive_corner(d,throttle,brake,turn,bend,width,previous_speed);
+#else
         /* Relax toward the steered velocity in the moving route frame.
          * Heading follows the route, leaving a speed-squared corner load. */
         int target = (v*d->steer) >> 13;
@@ -242,6 +359,7 @@ static inline void drive_step(Drive *d, int throttle, int brake, int turn, int b
         if (drive_mag(d->side_speed) < 5 && !target) d->side_speed = 0;
         d->lateral += drive_integral(d->side_speed, &d->side_rem);
         drive_wall(d, width);
+#endif
         /* Route-relative proxy for Race::test_wrong_way. Preserve the speed
          * threshold of 10 mph and the sticky warning while reversing slowly. */
         if (d->speed >= 0) d->wrong_way = 0;

@@ -21,6 +21,28 @@ static void rear_vehicle(volatile uint16_t *fb, int gap, int off, int lane, unsi
     int cx=64+(((off+lane-JOB->lateral)*s)>>8);
     if(cx<-s || cx>=128+s) return;
     int base=bound(10+((inverse[m]*100)>>16),12,25);
+#ifdef NSFU_PACK
+    // At close range the mirror has just enough pixels for a roof,
+    // windscreen, bonnet, bumper, intake and a pair of low beams.
+    unsigned trim=0x8000u|((color&0x7bdeu)>>1);
+    int hood=(s+1)>>1, lamp=1+(s>>2);
+    for(int i=0;i<=s+1;i++) {
+        volatile uint16_t *line=fb+256+(base-i)*320;
+        int w=s-(i>hood?(i-hood+1)>>1:0);
+        if(w<1) w=1;
+        mirror_span(line,cx-w-1,cx+w+2,DIRECT(0x0c101bU));
+        if(!i) continue;
+        unsigned tint=i==1 && s>=3?trim:i>hood && i<=s?DIRECT(0x283748U):color;
+        mirror_span(line,cx-w,cx+w+1,tint);
+        if(i==lamp) {
+            mirror_span(line,cx-w,cx-w+1+(w>>1),DIRECT(0xfffaf1U));
+            mirror_span(line,cx+w-(w>>1),cx+w+1,DIRECT(0xfffaf1U));
+        }
+        if(i<=lamp && s>=3) mirror_span(line,cx-(s>>2),cx+(s>>2)+1,DIRECT(0x141924U));
+        if(i>hood && i<=s)
+            mirror_span(line,cx-w+1,cx-w+1+(w>>1),DIRECT(0x526d8aU));
+    }
+#else
     for(int i=0;i<=s+1 && i<base-1;i++) {
         volatile uint16_t *line=fb+256+(base-i)*320;
         int w=i*4>3*s?(s*3+1)>>2:s;
@@ -31,7 +53,36 @@ static void rear_vehicle(volatile uint16_t *fb, int gap, int off, int lane, unsi
             mirror_span(line,cx+w-(w>>1),cx+w+1,DIRECT(0xfffaf1U));
         }
     }
+#endif
 }
+#ifdef NSFU_PACK
+// The 32X has no depth buffer. Submit the most distant silhouette first
+// and let a nearer car mask it, regardless of race rank or array order.
+static void rear_field(volatile uint16_t *fb,const int *offset) {
+    static const uint16_t paint[4]={DIRECT(0x69aaf9U),DIRECT(0x91dc39U),
+                                    DIRECT(0xff7d26U),DIRECT(0x858897U)};
+    int distance=JOB->distance;
+    int sorted[4],gaps[4],n=0;
+    for(int id=0;id<4;id++) {
+        int g=distance-JOB->scene[id].distance;
+        if(g<256 || g>120*256) continue;
+        int i=n++;
+        while(i && g>gaps[i-1]) {
+            sorted[i]=sorted[i-1];
+            gaps[i]=gaps[i-1];
+            --i;
+        }
+        sorted[i]=id;
+        gaps[i]=g;
+    }
+    for(int i=0;i<n;i++) {
+        int id=sorted[i],g=gaps[i],j=g>>11;
+        int x=offset[j];
+        if(j<15) x+=((offset[j+1]-x)*(g&2047))>>11;
+        rear_vehicle(fb,g,x,JOB->scene[id].lateral,paint[id]);
+    }
+}
+#endif
 #ifdef NSFU_CITY
 #include "rear.h"
 #else
@@ -93,10 +144,14 @@ static void rear_view(void) {
         }
         for(int i=0;i<cut;i++) row[i]=row[127-i]=0;
     }
+#ifdef NSFU_PACK
+    rear_field(fb,offset);
+#else
     int g=JOB->distance-JOB->traffic;
     rear_vehicle(fb,g,offset[bound(g>>11,0,15)],-900+75*JOB->avoidance,DIRECT(0x68acc2U));
     g=JOB->distance-JOB->opponent;
     rear_vehicle(fb,g,offset[bound(g>>11,0,15)],JOB->rival_lane,DIRECT(0xff802dU));
+#endif
     VDP_WORD(0x12)=192; VDP_WORD(0x14)=68;
     VDP_WORD(0)=2;
     FENCE();

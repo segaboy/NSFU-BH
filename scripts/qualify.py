@@ -93,11 +93,13 @@ def duel(pkg,out):
     results=[]
     for name,seconds,choices in [("pro-throttle",108,start),("pro-late-braking",107,start+alternate)]:
         state=run(pkg,out/name,seconds,choices,"stats")["state"]
-        require(state["phase"] in (4,5) and state["place"]==state["phase"]-3
+        require(state["phase"] in (4,5) and (state["place"]==1 if state["phase"]==4
+                else 2<=state["place"]<=(4 if (pkg/"fleet.pvr").exists() else 2))
                 and state["distance"]>0 and not state["late"],f"{name} failed to finish")
         print(name, "place",state["place"],"time",state["elapsed"]/60,flush=True)
         results.append(state)
-    require([r["place"] for r in results]==[1,2] and results[1]["checkpoint"]==2,
+    require(results[0]["place"]==1 and results[1]["place"]>=2
+            and (results[1]["checkpoint"]==2 or results[1]["lap"]>=1),
             "expected a complete win and an active loss after both splits")
 
 
@@ -105,7 +107,8 @@ def race(pkg,out,fixture):
     for mode, stop, phase in [("gas",33 if fixture else 110,4),("idle",40 if fixture else 157,5)]:
         result=run(pkg,out/mode,stop,mode,"stats")
         s=result["state"]
-        require(s["phase"]==phase and s["place"]==phase-3 and s["late"]==0, f"{mode}: {s}")
+        expected=4 if mode=="idle" and (pkg/"fleet.pvr").exists() else phase-3
+        require(s["phase"]==phase and s["place"]==expected and s["late"]==0, f"{mode}: {s}")
         if mode=="gas":
             require(s["lap"]==1 and s["hits"]>0,"no lap or contact evidence")
         print(mode, "finish",s["elapsed"]/60, "seconds", flush=True)

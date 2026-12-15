@@ -96,10 +96,14 @@ static void rear_view(void) {
         }
     }
     mirror_span(image+26*320,8,120,DIRECT(0x101419U));
+#ifdef NSFU_PACK
+    rear_field(fb,offset);
+#else
     int gap=JOB->distance-JOB->traffic;
     rear_vehicle(fb,gap,offset[bound(gap>>11,0,15)],-900+75*JOB->avoidance,DIRECT(0x566575U));
     gap=JOB->distance-JOB->opponent;
     rear_vehicle(fb,gap,offset[bound(gap>>11,0,15)],JOB->rival_lane,DIRECT(0xc0652aU));
+#endif
     rear_frame(image);
     VDP_WORD(0x12)=192; VDP_WORD(0x14)=48;
     VDP_WORD(0)=2;

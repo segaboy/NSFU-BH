@@ -62,7 +62,7 @@ def capture(pkg, out, name):
     def inspect(bank, offset, length):
         args.extend(["--inspect-bank", f"{bank}:{offset}:{length}"])
 
-    inspect("3do.dram_2m", 0x180000, 288)
+    inspect("3do.dram_2m", 0x180000, 424 if (pkg / "fleet.pvr").is_file() else 288)
     # Each inspection has a 4096-byte limit. Include the line table and all
     # tapped color words in both pages, plus PS1 pixels behind the keyed corners.
     for bank in BANKS:
@@ -139,6 +139,60 @@ def pixels(frame, pages, fs, ps1, panorama, origin, top=Y):
     return dict(checked_rgb=covered, checked_keyed=keyed, checked_margin=margin, active_vs_inactive=different)
 
 
+def rear_samples(ram, program):
+    """Project vehicle lamps and roof strips from guest telemetry and the resident route."""
+    distance, lateral = unpack_from("<ii", ram, 20)
+    sector, = unpack_from("<i", ram, 120)
+    road, count = unpack_from("<II", ram, 128)
+    require(32 <= count <= 4096 and road + count*8 <= len(program), "unmapped rear road")
+    offsets = [0]
+    heading = 0
+    for n in range(1, 16):
+        bend, = unpack_from("<h", program, road + 8*((sector-n) % count))
+        heading = min(960, max(-960, heading+min(220, max(-220, bend))))
+        offsets.append(offsets[-1] + 2*heading)
+    paints = (0x69aaf9, 0x91dc39, 0xff7d26, 0x858897)
+    cars = []
+    for car, paint in enumerate(paints):
+        # Interpolated 30 Hz scene, not the 60 Hz physics snapshot.
+        d, lane = unpack_from("<ii", ram, 360+car*16)
+        gap = distance - d
+        if not 256 <= gap <= 120*256:
+            continue
+        idx, fract = divmod(gap, 2048)
+        off = offsets[idx]
+        if fract:
+            off += (offsets[idx+1]-off) * fract // 2048
+        inv = 65536 // (gap//256 + 3)
+        size = min(10, max(1, 64*inv//65536))
+        bottom = min(25, max(12, 10+100*inv//65536))
+        center = 64+(off+lane-lateral)*size//256
+        cars.append((gap, -car, center, bottom, size, paint))
+
+    # Check front to back. Occluded or clipped samples are deliberately
+    # excluded. A bright pair can lose a single lamp on a close pass.
+    covered, lights, roofs = set(), set(), {}
+    for _, neg_car, x, y, size, paint in sorted(cars):
+        if x < -size or x >= W+size:
+            continue
+        for row in range(size+2):
+            yy = y-row
+            edge = CITY_INSET[yy]+2
+            taper = max(0, row-(size+1)//2)
+            width = max(1, size-(taper+1)//2)
+            for xx in range(max(edge, x-width-1), min(W-edge, x+width+2)):
+                pt = (xx, yy)
+                if pt in covered:
+                    continue
+                covered.add(pt)
+                if row == 1+size//4 and size-size//2 <= abs(xx-x) <= size:
+                    lights.add(pt)
+                if row == size+1 and abs(xx-x) <= width:
+                    rgb = 0x8000 | (paint>>19) | ((paint>>6)&992) | ((paint<<7)&31744)
+                    roofs[pt] = (-neg_car, rgb)
+    return lights, roofs
+
+
 def observe(pkg, out, name):
     key, top = layout(pkg)
     folder = out / name
@@ -200,11 +254,23 @@ def observe(pkg, out, name):
     if pages:
         bright = 0x8000 | 31 | (31 << 5) | (30 << 10)
         lamps = [[x, y] for y, row in enumerate(pages[vdp["fs"]]) for x, p in enumerate(row) if p == bright]
-        require(traffic > state["distance"], "traffic must stay ahead for this isolated rival probe")
-        if name == "idle":
-            require(gap < 0 and not lamps, "reflected a vehicle that was ahead")
+        if (pkg / "fleet.pvr").is_file():
+            expected, roofs = rear_samples(ram, (pkg / "race.arm").read_bytes())
+            require(expected == {tuple(xy) for xy in lamps}, "mismatched rear vehicle lamps")
+            for (x,y), (_,color) in roofs.items():
+                require(pages[vdp["fs"]][y][x] == color, f"incorrect vehicle paint at {x},{y}")
+            visible = sorted({car for car, _ in roofs.values()})
+            if name == "idle":
+                require(not lamps and not visible, "reflected a vehicle that was ahead")
+            else:
+                require(lamps and visible, "no visible pursuit in rear-view check")
+            result.update(visible_roofs=visible, roof_samples=len(roofs))
         else:
-            require(256 <= gap <= 120*256 and len(lamps) == 2, "missing pair of rival headlamps")
+            require(traffic > state["distance"], "traffic must stay ahead for this isolated rival probe")
+            if name == "idle":
+                require(gap < 0 and not lamps, "reflected a vehicle that was ahead")
+            else:
+                require(256 <= gap <= 120*256 and len(lamps) == 2, "missing pair of rival headlamps")
     result.update(vdp=vdp, publication=state["frame"], distance_q8=state["distance"],
                   rival_q8=state["opponent_distance"], controls=state["keys"], traffic_q8=traffic,
                   rival_headlights=lamps, frame=m["video"]["frame_ppm_sha256"])

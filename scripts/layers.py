@@ -25,7 +25,10 @@ RACE_FIELDS = ("tick","phase","distance","lateral","speed","opponent","keys","co
 
 def blank(name,raw,version=15):
     payload=bytearray(raw)
-    if name=="mesh.pvr":
+    if name=="fleet.pvr":
+        require(len(raw)>0x80000,"truncated field atlas")
+        payload[:0x80000]=bytes(0x80000)
+    elif name=="mesh.pvr":
         # Preserve metadata and the indexed vertices following the ARGB1555 atlas.
         require(len(payload)>=BODY_BYTES,"truncated body atlas")
         payload[:BODY_BYTES]=bytes(BODY_BYTES)
@@ -135,6 +138,9 @@ def prove(package,out):
         targets=("car.vram","city.bin","night.rgb565","surface.vram")
         if version==16:
             targets=("mesh.pvr",*targets)
+            if "fleet.pvr" in locations:
+                require(locations["fleet.pvr"]==("dreamcast.vram_8m",0x380000),"field address mismatch")
+                targets=("fleet.pvr",*targets)
         for name in targets:
             item,=[i for i in manifest["images"] if i["path"]==name]
             raw=(package/name).read_bytes()

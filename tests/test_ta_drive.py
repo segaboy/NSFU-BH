@@ -59,8 +59,12 @@ class TileAcceleratorDrive(unittest.TestCase):
                 pvr = m["devices"]["dreamcast.pvr2_clx2"]
                 self.assertEqual(pvr["frames"], frames)
                 self.assertEqual(pvr["ta_renders"], frames)
-                self.assertEqual(pvr["ta_triangles"], triangles * frames)
-                self.assertEqual(pvr["ta_vertices"], triangles * frames * 3)
+                if (package/"fleet.pvr").exists():
+                    self.assertGreater(pvr["ta_triangles"],triangles*frames)
+                    self.assertGreater(pvr["ta_headers"],frames)
+                else:
+                    self.assertEqual(pvr["ta_triangles"], triangles * frames)
+                self.assertEqual(pvr["ta_vertices"], pvr["ta_triangles"] * 3)
                 for field in ("ta_tiles", "ta_pixels", "ta_texture_reads", "ta_visible_pixels", "ta_dma_words"):
                     self.assertGreater(pvr[field], 0, field)
                 cmd, x, y, inv_z, tex, shade = columns(stream)

@@ -260,7 +260,12 @@ def ta_counters(manifest, pkg):
     """Validate both Dreamcast VRAM preloads and the rendered PVR2 layer."""
     pvr = manifest["devices"]["dreamcast.pvr2_clx2"]
     segments = segment_hashes(manifest)
-    for offset, name in ((0, "night.rgb565"), (0x100000, "mesh.pvr")):
+    images = [(0, "night.rgb565"), (0x100000, "mesh.pvr")]
+    if (pkg/"fleet.pvr").is_file():
+        images.append((0x380000,"fleet.pvr"))
+        require(pvr["ta_headers"]>pvr["ta_renders"] and
+                pvr["ta_dma_words"]==8*(pvr["ta_vertices"]+pvr["ta_headers"]), "missing field lists")
+    for offset,name in images:
         require(segments.get(("dreamcast.vram_8m", offset)) == sha256((pkg / name).read_bytes()).hexdigest(),
                 f"stale or absent {name} at 0x{offset:x}")
     for key in ("ta_renders", "ta_vertices", "ta_triangles", "ta_tiles", "ta_pixels",

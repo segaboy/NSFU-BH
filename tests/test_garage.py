@@ -260,7 +260,9 @@ class GarageTests(unittest.TestCase):
             self.assertGreater(pvr["ta_visible_pixels"], 0)
             self.assertEqual(pvr["ta_vertices"], pvr["ta_triangles"]*3)
             self.assertEqual(pvr["ta_fifo_words"], pvr["ta_renders"]*8)
-            self.assertEqual(pvr["ta_dma_words"], (pvr["ta_vertices"]+pvr["ta_renders"])*8)
+            self.assertEqual(pvr["ta_dma_words"], (pvr["ta_vertices"]+pvr["ta_headers"])*8)
+            if (root/"fleet.pvr").exists():
+                self.assertGreaterEqual(pvr["ta_headers"],pvr["ta_renders"]*4)
             self.assertGreater(report["devices"]["saturn.vdp1"]["visible_pixels"], 0)
 
 

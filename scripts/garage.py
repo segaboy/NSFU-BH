@@ -131,6 +131,8 @@ def course_image(tmp, abi, road, meta, inv, crew, records=False):
     clang, linker = (shutil.which(tool, path=search) for tool in ("clang", "ld.lld"))
     require(clang and linker, "set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory")
     flags = board_flags(abi, crew)
+    if abi["version"]>=16:
+        flags.append("-DNSFU_PACK")
     if records:
         flags.append("-DNSFU_RECORDS=1")
     # Dynamic constants change signedness diagnostics for nonnegative gear counts.

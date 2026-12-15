@@ -1,5 +1,26 @@
 # NSFU-BH engineering log
 
+## 2026-12-15 / 0.7.0
+
+Start on Market Street with the stock RX7. The [race](pack.md) adds the Skyline, Eclipse, Supra and a Golf in traffic. The [handling model](handling.md) adds grip recovery, a brake slide and sprung weight transfer. ST018 projects four reduced [field models](fleet.md) alongside the ARM60 player model. PVR2 draws them into one depth buffer. The driver gets a chase camera, four positions and gaps, mirror, radar and a side warning. The v16 lock is unchanged. The isolated BootHush dependency is 40acad69b9e4d79ff41f1f1c7e2edb3c17d647f5. The optimized local executable SHA-256 is 78b2fb9197fb5ac22fd5a732d2556774cb12d2f7e9632a1243b803b6814205bc.
+
+The 15 s capture contains 447 guest frames, zero late or dropped, at a 30 Hz cadence in a 1920 by 1080 H.264/AAC recording. Guest work took 18.422 ms median and 23.120 ms p95. The race counted 235 frames with all three rivals submitted, two completed AI passes, three defensive moves, three player contacts including one against a rival, and three other contacts. Maximum slip was 14 degrees. PVR2 processed 553,363 triangles, 47,656,072 texture reads and 7,633,594 visible pixels. The six layer masks preserved simulation and audio. The field mask changed 4,357 pixels at the grid. The player mask changed 12,264.
+
+The dashboard showed 14 CPU entries and 26 active off the page. See the [per-device evidence](processors.md). Capture reported 7,442,535 distinct guest bytes populated since boot. Offline dashboard generation cost 3.037 s for 450 draws. This includes no visible window. A hidden synthetic test published 153 frames using generated messages and suppressed 229,320 samples. Physical inputs, live frame pacing, peak Windows memory and audio underruns are unmeasured for this build.
+
+The 7.63 s comparison used the same new firmware and input across two profiled executables. All four completed trials matched on 75,947,228 ticks, 226 publications, state digest and PCM digest. Guest work measured 9.580 ms median and 22.372 ms p95 with no late frames. The results below are individual headless observations. The series stopped before three full rounds, so these figures cannot establish a precise speedup or collection cost.
+
+| BootHush binary | Activity collection | Host seconds | Real-time ratio | Frames per host second |
+| --- | --- | ---: | ---: | ---: |
+| 0.6 package | Off | 9.335 | 0.817 | 24.21 |
+| 0.7 package | Off | 6.861 | 1.112 | 32.94 |
+| 0.7 package | On | 6.836 | 1.116 | 33.06 |
+| 0.7 package | On | 6.732 | 1.133 | 33.57 |
+
+The 144-test port suite passed, followed by a dual-bank proximity check. Launcher checks included the relocated shortcut and stale neighbors. The garage audit covered 640 combinations. Five mirror checks passed. Steering, pause, recovery, reverse, wrong way, restart and both AI settings passed. A Pro win at 78.20 s and fourth place at 88.92 s produced 3,237 and 3,207 frames respectively with no missed deadlines. State, picture and audio hashes matched with and without collection on the steering replay. The profile test retained paint and lap selections across changes of car, tune and circuit. Automatic review flagged a possible outgoing telemetry request and stopped further record, processor and benchmark trials. The end-of-race battery check and per-CPU interventions remain open for this revision.
+
+Eleven native board groups and 12 GPU tests passed. All 224 campaign artifacts matched the earlier Tideworks baseline and six Vault tests passed. Neither the shared BootHush checkout nor Tideworks was changed.
+
 ## 2026-12-15 / 0.6.0
 
 The v16 board renders the player vehicle as a textured mesh. The ARM60 transforms the exterior and projects the 3D mounts. PVR2 receives one header and a VRAM list per frame, rasterizes into a 640 by 480 target and composites the scene. Saturn VDP1 draws lights and plumes. ST018 and PS1 GPU project and draw the road, buildings and reflections while the 32X supplies the mirror. A keyed board adapter combines these paths. See [rendering](ta.md), [coverage](board-gaps.md) and [processor checks](processors.md).
@@ -79,10 +100,10 @@ A three-pass alternating 5.9-second RX7 drive measured 5.646 s median wall time 
 
 ## Next run
 
-From the repository root, with the tools described in the README and a fresh private output path, run the following to repeat the processor experiment.
+Use a network-isolated local test environment for the remaining checks. From the repository root with a fresh private output path, the full processor experiment is as follows.
 
 ```powershell
-python -B scripts/causal.py --data ..\.nsfu-bh-local\media\data --records --v16 --crew --ensemble --exe ..\.nsfu-bh-local\NSFU-BH-0.6.0\boothush.exe --parallel 2 --out ..\.nsfu-bh-local\proof-v16-all-next
+python -B scripts/causal.py --data ..\.nsfu-bh-local\media\data --records --v16 --crew --ensemble --exe ..\.nsfu-bh-local\NSFU-BH-0.7.0\boothush.exe --parallel 2 --out ..\.nsfu-bh-local\proof-v16-field-next
 ```
 
-Keep the 40 processor tests distinct from non-CPU work. The 32X framebuffer pair, Saturn VDP1, its VRAM and the Saturn low work bank now have measured effects. The next display milestone is to move the rival and passing traffic from sprites to depth-tested geometry, then measure the transform and tile costs under close passing. Other open work includes remaining video devices, programmable add-ons, exact collision surfaces, richer AI, event types, full career, recorded media and real-world pacing. The game package is private. No public push is established by this log.
+Keep the 40 processor tests distinct from non-CPU work. The 32X framebuffer pair, Saturn VDP1, its VRAM and the Saturn low work bank now have measured effects. Next, wrap physical gaps across laps while preserving absolute race order, align the camera projections at close range, and improve the street geometry. Other open work includes remaining video devices, programmable add-ons, exact collision surfaces, richer AI, event types, full career, recorded media and real-world pacing. The game package is private. No public push is established by this log.

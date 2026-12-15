@@ -15,6 +15,8 @@ def classify(chip, data):
         n=data["masters"][key]["instructions"]
         if n: return "firmware", f"{n:,} retired"
     v=data["devices"].get(key,{})
+    if key in ("genesis.addon_svp","snes.addon_dsp1","snes.addon_cx4","snes.addon_spc7110") and v.get("ops_executed"):
+        return "math", f"{v['ops_executed']:,} proximity commands"
     if key=="ps1.gte_cop2" and v.get("commands") and v.get("reads"):
         return "commands", f"{v['commands']:,} commands, {v['reads']:,} reads"
     if key in data["audio"]["stems"]:

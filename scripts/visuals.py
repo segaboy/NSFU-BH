@@ -206,7 +206,7 @@ class Library:
     def course(self,track):
         require(track in convert.TRACKS,"unrecognized circuit")
         if self.common is None:
-            variants = [self.vehicle(c) for c in ("SKYLINE","GOLF")]
+            variants = [] if self.ta else [self.vehicle(c) for c in ("SKYLINE","GOLF")]
             self.common = self.key(["rear.py","city.py","nightscape.py","instruments.py","markers.py",
                 STREAM,"Global/INGAMEB.BUN","Languages/LanguageTextures.bin","Languages/English.bin"])
             self.common += ("ta" if self.ta else "")+"".join(sha256(v).hexdigest() for v in variants)

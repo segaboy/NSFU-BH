@@ -97,6 +97,15 @@ The optional challenge profile keeps course wins and best laps across cars. The 
 | HUD assets and course data | scripts/instruments.py, src/instruments.h | Original font, gauge, course map and markers with custom layout |
 | Display and materials | scripts/nightscape.py, scripts/visuals.py, src/rear.h | Guest command streams on four devices. Keyed VRAM, affine textured surfaces, simplified light pools and no Direct3D renderer |
 
+## Four-car race in 0.7
+
+| Upstream area | Adaptation | Verification and limits |
+| --- | --- | --- |
+| game/ai_driver.cpp and race_simulation.h | [Three AI cars and traffic](pack.md) extend the single-opponent port below. | Four finish ranks in synthetic tests. Pro wins and losses on the board. The field uses route-relative boxes. |
+| physics/vehicle.cpp | [Weight transfer and slip](handling.md), sprung camera and car motion | Guest brake-turn replay. The estimated grip model uses a single contact plane. |
+| Car assemblies and materials | [Fitted exterior meshes](fleet.md) run through the same [tile renderer](ta.md) as the player | The texture mask removes the three visible rivals at the start. Wheels are static. |
+| Race presentation | Updated standings, map, mirror stamps and an original side alert | A dual-bank readback checks driver-relative position and closing time. |
+
 ## v16 presentation
 
 | PC source area | Adaptation | Evidence and remaining differences |
@@ -104,4 +113,4 @@ The optional challenge profile keeps course wins and best laps across cars. The 
 | Car part geometry, normals, textures and mounts | scripts/mesh.py and scripts/polygons.py compile each car, src/chase.h transforms it on ARM60 | The garage audit checks 640 profiles. The 20 models use 867 to 1,027 triangles. Thin geometry and wheels are simplified. |
 | Chase camera and shading | ARM60 yaw, height, steering interpolation and illumination, PVR2 textured triangles | Opposite steering changes vertex positions, depth and light values in VRAM while preserving UVs. This is a custom chase camera. |
 | Road and city | ST018 sector interpolation and staggered detail levels, PS1 lights and shadows | The first course uses 4,734 panels. Upright panels and a rearranged distant skyline limit accuracy. |
-| Vehicle effects | VDP1 draws lamps and boost plumes at projected mounts | The isolated lamp mask changes emitted light. Other cars remain sprites. |
+| Vehicle effects | VDP1 draws lamps and boost plumes at projected mounts | The isolated lamp mask changes emitted light. The mirror retains reduced car sprites. |

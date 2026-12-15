@@ -405,6 +405,46 @@ def _secondary(job, exchange, held):
     return pack(">" + "H"*len(code), *code).ljust(0xc0, bytes(1)) + pack(">I", exchange)
 
 
+def _proximity():
+    """68000 coprocessor lane. Read a signed pair and return polar warnings."""
+    out=bytearray()
+    def op(code):
+        out.extend(pack(">H",code))
+    def read(address):
+        op(0x3039)                  # MOVE.W abs.l,D0
+        out.extend(pack(">I",address))
+    def write(address):
+        op(0x33c0)                  # MOVE.W D0,abs.l
+        out.extend(pack(">I",address))
+    def signed(address):
+        write(address)
+        op(0x48c0)                  # EXT.L D0
+        op(0x4840)                  # SWAP D0
+        write(address+2)
+    def go(port):
+        op(0x7001)
+        write(port)
+    # These v16 device apertures use low halfword first. The RAM
+    # mailbox uses big-endian pairs, ordered by the posting ARM.
+    box=0x100780
+    svp,dsp,cx,div=0x410000,0x410100,0x410200,0x410400
+    read(box); write(dsp+4); go(dsp)
+    for src,dst in ((36,12),(32,16)):
+        read(dsp+src)
+        op(0xe640)                  # ASR.W #3,D0 (Q15 to Q12)
+        signed(svp+dst)
+    read(box+2); signed(svp+4)
+    read(box+4); signed(svp+8)
+    go(svp)
+    for src,dst in ((32,4),(36,8)):
+        read(svp+src); write(box+8+((src-32)>>1)); signed(cx+dst)
+    go(cx)
+    read(cx+32); write(box+12); write(div+4)
+    read(box+6); write(div+8); go(div)
+    read(div+36); write(box+14)
+    return bytes(out)
+
+
 def _bridge(ports, hold, audio=b""):
     """68000 master. D6 is the sequence, D5 the phase, D0/D1 scratch."""
     data = bytearray(pack(">II", 0x110000, 8))
@@ -595,4 +635,6 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
         tom.install(maps, emit, hold)
     code, channels = music.add_audio(directory, manifest, contract, hold) if audio else (b"", [])
     options = {"extra_audio_ids": channels} if channels else {}
+    if version==16 and any(m["path"]=="fleet.pvr" for m in manifest["images"]):
+        extra += _proximity()
     emit("bridge.bin", _bridge(ports, hold == "bridge", extra + code), "genesis.boot_rom_128k", **options)

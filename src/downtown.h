@@ -180,6 +180,9 @@ static void lamp(Projected a,int side,int flags,int id) {
 #endif
 }
 
+#ifdef NSFU_PACK
+#include "pursuit.h"
+#else
 static void vehicle(int gap,int lane,int traffic) {
     int z=800+((gap*100)>>8);
     if(z<460 || z>15500) return;
@@ -199,6 +202,8 @@ static void vehicle(int gap,int lane,int traffic) {
         fx(lamp,y+h/2,w>>1,h,0x2c0701,1,1);
     }
 }
+
+#endif
 
 #ifdef NSFU_TA
 // Both edges are in screen space. The lamp beam moves with the nose while
@@ -223,12 +228,21 @@ static void project(void) {
 #ifdef HOLD_VIEW
     start=0; front=0;
 #endif
+#ifdef NSFU_PACK
+    steer=JOB->body_yaw>>8;
+    center=JOB->camera_x;
+    horizon=JOB->camera_y;
+#else
     center=320-steer;
     horizon=207+JOB->shake*((JOB->frame&1)?1:-1);
+#endif
     PORT(PVR2_BASE+0x50)=(unsigned)bound(96+steer+((relative*3)>>8),0,192)*4;
     GP0=0x02000000; GP0=0; GP0=rawxy(640,480);
     GP0=0xe1000200;
     int x=-((relative*100)>>8),z=800-((front*100)>>8);
+#ifdef NSFU_PACK
+    z+=(JOB->camera_z*100)>>10;
+#endif
     int dir=0,h=0,j=start;
 #ifdef NSFU_TA
     streaks=0;
@@ -308,11 +322,19 @@ static void project(void) {
         road(a,b,137,0,-1,0x87888b); road(a,b,137,0,1,0x87888b);
     }
 #endif
+#ifdef NSFU_PACK
+    JOB->visible=0;
+    for(int i=0;i<4;i++) {
+        JOB->submitted[i]=0;
+        vehicle3d(i);
+    }
+#else
     int traffic=JOB->traffic-JOB->distance, rival=JOB->opponent-JOB->distance;
     int lane=-900+JOB->avoidance*75;
     if(traffic>rival) vehicle(traffic,lane,1);
     vehicle(rival,JOB->rival_lane,0);
     if(traffic<=rival) vehicle(traffic,lane,1);
+#endif
 #ifdef NSFU_TA
     int rear=center-((steer*7)>>2);
     patch(rear+steer,-steer,horizon+165,81,23,0x464344,0);

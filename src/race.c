@@ -13,10 +13,19 @@
 _Static_assert(COURSE_COUNT >= 32 && COURSE_COUNT <= 4096 && SEGMENT_M == 8, "unexpected road scale");
 static Drive driver;
 static Workers w;
-static int previous, crash, ai_speed, ai_rem, other_rem;
+static int previous, crash;
+#ifndef NSFU_PACK
+static int ai_speed,ai_rem,other_rem;
+#endif
 #ifdef NSFU_RECORDS
 #include "profile.h"
 static int circuit;
+#endif
+#ifdef NSFU_PACK
+static int section(int distance);
+#include "pack.h"
+#include "motion.h"
+#include "proximity.h"
 #endif
 #include "display.h"
 
@@ -41,7 +50,14 @@ static void restart(void) {
     JOB->opponent=0; JOB->traffic=150*256;
     JOB->rival_lane=780; JOB->collisions=0;
     JOB->boosting=0; JOB->phase=1;
+#ifdef NSFU_PACK
+    crash=0;
+    pack_start();
+    JOB->alerts=0; JOB->range_q6=32767;
+    camera_reset();
+#else
     ai_rem=ai_speed=other_rem=crash=0;
+#endif
     unsigned error=workers_tick(&w,0,0,0,0,0,0,0,1);
     if(error) fault(error);
 }
@@ -102,9 +118,15 @@ static void update(int keys) {
     crew_inputs(driver.countdown,driver.speed<0,!!(down&512),driver.place,driver.checkpoint,
                 driver.lap,JOB->progress);
 #endif
+#ifdef NSFU_PACK
+    proximity_request();
+#endif
     unsigned err=workers_tick(&w,mag(drive_kmh(&driver)),gas,brake,turn,nitro,crash,
                               driver.distance>JOB->opponent,0);
     if(err) fault(err);
+#ifdef NSFU_PACK
+    proximity_read();
+#endif
 #ifdef NSFU_CREW
     if((unsigned)JOB->tick<=256) {
         PORT(0x186000+4*(JOB->tick-1))=(unsigned)crew_data[10]|(w.wind<<8)|
@@ -114,8 +136,10 @@ static void update(int keys) {
     JOB->launch=w.launch; JOB->wake=w.wake; JOB->backup=w.backup; JOB->rescue=w.rescue;
     JOB->marker=w.marker; JOB->danger=w.danger; JOB->wind=w.wind; JOB->delta=w.delta;
     JOB->heat=w.heat;
+#ifndef NSFU_PACK
     int lane=450+(int)w.lane*76;
     JOB->rival_lane+=bound(lane-JOB->rival_lane,-24,24);
+#endif
 #endif
 #ifdef NSFU_TWINS
     JOB->gate_pulse=w.gate_pulse;
@@ -131,8 +155,16 @@ static void update(int keys) {
     driver.gear=w.gear;
     int before=driver.hits;
     JOB->boosting=nitro && w.boost;
+#ifdef NSFU_PACK
+    pack_plan();
+#endif
     for(int i=0;i<4;i++) {
         if(!driver.countdown && !driver.finish) {
+#ifdef NSFU_PACK
+            pack_step();
+            if(JOB->pro && driver.contact && driver.speed>256) driver.speed-=24;
+            if(gas && w.slip && driver.speed<16000) driver.speed+=(int)w.slip;
+#else
 #ifdef NSFU_MIRROR
             ai_speed=drive_ai_controller(ai_speed,w.rival,section(JOB->opponent),w.turn,JOB->pro);
             // A continuous rail scrape dissipates speed on the harder setting.
@@ -149,11 +181,23 @@ static void update(int keys) {
                 ++driver.hits; ++JOB->collisions;
                 JOB->traffic+=240*256;
             }
+#endif
         }
         const struct Road *r=&course[section(driver.distance)];
+#ifdef NSFU_PACK
+        drive_road(&driver,r->slope);
+        drive_step(&driver,gas,brake,turn,r->bend,!!(down&512) && !i,
+            bound(((r->width-90)*655)>>8,320,5632),LENGTH,JOB->laps,-1,JOB->boosting);
+        pack_rank();
+        if(driver.finish) break;
+#else
         drive_step(&driver,gas,brake,turn,r->bend,!!(down&512) && !i,
             bound(((r->width-90)*655)>>8,320,5632),LENGTH,JOB->laps,JOB->opponent,JOB->boosting);
+#endif
     }
+#ifdef NSFU_PACK
+    pack_publish();
+#endif
     crash=driver.hits!=before;
     if(driver.best_lap && (!JOB->best || driver.best_lap<JOB->best)) JOB->best=driver.best_lap;
     JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
@@ -194,9 +238,15 @@ static void render(void) {
         IDLE();
     }
     FENCE();
+#ifdef NSFU_PACK
+    pvr_field();
+#endif
     JOB->render_us=TIME-start;
     draw_car();
     hud();
+#ifdef NSFU_PACK
+    proximity_draw();
+#endif
     JOB->frame=seq;
     FENCE();
     PORT(ARM60_FRAME_PUBLISH)=seq;
@@ -240,6 +290,9 @@ void boot(void) {
         uint32_t start=TIME;
         if(!(JOB->frame&1)) {
             prev=driver.distance; side=driver.lateral;
+#ifdef NSFU_PACK
+            camera_save();
+#endif
             update(PORT(ARM60_PLAY_CONTROLS));
             JOB->sim_us=TIME-start;
             if(!driver.ticks || driver.cooldown>=117) {prev=driver.distance; side=driver.lateral;}
@@ -256,6 +309,9 @@ void boot(void) {
         if(!(JOB->frame&1) && driver.ticks && driver.cooldown<117)
             JOB->steer=(last_steer+driver.steer)>>1;
         last_steer=driver.steer;
+#endif
+#ifdef NSFU_PACK
+        camera_step();
 #endif
         render();
         int cost=(int)(TIME-start);
