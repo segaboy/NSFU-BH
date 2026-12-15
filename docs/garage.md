@@ -4,7 +4,7 @@ Double-click **Garage-NSFU-BH.cmd** beside **Play-NSFU-BH.cmd**. Press the
 letter beside a car, the digit beside a circuit, then the tune level from
 **0** (stock) through **3**. The race opens automatically. Press **X** at
 any prompt to leave. The full garage offers 20 cars × 8 circuits × 4 tunes,
-or 640 choices. Selections apply to one launch. Close the game and reopen
+or 640 choices. Selections apply to one launch. A records build shares the local Circuit.sav across cars and tracks. Close the game and reopen
 the garage to change the setup.
 
 The regular Play launcher and generated Start shortcut retain the original
@@ -26,7 +26,7 @@ The example runs from the repository root.
 ```powershell
 $data = (Resolve-Path ../.nsfu-bh-local/media/data).Path
 $package = (Resolve-Path ../.nsfu-bh-local).Path + "\Garage-01"
-python -B scripts/build.py --data $data --out $package --v13 --crew --music
+python -B scripts/build.py --data $data --out $package --v13 --crew --ensemble --records
 python -B scripts/garage.py --data $data --package $package --crew
 python -B scripts/garage.py --package $package --audit
 & "$package\Garage-NSFU-BH.cmd" --check

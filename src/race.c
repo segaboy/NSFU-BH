@@ -14,6 +14,10 @@ _Static_assert(COURSE_COUNT >= 32 && COURSE_COUNT <= 4096 && SEGMENT_M == 8, "un
 static Drive driver;
 static Workers w;
 static int previous, crash, ai_speed, ai_rem, other_rem;
+#ifdef NSFU_RECORDS
+#include "profile.h"
+static int circuit;
+#endif
 #include "display.h"
 
 static void fault(int reason) {
@@ -59,9 +63,21 @@ static void update(int keys) {
         return;
     }
     if(JOB->phase==3) {
+#ifdef NSFU_RECORDS
+        if(down&60) {
+            int count=paint_count(RECORDS->beaten);
+            int paint=JOB->style+((down&40)?1:-1);
+            JOB->style=paint<0?count-1:paint==count?0:paint;
+            RECORDS->paint=JOB->style;
+        }
+#else
         if(down&60) JOB->style^=1;
+#endif
         if(down&1) JOB->selection=JOB->selection==3?1:JOB->selection+1;
         if(down&2) JOB->selection=JOB->selection==1?3:JOB->selection-1;
+#ifdef NSFU_RECORDS
+        if(down&3) RECORDS->laps=JOB->selection;
+#endif
         return;
     }
     if(driver.finish) { JOB->phase=3+driver.finish; return; }
@@ -129,6 +145,10 @@ static void update(int keys) {
     crash=driver.hits!=before;
     if(driver.best_lap && (!JOB->best || driver.best_lap<JOB->best)) JOB->best=driver.best_lap;
     JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
+#ifdef NSFU_RECORDS
+    if(driver.best_lap) record_lap(RECORDS,circuit,driver.best_lap);
+    if(driver.finish) record_finish(RECORDS,circuit,driver.finish);
+#endif
     if(driver.finish) mute();
 }
 static void snapshot(void) {
@@ -175,7 +195,15 @@ void boot(void) {
 #endif
     JOB->road=(int)course; JOB->count=COURSE_COUNT; JOB->inverse=(int)inverse;
     JOB->mode=COURSE_FIXTURE;
+#ifdef NSFU_RECORDS
+    record_open(RECORDS);
+    circuit=record_index(COURSE_NAME);
+    JOB->selection=RECORDS->laps;
+    JOB->style=RECORDS->paint;
+    if(circuit>=0) JOB->best=RECORDS->best[circuit];
+#else
     JOB->selection=1;
+#endif
     uint32_t due=100000;
     int prev=0, side=0;
     while((int32_t)(TIME-50000)<0) IDLE();

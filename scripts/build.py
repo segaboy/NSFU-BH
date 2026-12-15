@@ -39,7 +39,7 @@ def schedule(sequence):
     return dict(schema_version="boothush.input_replay.v1", events=events)
 
 
-def launcher(out, shortcut, manifest):
+def launcher(out, shortcut, manifest, records=False):
     check = ["boothush.exe", LOCK, "nsfu.images.json", "dashboard.json", "processors.json",
              *[i["path"] for i in manifest["images"]]]
     cmd = ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
@@ -52,6 +52,8 @@ def launcher(out, shortcut, manifest):
             f'".\\boothush.exe" --machine custom --board {LOCK} --images nsfu.images.json %mode%',
             'set "rc=%errorlevel%"', "popd", "exit /b %rc%", ":error",
             "echo Missing NSFU-BH data. Keep the whole package together.", "popd", "exit /b 2"]
+    if records:
+        cmd = [s.replace("--play-window ", "--play-window --battery 3do.dram_2m:0x1a0000:1024 --battery-file Circuit.sav ") for s in cmd]
     (out/"Play-NSFU-BH.cmd").write_text("\n".join(cmd)+"\n", newline="\r\n", encoding="ascii")
     location = str(out).replace("%", "%%")
     lines = ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
@@ -120,6 +122,11 @@ def build(args):
     # Reciprocal indices measure eighths of a metre. All perspective is evaluated on the board.
     inv = ",".join(str(65536//max(i,1)) for i in range(2048))
     (tmp/"inverse.h").write_text("static const int inverse[2048]={"+inv+"};\n", encoding="ascii")
+    if args.records:
+        if version!=13 or not args.data:
+            raise ValueError("--records requires the v13 data build")
+        defines.append("-DNSFU_RECORDS=1")
+        dump(tmp/"records.json",dict(offset=0x1a0000,size=1024,bank="3do.dram_2m"))
     if args.hold in ("view","throttle"):
         defines += ["-DHOLD_"+args.hold.upper()]
     if version>=12:
@@ -213,9 +220,12 @@ def build(args):
     for name in ["NOTICE","LICENSE","README.md"]:
         if (ROOT/name).is_file():
             shutil.copyfile(ROOT/name,out/name)
+    (out/"docs").mkdir()
+    for document in (ROOT/"docs").glob("*.md"):
+        shutil.copyfile(document,out/"docs"/document.name)
     for name in ("moira","agnes","mame-i286"):
         shutil.copyfile(bh/"third_party"/name/"LICENSE",out/(name+"-LICENSE.txt"))
-    launcher(out,args.shortcut or out.with_name(out.name+"-shortcut"), manifest)
+    launcher(out,args.shortcut or out.with_name(out.name+"-shortcut"), manifest, args.records)
     dump(out/"checksums.json",{p.name:sha256(p.read_bytes()).hexdigest()
                                for p in sorted(out.iterdir()) if p.is_file()})
     print(out/"Play-NSFU-BH.cmd")
@@ -243,5 +253,6 @@ if __name__ == "__main__":
     versions.add_argument("--v10",action="store_true",help="legacy 320x240 PS1-only output")
     p.add_argument("--track",type=int,choices=convert.TRACKS,default=1001)
     p.add_argument("--car",choices=convert.CARS,default="RX7")
+    p.add_argument("--records",action="store_true",help="enable the eight-circuit challenge and local battery save")
     p.add_argument("--basic",action="store_true",help="development build without wide-format instrumentation")
     build(p.parse_args())

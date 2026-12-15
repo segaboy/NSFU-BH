@@ -114,13 +114,15 @@ def board_flags(abi, crew):
     return flags
 
 
-def course_image(tmp, abi, road, meta, inv, crew):
+def course_image(tmp, abi, road, meta, inv, crew, records=False):
     (tmp / "course.h").write_text(guest_header(road, meta), encoding="ascii")
     (tmp / "inverse.h").write_bytes(inv)
     search = os.environ.get("BOOTHUSH_ARM_LLVM_BIN") or os.environ["PATH"]
     clang, linker = (shutil.which(tool, path=search) for tool in ("clang", "ld.lld"))
     require(clang and linker, "set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory")
     flags = board_flags(abi, crew)
+    if records:
+        flags.append("-DNSFU_RECORDS=1")
     # Dynamic constants change signedness diagnostics for nonnegative gear counts.
     for command in (
         [clang, "--target=arm-none-eabi", "-march=armv4", "-marm", "-O2", "-std=c11",
@@ -270,6 +272,9 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
     manifest = json.loads(base)
     board = manifest["board_id"]
     menu = picker(board, cars, tracks, tunes)
+    records = (package/"diagnostics"/"records.json").is_file()
+    if records:
+        menu=menu.replace(b"--play-window ", b"--play-window --battery 3do.dram_2m:0x1a0000:1024 --battery-file Circuit.sav ")
     contract = json.loads((boothush / "boards" / (board + ".generated.json")).read_bytes())
     require(BOARDS[board] == contract["guest_abi"]["version"], "board ABI mismatch")
     require(contract["board_lock_sha256"] == manifest["board_lock_sha256"]
@@ -315,7 +320,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         for track in tracks:
             meta = {"course": str(track)}
             road = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), stream, meta)
-            programs[track] = store.put(course_image(tmp, contract["guest_abi"], road, meta, inv, crew))
+            programs[track] = store.put(course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records))
         job = next(job for job in workers.JOBS if job.name == "gear")
         link = next(m for m in contract["address_maps"] if m["master_id"] == job.cpu
                     and m["target_id"] == "board.bridge_m68k_to_nes")

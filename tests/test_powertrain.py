@@ -121,7 +121,7 @@ class TestPowertrain(unittest.TestCase):
             exe = Path(tmp)/"driving.exe"
             header = Path(tmp)/"fixture.h"
             header.write_text(compile_record(synthetic_car())[0], encoding="ascii")
-            for options in ([], ["-include", header]):
+            for options in ([], ["-include", header.name]):
                 with self.subTest(baked=bool(options)):
                     subprocess.run([cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
                                     "-I", ROOT/"src", *options, ROOT/"tests/driving.c", "-o", exe],

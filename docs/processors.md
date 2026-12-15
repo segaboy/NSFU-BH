@@ -44,47 +44,51 @@ The ARM60 writes the first 256 accepted wind and gap samples to DRAM at `0x18600
 
 The private output contains `causal.json` and `causal.md` with per-chip results. Individual `run-*` folders contain full manifests, sampled pictures, stems and trace IDs. Keep this entire tree private. Timed evidence captures include file I/O and instrumentation and should not be used as interactive performance measurements.
 
-## Intervention map
+## Measured v13 interventions
 
-| Instance | Held result | Consumer and observable effect |
-| --- | --- | --- |
-| `3do.cpu_arm60` | `throttle` | Ignore gas after reading controls. Travel and the rendered route change. |
-| `snes.addon_st018` | `view` | Freeze the road sample position. The PS1 output changes at unchanged vehicle coordinates. |
-| `genesis.cpu_m68000` | `bridge` | Gate the RPM payload forwarded to the exhaust Z80. Engine writes and sound change. |
-| `nes.cpu_2a03` | `gear` | Keep first gear. Rev response and engine pitch change. |
-| `colecovision.cpu_z80a` | `rpm` | Suppress rev integration. Both tachometer and exhaust change. |
-| `atari5200.cpu_6502c` | `boost` | Keep a full tank. Remaining nitrous and travel change. |
-| `atari7800.cpu_6502c` | `shake` | Remove camera shake after the same collision. |
-| `sms.cpu_z80a` | `rival` | Remove pursuit assistance. The opponent travels less. |
-| `gameboy.cpu_lr35902` | `lights` | Remove brake light brightening at the same road position. |
-| `gamegear.cpu_z80a` | `skid` | Remove the slip response. Tire noise changes. |
-| `genesis.cpu_z80a` | `engine` | Silence the PSG engine voice without changing the received RPM. |
-| `ngpc.cpu_z80a` | `tires` | Suppress the sliding tire voice on the T6W28. |
-| `neogeo.cpu_z80a` | `impact` | Suppress the impact voice on the modeled YM2610. |
-| `gbc.cpu_cgb` | `flame` | Hold the exhaust envelope at zero during acceleration with nitrous. |
-| `n64.cpu_vr4300` | `warning` | Remove the traffic distance indicator. |
-| `ps1.cpu_r3000a` | `turn` | Remove the bend warning derived from upcoming curvature. |
-| `saturn.cpu_sh2_master` | `gate` | Remove the countdown to the next split. |
-| `sega32x.cpu_sh2_master` | `shift` | Suppress the RPM-driven shift lamps. |
-| `snes.cpu_5a22` | `slip` | Remove the draft advantage while trailing the other car. Travel changes. |
-| `dreamcast.aica_arm7` | `pulse` | Keep music timing but silence the AICA bass pattern. |
-| `saturn.cpu_m68ec000` | `chords` | Mute SCSP chord stabs and preserve the tick acknowledgment. |
-| `snes.cpu_spc700` | `lead` | Mute the BRR drum and lead voice sequence while preserving SPC700 replies. |
-| `lynx.mikey_cpu` | `damage` | Clear the damage reading after the same wall impact. |
-| `jaguar.cpu_m68000` | `pace` | Skip bend-dependent traffic deceleration. The traffic car travels farther. |
-| `neogeo.cpu_m68000` | `lane` | Remove rival lane changes driven by place and checkpoint. |
-| `pce.cpu_huc6280` | `street` | Suppress roadside light falloff during travel. |
-| `intellivision.cpu_cp1610` | `launch` | Clear the starting lamps while the countdown continues. |
-| `snes.addon_superfx` | `wake` | Suppress speed-dependent motion streaks. |
-| `odyssey2.cpu_8048` | `backup` | Clear the white reversing light during the initial reverse maneuver. |
-| `wsc.cpu_v30mz` | `rescue` | Suppress the on-screen recovery flash after the crash. |
-| `ngpc.cpu_tlcs900h` | `marker` | Remove the checkpoint target readout. |
-| `segacd.cpu_m68000_sub` | `danger` | Remove the braking advisory on the S-bend. |
-| `atari2600.cpu_6507` | `wind` | Hold the wind sample at zero. The pattern of rain changes. |
-| `dreamcast.cpu_sh4` | `delta` | Remove the rival proximity lamps. |
-| `snes.addon_sa1` | `heat` | Suppress the brake temperature indicator under deceleration. |
-| `saturn.cpu_sh2_slave` | `gate_pulse` | Clear the pulsing line beneath the gate countdown. |
-| `sega32x.cpu_sh2_slave` | `urgency` | Clear the rising RPM warning above the shift lights. |
-| `ps1.gte_cop2` | `gte` | Mask GPF brightness in the R3000A consumer. The bend light changes. |
-| `n64.rsp` | `closing` | Suppress the approach flash when closing the gap to traffic. |
-| `jaguar.tom_gpu` | `avoidance` | Clear the lateral displacement of oncoming traffic in a curve. |
+The synthetic-course qualification captured 15.22 guest seconds with 39 firmware images and one command coprocessor. All 40 entries executed and each received a separate successful intervention on this same guest configuration. The repeated baseline matched the entire decoded manifest. The driver comparison used the same images with different controls.
+
+The run published 454 frames at 640×480, read controls 227 times and completed 228 worker batches including reset. No frame missed its guest deadline. Batch counts include initialization, while the music, wind, proximity and GTE counts refer to live samples. The GTE completed 227 GPF operations in 1,135 command cycles. The first frame listed is a matching sampled publication with a changed picture. Sound entries mean the target register stream, stem and mixed WAV all changed. Distances show baseline and held positions at the stop time. These results are specific to this test segment and board revision. They do not measure full instruction-set coverage or a complete retail race.
+
+| Instance | Held result | Completed | Measured change | Consumer and observable effect |
+| --- | --- | ---: | --- | --- |
+| `3do.cpu_arm60` | `throttle` | 227 | frame 102, 364.45 to -3.45 m | Ignore gas after reading controls. Travel and the rendered route change. |
+| `snes.addon_st018` | `view` | 454 | frame 87 | Freeze the road sample position. The PS1 output changes at unchanged vehicle coordinates. |
+| `genesis.cpu_m68000` | `bridge` | 228 | psg_sn76489 and mix | Gate the RPM payload forwarded to the exhaust Z80. Engine writes and sound change. |
+| `nes.cpu_2a03` | `gear` | 228 | frame 140, psg_sn76489 and mix | Keep first gear. Rev response and engine pitch change. |
+| `colecovision.cpu_z80a` | `rpm` | 228 | frame 1, psg_sn76489 and mix | Suppress rev integration. Both tachometer and exhaust change. |
+| `atari5200.cpu_6502c` | `boost` | 228 | frame 117, 364.45 to 381.97 m | Keep a full tank. Remaining nitrous and travel change. |
+| `atari7800.cpu_6502c` | `shake` | 228 | frame 398 | Remove camera shake after the same collision. |
+| `sms.cpu_z80a` | `rival` | 228 | 299.55 to 297.32 m | Remove pursuit assistance. The opponent travels less. |
+| `gameboy.cpu_lr35902` | `lights` | 228 | frame 84 | Remove brake light brightening at the same road position. |
+| `gamegear.cpu_z80a` | `skid` | 228 | t6w28_psg and mix | Remove the slip response. Tire noise changes. |
+| `genesis.cpu_z80a` | `engine` | 228 | psg_sn76489 and mix | Silence the PSG engine voice without changing the received RPM. |
+| `ngpc.cpu_z80a` | `tires` | 228 | t6w28_psg and mix | Suppress the sliding tire voice on the T6W28. |
+| `neogeo.cpu_z80a` | `impact` | 228 | fm_ym2610 and mix | Suppress the impact voice on the modeled YM2610. |
+| `gbc.cpu_cgb` | `flame` | 228 | frame 117 | Hold the exhaust envelope at zero during acceleration with nitrous. |
+| `n64.cpu_vr4300` | `warning` | 228 | frame 324 | Remove the traffic distance indicator. |
+| `ps1.cpu_r3000a` | `turn` | 228 | frame 271 | Remove the bend warning derived from upcoming curvature. |
+| `saturn.cpu_sh2_master` | `gate` | 228 | frame 278 | Remove the countdown to the next split. |
+| `sega32x.cpu_sh2_master` | `shift` | 228 | frame 91 | Suppress the RPM-driven shift lamps. |
+| `snes.cpu_5a22` | `slip` | 228 | 364.45 to 346.82 m | Remove the draft advantage while trailing the other car. Travel changes. |
+| `dreamcast.aica_arm7` | `pulse` | 227 | aica_dsp and mix | Keep music timing but silence the AICA bass pattern. |
+| `saturn.cpu_m68ec000` | `chords` | 227 | scsp_fh1 and mix | Mute SCSP chord stabs and preserve the tick acknowledgment. |
+| `snes.cpu_spc700` | `lead` | 227 | dsp_sdsp and mix | Mute the BRR drum and lead voice sequence while preserving SPC700 replies. |
+| `lynx.mikey_cpu` | `damage` | 228 | frame 398 | Clear the damage reading after the same wall impact. |
+| `jaguar.cpu_m68000` | `pace` | 228 | 359.77 to 361.36 m | Skip bend-dependent traffic deceleration. The traffic car travels farther. |
+| `neogeo.cpu_m68000` | `lane` | 228 | frame 1 | Remove rival lane changes driven by place and checkpoint. |
+| `pce.cpu_huc6280` | `street` | 228 | frame 144 | Suppress roadside light falloff during travel. |
+| `intellivision.cpu_cp1610` | `launch` | 228 | frame 1 | Clear the starting lamps while the countdown continues. |
+| `snes.addon_superfx` | `wake` | 228 | frame 174 | Suppress speed-dependent motion streaks. |
+| `odyssey2.cpu_8048` | `backup` | 228 | frame 87 | Clear the white reversing light during the initial reverse maneuver. |
+| `wsc.cpu_v30mz` | `rescue` | 228 | frame 444 | Suppress the on-screen recovery flash after the crash. |
+| `ngpc.cpu_tlcs900h` | `marker` | 228 | frame 1 | Remove the checkpoint target readout. |
+| `segacd.cpu_m68000_sub` | `danger` | 228 | frame 264 | Remove the braking advisory on the S-bend. |
+| `atari2600.cpu_6507` | `wind` | 227 | frame 1 | Hold the wind sample at zero. The pattern of rain changes. |
+| `dreamcast.cpu_sh4` | `delta` | 227 | frame 1 | Remove the rival proximity lamps. |
+| `snes.addon_sa1` | `heat` | 228 | frame 414 | Suppress the brake temperature indicator under deceleration. |
+| `saturn.cpu_sh2_slave` | `gate_pulse` | 228 | frame 278 | Clear the pulsing line beneath the gate countdown. |
+| `sega32x.cpu_sh2_slave` | `urgency` | 228 | frame 5 | Clear the rising RPM warning above the shift lights. |
+| `ps1.gte_cop2` | `gte` | 227 | frame 264 | Mask GPF brightness in the R3000A consumer. The bend light changes. |
+| `n64.rsp` | `closing` | 228 | frame 267 | Suppress the approach flash when closing the gap to traffic. |
+| `jaguar.tom_gpu` | `avoidance` | 228 | frame 264 | Clear the lateral displacement of oncoming traffic in a curve. |

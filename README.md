@@ -20,6 +20,10 @@ Open **Play-NSFU-BH.cmd** for a stock RX7. **Garage-NSFU-BH.cmd** selects one of
 
 The controller uses digital thresholds. Release a button before pressing it again for a menu action. The game runs a bounded 30-minute guest session. Pause before leaving the window. Focus loss clears controls. The automated tests never poll a physical pad.
 
+## Eight-circuit challenge
+
+The records build keeps paint, selected lap count, wins and a best lap for each circuit in **Circuit.sav** beside Play. Close the game normally to save. Win on any course for a third paint option and win four different circuits for a fourth. The pause and result screens show eight boxes in track order. The underline marks the current track. Each box fills after a win in any car at any tune. This is an original quick-race challenge. It does not import the PC career. The one-kilobyte RAM slice and checksum are private to the package. Both live launchers share the save. Checks and replays use clean RAM. If the battery file is damaged the emulator refuses to load it. Preserve a copy before moving it out of the folder for a fresh profile.
+
 ## What runs
 
 The ARM60 runs 60 Hz fixed-point simulation in groups of four steps, polls controls at 15 Hz and requests a frame every 1/30 second. The SNES ST018 projects the road, scenery and cars. The PS1 GPU draws geometry, texture, light effects and the HUD. PVR2 reads a scrolling RGB565 layer from Dreamcast VRAM and composites the keyed PS1 foreground at **640×480**. This board implements framebuffer scanout, without PowerVR tile rendering. Other graphics processors compute data consumed by the scene and HUD. The RSP computes closing warnings, TOM moves traffic and COP2 processes bend lighting. BootHush schedules instructions, models devices and presents guest output. No host game engine computes live race results.
@@ -30,7 +34,7 @@ This is a quick-race milestone. The original meshes, road, marker and vehicle pa
 
 ## Build on Windows
 
-Use Python 3.11 or later, CMake, Ninja, Clang/LLD from LLVM-MinGW and an isolated **local** BootHush worktree in the sibling directory `boothush-nsfu-bh`. The dependency is the unpublished branch `ports/nsfu-bh` at `59e57d859ef0362bb67354f6835bfcad2cacbf22`. A public checkout alone cannot build this version. Put the tools on the process PATH and run from the NSFU-BH checkout. Set BOOTHUSH_ARM_LLVM_BIN if clang or ld.lld are elsewhere. Use a fresh output directory for each build.
+Use full CPython 3.11 or later with lzma and zlib, CMake, Ninja, Clang/LLD from LLVM-MinGW and an isolated **local** BootHush worktree in the sibling directory `boothush-nsfu-bh`. The dependency is the unpublished branch `ports/nsfu-bh` at `ce6bdf6f87bd57630bcce36de55ba18cb9ebeead`. A public checkout alone cannot build this version. Put the tools on the process PATH and run from the NSFU-BH checkout. Set BOOTHUSH_ARM_LLVM_BIN if clang or ld.lld are elsewhere. Use a fresh output directory for each build.
 
 ```powershell
 $bh = '..\boothush-nsfu-bh'
@@ -39,13 +43,13 @@ $pkg = "$local\NSFU-BH-build-01"
 cmake -S $bh -B "$bh\out\arm" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBOOTHUSH_GUEST_ONLY=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
 cmake --build "$bh\out\arm" -j 3
 python -B scripts/import_media.py --iso ..\NFSUNDERGROUND.ISO --cache "$local\media"
-python -B scripts/build.py --v13 --crew --ensemble --data "$local\media\data" --out $pkg
+python -B scripts/build.py --v13 --crew --ensemble --records --data "$local\media\data" --out $pkg
 python -B scripts/garage.py --crew --data "$local\media\data" --package $pkg
 python -B scripts/garage.py --package $pkg --audit
 python -B scripts/qualify.py $pkg "$local\verify-01"
 ```
 
-The importer accepts the [verified ISO or an explicit existing data folder](docs/media.md). Keep installers, extracts, generated headers, populated packages, profiles, captures, evidence, logs and diagnostics private. No installer or bundled executable runs. The [garage](docs/garage.md) is optional. For original synthetic data replace the build's `--data PATH` with `--fixture` and skip both import and garage.
+The importer accepts the [verified ISO or an explicit existing data folder](docs/media.md). Keep installers, extracts, generated headers, populated packages, profiles, captures, evidence, logs and diagnostics private. No installer or bundled executable runs. The [garage](docs/garage.md) is optional. For the faster build run `python -B scripts/optimize.py --out "$local\opt-01"` after building BootHush. Add `--exe "$local\opt-01\build\boothush.exe"` to the package build. This requires LLVM-MinGW's profile runtime and llvm-profdata. Training uses an original synthetic city. For original synthetic data omit `--records` and replace the build's `--data PATH` with `--fixture` and skip both import and garage.
 
 ## Reproduce the tests
 
@@ -55,8 +59,10 @@ Use fresh private destinations. The race test adds a full win and loss. The benc
 $env:NSFU_EXE = (Resolve-Path "$bh\out\arm\boothush.exe").Path
 python -B -m unittest discover -s tests -v
 python -B scripts/qualify.py $pkg "$local\race-01" --race
+python -B scripts/records.py $pkg --finish
 python -B scripts/replay.py $pkg "$local\bench-01" --seconds 5 --benchmark 3
-python -B scripts/replay.py $pkg "$local\capture-01" --film --seconds 14 --fps 15
+python -B scripts/replay.py $pkg "$local\capture-01" --film --seconds 14 --fps 30
+python -B scripts/participation.py $pkg "$local\capture-01"
 ```
 
 Read the [engineering log](docs/engineering-log.md), [upstream map](docs/upstream.md), [conversion notes](docs/conversion.md), [worker protocols](docs/workers.md), [RSP evidence](docs/rsp.md) and [sound implementation](docs/music.md). The port changes the asset readers, simulation, AI, rendering, firmware, instrumentation and build process. Retain the upstream [LICENSE](LICENSE) and [NOTICE](NOTICE). BootHush, its bundled dependencies and all user-provided assets have separate terms. No Tideworks source, commercial game assets or compiled emulator binaries are distributed in this repository.

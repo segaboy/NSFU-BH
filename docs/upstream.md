@@ -81,5 +81,5 @@ rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
 The board port also lacks the complete frontend, three-opponent simulation,
-career and saves, drag, drift, knockout, full garage customization, full
+PC career progression and save compatibility, drag, drift, knockout, full garage customization, full
 traffic, movies and the original audio library.

@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Conservative whole-board activity audit for a local, unmodified film replay."""
+from collections import Counter
+from pathlib import Path
+import argparse
+import json
+from replay import require, dump, sha
+
+
+def classify(chip, data):
+    key=chip["instance_id"]
+    if chip["backend_kind"]=="unimplemented":
+        return "unsupported", "No backend"
+    if key in data["masters"]:
+        n=data["masters"][key]["instructions"]
+        if n: return "firmware", f"{n:,} retired"
+    v=data["devices"].get(key,{})
+    if key=="ps1.gte_cop2" and v.get("commands") and v.get("reads"):
+        return "commands", f"{v['commands']:,} commands, {v['reads']:,} reads"
+    if key in data["audio"]["stems"]:
+        stem=data["audio"]["stems"][key]
+        if stem["nonzero_samples"] and stem["gain_q8"] and not stem["dropped_samples"]:
+            return "audio", f"{stem['nonzero_samples']:,} nonzero samples"
+    if key in data["memory_banks"]:
+        b=data["memory_banks"][key]
+        if b["reads"]:
+            return "memory", f"{b['reads']:,} reads, {b['writes']:,} writes"
+    if key=="ps1.gpu" and v.get("display_reads") and v.get("pixels_written"):
+        return "display", f"{v['pixels_written']:,} pixels written"
+    if key=="dreamcast.pvr2_clx2" and v.get("frames") and v.get("pixels_read"):
+        return "display", f"{v['frames']:,} frames"
+    if key=="board.play_controls" and data["input_accounting"]["controls_reads"]:
+        return "input", f"{data['input_accounting']['controls_reads']:,} reads"
+    if key.startswith("board."):
+        for f,g in (("host_writes","dev_writes"),("writes_from_2600","acks_by_m68k")):
+            if v.get(f) and v.get(g):
+                return "bridge", f"{v[f]:,} {f}, {v[g]:,} {g}"
+        for field in ("transactions","releases"):
+            if v.get(field): return "bus", f"{v[field]:,} {field}"
+    return "unproven", "No qualifying observation"
+
+
+def audit(pkg,film):
+    read=lambda path:json.loads(path.read_bytes())
+    data=read(film/"result.json")
+    summary=read(film/"summary.json")
+    images=read(pkg/"nsfu.images.json")
+    lock=read(pkg/(images["board_id"]+".lock.json"))
+    require(data["status"]=="guest_time_limit" and not data["trace"]["dropped"],"incomplete run")
+    require(data["board_id"]==images["board_id"]==lock["board_id"] and
+            data["lock_sha256"]==images["board_lock_sha256"]==lock["lock_sha256"],"board mismatch")
+    require(summary["host_sha256"]==sha(pkg/"boothush.exe"),"different executable")
+    expect=Counter((x["target_id"],x.get("offset",0),sha(pkg/x["path"])) for x in images["images"])
+    found=Counter((x["target_id"],x["offset"],x["sha256"]) for x in data["guest_image_segments"])
+    require(expect==found, "film and package segments differ")
+    require(data["audio"]["mix"]["nonzero_samples"] and data["video"]["published_frames"],
+            "record --film with working audio and video")
+    rows=[]
+    for chip in sorted(lock["instances"],key=lambda x:x["instance_id"]):
+        state,detail=classify(chip,data)
+        rows.append(dict(id=chip["instance_id"],role=chip["role"],observation=state,detail=detail))
+    require(len({r["id"] for r in rows})==len(rows)==254,"incomplete or duplicate census")
+    totals=Counter(r["observation"] for r in rows)
+    observed=len(rows)-totals["unproven"]-totals["unsupported"]
+    dump(film/"participation.json",dict(board=data["board_id"],lock=data["lock_sha256"],
+         replay=sha(film/"result.json"),observed=observed,counts=dict(totals),rows=rows))
+    table=["# Whole-board activity","",
+           f"{observed} of {len(rows)} IDs have a measured signal in this replay.",
+           "An observed signal alone cannot establish causal use. Unproven includes missing counters.",
+           "", "| Instance | Role | Observation | Signal |","| --- | --- | --- | --- |"]
+    table.extend("| {id} | {role} | {observation} | {detail} |".format(**x) for x in rows)
+    (film/"participation.md").write_text("\n".join(table)+"\n",encoding="utf-8")
+    print(observed,"observed",dict(totals))
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package",type=Path)
+    parser.add_argument("film",type=Path)
+    args=parser.parse_args()
+    audit(args.package,args.film)

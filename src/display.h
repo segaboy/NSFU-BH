@@ -73,7 +73,13 @@ static void draw_car(void) {
         unsigned c=f->color;
         unsigned rgb=((c&31)<<19)|((c&992)<<6)|((c&31744)>>7);
         if(JOB->style && (c&31)<(c>>10) && (c&31)>1)
+        {
             rgb=((rgb&255)<<16)|(rgb&65280)|(rgb>>16);
+#ifdef NSFU_RECORDS
+            if(JOB->style==2) rgb=(rgb&0xff00ff)|((rgb&0xff)<<8);
+            if(JOB->style==3) rgb=((rgb&255)<<8)|(rgb>>16);
+#endif
+        }
         tri(points[0],points[1],points[2],rgb);
     }
     if(JOB->backup) {
@@ -174,6 +180,11 @@ static void hud(void) {
         rect(61,49,198,3,ICE);
         word(76,61,"QUICK RACE",3,WHITE);
         word(76,84,"A/D   PAINT",2,ICE);
+#ifdef NSFU_RECORDS
+        num(198,84,JOB->style+1,1,2,LEMON);
+        word(208,84,"/",2,WHITE);
+        num(218,84,paint_count(RECORDS->beaten),1,2,WHITE);
+#endif
         word(76,100,"W/S   LAPS",2,ICE);
         num(198,100,JOB->selection,1,2,LEMON);
         word(76,119,"R   START NEW RACE",2,LEMON);
@@ -191,4 +202,21 @@ static void hud(void) {
         rect(119,40,82,17,INK);
         word(125,44,driver.missed?"MISS GATE":JOB->wrong?"WRONG WAY":"    GO",2,LEMON);
     }
+#ifdef NSFU_RECORDS
+    if(circuit>=0 && JOB->phase>=3 && JOB->phase<=5) {
+        rect(61,153,198,25,INK);
+        word(70,158,"CIRCUIT WINS",1,WHITE);
+        num(125,158,trophies(RECORDS->beaten),1,1,LEMON);
+        word(130,158,"/8",1,WHITE);
+        for(int j=0;j<8;j++) {
+            rect(70+j*10,168,8,4,(RECORDS->beaten&(1u<<j))?LEMON:0x374564);
+            if(j==circuit) rect(70+j*10,174,8,1,ICE);
+        }
+        word(163,158,"BEST LAP",1,ICE);
+        if(JOB->best) clock_text(163,166,JOB->best,1,WHITE);
+        else word(163,166,"--:--.--",1,WHITE);
+        word(207,158,"WINS",1,ICE);
+        num(207,166,RECORDS->wins,6,1,WHITE);
+    }
+#endif
 }
