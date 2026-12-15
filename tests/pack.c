@@ -7,6 +7,7 @@
 #include <string.h>
 #define NSFU_PACK 1
 #define PS1_GPU_BASE 0x10000u
+#define BASE 0u /* physical_gap is unused in this standalone harness. */
 #include "board.h"
 #undef JOB
 static volatile RaceBus bus;
@@ -36,10 +37,10 @@ static void start(int pro) {
     pack_start();
 }
 
-static void tick(int gas) {
+static void tick(int gas,int boost) {
     if(!driver.countdown) pack_step();
     int k=section(driver.distance);
-    drive_step(&driver,gas,0,0,course[k].bend,0,pack_edge(k),LENGTH,JOB->laps,-1,0);
+    drive_step(&driver,gas,0,0,course[k].bend,0,pack_edge(k),LENGTH,JOB->laps,-1,boost);
     pack_rank();
 }
 
@@ -48,14 +49,15 @@ static unsigned trace(int pro) {
     unsigned result=0;
     for(int f=0;f<150;++f) {
         pack_plan();
-        for(int i=0;i<4;++i) tick(1);
+        for(int i=0;i<4;++i) tick(1,0);
         pack_publish();
         CHECK(driver.place>=1 && driver.place<=4);
         int lead=0;
-        for(int i=0;i<4;i++) {
+        for(int i=0;i<PACK_PLAYER;i++) {
             if(f<40) {
+                static const int grid[]={6,11,16,140,174,210};
                 CHECK(JOB->field[i].speed==0 && driver.place==4);
-                CHECK(JOB->field[i].distance==(i==3?140:6+5*i)*256);
+                CHECK(JOB->field[i].distance==grid[i]*256);
             }
             CHECK(mag(JOB->field[i].yaw)<=24*256);
             CHECK(mag(JOB->field[i].lateral)<=pack_edge(0));
@@ -65,7 +67,10 @@ static unsigned trace(int pro) {
         }
         CHECK(JOB->opponent==JOB->field[lead].distance);
         CHECK(JOB->rival_lane==JOB->field[lead].lateral);
-        CHECK(JOB->traffic==JOB->field[3].distance);
+        CHECK(JOB->traffic>=driver.distance);
+        CHECK(JOB->traffic==JOB->field[3].distance ||
+              JOB->traffic==JOB->field[4].distance ||
+              JOB->traffic==JOB->field[5].distance);
     }
     return result;
 }
@@ -79,18 +84,32 @@ static void grid(void) {
     start(0);
     for(int f=0;f<2000 && !driver.finish;f++) {
         pack_plan();
-        for(int j=0;j<4 && !driver.finish;j++) tick(0);
+        for(int j=0;j<4 && !driver.finish;j++) tick(0,0);
         pack_publish();
     }
-    CHECK(driver.finish==2 && driver.place==4 && !driver.distance);
+    // A rival crossing the finish can now bump the stationary player.
+    CHECK(driver.finish==2 && driver.place==4 && driver.checkpoint==0);
+    CHECK(!driver.distance || (driver.hits && driver.distance<40*256));
     CHECK(JOB->passes>0);
+    // Direct synthetic force inputs prove that a complete race can be
+    // won on either preset. The ROM controls its own nitrous allowance.
+    for(int pro=0;pro<2;pro++) {
+        start(pro);
+        for(int f=0;f<2000 && !driver.finish;f++) {
+            pack_plan();
+            for(int j=0;j<4 && !driver.finish;j++)
+                tick(1,driver.ticks<(pro?540:60));
+            pack_publish();
+        }
+        CHECK(driver.finish==1 && driver.place==1 && driver.lap==1);
+    }
 }
 
 static void isolate(void) {
     start(0);
     driver.countdown=0; driver.ticks=1;
     driver.distance=10*256;
-    for(int i=0;i<4;i++) {
+    for(int i=0;i<PACK_PLAYER;i++) {
         PackCar *c=pack_cars+i;
         c->distance=(80+50*i)*256;
         c->lateral=c->lane=0;
@@ -190,6 +209,105 @@ static void contact(void) {
     CHECK(JOB->bumps==1 && a->speed<30*256 && pack_cars[1].speed>22*256);
 }
 
+static void civilians(void) {
+    isolate();
+    PackCar *a=pack_cars+3,*b=pack_cars+4,*c=pack_cars+5;
+    pack_plan();
+    CHECK(b->goal<a->goal && a->goal<c->goal);
+    CHECK(a->lane<0 && b->lane>0 && c->lane<0);
+    a->cooldown=0;
+    pack_plan();
+    CHECK(a->lane>0 && a->cooldown>=150);
+    // A car overtaking from behind must suppress a lane change.
+    c->cooldown=0;
+    driver.distance=c->distance-35*256;
+    driver.speed=48*256;
+    pack_rank();
+    pack_plan();
+    CHECK(c->lane<0 && !c->cooldown);
+    a->distance=driver.distance+6*256;
+    a->speed=9*256;
+    pack_plan();
+    CHECK(c->lane<0);
+    // Each civilian can be the nearest forward sensor.
+    isolate();
+    for(int i=3;i<PACK_PLAYER;++i) {
+        driver.distance=pack_cars[i].distance-10*256;
+        pack_publish();
+        CHECK(JOB->traffic==pack_cars[i].distance);
+        pack_cars[i].distance=driver.distance-15*256;
+    }
+    driver.distance=LENGTH;
+    driver.lap=1; JOB->laps=2;
+    pack_rank();
+    for(int i=3;i<PACK_PLAYER;++i) {
+        CHECK(pack_cars[i].distance>driver.distance+300*256);
+        for(int j=0;j<i;++j)
+            CHECK(mag(pack_gap(pack_cars[i].distance-pack_cars[j].distance))>=10*256);
+    }
+    isolate();
+    a->distance=b->distance-7*256;
+    b->speed=11*256;
+    pack_plan();
+    CHECK(a->goal<b->speed);
+    // Every pair must have its own debounce bit, even the last slot.
+    unsigned seen=0;
+    for(int i=0;i<PACK_PLAYER;++i) for(int j=i+1;j<=PACK_PLAYER;++j) {
+        unsigned key=0;
+        pack_cars[i].distance=pack_cars[j].distance=20*256;
+        pack_cars[i].lateral=pack_cars[j].lateral=0;
+        pack_hit(i,j,&key);
+        CHECK(key && !(key&(key-1)) && !(seen&key));
+        seen|=key;
+    }
+    CHECK(seen==((1u<<21)-1));
+}
+
+static void lapped(void) {
+    isolate();
+    JOB->laps=3;
+    PackCar *a=pack_cars;
+    driver.speed=38*256;
+    driver.distance=2*LENGTH+10*256;
+    driver.lap=2;
+    a->distance=14*256;
+    pack_rank();
+    CHECK(driver.place==1 && !driver.finish && JOB->contacts==1);
+    CHECK(driver.speed<38*256 && a->speed>22*256);
+    CHECK(pack_gap(a->distance-driver.distance)==1088);
+    CHECK(driver.distance==2*LENGTH+10*256 && a->distance<LENGTH);
+    // Contact on the opposite side of the start line, opponent ahead.
+    isolate();
+    JOB->laps=3;
+    driver.distance=2*256;
+    a->distance=LENGTH-2*256;
+    pack_rank();
+    CHECK(driver.place==4 && driver.speed>0 && JOB->contacts==1);
+    CHECK(pack_gap(a->distance-driver.distance)==-1088);
+    // Passing logic sees a blocker across the line too.
+    isolate();
+    a->distance=LENGTH-3*256;
+    pack_cars[4].distance=8*256;
+    pack_cars[4].speed=10*256;
+    pack_plan();
+    CHECK(mag(a->lane)>=700);
+}
+
+static void corner(void) {
+    for(int sign=-1;sign<=1;sign+=2) {
+        isolate();
+        driver.speed=64*256;
+        Drive guided=driver;
+        for(int f=0;f<30;f++) {
+            drive_step(&driver,1,0,0,sign*70,0,1200,LENGTH,1,-1,0);
+            drive_step(&guided,1,0,sign,sign*70,0,1200,LENGTH,1,-1,0);
+        }
+        CHECK(-sign*driver.lateral>260);
+        CHECK(mag(guided.lateral)<mag(driver.lateral));
+        CHECK(driver.side_speed*sign<0);
+    }
+}
+
 static void ranking(void) {
     isolate();
     driver.distance=110*256;
@@ -229,6 +347,9 @@ int main(int argc,char **argv) {
     else if(!strcmp(argv[1],"plan")) plan();
     else if(!strcmp(argv[1],"contact")) contact();
     else if(!strcmp(argv[1],"ranking")) ranking();
+    else if(!strcmp(argv[1],"civilians")) civilians();
+    else if(!strcmp(argv[1],"lapped")) lapped();
+    else if(!strcmp(argv[1],"corner")) corner();
     else return 2;
     return 0;
 }

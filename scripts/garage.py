@@ -24,7 +24,7 @@ BODY = 0x140000
 TUNE = 0x144000
 DRAM = "3do.dram_2m"
 MENU = "Garage-NSFU-BH.cmd"
-BOARDS = {f"idea0002-full-v{n}": n for n in (10, 11, 12, 13, 14, 15, 16)}
+BOARDS = {f"idea0002-full-v{n}": n for n in (10, 11, 12, 13, 14, 15, 16, 17)}
 TUNES = (0, 1, 2, 3)
 PARAMS = ("GEARS", "IDLE", "REDLINE", "RPM_SCALE", "NITRO_SCALE", "STEER_Q8", "DRAG_Q20", "RPM_RATIO")
 TABLES = (("shift_kmh", 6), ("spin_q5", 6), ("force_q8", 54), ("nitro_q8", 6))
@@ -272,7 +272,7 @@ def audit(package):
             car, track, _ = name.split("-")
             slot = "mesh.pvr" if BOARDS[index["board"]] >= 16 else "car.vram"
             art = dict(index["courses"][track], **{slot: index["views"][car]})
-            require(set(art) == {slot,"city.bin","surface.vram","night.rgb565"}
+            require(set(art) == {slot,"city.bin","surface.vram","night.rgb565"} | ({"sky.vdp2"} if BOARDS[index["board"]]>=17 else set())
                     and all(set(i)=={"path","sha256"} for i in art.values()),"bad garage art map")
         # Reconstruct the expected map without trusting any timing or CPU fields.
         refs = [dict(path=images[i]["path"], sha256=images[i]["sha256"])
@@ -341,7 +341,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
             import visuals
             ta = BOARDS[board] >= 16
             slot = "mesh.pvr" if ta else "car.vram"
-            library = visuals.Library(data,package.parent/"art-cache",ta=ta)
+            library = visuals.Library(data,package.parent/"art-cache",ta=ta,vdp2=BOARDS[board]>=17)
             index.update(courses={}, views={}, version=2)
         for track in tracks:
             if BOARDS[board] >= 15:
@@ -389,6 +389,7 @@ def main():
     parser.add_argument("--package", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--data", type=Path)
+    mode.add_argument("--reuse", type=Path, help="use an existing trusted 0.7 garage for v17")
     mode.add_argument("--audit", action="store_true", help="verify all stored profiles without rebuilding")
     parser.add_argument("--crew", action="store_true", help="use with a --crew base package")
     parser.add_argument("--boothush", type=Path, default=ROOT.parent / "boothush-nsfu-bh")
@@ -397,6 +398,10 @@ def main():
     parser.add_argument("--tunes", nargs="+", type=int, choices=TUNES, default=TUNES)
     args = parser.parse_args()
     try:
+        if args.reuse:
+            import converted, reuse_garage
+            reuse_garage.prepare(args.reuse,args.package,args.boothush,converted.Previous(args.reuse).course)
+            return
         if args.audit:
             audit(args.package)
             return

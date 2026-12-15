@@ -18,7 +18,7 @@ def drive(package, controls, turn):
               for t, v in ((122_000_000, 1), (3_950_000_000, 1 | turn))]
     controls.write_text(json.dumps(dict(schema_version="boothush.input_replay.v1", events=events)),
                         encoding="utf-8")
-    args = [package / "boothush.exe", "--machine", "custom", "--board", "idea0002-full-v16.lock.json",
+    args = [package / "boothush.exe", "--machine", "custom", "--board", next(package.glob("*.lock.json")),
             "--images", "nsfu.images.json", "--input", controls, "--ticks", "360000000",
             "--until-us", "4395000", "--timeout-ms", "60000", "--check-stream",
             "--inspect-bank", "3do.dram_2m:0x180000:216",

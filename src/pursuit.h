@@ -7,9 +7,9 @@
 
 static void vehicle3d(int index) {
     const volatile RaceCar *car=JOB->scene+index;
-    int gap=car->distance-JOB->distance;
+    int gap=physical_gap(car->distance,JOB->distance);
     if(gap < -3*256 || gap>122*256 || JOB->phase>=3) return;
-    int z=800+((gap*100)>>8)+((JOB->camera_z*100)>>10);
+    int z=670+((gap*100)>>8)+((JOB->camera_z*100)>>10);
     int k=bound((gap+front)>>11,0,15), f=gap+front-k*2048;
     Ground *g=&line[k];
     int x=g->x+(((g[1].x-g->x)*f)>>11)+((car->lateral*100)>>8);
@@ -19,12 +19,13 @@ static void vehicle3d(int index) {
     int yaw=bound((car->yaw>>8)+((dir*57)>>10),-40,40);
     const volatile int *rot=(const volatile int *)FLEET_MEM(0x470000)+80+2*yaw;
     int cs=rot[0],sn=rot[1];
-    int base=0x400000+(index<<16);
+    // The lens and instrument mask occupy the four middle banks.
+    int base=0x400000+((index<4?index:index+4)<<16);
     volatile unsigned *packet=FLEET_MEM(base+8192);
     const volatile int *m=(const volatile int *)FLEET_MEM(base);
     int count=m[0],triangles=m[1];
     m+=4;
-    int floor=300-h;
+    int floor=260-h;
     // Attach shadows below the tires and cast red streaks into the road
     // material. Draw those in the PS1 pass before the PVR2 depth pass.
     Projected p=point(x,z,h,0);
@@ -32,14 +33,21 @@ static void vehicle3d(int index) {
     if(p.x+3*w<0 || p.x-3*w>=640 || p.y<155) return;
     int rear_x=p.x-((sn*w)>>11);
     fx(p.x,p.y,2*w,(w*3)>>2,0x5c5550,2,0);
+    // Aim a short pool of light down each vehicle's next road segment.
+    // Reflection length grows as the rear axle approaches the lens.
+    if(z<3800 && w>=6)
+        fx(p.x+((sn*w)>>10),p.y-(w>>1),2*w,(w>>1)+1,
+           index<3?0x373945:0x413b2e,1,0);
+    int trail=w+2+((w*w)>>6);
     for(int side=-1;side<=1;side+=2)
-        fx(rear_x+side*((w*3)>>2),p.y+w,w>>1,w+2,0x430504,1,1);
+        fx(rear_x+side*((w*3)>>2),p.y+trail,w>>1,trail,
+           index<3?0x540605:0x3e0403,1,1);
     // Scalar conversion tables in shared VRAM. Scatter projected Q3
     // positions to the corners which share them, retaining the UV seams.
     const volatile unsigned *screen=FLEET_MEM(0x460000)+4096;
     const volatile unsigned *lens=FLEET_MEM(0x440000);
     int cx=center*8, cy=horizon*8;
-    static int cache[4][6];
+    static int cache[6][6];
     int *key=cache[index];
     if(key[0]!=x || key[1]!=z || key[2]!=floor || key[3]!=yaw || key[4]!=cx || key[5]!=cy) {
         key[0]=x; key[1]=z; key[2]=floor; key[3]=yaw; key[4]=cx; key[5]=cy;

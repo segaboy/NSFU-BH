@@ -135,7 +135,7 @@ def audit(bh, board_id):
         "| --- | --- | --- | --- | ---: |",
     ]
     for route in lock["routes"]:
-        if (route["route_id"].startswith(("route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
+        if (route["route_id"].startswith(("route.v17_", "route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
                 route["protocol"] in {"arm60_shared_vram", "st018_vram", "arm60_publish", "mips_cop2"}):
             lines.append(f"| `{route['route_id']}` | `{route['from_id']}` | `{route['to_id']}` | "
                          f"`{route['protocol']}` | {route['width_bits']} |")
@@ -153,7 +153,7 @@ def main():
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     target = ROOT / "docs" / "board-gaps.md"
-    content = audit(args.boothush, "idea0002-full-v16")
+    content = audit(args.boothush, "idea0002-full-v17")
     if args.check:
         require(target.read_text(encoding="utf-8") == content, "stale full-board audit")
     else:

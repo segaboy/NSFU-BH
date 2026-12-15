@@ -5,13 +5,13 @@
  */
 #pragma once
 
-enum { PACK_RIVALS=3, PACK_TRAFFIC=3, PACK_PLAYER=4 };
+enum { PACK_RIVALS=3, PACK_TRAFFIC=3, PACK_PLAYER=6 };
 typedef struct {
     int distance, lateral, speed, side, forward_rem, side_rem;
     int goal, lane, accel, bias, defend, cooldown, done;
 } PackCar;
 
-static PackCar pack_cars[5];
+static PackCar pack_cars[PACK_PLAYER+1];
 static unsigned pack_seed, pack_touch, pack_behind;
 
 static unsigned pack_random(void) {
@@ -21,9 +21,16 @@ static unsigned pack_random(void) {
 static int pack_edge(int sector) {
     return bound(((course[sector].width-90)*655)>>8,320,5632);
 }
+// Arc-length comparisons use the shortest gap. Standings, pursuit and
+// checkpoints still use signed, unwrapped progress.
+static inline int pack_gap(int delta) {
+    while(delta>LENGTH/2) delta-=LENGTH;
+    while(delta<-(LENGTH/2)) delta+=LENGTH;
+    return delta;
+}
 static void pack_publish(void) {
     int lead=0;
-    for(int i=0;i<4;++i) {
+    for(int i=0;i<PACK_PLAYER;++i) {
         PackCar *c=pack_cars+i;
         JOB->field[i].distance=c->distance;
         JOB->field[i].lateral=c->lateral;
@@ -35,21 +42,35 @@ static void pack_publish(void) {
     }
     JOB->opponent=pack_cars[lead].distance;
     JOB->rival_lane=pack_cars[lead].lateral;
-    JOB->traffic=pack_cars[PACK_TRAFFIC].distance;
+    // Give the original single-object traffic sensor the next civilian.
+    int nearest=LENGTH;
+    for(int i=PACK_TRAFFIC;i<PACK_PLAYER;++i) {
+        int gap=pack_gap(pack_cars[i].distance-driver.distance);
+        if(gap<0) gap+=LENGTH;
+        if(gap<nearest) nearest=gap;
+    }
+    JOB->traffic=driver.distance+nearest;
 }
 static void pack_start(void) {
-    static const int grid[4]={-624,650,48,-784};
+    static const int grid[PACK_PLAYER]={-624,650,48,-784,904,-946};
+    static const int start_m[PACK_PLAYER]={6,11,16,140,174,210};
     pack_seed=COURSE_COUNT*3541u+COURSE_SPLIT1_Q24;
     pack_touch=pack_behind=0;
-    for(int i=0;i<5;++i) {
+    for(int i=0;i<=PACK_PLAYER;++i) {
         PackCar *c=pack_cars+i;
         // Explicit scalar stores on the freestanding ARM.
         c->distance=c->lateral=c->speed=c->side=c->forward_rem=c->side_rem=0;
         c->goal=c->lane=c->accel=c->bias=c->defend=c->cooldown=c->done=0;
         if(i==PACK_PLAYER) break;
-        c->distance=(i==PACK_TRAFFIC?140:6+5*i)*256;
+        c->distance=start_m[i]*256;
         int edge=pack_edge(section(c->distance));
         c->lateral=c->lane=bound(grid[i],-edge,edge);
+        if(i>=PACK_TRAFFIC) {
+            c->bias=grid[i]>0?1:-1;
+            c->cooldown=174-28*(i-PACK_TRAFFIC);
+            c->accel=16+2*(i-PACK_TRAFFIC);
+            continue;
+        }
         c->accel=37-2*i+(int)(pack_random()&1);
         c->bias=(int)(pack_random()&63)-32+(2-i)*80;
     }
@@ -59,14 +80,42 @@ static void pack_start(void) {
     pack_publish();
 }
 
+// Civilian drivers follow their own cruise target and merge only when
+// the whole path through the centre lane is clear. They slow down when
+// approaching traffic already in the lane, including a stopped player.
+static void pack_civilian(int i) {
+    static const int cruise[3]={18,14,23};
+    PackCar *t=pack_cars+i;
+    int turn=course[section(t->distance+24*256)].bend;
+    int edge=bound(pack_edge(section(t->distance)),320,1190-(int)w.avoidance*52);
+    int target=(cruise[i-PACK_TRAFFIC]-(int)w.pace)*256;
+    int clear=1, cap=target;
+    for(int j=0;j<=PACK_PLAYER;j++) if(i!=j && !pack_cars[j].done) {
+        PackCar *other=pack_cars+j;
+        int gap=pack_gap(other->distance-t->distance);
+        int closing=t->speed-other->speed;
+        if(gap>=0) {
+            if(gap<12*256+bound(closing*3,0,90*256)) clear=0;
+            if(mag(other->lateral-t->lateral)<580 && gap<10*256+bound(closing*2,0,56*256)) {
+                int speed=other->speed+((gap-8*256)>>1);
+                if(speed<cap) cap=bound(speed,0,target);
+            }
+        } else if(-gap<10*256+bound(-closing*4,0,180*256)) clear=0;
+    }
+    if(driver.ticks && t->cooldown) --t->cooldown;
+    if(!t->cooldown && t->speed>6*256 && edge>600 && mag(turn)<50 && clear) {
+        t->bias=-t->bias;
+        t->cooldown=150+(int)(pack_random()&63);
+    }
+    t->lane=bound(t->bias*edge+bound(turn*3,-420,420),-edge,edge);
+    t->goal=cap;
+}
+
 // Sample the apex and setup for the next turn, then test the lane against
 // closing traffic. Replan at the controller cadence and integrate at 60 Hz.
 static void pack_plan(void) {
     int pro=JOB->pro;
-    PackCar *t=pack_cars+PACK_TRAFFIC;
-    int turn=course[section(t->distance+24*256)].bend;
-    t->goal=(18-(int)w.pace)*256;
-    t->lane=(t->lane>0?1:-1)*(1190-(int)w.avoidance*52)+bound(turn*3,-420,420);
+    for(int i=PACK_TRAFFIC;i<PACK_PLAYER;i++) pack_civilian(i);
     for(int i=0;i<PACK_RIVALS;i++) {
         PackCar *c=pack_cars+i;
         int k=section(c->distance), next=section(c->distance+16*256);
@@ -89,10 +138,10 @@ static void pack_plan(void) {
         int lane=c->distance<42*256?c->lane:apex+(i-1)*352+(i==1?-bias:bias);
         lane=bound(lane,-edge,edge);
         int ahead=-1, gap=64*256, behind=-1, rear=18*256;
-        for(int j=0;j<5;j++) if(j!=i) {
+        for(int j=0;j<=PACK_PLAYER;j++) if(j!=i && !pack_cars[j].done) {
             PackCar *o=pack_cars+j;
-            int ds=o->distance-c->distance, closing=c->speed-o->speed;
-            if(ds<0 && -ds<rear && -ds>5*256 && closing<-256 && j!=PACK_TRAFFIC) {
+            int ds=pack_gap(o->distance-c->distance), closing=c->speed-o->speed;
+            if(ds<0 && -ds<rear && -ds>5*256 && closing<-256 && (j<PACK_RIVALS || j==PACK_PLAYER)) {
                 behind=j; rear=-ds;
             }
             if(ds>=-4*256 && ds<gap && ds<7*256+bound(closing*2,0,48*256) &&
@@ -110,9 +159,9 @@ static void pack_plan(void) {
                 int target=o->lateral+side*740;
                 if(mag(target)>edge) continue;
                 int cost=mag(target-c->lateral)+mag(target-c->lane);
-                for(int j=0;j<5;j++) if(j!=i && j!=ahead) {
+                for(int j=0;j<=PACK_PLAYER;j++) if(j!=i && j!=ahead && !pack_cars[j].done) {
                     PackCar *p=pack_cars+j;
-                    if(mag(p->distance-c->distance)<12*256 &&
+                    if(mag(pack_gap(p->distance-c->distance))<12*256 &&
                        mag(p->lateral-target)<550) cost+=100000;
                 }
                 if(cost<best) {best=cost; choice=target;}
@@ -144,15 +193,15 @@ static void pack_plan(void) {
 
 static void pack_step(void) {
     int pro=JOB->pro;
-    for(int i=0;i<4;i++) {
+    for(int i=0;i<PACK_PLAYER;i++) {
         PackCar *c=pack_cars+i;
         int diff=c->goal-c->speed;
-        int accel=i==PACK_TRAFFIC?16:c->accel+(pro?8:0);
+        int accel=c->accel+((i<PACK_RIVALS && pro)?8:0);
         if(diff>0) c->speed+=bound((17*diff+256)>>9,1,accel);
         else if(diff<-128) c->speed-=bound((13*(-diff)+128)>>8,1,pro?73:43);
         else if(diff<0) --c->speed;
         c->distance+=drive_integral(c->speed,&c->forward_rem);
-        int side=bound(c->speed>>2,0,i==PACK_TRAFFIC?360:1152);
+        int side=bound(c->speed>>2,0,i>=PACK_TRAFFIC?420:1152);
         int desired=bound((c->lane-c->lateral)*2,-side,side);
         c->side+=bound(desired-c->side,-42,42);
         c->lateral+=drive_integral(c->side,&c->side_rem);
@@ -168,11 +217,12 @@ static void pack_step(void) {
 // both cars and separate the overlap. A persistent pair counts once.
 static void pack_hit(int i,int j,unsigned *active) {
     PackCar *a=pack_cars+i,*b=pack_cars+j;
-    int dz=b->distance-a->distance;
+    int dz=pack_gap(b->distance-a->distance);
     if(mag(dz)>1180 || a->done || b->done) return;
     int dx=b->lateral-a->lateral;
     if(mag(dx)>510) return;
-    unsigned key=1u<<(i*5+j);
+    // Column j contains j distinct pairs. Pack all 21 into one word.
+    unsigned key=1u<<(((j*(j-1))>>1)+i);
     int longitudinal=1088-mag(dz),side=448-mag(dx);
     if(longitudinal<=0 || side<=0) {
         *active|=pack_touch&key;
@@ -193,7 +243,7 @@ static void pack_hit(int i,int j,unsigned *active) {
             a->speed-=impulse; b->speed+=impulse;
             if(a->speed<0) a->speed=0;
             // Off-centre bumper strikes displace the lighter traffic car.
-            if(i==PACK_TRAFFIC) {
+            if(i>=PACK_TRAFFIC) {
                 int kick=bound((dx*relative)>>10,-1750,1750);
                 a->side-=kick;
                 b->side+=kick>>2;
@@ -224,8 +274,8 @@ static void pack_rank(void) {
     p->distance=driver.distance; p->lateral=driver.lateral;
     p->speed=driver.speed; p->side=driver.side_speed;
     unsigned active=0;
-    for(int i=0;i<4;i++)
-        for(int j=i+1;j<(driver.cooldown>105?4:5);j++) pack_hit(i,j,&active);
+    for(int i=0;i<PACK_PLAYER;i++)
+        for(int j=i+1;j<PACK_PLAYER+(driver.cooldown<=105);j++) pack_hit(i,j,&active);
     pack_touch=active;
     driver.pitch_rate+=bound((p->speed-driver.speed)>>2,-96,96);
     driver.roll_rate-=bound((p->side-driver.side_speed)>>2,-96,96);
@@ -233,7 +283,7 @@ static void pack_rank(void) {
     driver.side_speed=p->side;
     driver.lateral=p->lateral;
     if(active) {
-        for(int i=0;i<4;i++) {
+        for(int i=0;i<PACK_PLAYER;i++) {
             PackCar *c=pack_cars+i;
             int edge=pack_edge(section(c->distance));
             c->lateral=bound(c->lateral,-edge,edge);
@@ -262,18 +312,24 @@ static void pack_rank(void) {
     if(driver.lap>=laps) driver.finish=place==1?1:2;
     else if(finished==3) { driver.place=4; driver.finish=2; }
 
-    PackCar *t=pack_cars+PACK_TRAFFIC;
-    if(driver.distance-t->distance>40*256) {
-        t->distance=driver.distance+(340+(int)(pack_random()&127))*256;
-        // Advance only to empty road. Each conflict permanently clears
-        // one rival, including when the rivals are in an arbitrary order.
-        for(int i=0;i<PACK_RIVALS;i++)
-            if(mag(t->distance-pack_cars[i].distance)<10*256) {
-                t->distance+=24*256;
-                i=-1;
-            }
+    for(int i=PACK_TRAFFIC;i<PACK_PLAYER;++i) {
+        PackCar *t=pack_cars+i;
+        if(driver.distance-t->distance<=40*256) continue;
+        int next=driver.distance+(340+(int)(pack_random()&127))*256;
+        // Each obstacle excludes at most one candidate. Seven candidates
+        // span 144 m, strictly less than even the shortest 256 m circuit.
+        for(int attempt=0;attempt<7;++attempt,next+=24*256) {
+            int free=1;
+            for(int j=0;j<=PACK_PLAYER;++j)
+                if(j!=i && mag(pack_gap(next-pack_cars[j].distance))<10*256) free=0;
+            if(free) break;
+        }
+        t->distance=next;
         int edge=bound(pack_edge(section(t->distance)),320,860);
-        t->lateral=t->lane=(pack_random()&1)?edge:-edge;
-        t->speed=15*256; t->side=t->side_rem=t->forward_rem=0;
+        t->bias=(pack_random()&1)?1:-1;
+        t->lateral=t->lane=t->bias*edge;
+        t->speed=t->goal=(15+2*(i-PACK_TRAFFIC))*256;
+        t->side=t->side_rem=t->forward_rem=0;
+        t->cooldown=90+(int)(pack_random()&63);
     }
 }

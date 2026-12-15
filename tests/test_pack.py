@@ -36,6 +36,15 @@ class Pack(unittest.TestCase):
     def test_pair_impulses_and_debounce(self):
         self.check_case("contact")
 
+    def test_traffic_merges_spacing_and_sensors(self):
+        self.check_case("civilians")
+
+    def test_multiple_laps_preserve_rank_and_contact(self):
+        self.check_case("lapped")
+
+    def test_steering_counters_high_speed_pull(self):
+        self.check_case("corner")
+
     def test_order_and_finish(self):
         self.check_case("ranking")
 

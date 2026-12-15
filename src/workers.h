@@ -11,6 +11,9 @@ typedef struct {
     unsigned flame, warning, turn, gate, shift, slip;
     unsigned gate_pulse, urgency, corner_light;
     unsigned closing, avoidance;
+#ifdef NSFU_PACK
+    unsigned beam, skyline_cut;
+#endif
 #ifdef NSFU_CREW
     unsigned damage, pace, lane, street, launch, wake, backup;
     unsigned rescue, marker, danger, wind, delta, heat;
@@ -32,6 +35,24 @@ static inline void worker_sensors(unsigned traffic_gap_m, int bend, unsigned gat
     sensors[2] = (uint8_t)(gate_gap_m >= 244 ? 62 : 1 + (gate_gap_m >> 2));
     sensors[3] = (uint8_t)((unsigned)opponent_gap_m >= 61 ? 62 : 1 + opponent_gap_m);
 }
+
+#ifdef NSFU_PACK
+/* A second lane over the two vector workers. Road slopes are signed cm
+ * per sector. Encode a 3-bit sample centered on zero for each endpoint. */
+static uint8_t road_grade, road_curve;
+static inline unsigned grade_band(int value) {
+    int level = 4 + ((value + 6) >> 4);
+    return level < 0 ? 0 : level > 7 ? 7 : (unsigned)level;
+}
+static inline unsigned curve_band(int value) {
+    unsigned level = ((value < 0 ? 0u - (unsigned)value : (unsigned)value) + 8) >> 4;
+    return level > 7 ? 7 : level;
+}
+static inline void worker_road(int grade0, int grade1, int bend0, int bend1) {
+    road_grade = (uint8_t)(grade_band(grade0) | (grade_band(grade1)<<3));
+    road_curve = (uint8_t)(curve_band(bend0) | (curve_band(bend1)<<3));
+}
+#endif
 
 static unsigned workers_submit(Workers *out, const uint8_t commands[16], unsigned mute)
 {
@@ -67,6 +88,11 @@ static unsigned workers_submit(Workers *out, const uint8_t commands[16], unsigne
 #ifdef NSFU_CREW
     crew_post(box + 256, commands, tag);
 #endif
+#ifdef NSFU_PACK
+    /* Geometry tag 11 precedes traffic tags 01 and 10 on each latch. */
+    box[0x90] = (uint8_t)(192 | road_grade);
+    box[0x91] = (uint8_t)(192 | road_curve);
+#endif
     box[0] = sequence;  /* post last */
     while (box[1] != sequence) {
         if (*timer - start >= 10000u)
@@ -83,6 +109,12 @@ static unsigned workers_submit(Workers *out, const uint8_t commands[16], unsigne
 #ifdef NSFU_CREW
     unsigned fault = crew_collect(out, box + 256, tag);
     if (fault) return fault;
+#endif
+#ifdef NSFU_PACK
+    unsigned light = box[0x92], cut = box[0x93];
+    if ((light & cut & 192) != 192) return 76;
+    out->beam = (light >> 3) & 7;
+    out->skyline_cut = (cut >> 3) & 7;
 #endif
     out->gear = values[0];
     out->rpm = values[1];

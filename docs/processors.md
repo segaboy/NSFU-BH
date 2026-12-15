@@ -6,7 +6,7 @@ Each build generates `processors.json` and `processors.md` next to the launcher.
 
 Each board lock contains 254 instance IDs. The 24 CPU, 6 audio CPU and 10 sub-CPU entries give **40** processor rows. V10 classifies all 40 as instruction-boundary entries. The board includes 39 programmable execution engines and one command coprocessor in this set. The denominator stays 40, including unsupported parts. A named backend means a model is registered. Its instruction set may still be partial.
 
-| Step | v10 | v11 | v12 | v13 | v14 through v16 | Check |
+| Step | v10 | v11 | v12 | v13 | v14 through v17 | Check |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | IDs present | 40 | 40 | 40 | 40 | 40 | Compare every catalog ID, helper and replacement against the lock and ledger |
 | Declared backend | 37 | 37 | 38 | 40 | 40 | Cross-check generated toolchains, clocks, bus metadata and the GTE interface |
@@ -118,6 +118,20 @@ The 7.22 s v15 real-data interventions below independently exercised both update
 | --- | ---: | ---: | --- | ---: |
 | 3do.cpu_arm60 | 3,291,815 | 107 | throttle | 99 |
 | snes.addon_st018 | 10,967,406 | 214 | camera movement | 84 |
+
+## 0.8 city and traffic
+
+V17 retains the same 40 processors. The 15 second drive shows all 39 firmware streams, 224 GTE commands with 224 readbacks, 36 audio sources, 48 memory banks, five display engines, four command math units, three buses, 30 bridges and one input. That accounts for 167 observed IDs. Another 62 need evidence and 25 lack a backend. The 14-entry overview showed 26 active processors off page. Observed activity does not establish independent causal use of all 40 processors. The full intervention series remains open.
+
+| Producer | Inputs | Consumer and effect | Evidence |
+| --- | --- | --- | --- |
+| ST018 | Per-sector panels, bend, camera and surface heights | PS1 road and lit shops, PVR2 field lists, VDP2 scroll | 3,597 side-wall submissions and 1,486 queued shop highlights |
+| N64 RSP | Grades at 8 m and 32 m | ARM60 beam value controls PS1 road tint and headlight strength | Synthetic held reply, 450 starts including the original approach job |
+| Jaguar TOM | Near and far bend | ARM60 visibility value trims distant building work | Synthetic held reply, existing civilian steering job retained |
+| Saturn VDP2 and its 512 KiB VRAM | Preloaded skyline and ST018 scroll | Keyed background between PVR2 sky and PS1 | 447 scans and 24,385 changed grid pixels with only this plane cleared |
+| ARM60 and 32X | Three racing cars and three civilians | Wrapped contact, warning and mirror order | 21 pair bits in synthetic contact tests and six projected non-player slots |
+
+See [road worker protocols](road-jobs.md), [wiring](board-gaps.md) and [test limits](engineering-log.md).
 
 ## 0.7 field and proximity evidence
 

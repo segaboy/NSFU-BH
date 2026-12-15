@@ -53,6 +53,7 @@ static void restart(void) {
 #ifdef NSFU_PACK
     crash=0;
     pack_start();
+    JOB->intersections=JOB->wet_lights=JOB->sidewalks=JOB->returns=0;
     JOB->alerts=0; JOB->range_q6=32767;
     camera_reset();
 #else
@@ -119,6 +120,8 @@ static void update(int keys) {
                 driver.lap,JOB->progress);
 #endif
 #ifdef NSFU_PACK
+    const int near=section(driver.distance+8*256), far=section(driver.distance+32*256);
+    worker_road(course[near].slope,course[far].slope,course[near].bend,course[far].bend);
     proximity_request();
 #endif
     unsigned err=workers_tick(&w,mag(drive_kmh(&driver)),gas,brake,turn,nitro,crash,
@@ -126,6 +129,8 @@ static void update(int keys) {
     if(err) fault(err);
 #ifdef NSFU_PACK
     proximity_read();
+    JOB->beam=w.beam;
+    JOB->skyline_cut=w.skyline_cut;
 #endif
 #ifdef NSFU_CREW
     if((unsigned)JOB->tick<=256) {

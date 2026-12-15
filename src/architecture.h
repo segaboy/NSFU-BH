@@ -1,0 +1,97 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * ST018 street architecture. Input is in centimetres in the sector frame.
+ * Resolve depth before perspective division, including the return wall and
+ * the two recessed glass corners. Emit PS1 packets in back-to-front order.
+ */
+#pragma once
+typedef struct { int x,s; } CityRay;
+static inline CityRay city_ray(const Ground *g,int x,int z) {
+    int depth=g->z+z-((x*g->dir)>>10);
+    int s=scale(depth);
+    return (CityRay){center+px(g->x+x+((z*g->dir)>>10),s),s};
+}
+
+static inline unsigned fascia_uv(unsigned top,unsigned bottom,int height) {
+    int delta=(int)(top>>8)-(int)(bottom>>8);
+    // The bottom 4.4 m covers the glazed floor below a 3.6 m header.
+    int v=(int)(bottom>>8)+((delta*110*inv[bound(height>>2,111,2047)])>>16);
+    return (bottom&255)|((unsigned)v<<8);
+}
+
+static void urban_city(const Ground *g,int budget) {
+    const Sector *sector=((const Sector *)SATURN_LOW_BASE)+g->id;
+    int count=bound((int)sector->count,0,budget);
+    for(int i=count-1;i>=0;--i) {
+        const Panel *p=&sector->panels[i];
+        unsigned page=p->page;
+        if(page>=3) continue;
+        const Vertex *v=p->v;
+        if(g->z+v[0].z-((v[0].x*g->dir)>>10)<240 &&
+           g->z+v[1].z-((v[1].x*g->dir)>>10)<240) continue;
+        CityRay a=city_ray(g,v[0].x,v[0].z), b=city_ray(g,v[1].x,v[1].z);
+        if((a.x<0 && b.x<0)||(a.x>=640 && b.x>=640)) continue;
+        int above=260-g->h;
+        int floor0=horizon+px(above-v[2].y,a.s),floor1=horizon+px(above-v[3].y,b.s);
+        if(floor0<0 && floor1<0) continue;
+        int t=horizon+px(above-v[0].y,a.s),r=horizon+px(above-v[1].y,b.s);
+        unsigned tex=page==2?0x9c:0x8c+2*page,clut=501+page;
+        unsigned tint=g->z<4700?0x908d92:g->z<8400?0x81848f:0x71788a;
+        int style=v[2].z+30000;
+        int block=(unsigned)style<8;
+        // Previous converted garages use the same two 8.90 m wall edges
+        // but lack inset and side-return metadata. Project them here.
+        int old=!block && v[0].z==-445 && v[1].z==445 && v[0].y>=500;
+        int side=v[0].x>0?1:-1;
+        if(old) { block=1; style=(v[0].uv>>4)&7; }
+        int shop=block && (old?v[2].y<=0:v[0].x!=v[2].x) && g->z<5800;
+        unsigned l=v[2].uv,u=v[3].uv;
+        int base0=floor0,base1=floor1;
+        if(shop) {
+            int height=v[0].y-v[2].y;
+            l=fascia_uv(v[0].uv,l,height);
+            u=fascia_uv(v[1].uv,u,height);
+            base0=horizon+px(above-360,a.s);
+            base1=horizon+px(above-360,b.s);
+        }
+        if(a.x!=b.x) {
+            face(0x2c000000|RGB(tint),tex,clut,
+                 pt(a.x,t),pt(b.x,r),pt(a.x,base0),pt(b.x,base1),
+                 roof_uv(t,base0,v[0].uv,l),roof_uv(r,base1,v[1].uv,u),l,u);
+        }
+        if(!block) continue;
+        int back=old?v[0].x+side*480:v[3].z;
+        if(back!=v[0].x && g->z<9800) {
+            CityRay end=city_ray(g,back,v[0].z);
+            int top=horizon+px(above-v[0].y,end.s);
+            int base=horizon+px(above-v[2].y,end.s);
+            // Only the approaching corner faces the camera.
+            if((v[0].x>0?end.x>a.x:end.x<a.x) && a.x>=0 && a.x<640) {
+                ++JOB->returns;
+                face(0x2c60483e,tex,clut,pt(a.x,t),pt(end.x,top),pt(a.x,floor0),pt(end.x,base),
+                     roof_uv(t,floor0,v[0].uv,v[2].uv),roof_uv(top,base,v[1].uv,v[3].uv),
+                     v[2].uv,v[3].uv);
+            }
+        }
+        if((t>0 || r>0) && g->z<8200) {
+            int h0=1+(a.s>>10),h1=1+(b.s>>10);
+            quad(pt(a.x,t-h0),pt(b.x,r-h1),pt(a.x,t),pt(b.x,r),0x596480);
+        }
+        if(!shop || mag(b.x-a.x)<4) continue;
+        int offset=old?side*95:0;
+        CityRay c=city_ray(g,v[2].x+offset,v[0].z),d=city_ray(g,v[3].x+offset,v[1].z);
+        int cy=horizon+px(above-360,c.s),dy=horizon+px(above-360,d.s);
+        int cf=horizon+px(above-v[2].y,c.s),df=horizon+px(above-v[3].y,d.s);
+        // Glass runs behind the street wall. A side pier, underside and
+        // luminous lip close the gap. Identical materials share a finish.
+        face(0x2cb89b94,tex,clut,pt(c.x,cy),pt(d.x,dy),pt(c.x,cf),pt(d.x,df),
+             l,u,v[2].uv,v[3].uv);
+        quad(pt(a.x,base0),pt(c.x,cy),pt(a.x,floor0),pt(c.x,cf),0x1a2130);
+        quad(pt(b.x,base1),pt(d.x,dy),pt(b.x,floor1),pt(d.x,df),0x273044);
+        quad(pt(a.x,base0),pt(b.x,base1),pt(c.x,cy),pt(d.x,dy),0x333646);
+        static const unsigned trim[8]={0xe1ac6a,0x91cef2,0x5b6680,0xf66e48,
+                                       0x89c6f8,0xf5c57d,0x707f96,0x53d7cf};
+        int h0=1+(a.s>>11),h1=1+(b.s>>11);
+        quad(pt(a.x,base0-h0),pt(b.x,base1-h1),pt(a.x,base0),pt(b.x,base1),trim[style]);
+        store_light((a.x+b.x)/2,(floor0+floor1)/2,(a.s+b.s)>>9,style);
+    }
+}

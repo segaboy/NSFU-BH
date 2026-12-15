@@ -34,6 +34,17 @@ class RearField(unittest.TestCase):
         self.assertEqual(sample((9,0),(10,0)), sample((9,0)))
         self.assertEqual(sample((10,0),(9,0)), sample((0,0),(9,0)))
 
+    def test_traffic_crosses_line(self):
+        ram=bytearray(488)
+        program=bytearray(32*8)
+        pack_into("<II",ram,128,0,32)
+        for i in range(6):
+            pack_into("<ii",ram,392+16*i,0,0)
+        pack_into("<ii",ram,392+16*5,(256-10)*256,0)
+        lights,roofs=rear_samples(ram,program)
+        self.assertTrue(lights)
+        self.assertEqual({owner for owner,_ in roofs.values()},{5})
+
     def test_heading_and_clip(self):
         lights, _ = sample((12,0))
         curved, _ = sample((12,0),bend=128)

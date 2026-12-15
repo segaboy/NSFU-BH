@@ -163,14 +163,22 @@ static void h_markers(void) {
 #ifndef NSFU_PACK
     const struct RadarPoint *r=h_point(JOB->opponent);
 #endif
+#ifndef NSFU_PACK
     const struct RadarPoint *t=h_point(JOB->traffic);
+#endif
     int x=16+p->x, y=356+p->y, dx=p->dx, dy=p->dy;
     int gx=bound(JOB->marker,1,3);
     int dst=gx==3?0:drive_fraction(LENGTH,gx==1?COURSE_SPLIT1_Q24:COURSE_SPLIT2_Q24);
     const struct RadarPoint *g=h_point(dst);
     if(JOB->marker) h_line(14+g->x,354+g->y,5,5,0xa0ef5d);
 #ifdef NSFU_PACK
-    if(mag(JOB->traffic-JOB->distance)<128*256) h_line(15+t->x,355+t->y,3,3,0xa4b5ce);
+    for(int i=3;i<6;i++) {
+        int d=JOB->scene[i].distance;
+        if(mag(physical_gap(d,JOB->distance))<128*256) {
+            const struct RadarPoint *spot=h_point(d);
+            h_line(15+spot->x,355+spot->y,3,3,0xa4b5ce);
+        }
+    }
     int last_x[3],last_y[3];
     for(int i=0;i<3;i++) {
         int distance=JOB->scene[i].distance;

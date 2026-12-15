@@ -8,7 +8,7 @@ EXCHANGE = RAM + 0xF00
 CTRL = 0xF02114
 
 
-def assemble(held=False):
+def assemble(held=False, urban=False, uncut=False):
     """Run one request, retain the accepted displacement in R7, self-stop."""
     words = []
 
@@ -36,6 +36,27 @@ def assemble(held=False):
     op(0x19, 6, 6)
     op(0x06, 1, 6)         # SUBQ #1,R6. All ones unless paused (63).
 
+    if urban:
+        # For a geometry packet, convert two absolute bend samples to a
+        # quadratic visibility cut, saturating at seven. Keep traffic state.
+        op(0x22, 4, 9)
+        op(0x19, 6, 9)
+        op(0x02, 1, 9)
+        op(0x19, 2, 9)
+        op(0x06, 1, 9)     # R9 is all ones for traffic, zero for geometry
+        op(0x09, 9, 6)     # retain R7 while evaluating road visibility
+        op(0x22, 3, 8)
+        op(0x23, 7, 10)
+        op(0x09, 10, 8)
+        op(0x22, 3, 10)
+        op(0x19, 3, 10)
+        op(0x00, 10, 8)    # R8 = near + far
+        op(0x10, 8, 8)
+        op(0x02, 8, 8)
+        op(0x18, 31, 8)
+        op(0x20, 0, 8)
+        op(0x19, 8 if uncut else 5, 8)  # Hold keeps the same GPU instruction count.
+
     # Debias, square, round and clamp to seven lateral steps.
     op(0x06, 1, 3)
     op(0x20, 0, 3)         # SAT8 R3 also clamps reset to zero
@@ -51,6 +72,11 @@ def assemble(held=False):
     op(0x23, 0 if held else 7, 5)
     op(0x09, 5, 3)         # hold masks only the published displacement
     op(0x22, 3, 7)
+    if urban:
+        op(0x09, 9, 3)
+        op(0x0C, 0, 9)
+        op(0x09, 9, 8)
+        op(0x0A, 8, 3)
     op(0x0A, 3, 4)
     op(0x18, 32-16, 4)
     op(0x18, 32-8, 3)

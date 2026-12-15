@@ -260,6 +260,12 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     int wheel = (d->steer*(512-d->drift)) >> 9;
     int wanted = (v*(wheel+(d->slip_angle>>2))) >> 14;
     int load = (drive_clamp(bend,-127,127)*((v*v)>>16)) >> 9;
+    /* Let the tyres run wide above 144 km/h. The route assist tapers
+     * smoothly to a 75 percent stronger bend load at 230 km/h. Steering
+     * into the bend balances the extra pull. Hitting the outside rail
+     * scrubs speed through drive_wall. */
+    int fast = drive_clamp(v-40*256,0,24*256);
+    load += (load*fast)>>13;
     int target = drive_clamp(wanted-load,-9*256,9*256);
     int grip = 69 - (d->drift>>3) - (brake ? 10 : 0) - (d->pitch>>6);
     int force = ((target-d->side_speed)*(32-(d->drift>>4))+128) >> 8;

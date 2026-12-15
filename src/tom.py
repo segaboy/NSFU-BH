@@ -38,7 +38,7 @@ def emit(held=False):
     return words
 
 
-def install(maps, emit, hold):
+def install(maps, emit, hold, urban=False):
     for cpu, target, base, size in (
             (GPU, LOCAL, jag_gpu.RAM, 4096),
             (M68K, LOCAL, jag_gpu.RAM, 4096),
@@ -48,5 +48,5 @@ def install(maps, emit, hold):
                 or not route["read"] or not route["write"] or route["exec"] != (cpu == GPU)
                 or not {2, 4}.issubset(route["allowed_widths"])):
             raise ValueError(f"unexpected TOM route {cpu} -> {target}")
-    emit("avoidance.bin", jag_gpu.assemble(hold == "avoidance"), LOCAL,
+    emit("avoidance.bin", jag_gpu.assemble(hold == "avoidance", urban, hold == "skyline_cut"), LOCAL,
          cpu_id=GPU, entry_pc=jag_gpu.RAM)

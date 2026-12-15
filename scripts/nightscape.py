@@ -39,12 +39,14 @@ def _sky(index):
     return ImageChops.add(sky, _grade(light, (.77, .83, 1.0)))
 
 
-def _skyline(index, track):
+def _skyline(index, track, planes=False):
     # Recompose authentic facade materials into a cylindrical background.
     # Full-size buildings in the immediate race corridor are separate geometry.
     rng = Random(track)
     canvas = Image.new("RGB", (_WIDTH, _HEIGHT), (9, 12, 18))
     canvas.paste(_sky(index))
+    sky = canvas.copy() if planes else None
+    alpha = Image.new("L", canvas.size) if planes else None
     textures = {}
 
     def tile(name):
@@ -58,6 +60,9 @@ def _skyline(index, track):
         facade = tile(rng.choice(distant)).resize((w, h), Image.Resampling.BILINEAR)
         canvas.paste(_grade(facade, (.7, .76, .81), (12, 17, 26)), (x, _HORIZON - h + 3))
 
+        if planes:
+            alpha.paste(255,(x,_HORIZON-h+3,x+w,_HEIGHT))
+
     beacons = Image.new("RGB", canvas.size)
     beacon = tile("ARC_TOWERHAZERDLIGHTS").resize((9, 9), Image.Resampling.LANCZOS)
     antenna = index.require("ARC_ANTENNA")
@@ -65,6 +70,8 @@ def _skyline(index, track):
              "ARC_CTOFFICEG", "ARC_CITY_WINDOWSLIT", "ARC_OFFICEWINA")
 
     def tower(x, top, width, far):
+        if planes:
+            alpha.paste(255,(x,top,x+width,_HEIGHT))
         design = rng.choice(("A", "B", "C", "E", "G", *glass))
         cool = rng.randrange(3) == 0
         tint = (.58, .85, 1.14) if cool else (1.03, .92, .84)
@@ -104,10 +111,14 @@ def _skyline(index, track):
         if rng.randrange(3):
             penthouse = (x + width // 3, top - rng.randint(2, 6), x + 2 * width // 3, top)
             canvas.paste((13, 18, 26), penthouse)
+            if planes:
+                alpha.paste(255,penthouse)
             if top < 148 and rng.randrange(2):
                 mast = antenna.resize((9, 18), Image.Resampling.LANCZOS)
                 origin = (x + width // 2 - 5, penthouse[1] - 17)
                 canvas.paste(_grade(mast.convert("RGB"), (.25, .28, .33)), origin, mast)
+                if planes:
+                    alpha.paste(255,(*origin,origin[0]+9,origin[1]+18),mast.getchannel("A"))
                 beacons.paste(beacon, (origin[0], origin[1] - 4))
         if top <= 144 and not rng.randrange(3):
             beacons.paste(beacon, (x + width - 6, top - 4))
@@ -132,6 +143,15 @@ def _skyline(index, track):
     ramp = Image.new("L", (1, _HEIGHT))
     ramp.putdata([min(255, max(0, (y - 207) * 7)) for y in range(_HEIGHT)])
     canvas.paste((9, 12, 18), (0, 0, _WIDTH, _HEIGHT), ramp.resize(canvas.size))
+    if planes:
+        # Transparent pixels reveal the more slowly moving sky on PowerVR2.
+        # Keep the lower 12 lines clear for vertical camera motion.
+        import numpy as np
+        coverage = (np.asarray(alpha)>96) | (np.asarray(beacons.convert("L"))>60)
+        rgb = np.asarray(canvas,dtype=np.uint16)>>3
+        bank = np.zeros((256,1024),dtype="<u2")
+        bank[:_HEIGHT] = np.where(coverage,0x8000|rgb[:,:,0]|(rgb[:,:,1]<<5)|(rgb[:,:,2]<<10),0)
+        return _rgb565(sky),bank.tobytes()
     return canvas
 
 
@@ -151,6 +171,12 @@ def _rgb565(image):
     if sys.byteorder != "little":
         out.byteswap()
     return out.tobytes()
+
+
+def split_planes(data, track):
+    require(type(track) is int and track in TRACKS, "unknown circuit")
+    index = TextureIndex(data, [f"Tracks/TEX{track}TRACK.BIN", "Tracks/STREAML1RA.BUN"])
+    return _skyline(index, track, True)
 
 
 def panorama(data, track=1001):

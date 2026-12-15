@@ -36,7 +36,7 @@ def emit(held=False):
     ]
 
 
-def image(held=False):
+def image(held=False, urban=False, dark=False):
     """DMEM +0xf00 holds request, tagged reply, raw intensity and prior gap.
 
     The gap is biased by one and quantized at 2 m. Retrigger on each step
@@ -72,10 +72,34 @@ def image(held=False):
         0x08000000,  # J 0
         0,
     ]
+    if urban:
+        # Tag 11 is a separate road geometry request. Do not advance the
+        # closing envelope or consume the previous gap during this pass.
+        words = [
+            0x90010F00,  # LBU r1,0xf00(zero)
+            0x2C2200C0,  # SLTIU r2,r1,192
+            0x10400000 | (len(words)+1),  # BEQ r2,zero,geometry
+            0x30230007,  # ANDI r3,r1,7     near grade
+        ] + words + [
+            0x30240038,  # ANDI r4,r1,56
+            0x000420C2,  # SRL r4,r4,3      far grade
+            0x00642023,  # SUBU r4,r3,r4
+            0x00042FC3,  # SRA r5,r4,31
+            0x00852026,  # XOR r4,r4,r5
+            0x00852023,  # SUBU r4,r4,r5    absolute slope change
+            0x24060007,  # ADDIU r6,zero,7
+            0x00C42023,  # SUBU r4,r6,r4    beam reach
+            0x30840000 | (0 if dark else 7),
+            0xA0040F04,  # SB r4,0xf04(zero)
+            0x000420C0,  # SLL r4,r4,3
+            0x348400C0,  # ORI r4,r4,192
+            0xA0040F01,  # SB r4,0xf01(zero)
+            0x0000000D, 0x08000000, 0,
+        ]
     return pack(">" + "I" * len(words), *words)
 
 
-def install(maps, emit, hold):
+def install(maps, emit, hold, urban=False):
     for owner, target, base, size, width in (
         (CPU, DMEM, 0x04000000, 4096, 1),
         (CPU, RSP, 0x04040010, 4, 1),
@@ -87,4 +111,4 @@ def install(maps, emit, hold):
                 or width not in m["allowed_widths"] or not m["read"]
                 or m["exec"] != (target == IMEM) or m["write"] != (target != IMEM)):
             raise ValueError(f"unexpected N64 RSP route {owner} -> {target}")
-    emit("closing.rsp", image(hold == "closing"), IMEM, cpu_id=RSP, entry_pc=0)
+    emit("closing.rsp", image(hold == "closing", urban, hold == "beam"), IMEM, cpu_id=RSP, entry_pc=0)

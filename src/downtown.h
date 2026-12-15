@@ -8,6 +8,15 @@ typedef struct { unsigned count; Panel panels[16]; } Sector;
 _Static_assert(sizeof(Sector)==580,"city layout");
 typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 typedef struct { int x,y,w,s; } Projected;
+#ifdef NSFU_PACK
+#define LENS_Z 670
+#define EYE 260
+#define NEAREST 22
+#else
+#define LENS_Z 800
+#define EYE 300
+#define NEAREST 31
+#endif
 static Ground line[24];
 static int center,horizon,front;
 static const int *inv;
@@ -16,7 +25,7 @@ static inline unsigned pt(int x,int y) {
     return rawxy(bound(x,-185,830),bound(y,-12,498));
 }
 static inline int scale(int z) {
-    return (inv[bound((z*41+256)>>9,31,2047)]*400)>>5;
+    return (inv[bound((z*41+256)>>9,NEAREST,2047)]*400)>>5;
 }
 static inline int px(int cm,int s) { return ((cm*s)>>10)*41>>10; }
 static inline Projected point(int x,int z,int h,int w) {
@@ -24,12 +33,12 @@ static inline Projected point(int x,int z,int h,int w) {
 #ifdef NSFU_TA
     // Interpolate the reciprocal table near the lens. A single 12.5 cm
     // lookup step otherwise moves a foreground stripe six screen pixels.
-    if(z>=390 && z<1800) {
+    if(z>=NEAREST*25/2+1 && z<1800) {
         int q=z*41, k=q>>9, f=q&511;
         s=((inv[k]+(((inv[k+1]-inv[k])*f)>>9))*400)>>5;
     }
 #endif
-    return (Projected){center+px(x,s),horizon+px(300-h,s),px(w,s),s};
+    return (Projected){center+px(x,s),horizon+px(EYE-h,s),px(w,s),s};
 }
 #define UV(u,v) ((unsigned)(u)|((unsigned)(v)<<8))
 #define CLUT(n) ((unsigned)(n)<<22)
@@ -61,6 +70,11 @@ static inline unsigned roof_uv(int top,int bottom,unsigned a,unsigned b) {
 }
 #endif
 
+#ifdef NSFU_PACK
+static void store_light(int x,int y,int s,int style);
+#include "architecture.h"
+#define city urban_city
+#else
 static void city(const Ground *g,int budget) {
     const Sector *sector=((const Sector *)SATURN_LOW_BASE)+g->id;
     int count=bound((int)sector->count,0,budget);
@@ -97,7 +111,8 @@ static void city(const Ground *g,int budget) {
     }
 }
 
-static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint) {
+#endif
+static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,int street) {
     int ax=a.x+side*a.w,bx=b.x+side*b.w;
     if((a.x<0 && b.x<0 && ax<0 && bx<0)||(a.x>=640 && b.x>=640 && ax>=640 && bx>=640)) return;
     // Subdivide both in depth and across the road near the camera.
@@ -132,12 +147,36 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint) {
         x=p; y=q; u=t;
     }
     if((ax<-100 && bx<-100) || (ax>740 && bx>740)) return;
+#ifdef NSFU_PACK
+    // At openings in the curb, widen the asphalt and stop the sidewalk.
+    // Normal sidewalk depth is 2.2 m with a 16 cm raised curb.
+    int aw=(a.s*9)>>10,bw=(b.s*9)>>10;
+    int ah=1+((a.s*5)>>13),bh=1+((b.s*5)>>13);
+    if(street==1) {
+        face(0x2c615d60,0x8a,500,pt(ax,a.y),pt(bx,b.y),
+             pt(ax+side*aw*4,a.y),pt(bx+side*bw*4,b.y),
+             UV(52,v0),UV(52,v1),UV(233,v0),UV(233,v1));
+        return;
+    }
+    face(0x2c817977,0x9a,504,pt(ax,a.y-ah),pt(bx,b.y-bh),
+         pt(ax+side*aw,a.y-ah),pt(bx+side*bw,b.y-bh),
+         UV(0,192),UV(127,192),UV(0,255),UV(127,255));
+    quad(pt(ax,a.y-ah),pt(bx,b.y-bh),pt(ax,a.y),pt(bx,b.y),0x4b5160);
+    if(street==2) {
+        int far=bx+side*bw,near=ax+side*aw;
+        face(0x2c988c83,0x9a,504,pt(near,a.y-ah*6),pt(far,b.y-bh*6),
+             pt(near,a.y-ah),pt(far,b.y-bh),UV(0,128),UV(127,128),UV(0,191),UV(127,191));
+    }
+    ++JOB->sidewalks;
+#else
+    (void)street;
     int aw=1+(a.s>>7),bw=1+(b.s>>7);
     face(0x2c595352,0x9a,504,pt(ax,a.y),pt(bx,b.y),pt(ax+side*aw,a.y),pt(bx+side*bw,b.y),
          UV(0,192),UV(127,192),UV(0,255),UV(127,255));
     int ah=1+((a.s*3)>>10), bh=1+((b.s*3)>>10);
     face(0x2c888080,0x9a,504,pt(ax,a.y-ah),pt(bx,b.y-bh),pt(ax,a.y),pt(bx,b.y),
          UV(0,128),UV(127,128),UV(0,191),UV(127,191));
+#endif
 }
 
 #ifdef NSFU_TA
@@ -146,11 +185,37 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint) {
 typedef struct { int16_t x,y,s,tint; } Highlight;
 static Highlight wet[20];
 static int streaks;
+#ifdef NSFU_PACK
+static void store_light(int x,int y,int s,int style) {
+    // Falloff texture fans away from the facade over the near lane.
+    if(streaks<16 && s>=5 && x>=-14 && x<654) {
+        wet[streaks++]=(Highlight){(x*3+center)>>2,y+2*s,s,2+style};
+        ++JOB->wet_lights;
+    }
+}
+static void crossing(Projected a,Projected b) {
+    // Reflective inset ladder marking at the mouth of the cross street.
+    for(int k=-7;k<8;k++) {
+        int x=a.x+((a.w*k)>>3),z=b.x+((b.w*k)>>3);
+        if((x<-60 && z<-60) || (x>640 && z>640)) continue;
+        GP0=0x28000000|RGB(0x797c85);
+        GP0=pt(x,a.y); GP0=pt(x+(a.w>>4),a.y);
+        GP0=pt(z,b.y); GP0=pt(z+(b.w>>4),b.y);
+    }
+    ++JOB->intersections;
+}
+#endif
 static void reflections(void) {
     for(int i=0;i<streaks;i++) {
         const Highlight *p=wet+i;
         int x=p->x,y=p->y,s=p->s,w=s*2,tail=y+6*s;
         unsigned color=p->tint?0x805830:0x56677c;
+#ifdef NSFU_PACK
+        if(p->tint>=2) {
+            static const unsigned glass[]={0x623a16,0x135492,0x293663,0x801d1c,0x206b93,0x775022,0x4c1f56,0x14706a};
+            color=glass[p->tint-2]; tail=y+9*s;
+        }
+#endif
         face(0x2e000000|RGB(color),0xba,504,
              pt(x-w,y-s),pt(x+w,y-s),pt(x-w-s,tail),pt(x+w+s,tail),
              UV(128,0),UV(255,0),UV(128,127),UV(255,127));
@@ -237,9 +302,26 @@ static void project(void) {
     horizon=207+JOB->shake*((JOB->frame&1)?1:-1);
 #endif
     PORT(PVR2_BASE+0x50)=(unsigned)bound(96+steer+((relative*3)>>8),0,192)*4;
+#ifdef SATURN_VDP2_BASE
+    volatile uint16_t *sky=(volatile uint16_t *)SATURN_VDP2_BASE;
+    // Pan the tower plane faster than the sky. Integrate only the interpolated
+    // change of direction, preserving continuity across sector boundaries.
+    static int last_id,old_yaw,yaw;
+    if(JOB->phase==1) yaw=old_yaw=0;
+    else if(start!=last_id && (last_id+1==start || (start==0 && last_id==n-1)))
+        yaw+=path[last_id].bend;
+    else if(start!=last_id && (start+1==last_id || (last_id==0 && start==n-1)))
+        yaw-=path[start].bend;
+    last_id=start;
+    int heading=yaw+((path[start].bend*front)>>11);
+    old_yaw+=(heading-old_yaw)>>2;
+    sky[1]=(192+(old_yaw>>2)+steer*3+((relative*7)>>8))&1023;
+    sky[2]=bound(207-horizon,-8,8)&255;
+    sky[0]=1;
+#endif
     GP0=0x02000000; GP0=0; GP0=rawxy(640,480);
     GP0=0xe1000200;
-    int x=-((relative*100)>>8),z=800-((front*100)>>8);
+    int x=-((relative*100)>>8),z=LENS_Z-((front*100)>>8);
 #ifdef NSFU_PACK
     z+=(JOB->camera_z*100)>>10;
 #endif
@@ -270,13 +352,24 @@ static void project(void) {
     for(int i=15;i>=-1;i--) {
         const Ground *g=i<0?&prior:line+i;
         const Ground *next=line+(i+1);
+        int street=0;
+#ifdef NSFU_PACK
+        if(i>=0 && i<=15-(JOB->skyline_cut>>1)) city(g,i<6?10:i<10?6:3);
+        // Wide, nearly straight sections can accept a side street. Keep the
+        // same junction open for two adjacent eight metre samples.
+        int group=g->id & ~1;
+        if(group && (group & 31)==8 && path[group].width>=930 && mag(path[group].bend)<95)
+            street=1;
+        else if(g->w<1020 || mag(g->dir)>285) street=2;
+#else
         if(i>=0) city(g,i<6?10:i<10?6:3);
+#endif
         // Subdivide to 1 m under the camera, then 2 m, 4 m and 8 m.
         // Texture phase belongs to the track, including the preceding sector.
         int step=i<1?1:i<3?2:i<5?4:8;
         for(int f=8-step;f>=0;f-=step) {
             int near=g->z+100*f;
-            if(b.y>=480 || near<300) break;
+            if(b.y>=480 || near<(NEAREST==22?200:300)) break;
             Projected a=point(g->x+(((next->x-g->x)*f)>>3),near,
                 g->h+(((next->h-g->h)*f)>>3),g->w+(((next->w-g->w)*f)>>3));
             if(a.y>b.y) {
@@ -303,7 +396,20 @@ static void project(void) {
                 int v=255-((255*f)>>2),u=v-(steps==4?63:steps==2?127:255);
 #endif
                 unsigned tint=i<2?0x87888b:i<6?0x737987:0x626978;
-                road(a,b,v,u,-1,tint); road(a,b,v,u,1,tint);
+#ifdef NSFU_PACK
+                if(i<4) tint+=(JOB->beam*0x020201);
+#else
+#ifndef NSFU_TA
+                int street=0;
+#endif
+#endif
+                road(a,b,v,u,-1,tint,street); road(a,b,v,u,1,tint,street);
+#ifdef NSFU_PACK
+                if(street==1 && !(g->id&1) && i<6 && f==0) {
+                    Projected back=point(g->x+((next->x-g->x)>>2),g->z+200,g->h,g->w);
+                    crossing(a,back);
+                }
+#endif
             }
             b=a;
         }
@@ -319,12 +425,12 @@ static void project(void) {
     // sample would otherwise leave the camera's near plane uncovered.
     if(b.y<480) {
         Projected a=point(line->x,390,0,line->w);
-        road(a,b,137,0,-1,0x87888b); road(a,b,137,0,1,0x87888b);
+        road(a,b,137,0,-1,0x87888b,0); road(a,b,137,0,1,0x87888b,0);
     }
 #endif
 #ifdef NSFU_PACK
     JOB->visible=0;
-    for(int i=0;i<4;i++) {
+    for(int i=0;i<6;i++) {
         JOB->submitted[i]=0;
         vehicle3d(i);
     }
@@ -337,18 +443,24 @@ static void project(void) {
 #endif
 #ifdef NSFU_TA
     int rear=center-((steer*7)>>2);
-    patch(rear+steer,-steer,horizon+165,81,23,0x464344,0);
+#ifdef NSFU_PACK
+    int floor=horizon+30-(JOB->camera_z>>5);
+    int brightness=0x353337+JOB->beam*0x030306;
+#else
+    int floor=horizon,brightness=0x3e403d;
+#endif
+    patch(rear+steer,-steer,floor+165,81,23,0x464344,0);
 #endif
     for(int sign=-1;sign<=1;sign+=2) {
 #ifdef NSFU_TA
         int wheel=rear+sign*48, tilt=(sign*steer)>>2;
-        patch(wheel,0,horizon+168+tilt,27,13,0x2a2728,0);
-        patch(center+sign*46+steer*4,-steer*3,horizon+70,115,42,0x3e403d,1);
-        patch(wheel,-steer*2,horizon+208+tilt,28,54,
+        patch(wheel,0,floor+168+tilt,27,13,0x2a2728,0);
+        patch(center+sign*46+steer*4,-steer*3,horizon+70,115,42,brightness,1);
+        patch(wheel,-steer*2,floor+208+tilt,28,54,
               0x320306+bound(JOB->lights,0,5)*0x100101,2);
-        if(JOB->skid) patch(wheel,-steer*2,horizon+230+tilt,16,72,0x171717,3);
+        if(JOB->skid) patch(wheel,-steer*2,floor+230+tilt,16,72,0x171717,3);
 #else
-        fx(center+sign*46,horizon+70,115,42,0x3e403d,1,0);
+        fx(center+sign*46,horizon+70,115,42,brightness,1,0);
         fx(center+sign*45,horizon+208,28,54,0x320306+bound(JOB->lights,0,5)*0x100101,1,1);
         if(JOB->skid) fx(center+sign*48,horizon+230,16,72,0x171717,2,1);
 #endif

@@ -21,6 +21,11 @@ PEAKS = "drift_ticks peak_slip peak_roll peak_pitch peak_heave".split()
 
 
 def sample(package, events, end_ms):
+    # 0.7 contains one traffic list. 0.8 adds two after the mask.
+    count = 6 if (package/"diagnostics"/"metro.json").is_file() else 4
+    motion = 74 + count*8 + 4
+    peaks = motion + len(MOTION) + 2*count + 2
+    length = peaks + len(PEAKS)
     with tempfile.TemporaryDirectory() as tmp:
         controls = Path(tmp) / "slide.json"
         controls.write_text(json.dumps(dict(schema_version="boothush.input_replay.v1",
@@ -31,18 +36,16 @@ def sample(package, events, end_ms):
                 "--board", next(package.glob("*.lock.json")), "--images", "nsfu.images.json",
                 "--input", controls, "--ticks", str(80_000*end_ms), "--until-us", str(1000*end_ms),
                 "--timeout-ms", "100000", "--coalesce-polls", "--check-stream",
-                "--inspect-bank", "3do.dram_2m:0x180000:532"]
+                "--inspect-bank", f"3do.dram_2m:0x180000:{4*length}"]
         run = subprocess.run(args, cwd=package, capture_output=True,
                              creationflags=NO_WINDOW, timeout=110)
     if run.returncode:
         raise AssertionError(f"BootHush exited {run.returncode}: {run.stderr[:300]}")
     report = json.loads(run.stdout)
-    # RaceBus appends 8 cars of 4 words each to the legacy 74 words. Then
-    # come 4 race counters, 8 motion words, 10 rendering counts and 5 peaks.
-    words = struct.unpack("<133i", bytes.fromhex(report["inspections"][0]["bytes"]))
+    words = struct.unpack(f"<{length}i", bytes.fromhex(report["inspections"][0]["bytes"]))
     state = dict(zip(FIELDS, words[:len(FIELDS)], strict=True))
-    state.update(zip(MOTION, words[110:118], strict=True))
-    state.update(zip(PEAKS, words[128:133], strict=True))
+    state.update(zip(MOTION, words[motion:motion+len(MOTION)], strict=True))
+    state.update(zip(PEAKS, words[peaks:], strict=True))
     return report, state
 
 

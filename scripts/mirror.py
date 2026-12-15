@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Verify a v14 through v16 RX7 / 1001 package in five headless replays.
+"""Verify a v14 through v17 RX7 / 1001 package in five headless replays.
 
 Use the stock tune and a fresh private output directory. Captures contain game
 data. The check never opens the player's battery save or the live window.
@@ -12,10 +12,10 @@ from struct import unpack_from
 
 if __package__:
     from .causal import FIELDS, command, mirror_counters, read, save, segment_hashes, ta_counters
-    from .roster import V14_HASH, V15_HASH, V16_HASH, require
+    from .roster import V14_HASH, V15_HASH, V16_HASH, V17_HASH, require
 else:
     from causal import FIELDS, command, mirror_counters, read, save, segment_hashes, ta_counters
-    from roster import V14_HASH, V15_HASH, V16_HASH, require
+    from roster import V14_HASH, V15_HASH, V16_HASH, V17_HASH, require
 
 
 W, H, X, Y = 128, 28, 192, 68
@@ -23,7 +23,7 @@ CITY_Y = 48
 CITY_INSET = (12, 9, 8, 7, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9,
               9, 9, 10, 10, 10, 10, 11, 11, 11, 12, 12, 13, 14, 17)
 LOCKS = {V14_HASH: "idea0002-full-v14.lock.json", V15_HASH: "idea0002-full-v15.lock.json",
-         V16_HASH: "idea0002-full-v16.lock.json"}
+         V16_HASH: "idea0002-full-v16.lock.json", V17_HASH: "idea0002-full-v17.lock.json"}
 BANKS = ("sega32x.fb_dram_0_128k", "sega32x.fb_dram_1_128k")
 VDP = "sega32x.vdp_315_5781"
 EVENTS = {"accelerate": [(100, 1), (3100, 129), (5000, 1)],
@@ -36,8 +36,8 @@ CASES = {"run": ("accelerate", 8_220_000, 2), "next": ("accelerate", 8_253_334, 
 
 def layout(pkg):
     key = read(pkg / "processors.json")["board_lock_sha256"]
-    require(key in LOCKS, "mirror capture requires v14 through v16")
-    city = key in (V15_HASH, V16_HASH) and not read(pkg / "diagnostics/course.manifest.json")["fixture"]
+    require(key in LOCKS, "mirror capture requires v14 through v17")
+    city = key in (V15_HASH, V16_HASH, V17_HASH) and not read(pkg / "diagnostics/course.manifest.json")["fixture"]
     return key, CITY_Y if city else Y
 
 
@@ -46,7 +46,7 @@ def window(name, key, top):
     # The game starts drawing at 100 ms and publishes every 33.333 ms.
     # A TA frame can take over 20 ms. Sample 30 ms into this same slot,
     # after the HUD and publication, before the next simulation request.
-    if key == V16_HASH and top == CITY_Y:
+    if key in (V16_HASH,V17_HASH) and top == CITY_Y:
         stop += 10_000
     return source, stop, phase
 
@@ -62,7 +62,7 @@ def capture(pkg, out, name):
     def inspect(bank, offset, length):
         args.extend(["--inspect-bank", f"{bank}:{offset}:{length}"])
 
-    inspect("3do.dram_2m", 0x180000, 424 if (pkg / "fleet.pvr").is_file() else 288)
+    inspect("3do.dram_2m", 0x180000, 488 if (pkg/"diagnostics/metro.json").is_file() else 424 if (pkg / "fleet.pvr").is_file() else 288)
     # Each inspection has a 4096-byte limit. Include the line table and all
     # tapped color words in both pages, plus PS1 pixels behind the keyed corners.
     for bank in BANKS:
@@ -102,7 +102,7 @@ def decode_page(parts):
     return samples
 
 
-def pixels(frame, pages, fs, ps1, panorama, origin, top=Y):
+def pixels(frame, pages, fs, ps1, panorama, origin, top=Y, skyline=None):
     """Check every output pixel and two columns on each side independently."""
     covered = keyed = margin = different = 0
     for y in range(H*2):
@@ -123,8 +123,15 @@ def pixels(frame, pages, fs, ps1, panorama, origin, top=Y):
             else:
                 offset = 2048 * (y % 2) + 2 * (x + 2)
                 address = origin + (top + y)*2048 + (X + x)*2
-                expected = underlying(unpack_from("<H", ps1[y//2], offset)[0],
-                                      unpack_from("<H", panorama, address)[0])
+                pixel=unpack_from("<H",ps1[y//2],offset)[0]
+                if not pixel and skyline:
+                    sky,scroll=skyline
+                    j=(top+y+scroll["y"])&255
+                    i=(X+x+scroll["x"])&1023
+                    word=unpack_from("<H",sky,2*(j*1024+i))[0]
+                    if word & 32768:
+                        pixel=word
+                expected=underlying(pixel,unpack_from("<H",panorama,address)[0])
                 if 0 <= x < W*2:
                     keyed += 1
                 else:
@@ -152,11 +159,15 @@ def rear_samples(ram, program):
         heading = min(960, max(-960, heading+min(220, max(-220, bend))))
         offsets.append(offsets[-1] + 2*heading)
     paints = (0x69aaf9, 0x91dc39, 0xff7d26, 0x858897)
+    if len(ram)>=488:
+        paints+=(0x9b4361,0x43a59e)
     cars = []
     for car, paint in enumerate(paints):
         # Interpolated 30 Hz scene, not the 60 Hz physics snapshot.
-        d, lane = unpack_from("<ii", ram, 360+car*16)
+        d, lane = unpack_from("<ii", ram, (392 if len(ram)>=488 else 360)+car*16)
         gap = distance - d
+        if len(ram)>=488:
+            gap=(gap+count*1024)%(count*2048)-count*1024
         if not 256 <= gap <= 120*256:
             continue
         idx, fract = divmod(gap, 2048)
@@ -240,14 +251,19 @@ def observe(pkg, out, name):
     bank = "dreamcast.vram_8m"
     segments = segment_hashes(m)
     require(sha256(panorama).hexdigest() == segments.get((bank, 0)), "stale panorama")
-    if key == V16_HASH and top == CITY_Y:
+    if key in (V16_HASH,V17_HASH) and top == CITY_Y:
         # The same physical bank now contains a mesh and a writable render target.
         if phase == 2:
             ta_counters(m, pkg)
     else:
         require(not m["memory_banks"][bank]["writes"], "unexpected panorama writes")
     origin = m["devices"]["dreamcast.pvr2_clx2"]["fb_r_sof1"]
-    result = pixels(frame, pages, vdp["fs"], ps1, panorama, origin, top)
+    skyline=None
+    if key==V17_HASH and (pkg/"sky.vdp2").is_file():
+        sky=(pkg/"sky.vdp2").read_bytes()
+        require(sha256(sky).hexdigest()==segments.get(("saturn.vdp2_vram_512k",0)), "stale skyline")
+        skyline=sky,m["devices"]["saturn.vdp2"]
+    result = pixels(frame, pages, vdp["fs"], ps1, panorama, origin, top, skyline)
     traffic, = unpack_from("<i", ram, 152)
     lamps = []
     gap = state["distance"] - state["opponent_distance"]

@@ -47,6 +47,14 @@ LOCAL = {"closing": "n64.rsp", "avoidance": "jaguar.tom_gpu"}
 PACKED = {"turn": ("gte", 4), "gate": ("gate_pulse", 3), "shift": ("urgency", 3)}
 LOCAL_PACKED = {"warning": ("closing", 3), "pace": ("avoidance", 3)}
 CHIPS = {**CORE, **MUSIC, **CREW, **ADDED, **LOCAL}
+# Alternate interventions for the same two chips. Never count them twice.
+ROAD = {"beam": "closing", "skyline_cut": "avoidance"}
+TARGETS = CHIPS | {role: LOCAL[previous] for role, previous in ROAD.items()}
+ROAD_PORTS = {"warning": "beam", "pace": "skyline_cut"}
+ROAD_ROUTES = {
+    "beam": ("two upcoming grades", "headlight reach", "different headlight illumination"),
+    "skyline_cut": ("two upcoming bends", "distant building budget", "different city visibility"),
+}
 AUDIO = {"engine": "genesis.psg_sn76489", "tires": "ngpc.t6w28_psg", "impact": "neogeo.fm_ym2610",
          "pulse": "dreamcast.aica_dsp", "chords": "saturn.scsp_fh1", "lead": "snes.dsp_sdsp"}
 PREDICT = {
@@ -155,7 +163,7 @@ def build(out, name, opts):
     args = [sys.executable, "-B", BUILD, "--out", pkg]
     if opts.boothush:
         args.extend(["--boothush", opts.boothush.resolve()])
-    for flag in ("v10", "v12", "v13", "v14", "v15", "v16", "ensemble", "music", "crew", "records"):
+    for flag in ("v10", "v12", "v13", "v14", "v15", "v16", "v17", "ensemble", "music", "crew", "records"):
         if getattr(opts, flag, False):
             args.append("--" + flag)
     args.extend(["--data", opts.data.resolve()] if opts.data else ["--fixture"])
@@ -174,6 +182,7 @@ def run(out, pkg, name):
     evidence = out / ("run-" + name)
     board = read(pkg / "processors.json")["board_id"]
     probes = []
+    state_size = 656 if (pkg / "diagnostics" / "metro.json").is_file() else 288
     version = int(board.removeprefix("idea0002-full-v"))
     if version >= 12:
         for bank in ("saturn.work_ram_high_1m", "sega32x.sdram_256k"):
@@ -186,7 +195,7 @@ def run(out, pkg, name):
              "--images", "nsfu.images.json", "--input", inp, "--ticks", "1600000000",
              "--until-us", str(STOP_US), "--timeout-ms", "330000",
              "--coalesce-polls", "--evidence", evidence, "--video-fps", "8", "--extended-audio",
-             "--inspect-bank", "3do.dram_2m:0x180000:288", "--inspect-bank", "genesis.work_ram_64k:0x700:773",
+             "--inspect-bank", f"3do.dram_2m:0x180000:{state_size}", "--inspect-bank", "genesis.work_ram_64k:0x700:773",
              "--inspect-bank", "3do.dram_2m:0x186000:1024", *probes],
             pkg)
 
@@ -203,6 +212,28 @@ def decode(events, cpu):
         result.append((req & 63, rsp & 63, cmd["id"], reply["id"], reply["time_ns"] - cmd["time_ns"]))
     require(result, f"no work returned by {cpu}")
     return result
+
+
+def decode_road(events, cpu, role, box, expected, held=False):
+    """Validate each geometry pair and return the ordinary traffic pairs separately."""
+    require(events and len(events) % 4 == 0, "unpaired road and traffic transactions")
+    traffic, geometry = [], []
+    for i in range(0, len(events), 4):
+        cmd, reply, drive, ack = events[i:i+4]
+        x, y = cmd["value"], reply["value"]
+        require(cmd["master"] == BRIDGE and reply["master"] == cpu and x & 192 == y & 192 == 192
+                and cmd["time_ns"] <= reply["time_ns"] <= drive["time_ns"],
+                f"invalid geometry transaction for {cpu}")
+        a, b = x & 7, (x >> 3) & 7
+        value = 7 - abs(a-b) if role == "beam" else min(7, ((a+b)**2 + 8) >> 4)
+        require((y >> 3) & 7 == (0 if held else value), f"wrong geometry result for {role}")
+        geometry.append((x & 63, (y >> 3) & 7, cmd["id"], reply["id"],
+                         reply["time_ns"] - cmd["time_ns"]))
+        traffic.extend((drive, ack))
+    offset = 0x90 if role == "beam" else 0x91
+    require(box[offset] == x and box[offset+2] == y and geometry[-1][1] == expected,
+            f"uncommitted road reply for {role}")
+    return decode(traffic, cpu), geometry
 
 
 def mirror_counters(manifest):
@@ -319,6 +350,10 @@ def observe(out, name):
         state.update(zip(CREW, struct.unpack_from("<13i", state_raw, 216), strict=True))
     if len(state_raw) >= 280:
         state.update(zip(ADDED, struct.unpack_from("<3i", state_raw, 268), strict=True))
+    metro = (pkg / "diagnostics" / "metro.json").is_file()
+    if metro:
+        require(len(state_raw) == 656, "capture missing 0.8 road geometry readback")
+        state.update(zip(ROAD, struct.unpack_from("<2i", state_raw, 158*4), strict=True))
     if len(state_raw) >= 288:
         state.update(zip(LOCAL, struct.unpack_from("<2i", state_raw, 280), strict=True))
     require(state["phase"] == 2 and not state["fault"] and not state["late_frames"]
@@ -394,9 +429,17 @@ def observe(out, name):
             continue
         port = next(m["target_id"] for m in chips[cpu]["maps"]
                     if m["target_id"].startswith("board.bridge_m68k_to_"))
-        pairs = decode(calls[port], cpu)
+        geometry = []
+        if metro and job in ROAD_PORTS:
+            role = ROAD_PORTS[job]
+            pairs, geometry = decode_road(calls[port], cpu, role, box_raw, state[role], name == role)
+            jobs[role] = dict(port=port, commands=[p[0] for p in geometry], replies=[p[1] for p in geometry],
+                              request_events=[p[2] for p in geometry], reply_events=[p[3] for p in geometry],
+                              worst_ns=max(p[4] for p in geometry))
+        else:
+            pairs = decode(calls[port], cpu)
         counters = manifest["devices"][port]
-        require(len(pairs) == counters["host_writes"] == counters["dev_writes"]
+        require(len(pairs) + len(geometry) == counters["host_writes"] == counters["dev_writes"]
                 and (len(pairs) == state["tick"] + 1 or reset_control)
                 and len(pairs) % 256 == box_raw[0] == box_raw[48+idx] == box_raw[64+idx],
                 f"{name}: missing or duplicate reply from {cpu}")
@@ -503,7 +546,7 @@ def picture_changes(base, changed, job, out):
 
 def compare(base, idle, changed, job, out=None):
     """Require workload isolation, varying source inputs and a downstream change."""
-    cpu = CHIPS[job]
+    cpu = TARGETS[job]
     firmware = JOBS["turn"] if job == "gte" else cpu
     require(base["programs"].keys() == changed["programs"].keys()
             and {k for k, v in base["programs"].items() if changed["programs"][k] != v} == {firmware},
@@ -515,10 +558,18 @@ def compare(base, idle, changed, job, out=None):
     if job not in ("boost", "throttle", "gear", "slip"):
         stable += ["distance", "speed_kmh", "lateral", "hits"]
     require(all(a[k] == b[k] for k in stable), f"{job}: unrelated state changed {stable}")
-    source, destination = ROUTES[job]
+    if job in ROAD:
+        source, destination, prediction = ROAD_ROUTES[job]
+        for other in (*LOCAL, *ROAD):
+            if other != job:
+                require(base["jobs"][other]["replies"] == changed["jobs"][other]["replies"],
+                        f"{job}: unrelated lane {other} changed")
+    else:
+        source, destination = ROUTES[job]
+        prediction = PREDICT[job]
     trigger = {"throttle": "15 Hz controls", "view": "30 Hz frame request",
                "wind": "68000 ACK", "gte": "R3000A GPF", "delta": "SH-4 release"}.get(job, "batch request")
-    evidence = dict(cpu=cpu, intervention=job, predicted=PREDICT[job], stable=stable,
+    evidence = dict(cpu=cpu, intervention=job, predicted=prediction, stable=stable,
                     trigger=trigger, source_inputs=source, consumer=destination)
     if job in {"turn", "gte"} and base.get("coprocessor"):
         other = "gte" if job == "turn" else "turn"
@@ -527,7 +578,7 @@ def compare(base, idle, changed, job, out=None):
     for role, entry in base["jobs"].items():
         require(len(entry["commands"]) == len(changed["jobs"][role]["commands"]),
                 f"{job}: command count drift on {role}")
-    if job in JOBS or job in CREW or job in ADDED or job in LOCAL or job == "bridge":
+    if job in JOBS or job in CREW or job in ADDED or job in LOCAL or job in ROAD or job == "bridge":
         role = "engine" if job == "bridge" else job
         target = base["jobs"][role]
         field = "commands" if job == "bridge" else "replies"
@@ -554,7 +605,7 @@ def compare(base, idle, changed, job, out=None):
         if "request_events" in target:
             evidence.update(request_event=target["request_events"][index], reply_event=target["reply_events"][index])
     if job in {"throttle", "gear", "rpm", "view", "shake", "lights", "boost", "flame",
-               "warning", "turn", "gate", "shift"} | (CREW.keys() - {"pace"}) | ADDED.keys() | LOCAL.keys():
+               "warning", "turn", "gate", "shift"} | (CREW.keys() - {"pace"}) | ADDED.keys() | LOCAL.keys() | ROAD.keys():
         differences = list(picture_changes(base, changed, job, out))
         require(differences and base["frames"] != idle["frames"], f"{job}: no picture change")
         evidence.update(first_changed_publication=differences[0], changed_samples=len(differences))
@@ -608,10 +659,10 @@ def check(out, jobs):
     for job in jobs:
         variant = observe(out, job)
         effect = compare(base, idle, variant, job, out)
-        holder = JOBS["turn"] if job == "gte" else CHIPS[job]
+        holder = JOBS["turn"] if job == "gte" else TARGETS[job]
         effect.update(manifest=variant["manifest"], held_image=variant["programs"][holder], holder=holder)
-        measurements[CHIPS[job]] = effect
-        print(job, PREDICT[job], "PASS", flush=True)
+        measurements[TARGETS[job]] = effect
+        print(job, effect["predicted"], "PASS", flush=True)
     roster = read(out / "base" / "processors.json")
     info = roster["counts"]
     info.update(executing=len(base["instructions"]) + int(bool(base["coprocessor"])),
@@ -632,7 +683,7 @@ def check(out, jobs):
         result["pvr2_ta"] = base["ta"]
     for role, cpu in (JOBS | CREW | ADDED | LOCAL).items():
         if cpu in measurements:
-            record = base["jobs"][role]
+            record = base["jobs"][measurements[cpu]["intervention"]]
             measurements[cpu].update(port=record["port"], completed=len(record["replies"]),
                                      max_response_ns=record.get("worst_ns"))
     for cpu, calls in ((ARM, base["state"]["tick"]), (ST, base["state"]["reply"]),
@@ -673,6 +724,7 @@ def main():
     revision.add_argument("--v14", action="store_true")
     revision.add_argument("--v15", action="store_true")
     revision.add_argument("--v16", action="store_true")
+    revision.add_argument("--v17", action="store_true")
     ap.add_argument("--music", action="store_true", help="include the three board music players")
     ap.add_argument("--ensemble", action="store_true", help="include music players and additional accents")
     ap.add_argument("--crew", action="store_true", help="include the secondary race workers")
@@ -681,24 +733,27 @@ def main():
     ap.add_argument("--exe", type=Path, help="use one specific emulator build for all runs")
     ap.add_argument("--parallel", type=int, choices=(1, 2, 3), default=1)
     ap.add_argument("--seconds", type=int, choices=range(5, 60), default=15, metavar="5..59",
-                    help="guest time plus 220 ms to settle (230 ms for v16 game data)")
-    ap.add_argument("--only", nargs="+", choices=tuple(CHIPS))
+                    help="guest time plus 220 ms to settle (230 ms for v16 and v17 game data)")
+    ap.add_argument("--only", nargs="+", choices=tuple(TARGETS))
     ap.add_argument("--analyze", action="store_true", help="inspect an existing, unreported capture")
     opts = ap.parse_args()
     # Observe the same frame at +30 ms with TA data. +20 ms can land
     # between the ST018 reply and the ARM60 publishing the HUD and car.
-    STOP_US = opts.seconds * 1_000_000 + (230_000 if opts.v16 and opts.data else 220_000)
-    vector = opts.v13 or opts.v14 or opts.v15 or opts.v16
-    require(not vector or opts.crew, "v13 through v16 require --crew for Jaguar control")
-    require(not opts.records or (vector and opts.data), "--records requires --data with v13 through v16")
+    STOP_US = opts.seconds * 1_000_000 + (230_000 if (opts.v16 or opts.v17) and opts.data else 220_000)
+    vector = opts.v13 or opts.v14 or opts.v15 or opts.v16 or opts.v17
+    require(not vector or opts.crew, "v13 through v17 require --crew for Jaguar control")
+    require(not opts.records or (vector and opts.data), "--records requires --data with v13 through v17")
     enabled = [*CORE, *(MUSIC if opts.music or opts.ensemble else ()), *(CREW if opts.crew else ()),
                *(ADDED if opts.v12 or vector else ()), *(LOCAL if vector else ())]
     out, jobs = opts.out.resolve(), opts.only or enabled
+    if (opts.v16 or opts.v17) and opts.data:
+        enabled = [*enabled, *ROAD]
     require(set(jobs) <= set(enabled), "missing optional worker group")
+    require(len({TARGETS[j] for j in jobs}) == len(jobs), "use a single intervention per processor")
     require(len(set(jobs)) == len(jobs), "duplicate intervention")
     if opts.analyze:
         package = out / "base"
-        version = next((v for v in (10, 12, 13, 14, 15, 16) if getattr(opts, f"v{v}")), 11)
+        version = next((v for v in (10, 12, 13, 14, 15, 16, 17) if getattr(opts, f"v{v}")), 11)
         require(read(package / "processors.json")["board_id"] == f"idea0002-full-v{version}",
                 "capture uses a different board revision")
         require(opts.records == (package / "diagnostics" / "records.json").is_file(),

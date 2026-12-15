@@ -17,12 +17,13 @@ class Proximity(unittest.TestCase):
             report = json.loads(Path(os.environ["NSFU_PROXIMITY_TRACE"]).read_bytes())
         else:
             pkg = Path(os.environ["NSFU_TEST_PACK"]).resolve(strict=True)
+            size = 632 if (pkg / "diagnostics" / "metro.json").is_file() else 552
             cmd = [pkg / "boothush.exe", "--machine", "custom", "--board",
-                   "idea0002-full-v16.lock.json", "--images", "nsfu.images.json",
+                   next(pkg.glob("*.lock.json")), "--images", "nsfu.images.json",
                    "--input", "drive.json", "--ticks", "560000000", "--until-us", "6659000",
                    "--timeout-ms", "90000", "--check-stream",
                    "--inspect-bank", "genesis.work_ram_64k:0x780:16",
-                   "--inspect-bank", "3do.dram_2m:0x180000:552"]
+                   "--inspect-bank", f"3do.dram_2m:0x180000:{size}"]
             report = json.loads(subprocess.check_output(cmd, cwd=pkg, timeout=100,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)))
         self.assertEqual(report["status"], "guest_time_limit")
@@ -39,8 +40,9 @@ class Proximity(unittest.TestCase):
         self.assertEqual(forward, (x*s + z*c) >> 12)
         self.assertEqual(distance, round(math.hypot(side, forward)))
         self.assertEqual(eta, distance // closing)
-        words = struct.unpack("<138i", race)
-        self.assertEqual(words[133:137], (side, forward, distance, eta))
-        self.assertGreater(words[137], 0)
+        self.assertIn(len(race), (552, 632))
+        words = struct.unpack("<5i", race[-20:])
+        self.assertEqual(words[:4], (side, forward, distance, eta))
+        self.assertGreater(words[4], 0)
         self.assertLess(distance, 12*64)
         self.assertLess(eta, 16)

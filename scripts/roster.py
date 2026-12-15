@@ -15,6 +15,7 @@ V12_HASH = "d92063f878f9091225a2ced97f51fbc2dfaeda1e054fb9c59bf8cb9ddb6aa361"
 V13_HASH = "ddbf40404cd625cb835700bb5807f3c32aaa04a6bff65f0750e6cd8da6489337"
 V14_HASH = "be0f7ca1f0cebaa348dd182d6eb95ff077a87efa6bbff42e7ffc734ebedf4dd3"
 V15_HASH = "9c832de6bd705f9b07819cbb9d1bcb6582bc0522360e10eb9dbf7039d6f3de3b"
+V17_HASH = "ccd62e0b46571c147eb3a003a2752845d5a98f9e26393ccba72623d0a9082c54"
 V16_HASH = "e4c331b90c729fe0df6d220ce5d0ec81ac5168347cf38ec1e691a9796d531601"
 # custom_board.cpp starts these on image load without the optional cpu_id.
 BOOT = {
@@ -61,6 +62,8 @@ def load_boards(folder, board_id):
         require(key == V14_HASH, "expected the complete v14 contract")
     if board_id == "idea0002-full-v15":
         require(key == V15_HASH, "expected the complete v15 contract")
+    if board_id == "idea0002-full-v17":
+        require(key == V17_HASH, "expected the complete v17 contract")
     if board_id == "idea0002-full-v16":
         require(key == V16_HASH, "expected the complete v16 contract")
     require(all(doc["board_id"] == board_id for doc in (lock, gen, selection, ledger))

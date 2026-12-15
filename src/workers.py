@@ -278,7 +278,7 @@ def _zilog(job, port, hold, device=0):
         image = image.ljust(i * 256, bytes(1)) + table
     return image
 
-def _mips(job, port, hold, gte=False, hold_gte=False, vector=False, hold_rsp=False):
+def _mips(job, port, hold, gte=False, hold_gte=False, vector=False, hold_rsp=False, urban=False):
     """R3000A and VR4300. No stack or shared instruction memory."""
     big = job.link == "n64"
     result = 0x200 if big and vector else RESULT
@@ -290,6 +290,12 @@ def _mips(job, port, hold, gte=False, hold_gte=False, vector=False, hold_rsp=Fal
     words += [0x11490000 | ((wait-len(words)-1) & 65535),
               0x314b0000 | (0 if hold and (big or not gte) else 63)]  # BEQ t2,t1,wait / ANDI
     words += [0x01404821, 0xa00a0000 | (result+1), 0x240d003f]
+    geometry = None
+    if urban and big:
+        # Do not disturb the VR4300 range latch on an RSP geometry request.
+        words += [0x2D4D00C0]  # SLTIU t5,t2,192
+        geometry = len(words)
+        words += [0x11A00000, 0x240D003F]  # BEQ t5,zero,post / ADDIU t5,zero,63
     frozen = len(words)
     words += [0x116d0000, 0]                   # BEQ t3,t5,post
     reset = len(words)
@@ -310,6 +316,8 @@ def _mips(job, port, hold, gte=False, hold_gte=False, vector=False, hold_rsp=Fal
             words += [0x000f6025 if hold else 0x018f6025]  # OR t4,t4,t7
     for pos in (frozen, reset):
         words[pos] |= len(words) - pos - 1
+    if geometry is not None:
+        words[geometry] |= len(words) - geometry - 1
     if big and vector:
         import rsp
         words += rsp.emit(hold_rsp)
@@ -445,7 +453,7 @@ def _proximity():
     return bytes(out)
 
 
-def _bridge(ports, hold, audio=b""):
+def _bridge(ports, hold, audio=b"", road_ports=()):
     """68000 master. D6 is the sequence, D5 the phase, D0/D1 scratch."""
     data = bytearray(pack(">II", 0x110000, 8))
     box = 0x100700
@@ -494,6 +502,23 @@ def _bridge(ports, hold, audio=b""):
     jump(0x6700, top)
     op(0x1C00)                  # MOVE.B D0,D6
     load(box+3, 5)
+    # Two geometry requests on existing bidirectional latches. Previous
+    # traffic exchanges always leave a distinct tag on these ports.
+    for i, port in enumerate(road_ports):
+        load(box+0x90+i, 0)
+        store(0, port)
+    for i, port in enumerate(road_ports):
+        op(0x704C+i)
+        store(0, box+2)
+        poll = len(data)
+        load(port, 0)
+        op(0x1200)
+        op(0x0201)
+        op(192)
+        op(0x0C01)
+        op(192)
+        jump(0x6600, poll)
+        store(0, box+0x92+i)
     direct = (*range(7), *range(10, len(JOBS)))
     for i in direct:
         send(i)
@@ -527,8 +552,9 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
     """Append guest images and register private build diagnostics."""
     abi = contract["guest_abi"]
     version = abi["version"]
-    if version not in (10, 11, 12, 13, 14, 15, 16):
-        raise ValueError("expected board v10..v16")
+    if version not in (10, 11, 12, 13, 14, 15, 16, 17):
+        raise ValueError("expected board v10..v17")
+    urban = version >= 16 and any(m["path"] == "fleet.pvr" for m in manifest["images"])
     vector = version >= 13
     twins = version >= 12
     if vector:
@@ -546,7 +572,8 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
             raise ValueError("The optional crew needs board v11 Super FX byte transfers")
     if (hold is not None and hold not in HOLD and not (audio and hold in music.HOLD)
             and not (crew and hold in road.HOLD) and not (twins and hold in TWINS.values())
-            and not (gte and hold == "gte") and not (vector and hold in VECTOR_HOLD)):
+            and not (gte and hold == "gte") and not (vector and hold in VECTOR_HOLD)
+            and not (urban and hold in ("beam", "skyline_cut"))):
         raise ValueError(f"unknown worker {hold}")
     if shifts is None:
         shifts = (48, 90, 138, 180, 222)
@@ -557,7 +584,7 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
             ("arm60_genesis_ram_base", 0x06000000),
             ("m68k_work_ram_base", 0x100000), ("m68k_work_ram_size", 65536),
             ("arm60_timer_us", 0x05000004))):
-        raise ValueError("expected board v10..v16 Genesis work RAM and timer")
+        raise ValueError("expected board v10..v17 Genesis work RAM and timer")
     if twins and any(abi[k] != v for k,v in (
             ("sh2_secondary_base", 0x06000000), ("sh2_secondary_offset", 0x10000),
             ("sh2_secondary_size", 0x10000), ("sh2_exchange_size", 0x100),
@@ -602,7 +629,7 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
             fields.update(cpu_id=job.cpu, entry_pc=base)
             if job.link in ("n64", "ps1"):
                 image = _mips(job, local, hold == job.name, gte, hold == "gte",
-                              vector, hold == "closing")
+                              vector, hold == "closing", urban)
             else:
                 image = _sh2(job, base, local, hold == job.name,
                              abi["sh2_master_exchange"] if twins else None)
@@ -631,10 +658,12 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
     })
     extra = road.install(maps, emit, hold, vector=vector) if crew else b""
     if vector:
-        rsp.install(maps, emit, hold)
-        tom.install(maps, emit, hold)
+        rsp.install(maps, emit, hold, urban)
+        tom.install(maps, emit, hold, urban)
     code, channels = music.add_audio(directory, manifest, contract, hold) if audio else (b"", [])
     options = {"extra_audio_ids": channels} if channels else {}
-    if version==16 and any(m["path"]=="fleet.pvr" for m in manifest["images"]):
+    road_ports = ()
+    if urban:
+        road_ports = (ports[11], address(BRIDGE, "board.bridge_m68k_to_jaguar"))
         extra += _proximity()
-    emit("bridge.bin", _bridge(ports, hold == "bridge", extra + code), "genesis.boot_rom_128k", **options)
+    emit("bridge.bin", _bridge(ports, hold == "bridge", extra + code, road_ports), "genesis.boot_rom_128k", **options)

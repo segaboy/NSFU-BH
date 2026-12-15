@@ -71,6 +71,12 @@ material type determine tile size. Lower-ranked materials above the 372-tile
 limit are omitted. The conversion sharpens the reduced textures and cools
 shadows while preserving highlights and sign colors.
 
+## V17 skyline and streets
+
+The ST018 projects the city from a 2.60 m eye height and a 6.70 m trail before camera motion. The ground pass chooses crossings from width, curvature and sample spacing. Their widened asphalt and striped approaches are visual detail only. The guest keeps collision widths from the course. It queues colored shop highlights and lamp reflections until the road has been drawn, then projects vehicles with a shared 400 px lens. The grade and bend replies are described in [road jobs](road-jobs.md).
+
+The new VDP2 bitmap is 1024 by 256, one little-endian direct-color word per pixel. Bit 15 selects opaque color. The ST018 writes a wrapped heading offset and a small vertical camera offset into the Saturn registers. A slower Dreamcast plane supplies the clouds and moon. In the incremental package the eighth course uses a transparent Saturn plane, its previous panorama and guest-side wall depth.
+
 ## v16 road rendering
 
 Use `city.bake(data, track, ta=True)` with `NSFU_TA` on the ST018. The
@@ -97,3 +103,45 @@ drawn. Three subtractive patches form the contact shadow under the player.
 The rear axle moves about 1.75 screen pixels per degree of steering. The
 front beams follow the nose, while the tail reflections and skid marks trail
 the rear axle.
+
+## Street blocks in 0.8
+
+The four-car build calls city.bake with ta=True and urban=True. Older
+conversions keep the previous format and shading. The compiler groups
+adjacent street faces by source material, roof height and setback. A break
+in the run exposes a textured side wall. The frontage follows the sampled
+street alignment with clearance outside the racing surface. An upper tier
+sits at least 2 m behind the lower wall at the sector center. The finished
+street blocks retain the selected source facade materials and approximate
+the footprint. The shop bays, trim and perpendicular walls are fitted
+geometry. The conversion lifts existing bright window and sign texels
+before palette quantization and preserves transparent cutouts.
+
+The sector stride stays at 580 bytes. The page is still 0, 1 or 2.
+Ordinary details, signs and foliage retain the four original vertices.
+For a street block, the top two vertices give the leading and trailing
+outer corners. The lower pair supplies the two recessed glass X positions
+and floor heights. The two depth words that previously repeated the top
+pair instead carry a marker and the outer return X coordinate in cm.
+The marker is -30000 through -29993 and selects one of eight trim colors.
+All four UV pairs keep the source mapping.
+
+ST018 transforms the side wall and storefront into camera space independently
+of the front plane. Below the 3.6 m lintel the glass steps back 85 to 130 cm.
+The PS1 draws the glass, piers, underside and luminous lip near the camera,
+then the street pass can project the corresponding wet reflection. Return
+walls use a cooler, darker material and stop at 98 m. The closer 82 m and
+58 m limits control parapets and shop details. Farther away, one wall
+covers the whole elevation. Like the original city pass these are ordered
+PS1 polygons. Overlap on tight curves and sudden detail changes remain
+possible. The layout does not reconstruct the complete PC building mesh.
+
+Run the following synthetic checks from the source root. The command test
+compiles the guest header against a counting harness when a C compiler is
+available. It checks projection, a lit shop corner, distance reduction
+and offscreen rejection. The other tests cover both sides of the street,
+upper-tier setback, material alpha and the packed field offsets.
+
+~~~powershell
+python -B -m unittest discover -s tests -p 'test_city*.py' -v
+~~~

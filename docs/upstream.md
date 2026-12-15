@@ -97,6 +97,15 @@ The optional challenge profile keeps course wins and best laps across cars. The 
 | HUD assets and course data | scripts/instruments.py, src/instruments.h | Original font, gauge, course map and markers with custom layout |
 | Display and materials | scripts/nightscape.py, scripts/visuals.py, src/rear.h | Guest command streams on four devices. Keyed VRAM, affine textured surfaces, simplified light pools and no Direct3D renderer |
 
+## City and traffic in 0.8
+
+| Source area | Guest work and conversion | Remaining approximation |
+| --- | --- | --- |
+| scenery.cpp and solid.cpp | ST018 projects side walls, inset shops and parapets using [reduced track data](city.md). PS1 draws streets and colored highlights. | Wall depths are fitted. The added crossing locations use route width, spacing and curvature. Side streets are scenery and cannot be driven. |
+| Track texture pages | PowerVR2 shows the clouds and Saturn VDP2 independently scrolls the lit towers. | The towers use recomposed materials. The incremental 1008 build keeps the previous combined skyline. |
+| Vehicle motion and interactions | Six independent non-player slots with shared projection and shortest-arc contact. Higher power increases understeer. | All three civilian models share one stock assembly. Contacts are lane-space approximations. |
+| Lighting and visibility | [RSP and TOM](road-jobs.md) evaluate road grade and curvature. Mirror shows the enlarged field. | The light streaks are projected textures. Full scene reflections and driver-selected alternate routes remain open. |
+
 ## Four-car race in 0.7
 
 | Upstream area | Adaptation | Verification and limits |

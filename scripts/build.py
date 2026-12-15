@@ -67,7 +67,7 @@ def launcher(out, shortcut, manifest, records=False):
 
 def build(args):
     global ID, LOCK
-    version = next((n for n in (10,12,13,14,15,16) if getattr(args,f"v{n}")),11)
+    version = next((n for n in (10,12,13,14,15,16,17) if getattr(args,f"v{n}")),11)
     ID = "idea0002-full-v"+str(version)
     LOCK = ID + ".lock.json"
     bh = args.boothush.resolve(strict=True)
@@ -77,8 +77,8 @@ def build(args):
     abi = contract["guest_abi"]
     if (abi != lock["guest_abi"] or abi["version"] != version
             or contract["board_lock_sha256"] != lock["lock_sha256"]
-            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH,15:roster.V15_HASH,16:roster.V16_HASH}[version]):
-        raise ValueError("Use the matching BootHush v10/v11/v12/v13/v14/v15/v16 contract and lock")
+            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH,15:roster.V15_HASH,16:roster.V16_HASH,17:roster.V17_HASH}[version]):
+        raise ValueError("Use the matching BootHush v10/v11/v12/v13/v14/v15/v16/v17 contract and lock")
     exe = args.exe or bh/"out"/("guest" if args.v10 else "arm")/"boothush.exe"
     if not exe.is_file():
         raise FileNotFoundError(exe)
@@ -88,13 +88,23 @@ def build(args):
     out.mkdir(exist_ok=False, parents=True)
     tmp = out/"diagnostics"
     tmp.mkdir()
-    convert.convert(tmp/"course.h",args.data,args.track,args.car)
+    reuse=getattr(args,"reuse",None)
+    if reuse:
+        if version!=17 or (args.track,args.car,args.tune)!=(1001,"RX7",0):
+            raise ValueError("--reuse requires a v17 stock RX7 base")
+        import converted
+        source=converted.Previous(reuse)
+        source.headers(tmp)
+        args.data=reuse
+    else:
+        convert.convert(tmp/"course.h",args.data,args.track,args.car)
     shifts = None
     defines = ["-D"+k.upper()+"="+str(abi[k]) for k in (
         "ps1_gpu_base","arm60_timer_us","arm60_play_controls","arm60_frame_publish",
         "arm60_genesis_ram_base","st018_dram_base")]
     if args.data:
-        meta = powertrain.bake(args.data, tmp/"car.h", car=args.car, tune=args.tune)
+        meta = (json.loads((tmp/"powertrain.json").read_bytes()) if reuse else
+                powertrain.bake(args.data, tmp/"car.h", car=args.car, tune=args.tune))
         shifts = meta["shifts"]
         dump(tmp/"powertrain.json",meta)
     def tool(cmd):
@@ -110,14 +120,20 @@ def build(args):
     if version >= 15 and args.data:
         import visuals
         defines.extend(visuals.flags(abi))
-        for name,target,raw in visuals.images(args.data,args.track,args.car,out.parent/"art-cache",tmp,ta=version>=16):
+        sources=source.images(tmp) if reuse else visuals.images(
+            args.data,args.track,args.car,out.parent/"art-cache",tmp,ta=version>=16,vdp2=version>=17)
+        for name,target,raw in sources:
             (out/name).write_bytes(raw)
             manifest["images"].append(dict(target_id=target,offset=(0x100000 if name=="mesh.pvr" else 0),path=name,data_only=True,
                 sha256=sha256(raw).hexdigest()))
         if version>=16:
             import grid
             defines.append("-DNSFU_PACK")
-            grid.install(args.data,out,tmp,manifest)
+            if reuse:
+                source.field(out,tmp,manifest)
+            else:
+                grid.install(args.data,out,tmp,manifest)
+            dump(tmp/"metro.json",dict(schema=1,racers=4,traffic=3,scene=6,words=164))
             model = json.loads((tmp/"art.json").read_bytes())["assets"]["mesh-"+args.car]
             print(f"Live TA {args.car}: {model['vertices']} positions, {model['faces']} triangles")
     elif not args.v10:
@@ -159,7 +175,7 @@ def build(args):
             ("streets","snes.addon_st018","snes.st018_ram_16k",0x3ff0,0x3800 if version>=16 and args.data else 0x3000)]:
         filename = name+".arm"
         options = ["-include", "car.h"] if args.data and name=="race" else []
-        tool([clang,"--target=arm-none-eabi","-march=armv4","-marm","-O2","-std=c11",
+        tool([clang,"--target=arm-none-eabi","-march=armv4","-marm","-Oz" if name=="streets" and args.data and version>=16 else "-O2","-std=c11",
               "-fomit-frame-pointer","-ffreestanding","-fno-builtin","-fno-unwind-tables",
               "-Wall","-Wextra","-Werror","-I",tmp,*defines,*options,"-c",SRC/(name+".c"),"-o",name+".o"])
         tool([linker,"-m","armelf","-T",SRC/"guest.ld","--defsym=budget="+str(budget),
@@ -206,6 +222,8 @@ def build(args):
     if version>=16 and args.data:
         labels["3do.cpu_arm60"]["role"]="Race + camera"
         labels["snes.addon_st018"]["role"]="City + cars"
+        labels["n64.rsp"]["role"]="Beam + approach"
+        labels["jaguar.tom_gpu"]["role"]="Sight + traffic"
     labels["ps1.vram_1m"] = dict(system="PS1",name="VRAM")
     labels["3do.dram_2m"] = dict(system="3DO",name="Race RAM")
     labels["snes.st018_ram_16k"] = dict(system="SNES",name="City RAM")
@@ -215,6 +233,8 @@ def build(args):
     if version >= 15 and args.data:
         labels["saturn.vdp1_vram_512k"]=dict(system="Saturn",name="VDP1 VRAM",priority=6)
         labels["saturn.work_ram_low_1m"]=dict(system="Saturn",name="City mesh",priority=5)
+    if version>=17 and args.data:
+        labels["saturn.vdp2_vram_512k"]=dict(system="Saturn",name="Skyline",priority=6)
     labels["dreamcast.vram_8m"]=dict(system="DC",name="PVR2 VRAM")
     for priority, cpu, bank in [
         (9,"3do.cpu_arm60","3do.dram_2m"),
@@ -268,12 +288,13 @@ if __name__ == "__main__":
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--fixture", action="store_true")
     mode.add_argument("--data", type=Path)
+    mode.add_argument("--reuse", type=Path, help="trusted previous 0.7 package and local converted cache")
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--boothush",type=Path,default=ROOT.parent/"boothush-nsfu-bh")
     p.add_argument("--exe",type=Path)
     p.add_argument("--tune",type=int,choices=range(4),default=0)
     p.add_argument("--shortcut",type=Path)
-    p.add_argument("--hold",choices=["throttle","view",*workers.HOLD,*music.HOLD,*crew.HOLD,*workers.EXTRA_HOLD,*workers.VECTOR_HOLD])
+    p.add_argument("--hold",choices=["throttle","view",*workers.HOLD,*music.HOLD,*crew.HOLD,*workers.EXTRA_HOLD,*workers.VECTOR_HOLD,"beam","skyline_cut"])
     p.add_argument("--short-wait",action="store_true",help="use default 64-cycle processor standby")
     p.add_argument("--no-poll-wait",action="store_true")
     p.add_argument("--ensemble",action="store_true")
@@ -281,6 +302,7 @@ if __name__ == "__main__":
     p.add_argument("--crew",action="store_true")
     versions=p.add_mutually_exclusive_group()
     versions.add_argument("--v16",action="store_true")
+    versions.add_argument("--v17",action="store_true")
     versions.add_argument("--v15",action="store_true")
     versions.add_argument("--v14",action="store_true")
     versions.add_argument("--v13",action="store_true")

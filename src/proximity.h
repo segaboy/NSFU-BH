@@ -14,9 +14,9 @@ static int read_pair(int pos) {
 }
 static void proximity_request(void) {
     int best=0x7fffffff, dx=0,dz=0,speed=0;
-    for(int i=0;i<4;++i) {
+    for(int i=0;i<6;++i) {
         int x=JOB->field[i].lateral-driver.lateral;
-        int z=JOB->field[i].distance-driver.distance;
+        int z=physical_gap(JOB->field[i].distance,driver.distance);
         int cost=mag(x)+mag(z);
         if(cost<best) {
             best=cost; dx=x; dz=z;

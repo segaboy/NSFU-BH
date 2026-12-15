@@ -21,7 +21,7 @@ of sprung body modes. It omits per-wheel torque and suspension geometry.
 
 | Input | Guest response |
 | --- | --- |
-| Steering | Speed and steering angle set desired lateral velocity. Tyre grip limits the change on each step. Bend load grows with the square of speed. |
+| Steering | Speed and steering angle set desired lateral velocity. Tyre grip limits the change on each step. Bend load grows with the square of speed. Above 144 km/h outward pull increases further, reaching 1.75 times the base load at 230 km/h. Steer into a bend early to keep off the outer barrier. |
 | Brake plus steering | At 12 m/s or faster, deceleration loads the front axle and reduced rear grip starts a slide. The maximum slip angle is 14 degrees. |
 | Slide | Lateral velocity responds more slowly. The brake force and lateral correction share grip. Scrub slows the car as the slip angle increases. |
 | Power or countersteer | Power restores grip faster than coasting. Countersteer unwinds the wheel toward centre and damps yaw faster still. Below 8 m/s the car regains full traction. |
@@ -43,6 +43,10 @@ directory for a second test using the stock RX7 powertrain. Both use the
 same header as the guest. They check opposite turns, drift thresholds,
 countersteering, grip on exit, brake priority, vertical damping, wall
 recovery and 30,000 steps of bounded variation in grade, bend and pedals.
+
+The synthetic test in tests/pack.c compares steering into the curve and
+driving straight at full throttle on matching left and right bends at 230 km/h. Steering into
+the curve reduces lateral excursion in both directions.
 
 In the stock RX7 host reference, twelve steps of braking and steering
 from 108 km/h on level ground reach 14 degrees of slip. Eight steps of

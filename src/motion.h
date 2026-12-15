@@ -3,11 +3,11 @@
  * The camera lags the steering wheel and backs off while under boost.
  */
 #pragma once
-static RaceCar old_field[4];
+static RaceCar old_field[6];
 static int old_roll,old_pitch,old_heave,old_slip;
 static int camera_pan,camera_lift,camera_pull;
 static void camera_save(void) {
-    for(int i=0;i<4;++i) {
+    for(int i=0;i<6;++i) {
         old_field[i].distance=JOB->field[i].distance;
         old_field[i].lateral=JOB->field[i].lateral;
         old_field[i].yaw=JOB->field[i].yaw;
@@ -19,7 +19,7 @@ static void camera_reset(void) {
     camera_pan=camera_lift=camera_pull=0;
     JOB->drift_ticks=JOB->peak_slip=JOB->peak_roll=JOB->peak_pitch=JOB->peak_heave=0;
     JOB->four_frames=0;
-    for(int i=0;i<4;i++) JOB->draws[i]=0;
+    for(int i=0;i<6;i++) JOB->draws[i]=0;
     camera_save();
 }
 static int blend(int a,int b,int half) { return half?(a+b)>>1:b; }
@@ -29,7 +29,7 @@ static int follow(int x,int goal,int rate) {
 }
 static void camera_step(void) {
     int half=!(JOB->frame&1) && driver.ticks && driver.cooldown<117 && JOB->phase==2;
-    for(int i=0;i<4;++i) {
+    for(int i=0;i<6;++i) {
         RaceCar *old=old_field+i;
         volatile RaceCar *now=JOB->field+i, *draw=JOB->scene+i;
         // A recycled traffic car must not fly through the camera.

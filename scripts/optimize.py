@@ -53,7 +53,7 @@ if __name__=="__main__":
     parser.add_argument("--boothush",type=Path,default=ROOT.parent/"boothush-nsfu-bh")
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--jobs",type=int,choices=range(1,9),default=3)
-    parser.add_argument("--version",type=int,choices=(13,14,15,16),default=14)
+    parser.add_argument("--version",type=int,choices=(13,14,15,16,17),default=14)
     parser.add_argument("--data",type=Path,help="exercise the retail-data path during private profile training")
     args=parser.parse_args()
     optimize(args.boothush.resolve(strict=True),args.out,args.jobs,args.version,args.data)

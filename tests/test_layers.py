@@ -70,13 +70,13 @@ class LayerTests(unittest.TestCase):
                                                     publication=4)]))
             manifest = root / "movie" / "run_manifest.json"
             layers.dump(manifest, capture)
-            result = layers.check_capture(root, root, {"images": segments})
+            result = layers.check_capture(root, root, {"images": segments, "board_lock_sha256":layers.V16_HASH})
             self.assertEqual(result["publication"], 4)
             # A bank-only comparison could accidentally accept stale sky bytes.
             capture["guest_image_segments"][0]["sha256"] = segments[1]["sha256"]
             layers.dump(manifest, capture)
             with self.assertRaises(ValueError):
-                layers.check_capture(root, root, {"images": segments})
+                layers.check_capture(root, root, {"images": segments, "board_lock_sha256":layers.V16_HASH})
 
 
 if __name__ == "__main__":

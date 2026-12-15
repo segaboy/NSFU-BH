@@ -26,6 +26,15 @@ PACK_FIELDS = ("""damage pace lane street launch wake backup rescue marker dange
                skyline_tri eclipse_tri supra_tri golf_tri skyline_frames eclipse_frames supra_frames golf_frames
                four_frames drift_ticks peak_slip peak_roll peak_pitch peak_heave
                near_side near_forward range_q6 approach_q4 alerts""".split())
+# Distinguish the older four-list formats by the package's layout tag.
+METRO_NAMES = FIELD_NAMES+["traffic2","traffic3"]
+METRO_FIELDS = (PACK_FIELDS[:20]
+    +[phase+name+"_"+field for phase in ("","view_") for name in METRO_NAMES
+        for field in ("distance","lateral","speed","yaw")]
+    +PACK_FIELDS[52:65]
+    +[name+"_"+suffix for suffix in ("tri","frames") for name in METRO_NAMES]
+    +PACK_FIELDS[73:]+["beam","skyline_cut","intersections","wet_lights","sidewalks","returns"])
+assert len(FIELDS+METRO_FIELDS)==164
 NO_WINDOW = getattr(subprocess,"CREATE_NO_WINDOW",0)
 
 
@@ -55,7 +64,8 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     exe = exe or package/"boothush.exe"
     timeout = max(60,ceil(seconds*10))
     pack=(package/"fleet.pvr").is_file()
-    fields=FIELDS+PACK_FIELDS if pack else FIELDS
+    metro=(package/"diagnostics"/"metro.json").is_file()
+    fields=FIELDS+(METRO_FIELDS if metro else PACK_FIELDS) if pack else FIELDS
     args = [exe,"--machine","custom","--board",lock,"--images",package/"nsfu.images.json",
             "--input",source,"--ticks",str(ceil(80_000_000*seconds)),"--until-us",str(round(seconds*1e6)),
             "--timeout-ms",str(timeout*1000),"--inspect-bank",f"3do.dram_2m:0x180000:{4*len(fields)}"]
@@ -166,3 +176,5 @@ if __name__=="__main__":
         run(args.package,args.output,args.seconds,args.input,"paint",args.film,args.fps)
         if args.film:
             encode(args.output,args.fps)
+            from compact_video import compact
+            compact(args.output/'NSFU-BH.mp4')

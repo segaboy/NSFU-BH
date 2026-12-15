@@ -26,15 +26,30 @@ typedef struct {
     int pro, next_pro;
 #ifdef NSFU_PACK
     // Append-only diagnostic block. Keep the original 74 words stable.
-    RaceCar field[4],scene[4];
+    RaceCar field[6],scene[6];
     int passes,blocks,contacts,bumps;
     int drift,roll,heave,slip_angle;
     int camera_x,camera_y,camera_z,body_yaw;
-    int visible,submitted[4],draws[4],four_frames;
+    int visible,submitted[6],draws[6],four_frames;
     int drift_ticks,peak_slip,peak_roll,peak_pitch,peak_heave;
     int near_side,near_forward,range_q6,approach_q4,alerts;
+    int beam,skyline_cut;
+    unsigned intersections,wet_lights,sidewalks,returns;
 #endif
 } RaceBus;
+#ifdef NSFU_PACK
+// Unwrapped race progress sets rank. Spatial queries use the shortest arc.
+static inline int physical_gap(int distance,int reference) {
+    int gap=distance-reference, lap=JOB->count*2048;
+    // Three selectable laps and one traffic respawn beyond the line.
+    for(int i=0;i<4;i++) {
+        if(gap>lap/2) gap-=lap;
+        else if(gap<-lap/2) gap+=lap;
+        else break;
+    }
+    return gap;
+}
+#endif
 static inline int bound(int x, int a, int b) { return x<a?a:x>b?b:x; }
 static inline int mag(int x) { return x<0?-x:x; }
 static inline unsigned rawxy(int x, int y) { return (x & 65535u) | ((unsigned)y<<16); }

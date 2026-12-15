@@ -439,7 +439,68 @@ def _layered(sectors):
     return result
 
 
-def _atlas(sectors, textures, ta=False):
+def _architecture(sectors, widths):
+    # Only _frontage emits long, joined walls over both 4.45 m edges.
+    # Keep genuine departures from street alignment at block boundaries.
+    # Leave the three other groups (signs, trees and detail) untouched.
+    blocks = [{} for _ in sectors]
+    for i, cards in enumerate(sectors):
+        for _, _, key, pts in cards:
+            if pts[0][2] != -4.45 or pts[1][2] != 4.45 or pts[0][1] < 5:
+                continue
+            side = 1 if pts[0][0] > 0 else -1
+            upper = pts[2][1] > 0
+            edge = max(widths[i]*.01 + 1.65, abs(pts[0][0] + pts[1][0])*.5)
+            blocks[i][side, upper] = (edge, pts[0][1], key)
+    result = []
+    for i, cards in enumerate(sectors):
+        row = []
+        for rank, score, key, pts in cards:
+            if pts[0][2] == -4.45 and pts[1][2] == 4.45 and pts[0][1] >= 5:
+                side = 1 if pts[0][0] > 0 else -1
+                upper = pts[2][1] > 0
+                edge, roof, _ = blocks[i][side, upper]
+                prev = blocks[i-1].get((side, upper))
+                # A new block exposes its perpendicular wall and parapet.
+                # Continuous runs use a common seam to prevent light leaks.
+                turn = not prev or key != prev[2] or abs(prev[0]-edge) > 2
+                x0 = edge if turn else (prev[0]+edge)/2
+                after = blocks[(i+1)%len(blocks)].get((side, upper))
+                x1 = ((after[0]+edge)/2 if after and after[2]==key
+                      and abs(after[0]-edge)<=2 else edge)
+                exposed = (turn or prev[1]+2 < roof)
+                if upper:
+                    base = blocks[i].get((side, False))
+                    if base:
+                        x0, x1 = max(x0,base[0]+2), max(x1,base[0]+2)
+                # The blind side wall reaches into the block. Recess the
+                # actual glass behind a projecting soffit at street level.
+                back = (x0 + 5.5 if exposed else x0)
+                if turn and prev and prev[0] > x0:
+                    back = max(back, min(prev[0]+.5, x0+11.))
+                setback = 0. if upper else .85 + .15*(key%4)
+                pts = [(side*x0, *pts[0][1:]), (side*x1, *pts[1][1:]),
+                       (side*(x0+setback), *pts[2][1:]), (side*(x1+setback), *pts[3][1:])]
+                # Side return and a stable finish ID occupy the otherwise
+                # duplicate bottom Z words. Texture endpoints stay intact.
+                pts[2] = (*pts[2][:2], -300.+(key%8)*.01, *pts[2][3:])
+                pts[3] = (*pts[3][:2], side*back, *pts[3][3:])
+            row.append((rank,score,key,pts))
+        result.append(row)
+    return result
+
+
+def _lit_material(tile):
+    # Keep the windows' original edges. A warm shoulder on bright texels
+    # and blue glass in shadow survive the shared 255-colour palette.
+    rgba = np.array(tile)
+    rgb = rgba[:,:,:3].astype(np.int32)
+    hot = np.clip(rgb.max(axis=2,keepdims=True)-78,0,110)
+    rgba[:,:,:3] = np.clip(rgb + hot*[18,15,11]//32 + [0,1,5],0,255)
+    return Image.fromarray(rgba)
+
+
+def _atlas(sectors, textures, ta=False, urban=False):
     frequency = Counter()
     for sector in sectors:
         for rank, score, key, _ in sector:
@@ -487,6 +548,9 @@ def _atlas(sectors, textures, ta=False):
                     # Keep bright windows and illuminated signs, cool the shadow tones.
                     if not textures[key].name.startswith(("SGN_", "ANM_")):
                         tile = tile.point(sum(curves, []) + list(range(256)))
+                    if urban and any(word in textures[key].name for word in
+                                     ("SGN_", "ANM_", "OFFICE", "SHOP", "STORE", "WINDOW", "HTECH", "BKBUI")):
+                        tile = _lit_material(tile)
                     img.paste(tile, (x, y))
                     locations[key] = page, x, y, size - 1
     for img in images:
@@ -520,7 +584,7 @@ def _pack(sectors, locations):
     return bytes(result)
 
 
-def bake(data, track=1001, *, ta=False):
+def bake(data, track=1001, *, ta=False, urban=False):
     """Return three 8bpp pages, three 256-color CLUTs and sector records."""
     require(type(track) is int and track in TRACKS, "unknown circuit")
     root = Path(data).resolve(strict=True)
@@ -541,5 +605,8 @@ def bake(data, track=1001, *, ta=False):
     candidates = _route_cards(route, forward, heights, widths, _panels(*world), textures)
     sectors = _layered(candidates) if ta else _select(candidates)
     require(any(sectors), "no roadside panels on route")
-    pages, cluts, locations = _atlas(sectors, textures, ta=ta)
+    if urban:
+        require(ta, "urban geometry requires the TA path")
+        sectors = _architecture(sectors, widths)
+    pages, cluts, locations = _atlas(sectors, textures, ta=ta, urban=urban)
     return pages, cluts, _pack(sectors, locations)

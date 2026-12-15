@@ -16,13 +16,15 @@ from textures import TextureIndex
 
 STREAM = "Tracks/STREAML1RA.BUN"
 PAGES = [(640,0,500),(768,0,501),(896,0,502),(768,256,503),(640,256,504),(896,256,511)]
-DEST = {"mesh.pvr":"dreamcast.vram_8m","night.rgb565":"dreamcast.vram_8m","surface.vram":"ps1.vram_1m",
+DEST = {"sky.vdp2":"saturn.vdp2_vram_512k","mesh.pvr":"dreamcast.vram_8m","night.rgb565":"dreamcast.vram_8m","surface.vram":"ps1.vram_1m",
         "city.bin":"saturn.work_ram_low_1m","car.vram":"saturn.vdp1_vram_512k"}
 
 
 def flags(abi):
     ta = (["-DNSFU_TA", "-DPVR2_FIFO_BASE="+str(int(abi["pvr2_fifo_base"])),
            "-DPVR2_VRAM_BASE="+str(int(abi["pvr2_vram_base"]))] if abi.get("version",15)>=16 else [])
+    if abi.get("version",15)>=17:
+        ta += ["-DSATURN_VDP2_BASE="+str(int(abi["saturn_vdp2_base"]))]
     return ta + ["-DNSFU_CITY","-DNSFU_INSTRUMENTS","-DNSFU_RADAR"] + ["-D"+key.upper()+"="+str(int(abi[key]))
         for key in ("saturn_vdp1_vram_base","saturn_vdp1_base","saturn_low_base")]
 
@@ -140,7 +142,8 @@ def saturn(frames=None,info=None):
 
 class Library:
     """Immutable per-input cache. Never deserialize programs or object graphs."""
-    def __init__(self,data,cache,ta=False):
+    def __init__(self,data,cache,ta=False,vdp2=False):
+        self.vdp2=vdp2
         self.ta=ta
         self.root = Path(data).resolve(strict=True)
         self.cache = Path(cache)
@@ -209,24 +212,31 @@ class Library:
             variants = [] if self.ta else [self.vehicle(c) for c in ("SKYLINE","GOLF")]
             self.common = self.key(["rear.py","city.py","nightscape.py","instruments.py","markers.py",
                 STREAM,"Global/INGAMEB.BUN","Languages/LanguageTextures.bin","Languages/English.bin"])
-            self.common += ("ta" if self.ta else "")+"".join(sha256(v).hexdigest() for v in variants)
+            self.common += ("vdp2" if self.vdp2 else "")+("urban" if self.ta else "")+"".join(sha256(v).hexdigest() for v in variants)
             self.variants = variants
         key = sha256((self.common+self.key([f"Tracks/TRACKB{track}.lzc",
                          f"Tracks/TEX{track}TRACK.BIN"])).encode()).hexdigest()
         def build():
             import instruments, nightscape, city
             idx = TextureIndex(self.root,[STREAM])
-            pages,pal,data = city.bake(self.root,track,ta=self.ta)
+            pages,pal,data = city.bake(self.root,track,ta=self.ta,urban=self.ta)
             require(0<len(data)<=1048576 and not len(data)%580,"invalid city size")
             video = surface([road(idx),*zip(pages,pal),effects(idx,self.variants),instruments.bake(self.root,track)])
-            back = nightscape.panorama(self.root,track)
+            if self.vdp2:
+                back,sky = nightscape.split_planes(self.root,track)
+                require(len(sky)==524288,"invalid skyline bank")
+            else:
+                back,sky = nightscape.panorama(self.root,track),b""
             require(len(back)==983040,"invalid panorama size")
             counts = [c[0] for c in struct.iter_unpack("<I576x",data)]
             require(max(counts)<=16,"invalid geometry count")
-            return back+video+data,dict(sectors=len(counts),panels=sum(counts),populated=sum(map(bool,counts)))
+            return back+video+sky+data,dict(sectors=len(counts),panels=sum(counts),populated=sum(map(bool,counts)))
         result = self.cached(str(track),key,build)
-        return {"night.rgb565":result[:983040],"surface.vram":result[983040:2031616],
-                "city.bin":result[2031616:]}
+        blobs = {"night.rgb565":result[:983040],"surface.vram":result[983040:2031616]}
+        if self.vdp2:
+            blobs["sky.vdp2"]=result[2031616:2555904]
+        blobs["city.bin"]=result[2555904 if self.vdp2 else 2031616:]
+        return blobs
 
 
 def headers(data,track,diagnostics,ta=False):
@@ -238,9 +248,9 @@ def headers(data,track,diagnostics,ta=False):
     rear.bake(data,track,diagnostics/"rear_art.h")
 
 
-def images(data,track,car,cache,diagnostics,ta=False):
+def images(data,track,car,cache,diagnostics,ta=False,vdp2=False):
     headers(data,track,diagnostics,ta=ta)
-    library = Library(data,cache,ta=ta)
+    library = Library(data,cache,ta=ta,vdp2=vdp2)
     body = saturn() if ta else library.vehicle(car)
     blobs = library.course(track)
     blobs["car.vram"] = body

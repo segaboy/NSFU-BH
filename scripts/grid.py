@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compile four indexed models for the ST018 and the v16 TA window."""
+"""Compile six indexed vehicle lists for the ST018 and the v16 TA window."""
 from hashlib import sha256
 import json
 import struct
@@ -12,6 +12,9 @@ ATLAS = 512*512*2
 STRIDE = 65536
 HEADER = 8192-32
 TABLE = ATLAS+4*STRIDE
+# Two additional traffic instances use the same stock hatchback atlas,
+# each with its own modulated material, corner stream and depth values.
+EXTRA = ((255,98,112), (76,208,206))
 
 
 def pack(models,atlas):
@@ -66,6 +69,23 @@ def pack(models,atlas):
             triangle((cx,cy),a,b)
     triangle((480,340),(518,340),(460,425))
     triangle((518,340),(518,425),(460,425))
+    require(BASE+len(data)<=0x480000,"instrument mask crosses traffic pages")
+    return traffic_lists(data,counts)
+
+
+def traffic_lists(data,counts):
+    require(len(counts)==4 and TABLE<=len(data)<=0x480000-BASE,"unexpected initial field")
+    data.extend(bytes(0x480000-BASE-len(data)))
+    source = ATLAS + 3*STRIDE
+    golf = counts[3]
+    for tint in EXTRA:
+        start = len(data)
+        data.extend(data[source:source+STRIDE])
+        for k in range(golf["triangles"]*3):
+            address = start+8192+32*k+24
+            for channel,level in enumerate(reversed(tint)):
+                data[address+channel]=(data[address+channel]*level+127)//255
+        counts.append(dict(golf,header=start+HEADER+BASE,modulation=list(tint)))
     require(BASE+len(data)<=0x500000,"field data overlaps color buffer")
     return bytes(data),counts
 
@@ -79,7 +99,7 @@ def install(data,out,tmp,manifest):
     def bake():
         models,atlas,info = fleet.bake(lib.root)
         bank,counts = pack(models,atlas)
-        return bank,dict(models=counts,cars=list(fleet.CARS),source=info)
+        return bank,dict(models=counts,cars=list(fleet.CARS)+[fleet.CARS[3]]*len(EXTRA),source=info)
     raw=lib.cached("field",key,bake)
     report=dict(inputs=lib.dependencies,**lib.metadata["field"])
     (tmp/"fleet.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")

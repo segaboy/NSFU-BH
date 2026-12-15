@@ -1,6 +1,6 @@
 # Four-car quick race
 
-The ARM60 keeps the player, three racing rivals and a separate traffic car
+The ARM60 keeps the player, three racing rivals and three civilian cars
 in one race. The player starts fourth. Each rival starts 5 m farther ahead
 than the previous rival on a staggered grid. All three run on the same
 route as the player. Starting positions, personality offsets and traffic
@@ -46,9 +46,24 @@ The full RacerAITuning tables, lane graph, AI nitrous strategy, per-wheel
 suspension and vehicle-specific opponent drivetrains remain outside this
 version.
 
+## Civilian traffic
+
+The three civilians start 140, 174 and 210 m from the line, clear of the
+starting grid. Their cruise targets are 18, 14 and 23 m/s before subtracting
+the Jaguar speed adjustment. They use separate acceleration limits and
+staggered merge timers. A driver scans ahead and behind over the nearest
+arc of the route, waits for the road to clear before changing sides and
+brakes when approaching a slower or stopped vehicle in the same lane.
+The legacy traffic sensor reports the nearest forward civilian to the
+worker bridge. All three receive the resulting avoidance correction.
+
 ## Contact and scoring
 
-After all cars have moved, the guest checks each pair once. The model
+After all cars have moved, the guest checks the 21 possible contact
+pairs once each. One bit per pair debounces repeated contacts. The signed
+shortest distance around the circuit controls physical contact, passing
+and blocking. An idle driver at the start can be nudged by a rival coming
+through to finish. The model
 uses a 4.25 by 1.75 m rectangle aligned to the road. The smaller overlap
 selects an end or side strike. A closing pair exchanges normal velocity,
 with a separate tangential loss on a side scrape. The player also receives
@@ -57,9 +72,10 @@ Player distance remains governed by the ordered checkpoint integrator.
 Recovery gives the player 15 ticks of separation from other vehicles.
 
 This discrete lane-space approximation can leave residual overlap in a
-pileup or at a narrow road edge. A single traffic vehicle recycles only
-after falling more than 40 m behind the player. Its next position is 340
-to 467 m ahead, moved farther if needed to avoid spawning on a racer.
+pileup or at a narrow road edge. A civilian recycles only after falling
+more than 40 m behind the player. Each new position starts 340 to 467 m
+ahead. The guest advances by 24 m for each occupied candidate until the
+new arrival has at least 10 m of clearance from every other vehicle.
 Traffic does not count toward rank.
 
 Rank follows unwrapped race distance. A finished rival retains precedence.
@@ -69,15 +85,14 @@ finished. The placement is 1 through 4. The legacy finish field remains
 
 ## Known limits
 
-The radar wraps around the circuit. Proximity checks, forward projection
-and contact use absolute progress. A rival a full lap away can appear at
-the same map location without appearing alongside the player. The race ends
+The race ends
 when the player finishes or all three rivals finish. In the latter case,
 fourth place displays the time at which the result became final.
 
 ## Verifying behavior
 
-The shared field contains three rivals in stable grid order, then traffic.
+The shared field contains three rivals in stable grid order, then three
+civilian cars.
 Each record holds distance, lateral offset, speed and signed Q8 yaw in
 degrees. The opponent and rival_lane fields identify the leading rival.
 The following counters reset with the race.
@@ -93,7 +108,10 @@ The following counters reset with the race.
 The synthetic tests compile the production guest header in a host harness.
 They check repeated starts, traffic recycling, both passing sides, braking
 on a narrow road, defensive cooldown, all four finish positions, idle loss,
-spring impulses and contact debouncing.
+spring impulses, all 21 contact bits, lapped contacts in both directions,
+lane-change safety, high-speed understeer and wins on both presets using
+synthetic direct boost inputs. These wins are independent of the retail
+vehicle tables and worker-controlled boost duration.
 
 ```powershell
 python -B -m unittest discover -s tests -p test_pack.py -v

@@ -29,14 +29,15 @@ static void pvr_transform(void) {
     int cs=yaw_cs[192+yaw*2],sn=yaw_cs[193+yaw*2];
 #ifdef NSFU_PACK
     static int last_pitch,last_roll,last_bob;
-    int cx=JOB->camera_x*16,cy=(JOB->camera_y+109)*16;
-    int camera=7987+JOB->camera_z;
+    // Match the level ST018 road and vehicle lens. 6.70 m trailing
+    // distance, 2.60 m eye, Q10 metres and Q4 screen pixels.
+    int cx=JOB->camera_x*16,cy=JOB->camera_y*16;
+    int camera=6861+JOB->camera_z;
     // Small-angle suspension about the chassis center. Q8 degree to
     // Q14 radian conversion, quantized at 1/8 degree to reject chatter.
     int tilt=(JOB->pitch&~31)*286>>8;
     int roll=(JOB->roll&~31)*286>>8;
     int bob=JOB->heave&~7;
-    cy+=JOB->camera_z>>2;
 #else
     int cx=(320-bound(steer>>8,-17,17))*16;
     int cy=(316+JOB->shake*((JOB->frame&1)?1:-1))*16;
@@ -60,14 +61,20 @@ static void pvr_transform(void) {
         int x=model[0],y=model[1],z=model[2],count=model[3];
         model+=4;
         int side=(sn*x-cs*y)>>14, fwd=camera+((cs*x+sn*y)>>14);
-        int down=2867-z;
 #ifdef NSFU_PACK
-        down-=bob+((tilt*x+roll*y)>>14);
-#endif
+        int vertical=2662-z-bob-((tilt*x+roll*y)>>14);
+        int depth=fwd;
+#else
+        int down=2867-z;
         int depth=(fwd*15705+down*4669)>>14;
         int vertical=(down*15705-fwd*4669)>>14;
+#endif
         const unsigned *d=lens+2*(bound(depth,3072,13311)-3072);
+#ifdef NSFU_PACK
+        int scale=d[0];
+#else
         int scale=d[0]+(d[0]>>3);
+#endif
         int sx=cx+((side*scale)>>16),sy=cy+((vertical*scale)>>16);
         if(i<2+pipes) {
             mount_x[i]=(sx+8)>>4; mount_y[i]=(sy+8)>>4;
@@ -95,21 +102,21 @@ static void pvr_prepare(void) {
 }
 
 static void pvr_field(void) {
-    // ST018 has acknowledged this frame and released the four VRAM lists.
+    // ST018 has acknowledged this frame and released the six VRAM lists.
     // Each visible vehicle carries its own polygon header. The player's
     // strip group below closes the single shared depth pass.
     int mask=JOB->visible;
-    for(int i=0;i<4;i++) {
-        if((mask&(1<<i)) && JOB->scene[i].distance-JOB->distance<5*256) {
+    for(int i=0;i<6;i++) {
+        if((mask&(1<<i)) && physical_gap(JOB->scene[i].distance,JOB->distance)<5*256) {
             PVR(0x1000)=0x470800;
             PVR(0x1004)=32+42*96;
             break;
         }
     }
     if((mask&7)==7) ++JOB->four_frames;
-    for(int i=0;i<4;i++) {
+    for(int i=0;i<6;i++) {
         if(!(mask&(1<<i))) continue;
-        PVR(0x1000)=0x401fe0+(i<<16);
+        PVR(0x1000)=0x401fe0+((i<4?i:i+4)<<16);
         PVR(0x1004)=32+96*JOB->submitted[i];
         ++JOB->draws[i];
     }

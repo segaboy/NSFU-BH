@@ -11,13 +11,13 @@ import numpy as np
 
 if __package__:
     from .replay import require, run, dump, sha
-    from .roster import V15_HASH, V16_HASH
+    from .roster import V15_HASH, V16_HASH, V17_HASH
 else:
     from replay import require, run, dump, sha
-    from roster import V15_HASH, V16_HASH
+    from roster import V15_HASH, V16_HASH, V17_HASH
 
 
-BOARDS = {V15_HASH: 15, V16_HASH: 16}
+BOARDS = {V15_HASH: 15, V16_HASH: 16, V17_HASH: 17}
 BODY_BYTES = 1024 * 1024 * 2
 LAMP_BYTES = 48 * 24 * 2
 RACE_FIELDS = ("tick","phase","distance","lateral","speed","opponent","keys","countdown")
@@ -32,7 +32,7 @@ def blank(name,raw,version=15):
         # Preserve metadata and the indexed vertices following the ARGB1555 atlas.
         require(len(payload)>=BODY_BYTES,"truncated body atlas")
         payload[:BODY_BYTES]=bytes(BODY_BYTES)
-    elif name=="car.vram" and version==16:
+    elif name=="car.vram" and version>=16:
         # Only the two red tail lamp stamps. Retain mounts, reverse lamps,
         # the intervening padding, exhaust and shadow textures.
         require(len(payload)==524288,"unexpected VDP1 preload size")
@@ -59,7 +59,7 @@ def blank(name,raw,version=15):
                     uv=off+8+36*p+8*vertex+6
                     payload[uv:uv+2]=bytes(2)
     else:
-        require(name=="night.rgb565","unknown intervention")
+        require(name in ("night.rgb565","sky.vdp2"),"unknown intervention")
         payload=bytearray(len(raw))
     require(len(payload)==len(raw) and payload!=raw,"no preload change")
     return payload
@@ -75,12 +75,15 @@ def frame(path):
 def check_capture(package,stage,manifest):
     """Check the actual boot segments, including both images in Dreamcast VRAM."""
     capture=json.loads((stage/"movie"/"run_manifest.json").read_bytes())
-    require(capture["lock_sha256"]==V16_HASH and capture["input_sha256"]==sha(package/"drive.json"),
+    require(capture["lock_sha256"]==manifest["board_lock_sha256"] in (V16_HASH,V17_HASH) and capture["input_sha256"]==sha(package/"drive.json"),
             "incorrect board or replay")
     def identity(i):
         return i["target_id"],i.get("offset",0),i["sha256"]
     require(list(map(identity,manifest["images"]))==list(map(identity,capture["guest_image_segments"])),
             "unexpected guest image segment")
+    if manifest["board_lock_sha256"]==V17_HASH:
+        sky=capture["devices"]["saturn.vdp2"]
+        require(sky["enabled"] and sky["register_writes"] and sky["pixels_read"],"missing VDP2 scanout")
     pvr=capture["devices"]["dreamcast.pvr2_clx2"]
     vdp=capture["devices"]["saturn.vdp1"]
     require(pvr["ta_triangles"] and pvr["ta_texture_reads"] and vdp["sprites"] and vdp["texture_reads"],
@@ -94,7 +97,7 @@ def check_capture(package,stage,manifest):
 
 def check_bounds(name,version,bounds):
     x0,y0,x1,y1=bounds
-    if version==16 and name in ("mesh.pvr","car.vram"):
+    if version>=16 and name in ("mesh.pvr","car.vram"):
         require(125<=x0<=x1<=515 and 205<=y0<=y1<=460,
                 f"{name} changed pixels outside the live car area")
     elif name=="car.vram":
@@ -108,7 +111,7 @@ def prove(package,out):
     key=manifest["board_lock_sha256"]
     require(key in BOARDS,"v15 or v16 data package required")
     version=BOARDS[key]
-    if version==16:
+    if version>=16:
         locations={row["path"]:(row["target_id"],row.get("offset",0)) for row in manifest["images"]}
         require(locations.get("night.rgb565")==("dreamcast.vram_8m",0)
                 and locations.get("mesh.pvr")==("dreamcast.vram_8m",0x100000)
@@ -118,17 +121,20 @@ def prove(package,out):
     def drive(p,stage):
         stats=run(p,out/stage,1.72,"drive","off",True,5)
         require(stats["state"]["phase"]==1 and not stats["late"],"unstable countdown")
-        if version==16:
+        if version>=16:
             stats["capture"]=check_capture(p,out/stage,manifest)
         return stats,frame(out/stage)
     base,image=drive(package,"base")
     report=dict(board=key,exe=base["host_sha256"],tests={})
-    if version==16:
+    if version>=16:
         report.update(reference=base["capture"],pcm_sha256=base["pcm_sha256"],
                       gameplay={k:base["state"][k] for k in RACE_FIELDS})
     with tempfile.TemporaryDirectory(dir=out) as folder:
         scratch=Path(folder)
         lock=f"idea0002-full-v{version}.lock.json"
+        if (package/"diagnostics/metro.json").is_file():
+            (scratch/"diagnostics").mkdir()
+            shutil.copyfile(package/"diagnostics/metro.json",scratch/"diagnostics/metro.json")
         for name in ["boothush.exe","drive.json",lock]+[i["path"] for i in manifest["images"]]:
             src=(package/name).resolve(strict=True)
             require(src.parent==package.resolve() and src.name==name,"non-local image")
@@ -136,7 +142,9 @@ def prove(package,out):
         for item in manifest["images"]:
             require(sha(scratch/item["path"])==item["sha256"],"input checksum mismatch")
         targets=("car.vram","city.bin","night.rgb565","surface.vram")
-        if version==16:
+        if version>=16:
+            if version>=17:
+                targets=(*targets,"sky.vdp2")
             targets=("mesh.pvr",*targets)
             if "fleet.pvr" in locations:
                 require(locations["fleet.pvr"]==("dreamcast.vram_8m",0x380000),"field address mismatch")
@@ -160,7 +168,7 @@ def prove(package,out):
             check_bounds(name,version,bounds)
             report["tests"][name]=dict(original=old,substitute=item["sha256"],
                                        changed_pixels=len(xs),bounds=bounds)
-            if version==16:
+            if version>=16:
                 require(changed["capture"]["publication"]==base["capture"]["publication"],
                         "different frame sampled")
                 report["tests"][name].update(changed["capture"],pcm_sha256=changed["pcm_sha256"])

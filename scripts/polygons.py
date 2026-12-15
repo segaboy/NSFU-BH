@@ -99,6 +99,10 @@ def optics(path):
         return "static const unsigned "+name+"[]={\n"+ "".join(
             ",".join(map(str,v))+",\n" for v in values)+"};\n"
     path.write_text(array("yaw_cs",np.rint(np.column_stack((np.cos(angles),np.sin(angles)))*16384).astype(int))
+        +"#ifdef NSFU_PACK\n"
+        +array("lens",zip((400*16*65536)//depth,(1024/depth).astype("<f4").view("<u4")))
+        +"#else\n"
         +array("lens",zip((450*16*65536)//depth,(1024/depth).astype("<f4").view("<u4")))
+        +"#endif\n"
         +array("pixels",(np.arange(10240)/16).astype("<f4").view("<u4").reshape(-1,16))
         +array("finish_lut",colours()),encoding="ascii")

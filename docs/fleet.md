@@ -1,6 +1,6 @@
 # Rival cars and traffic
 
-The private 0.7 build converts four stock assemblies into reduced exterior
+The private 0.8 build converts four stock assemblies into reduced exterior
 meshes for the road ahead. The player uses the separate [chase mesh](mesh.md).
 The following numbers are per model. A model outside the current view can be
 omitted from the list.
@@ -10,7 +10,9 @@ omitted from the list.
 | Rival 1 | Skyline | Silver with blue stripes | 83 | 124 |
 | Rival 2 | Eclipse | Lime | 83 | 124 |
 | Rival 3 | Supra | Orange | 83 | 124 |
-| Traffic | Golf | Slate | 73 | 114 |
+| Traffic 1 | Golf | Slate | 73 | 114 |
+| Traffic 2 | Golf | Cranberry modulation | 73 | 114 |
+| Traffic 3 | Golf | Teal modulation | 73 | 114 |
 
 ## What comes from the disc
 
