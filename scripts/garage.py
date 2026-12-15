@@ -19,6 +19,7 @@ import convert
 from convert import require
 import powertrain
 import workers
+import nsfu_machine as machine
 
 BODY = 0x140000
 TUNE = 0x144000
@@ -149,12 +150,14 @@ def course_image(tmp, abi, road, meta, inv, crew, records=False):
     return raw
 
 
-def picker(board, cars, tracks, tunes):
+def picker(board, cars, tracks, tunes, *, machine_file=False, records=False):
     """Only literal allowlisted names can reach the selected manifest path."""
     require(board in BOARDS, "unsupported board")
     for items, valid in ((cars, convert.CARS), (tracks, convert.TRACKS), (tunes, TUNES)):
         require(items and len(set(items)) == len(items) and set(items) <= set(valid)
                 and all(type(x) is type(valid[0]) for x in items), "bad menu")
+    require(not machine_file or board == machine.BOARD, "wrong machine ABI")
+    target = machine.MACHINE if machine_file else board + ".lock.json"
     lines = ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
              'pushd "%~dp0" || exit /b 2', "setlocal EnableDelayedExpansion", 'set "errorlevel="',
              'set "mode=--play-window --gamepad --dashboard --dashboard-labels dashboard.json --ticks 75000000000 --until-us 1800000000 --timeout-ms 3600000"',
@@ -191,10 +194,12 @@ def picker(board, cars, tracks, tunes):
                   'if not exist "!images!" goto bad', 'if not exist ".\\boothush.exe" goto bad',
                   'echo   !car!    /    !track!    /    Tune !tune!',
                   'echo   W/S drive   A/D steer   F nitrous   Space recover   E pause   R restart',
-                  f'".\\boothush.exe" --machine custom --board {board}.lock.json --images "!images!" !mode!',
+                  f'".\\boothush.exe" --machine custom --board {target} --images "!images!" !mode!',
                   'set "rc=!errorlevel!"', "popd", "exit /b !rc!", ":bad",
                   "echo   Invalid choice or incomplete installation.", "popd", "exit /b 2",
                   ":cancel", "popd", "exit /b 0"])
+    if records:
+        lines = [line.replace("--play-window ", "--play-window --battery 3do.dram_2m:0x1a0000:1024 --battery-file Circuit.sav ") for line in lines]
     return ("\r\n".join(lines) + "\r\n").encode("ascii")
 
 
@@ -239,6 +244,10 @@ def audit(package):
     path = package / "garage"
     require(path.resolve().is_relative_to(package), "invalid garage path")
     index = json.loads((path / "index.json").read_bytes())
+    board = machine.board_file(package, index["board"]+".lock.json")
+    if board.suffix == ".bhm":
+        machine.lock_data(package/machine.LOCK)
+        require(machine.read(board) == machine.descriptor(machine.LOCK), "modified machine selector")
     base_raw = local(package, "nsfu.images.json").read_bytes()
     require(index["base_sha256"] == digest(base_raw)
             and index["launcher_sha256"] == digest((package / MENU).read_bytes()),
@@ -291,11 +300,11 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
     base = local(package, "nsfu.images.json").read_bytes()
     manifest = json.loads(base)
     board = manifest["board_id"]
-    menu = picker(board, cars, tracks, tunes)
     records = (package/"diagnostics"/"records.json").is_file()
-    if records:
-        menu=menu.replace(b"--play-window ", b"--play-window --battery 3do.dram_2m:0x1a0000:1024 --battery-file Circuit.sav ")
-    contract = json.loads((boothush / "boards" / (board + ".generated.json")).read_bytes())
+    menu = picker(board, cars, tracks, tunes,
+                    machine_file=machine.board_file(package, board+".lock.json").suffix == ".bhm",
+                    records=records)
+    contract = machine.contract(boothush, board)
     require(BOARDS[board] == contract["guest_abi"]["version"], "board ABI mismatch")
     require(contract["board_lock_sha256"] == manifest["board_lock_sha256"]
             == json.loads(local(package, board + ".lock.json").read_bytes())["lock_sha256"],
@@ -392,7 +401,7 @@ def main():
     mode.add_argument("--reuse", type=Path, help="use an existing trusted 0.7 garage for v17")
     mode.add_argument("--audit", action="store_true", help="verify all stored profiles without rebuilding")
     parser.add_argument("--crew", action="store_true", help="use with a --crew base package")
-    parser.add_argument("--boothush", type=Path, default=ROOT.parent / "boothush-nsfu-bh")
+    parser.add_argument("--boothush", type=Path, default=machine.default_root())
     parser.add_argument("--cars", nargs="+", choices=convert.CARS, default=convert.CARS)
     parser.add_argument("--tracks", nargs="+", type=int, choices=convert.TRACKS, default=convert.TRACKS)
     parser.add_argument("--tunes", nargs="+", type=int, choices=TUNES, default=TUNES)

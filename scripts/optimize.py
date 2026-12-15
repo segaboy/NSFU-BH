@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import nsfu_machine as machine
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -19,7 +20,7 @@ def optimize(bh,out,jobs,version,data=None):
     seed=out/"training"
     raw=out/"board.profraw"
     prof=out/"board.profdata"
-    exe=build/"boothush.exe"
+    exe=build/machine.CLI
 
     def call(*cmd,cwd=out,output=None):
         subprocess.run(cmd,cwd=cwd,check=True,timeout=900,stdout=output,
@@ -35,7 +36,7 @@ def optimize(bh,out,jobs,version,data=None):
     call(sys.executable,"-B",ROOT/"scripts"/"build.py",f"--v{version}","--ensemble","--crew",
          *(["--data",data.resolve(strict=True),"--records"] if data else ["--fixture"]),"--out",seed,"--exe",exe,"--boothush",bh)
     with (out/"training.json").open("xb") as result:
-        call(exe,"--machine","custom","--board",f"idea0002-full-v{version}.lock.json","--images","nsfu.images.json",
+        call(exe,"--machine","custom","--board","nsfu.bhm" if version==17 else f"idea0002-full-v{version}.lock.json","--images","nsfu.images.json",
              "--input","drive.json","--dashboard-labels","dashboard.json","--activity-json","activity.json",
              "--check-stream","--ticks","500000000","--until-us","6300000","--timeout-ms","90000",
              cwd=seed,output=result)
@@ -50,10 +51,10 @@ def optimize(bh,out,jobs,version,data=None):
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--boothush",type=Path,default=ROOT.parent/"boothush-nsfu-bh")
+    parser.add_argument("--boothush",type=Path,default=machine.default_root())
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--jobs",type=int,choices=range(1,9),default=3)
-    parser.add_argument("--version",type=int,choices=(13,14,15,16,17),default=14)
+    parser.add_argument("--version",type=int,choices=(13,14,15,16,17),default=17)
     parser.add_argument("--data",type=Path,help="exercise the retail-data path during private profile training")
     args=parser.parse_args()
     optimize(args.boothush.resolve(strict=True),args.out,args.jobs,args.version,args.data)

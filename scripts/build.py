@@ -17,11 +17,10 @@ import crew
 import convert
 import powertrain
 import roster
+import nsfu_machine as machine
 import surfaces
 from skyline import panorama
 
-ID = "idea0002-full-v11"
-LOCK = ID + ".lock.json"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -40,7 +39,9 @@ def schedule(sequence):
 
 
 def launcher(out, shortcut, manifest, records=False):
-    check = ["boothush.exe", LOCK, "nsfu.images.json", "dashboard.json", "processors.json",
+    lock = manifest["board_id"] + ".lock.json"
+    board = machine.board_file(out, lock).name
+    check = ["boothush.exe", lock, *([board] if board != lock else []), "nsfu.images.json", "dashboard.json", "processors.json",
              *[i["path"] for i in manifest["images"]]]
     cmd = ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
            'pushd "%~dp0" || exit /b 2']
@@ -49,7 +50,7 @@ def launcher(out, shortcut, manifest, records=False):
             'if /i "%~1"=="--check" set "mode=--ticks 16000000 --until-us 300000 --timeout-ms 15000 --check-stream"',
             'echo NSFU-BH   W/S drive   A/D steer   F nitrous   Space recover   E pause   R restart',
             'echo See processors.md for the complete board inventory. F2 monitor   F11 size   PgUp/PgDn pages',
-            f'".\\boothush.exe" --machine custom --board {LOCK} --images nsfu.images.json %mode%',
+            f'".\\boothush.exe" --machine custom --board {board} --images nsfu.images.json %mode%',
             'set "rc=%errorlevel%"', "popd", "exit /b %rc%", ":error",
             "echo Missing NSFU-BH data. Keep the whole package together.", "popd", "exit /b 2"]
     if records:
@@ -66,20 +67,21 @@ def launcher(out, shortcut, manifest, records=False):
 
 
 def build(args):
-    global ID, LOCK
-    version = next((n for n in (10,12,13,14,15,16,17) if getattr(args,f"v{n}")),11)
-    ID = "idea0002-full-v"+str(version)
-    LOCK = ID + ".lock.json"
+    version = next((n for n in range(10, 18) if getattr(args, f"v{n}", False)), None)
+    if version is None:
+        version = 17
+        args.crew = args.ensemble = True
+    board = f"idea0002-full-v{version}"
     bh = args.boothush.resolve(strict=True)
     boards = bh/"boards"
-    contract = json.loads((boards/(ID+".generated.json")).read_bytes())
-    lock = json.loads((boards/LOCK).read_bytes())
+    contract = machine.contract(bh, board)
+    lock = json.loads((boards/(board+".lock.json")).read_bytes())
     abi = contract["guest_abi"]
     if (abi != lock["guest_abi"] or abi["version"] != version
             or contract["board_lock_sha256"] != lock["lock_sha256"]
             or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH,15:roster.V15_HASH,16:roster.V16_HASH,17:roster.V17_HASH}[version]):
         raise ValueError("Use the matching BootHush v10/v11/v12/v13/v14/v15/v16/v17 contract and lock")
-    exe = args.exe or bh/"out"/("guest" if args.v10 else "arm")/"boothush.exe"
+    exe = machine.executable(bh, args.exe)
     if not exe.is_file():
         raise FileNotFoundError(exe)
     out = args.out.resolve()
@@ -113,7 +115,7 @@ def build(args):
     clang, linker = (shutil.which(f, path=search) for f in ("clang","ld.lld"))
     if not clang or not linker:
         raise FileNotFoundError("Set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory")
-    manifest = dict(schema_version="boothush.guest_images.v1", board_id=ID,
+    manifest = dict(schema_version="boothush.guest_images.v1", board_id=board,
                     board_lock_sha256=lock["lock_sha256"], images=[])
     if not args.v10:
         defines += ["-DPVR2_BASE="+str(abi["pvr2_base"]),"-DNATIVE_480"]
@@ -211,7 +213,6 @@ def build(args):
                 image["poll_wait_cycles"]=max(1,min(4096,clocks[cpu]//40000))
     if "_ensemble" in manifest:
         raise ValueError("music.py lacks ensemble support")
-    dump(out/"nsfu.images.json",manifest)
     labels = workers.dashboard(twins=version>=12,crew=args.crew,vector=version>=13)
     if args.music:
         labels.update(music.dashboard())
@@ -265,22 +266,47 @@ def build(args):
         dump(out/"drive.json",schedule([(1,76),(129,21),(5,4),(9,3),(1,27),(2,9),(1,100)]))
     dump(out/"gas.json",schedule([(1,1800)]))
     dump(out/"idle.json",schedule([(0,1800)]))
-    report = roster.write(boards,out)
+    finish(bh, exe, out, manifest, args.records, args.shortcut)
+
+
+def finish(bh, exe, out, manifest, records, shortcut=None):
+    board = manifest["board_id"]
+    inventory = None
+    if board == machine.BOARD:
+        inventory = machine.stage(bh, exe, out, manifest)
+    else:
+        dump(out/"nsfu.images.json", manifest)
+        shutil.copy2(exe, out/machine.CLI)
+        shutil.copy2(bh/"boards"/(board+".lock.json"), out/(board+".lock.json"))
+    report = roster.write(bh/"boards", out, board=inventory)
     print(report["counts"])
-    shutil.copy2(exe,out/"boothush.exe")
-    shutil.copy2(boards/LOCK,out/LOCK)
+    documents(bh, out)
+    if os.name == "nt":
+        launcher(out, shortcut or out.with_name(out.name+"-shortcut"), manifest, records)
+    checksums(out)
+    print(out/("Play-NSFU-BH.cmd" if os.name == "nt" else machine.CLI))
+
+
+def documents(bh, out):
     for name in ["NOTICE","LICENSE","README.md"]:
         if (ROOT/name).is_file():
             shutil.copyfile(ROOT/name,out/name)
-    (out/"docs").mkdir()
+    (out/"docs").mkdir(exist_ok=True)
     for document in (ROOT/"docs").glob("*.md"):
         shutil.copyfile(document,out/"docs"/document.name)
+    example = out/"examples"/"embedded"
+    example.mkdir(parents=True, exist_ok=True)
+    for name in ("README.md", "CMakeLists.txt", "main.c", "verify.py"):
+        shutil.copyfile(ROOT/"examples"/"embedded"/name, example/name)
     for name in ("moira","agnes","mame-i286"):
-        shutil.copyfile(bh/"third_party"/name/"LICENSE",out/(name+"-LICENSE.txt"))
-    launcher(out,args.shortcut or out.with_name(out.name+"-shortcut"), manifest, args.records)
-    dump(out/"checksums.json",{p.name:sha256(p.read_bytes()).hexdigest()
-                               for p in sorted(out.iterdir()) if p.is_file()})
-    print(out/"Play-NSFU-BH.cmd")
+        license_file = bh/"third_party"/name/"LICENSE"
+        if name != "agnes" or license_file.is_file():
+            shutil.copyfile(license_file, out/(name+"-LICENSE.txt"))
+
+
+def checksums(out):
+    dump(out/"checksums.json", {p.name:sha256(p.read_bytes()).hexdigest()
+         for p in sorted(out.iterdir()) if p.is_file() and p.name not in ("checksums.json", "Circuit.sav")})
 
 
 if __name__ == "__main__":
@@ -290,7 +316,7 @@ if __name__ == "__main__":
     mode.add_argument("--data", type=Path)
     mode.add_argument("--reuse", type=Path, help="trusted previous 0.7 package and local converted cache")
     p.add_argument("--out", required=True, type=Path)
-    p.add_argument("--boothush",type=Path,default=ROOT.parent/"boothush-nsfu-bh")
+    p.add_argument("--boothush",type=Path,default=machine.default_root())
     p.add_argument("--exe",type=Path)
     p.add_argument("--tune",type=int,choices=range(4),default=0)
     p.add_argument("--shortcut",type=Path)
@@ -301,6 +327,7 @@ if __name__ == "__main__":
     p.add_argument("--music",action="store_true")
     p.add_argument("--crew",action="store_true")
     versions=p.add_mutually_exclusive_group()
+    versions.add_argument("--v11",action="store_true",help="historical default board")
     versions.add_argument("--v16",action="store_true")
     versions.add_argument("--v17",action="store_true")
     versions.add_argument("--v15",action="store_true")

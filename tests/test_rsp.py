@@ -55,9 +55,10 @@ class TestRsp(unittest.TestCase):
         self.assertEqual(rsp.emit(True), rsp.emit(False))
 
     def test_processor_pair(self):
-        bh = Path(os.environ.get("NSFU_BOOTHUSH", ROOT.parent/"boothush-nsfu-bh"))
+        bh = Path(os.environ.get("BOOTHUSH_ROOT") or os.environ.get("NSFU_BOOTHUSH")
+                  or ROOT.parent / "boothush").resolve()
         if not (bh/"src/board_rsp.h").is_file():
-            self.skipTest("set NSFU_BOOTHUSH to a BootHush source tree with v13 support")
+            self.skipTest("set BOOTHUSH_ROOT to a BootHush source tree with v13 support")
         cxx = shutil.which("clang++", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("c++")
         if not cxx:
             self.skipTest("set BOOTHUSH_ARM_LLVM_BIN for the RSP processor pair")
@@ -83,9 +84,10 @@ class TestRsp(unittest.TestCase):
             rsp.install(maps, emit, None)
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp)/"jobs.h").write_text(source, encoding="ascii")
-            exe = Path(tmp)/"pair.exe"
+            exe = Path(tmp) / ("pair.exe" if os.name == "nt" else "pair")
+            link_flags = ["-static"] if os.name == "nt" else []
             subprocess.run([cxx, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
-                            "-I", tmp, "-I", bh/"src", ROOT/"tests/rsp.cpp", "-o", exe, "-static"],
+                            "-I", tmp, "-I", bh/"src", ROOT/"tests/rsp.cpp", "-o", exe, *link_flags],
                            check=True, cwd=tmp, timeout=60)
             subprocess.run([exe], cwd=tmp, check=True, timeout=15)
 

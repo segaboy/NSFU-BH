@@ -68,7 +68,7 @@ $base = @('--machine','custom','--board',"$game/idea0002-full-v11.lock.json",
           '--inspect-bank','genesis.work_ram_64k:0xa00:8')
 & "$game/boothush.exe" @base --input "$game/drive.json" --until-us 14300000 --evidence $evidence
 python -B tests/test_music.py --check-ensemble "$evidence/run_manifest.json"
-python -B ../boothush-nsfu-bh/scripts/check_idea0002_mix.py --images "$game/nsfu.images.json" --evidence $evidence
+python -B ../boothush/scripts/check_idea0002_mix.py --images "$game/nsfu.images.json" --evidence $evidence
 & "$game/boothush.exe" @base --input "$game/gas.json" --until-us 16400000 --evidence "$evidence-loop"
 python -B tests/test_music.py --check-run "$evidence-loop/run_manifest.json"
 ```

@@ -18,6 +18,26 @@ import tom
 import workers
 
 
+def moira_inputs(bh):
+    if os.environ.get("NSFU_MOIRA"):
+        return [Path(os.environ["NSFU_MOIRA"]).resolve(strict=True)]
+    native = "windows" if os.name == "nt" else "linux"
+    builds = [bh / "out" / d for d in (native, "guest", "arm")]
+    if os.environ.get("NSFU_EXE"):
+        builds.insert(0, Path(os.environ["NSFU_EXE"]).resolve().parent)
+    for build in builds:
+        archive = build / "libmoira.a"
+        if archive.is_file():
+            return [archive]
+        if os.name != "nt":
+            # Makefile.linux links Moira's objects directly into the CLI.
+            objects = [build / "obj/third_party/moira" / (name + ".cpp.o") for name in
+                       ("Moira", "MoiraCore68000", "MoiraCore68010", "MoiraCore68020", "MoiraDebugger")]
+            if all(path.is_file() for path in objects):
+                return objects
+    return []
+
+
 class TestCoprocessors(unittest.TestCase):
     def test_hold_masks(self):
         self.assertEqual(tom.emit(True), tom.emit(False))
@@ -33,11 +53,10 @@ class TestCoprocessors(unittest.TestCase):
 
     def test_pairs(self):
         bh = Path(os.environ.get("BOOTHUSH_ROOT") or os.environ.get("NSFU_BOOTHUSH")
-                  or ROOT.parent / "boothush-nsfu-bh").resolve()
-        archive = next((bh / "out" / d / "libmoira.a" for d in ("guest", "arm")
-                        if (bh / "out" / d / "libmoira.a").is_file()), None)
-        if not archive:
-            self.skipTest("set BOOTHUSH_ROOT and build moira in out/guest or out/arm")
+                  or ROOT.parent / "boothush").resolve()
+        moira = moira_inputs(bh)
+        if not moira:
+            self.skipTest("build BootHush in out/windows or out/linux, or set NSFU_EXE to its build")
         cxx = shutil.which("clang++", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("c++")
         if not cxx:
             self.skipTest("set BOOTHUSH_ARM_LLVM_BIN to a host C++ compiler directory")
@@ -68,10 +87,11 @@ class TestCoprocessors(unittest.TestCase):
             tom.install(maps, emit, None)
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "firmware.h").write_text(header, encoding="ascii")
-            exe = Path(tmp) / "pairs.exe"
+            exe = Path(tmp) / ("pairs.exe" if os.name == "nt" else "pairs")
+            link_flags = ["-static"] if os.name == "nt" else []
             subprocess.run([cxx, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
                             "-I", tmp, "-I", bh / "src", "-isystem", bh / "third_party/moira",
-                            ROOT / "tests/coprocessors.cpp", archive, "-o", exe, "-static"],
+                            ROOT / "tests/coprocessors.cpp", *moira, "-o", exe, *link_flags],
                            cwd=tmp, check=True, timeout=90)
             subprocess.run([exe], cwd=tmp, check=True, timeout=20)
 

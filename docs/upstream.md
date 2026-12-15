@@ -6,6 +6,16 @@ Its asset readers and simulation are separate from drawing. The guest adopts
 that division, with bounded Python conversion before boot and fixed-point C
 on the motherboard during play. No original executable or DLL runs.
 
+## Host integration
+
+| Feature | 0.8.1 status |
+| --- | --- |
+| Hardware selection | All v17 entries selected by a pinned BootHush machine, with 25 backends still unavailable |
+| Windows player and capture | Existing 4:3 game and right-hand activity panel, 16:9 total. Headless launch and panel output checked |
+| Car and circuit selection | 640 audited v17 profiles, unchanged from 0.8.0 |
+| Embedded host | C session example for controls, guest RAM, RGB and PCM. A separate frontend would be needed to display it |
+| Linux | Developer paths included. This revision was tested on Windows only |
+
 ## Source review
 
 The pin was checked through GitHub, including the README, architecture and

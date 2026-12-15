@@ -2,6 +2,12 @@
 
 Each build generates `processors.json` and `processors.md` next to the launcher. The JSON includes the role, clock, byte order, bus width, executable ranges, I/O paths, selected image, digest and job of every processor, plus the other 214 devices. The Markdown groups identical architectures by donor and retains the physical instance IDs. The build records packaging only. Runtime fields start at `null` for each fresh package.
 
+## Machine SDK
+
+The v17 builder checks the live BootHush catalog against the canonical board lock. A complete source checkout also permits checking the generator, selection, ledger and donor replacement records. These sidecars are absent from the developer kit. In that case the package leaves the replacement history empty. The machine support list and runtime fingerprints are in `diagnostics/platform.json`.
+
+During the 0.8.1 Windows dashboard check all 39 autonomous processors retired instructions and the GTE accepted 61 commands with 61 reads. The [integration results](engineering-log.md) cover 4.15 seconds of guest time. Distinct activity and a causal intervention remain separate measurements.
+
 ## What counts
 
 Each board lock contains 254 instance IDs. The 24 CPU, 6 audio CPU and 10 sub-CPU entries give **40** processor rows. V10 classifies all 40 as instruction-boundary entries. The board includes 39 programmable execution engines and one command coprocessor in this set. The denominator stays 40, including unsupported parts. A named backend means a model is registered. Its instruction set may still be partial.

@@ -2,7 +2,9 @@
 
 Drive an RX7 through circuit 1001 on BootHush's full IDEA-0002 board. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to small guest processors. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
 
-## Play 0.8.0
+## Play 0.8.1
+
+This release moves the 0.8 race and garage to BootHush's machine SDK. The Windows launchers open a portable `nsfu.bhm` beside the game. The game still draws at 640 by 480 with a separate right-hand monitor. Existing installations and saves stay in their own folders.
 
 On Market Street, look for the recessed storefronts and illuminated corners beside the first pedestrian crossing. The Saturn VDP2 now scrolls the distant towers independently of the Dreamcast sky. Colored shop lights reflect on the road. Turn into the first bend early at high speed. The car runs wider under power.
 
@@ -43,33 +45,61 @@ This is a quick-race milestone. The original meshes, road, marker and vehicle pa
 
 ## Build on Windows
 
-Use full CPython 3.11 or later with lzma, zlib, NumPy and Pillow (tested with NumPy 2.3.5 and Pillow 13), CMake, Ninja, Clang/LLD from LLVM-MinGW and an isolated **local** BootHush worktree in the sibling directory `boothush-nsfu-bh`. The dependency is the unpublished branch `ports/nsfu-bh` at `e1852c05a7005cc65f53e0395d4834e653de568a`. A public checkout alone cannot build this version. Put the tools on the process PATH and run from the NSFU-BH checkout. Set BOOTHUSH_ARM_LLVM_BIN if clang or ld.lld are elsewhere. Use a fresh output directory for each build.
+Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firmware also requires Clang and LLD with an ARM target. Set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory if needed. Use fresh output directories outside the source tree.
+
+Use the [BootHush source](https://github.com/segaboy/boothush) at revision `85d4fb19daec3a563374f2035815dc0c0e6ef8f9` or the corresponding Windows developer package. The package must include `bin/boothush.exe`, `sdk/boothush.py`, `boards` and third-party notices. The old port branch is no longer required. Run from this checkout. In these examples the extracted SDK is under the sibling BootHush checkout. Set `$sdk` to your own extracted directory if different.
 
 ```powershell
-$bh = '..\boothush-nsfu-bh'
+$bh = (Resolve-Path ..\boothush).Path
+$sdk = "$bh\out\boothush-native-win64"
 $local = '..\.nsfu-bh-local'
 $pkg = "$local\NSFU-BH-build-01"
-cmake -S $bh -B "$bh\out\arm" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBOOTHUSH_GUEST_ONLY=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-cmake --build "$bh\out\arm" -j 3
+```
+
+### Upgrade a trusted local v17 build
+
+This path reuses the existing converted guest programs, graphics, controls and garage. It checks the source inventory and each garage profile, generates new launchers and binds the same guest data through the SDK. It leaves the previous `Circuit.sav` in its original folder. The new package starts a separate profile. No compiler or disc access is required.
+
+```powershell
+$old = "$local\NSFU-BH-0.8.0"
+python -B scripts/upgrade.py --package $old --boothush $sdk --out $pkg
+python -B scripts/check_machine.py $pkg --boothush $sdk --previous $old
+python -B scripts/qualify.py $pkg "$local\launch-01" --launch-only
+```
+
+### Build from source
+
+The default guest is v17 with the full crew and ensemble. Use `--v11` for the old default. V10 to v16 builds need their historical locks and generated contracts from the source checkout. To use a compiled source tree, pass `--boothush $bh --exe "$bh\out\windows\boothush.exe"` to the builder and `--boothush $bh` to the garage. `BOOTHUSH_ROOT` and `NSFU_EXE` set the dependency and CLI defaults. The [machine notes](docs/machine.md) cover the SDK, command-line player and embedded C host.
+
+```powershell
+python -B scripts/build.py --fixture --boothush $sdk --out "$local\training-01"
+python -B scripts/check_machine.py "$local\training-01" --boothush $sdk
+```
+
+For your own verified PC game data, use the following commands with a new `$pkg`.
+
+```powershell
 python -B scripts/import_media.py --iso ..\NFSUNDERGROUND.ISO --cache "$local\media"
-python -B scripts/build.py --v17 --crew --ensemble --records --data "$local\media\data" --out $pkg
-python -B scripts/garage.py --crew --data "$local\media\data" --package $pkg
+python -B scripts/build.py --boothush $sdk --records --data "$local\media\data" --out $pkg
+python -B scripts/garage.py --boothush $sdk --crew --data "$local\media\data" --package $pkg
 python -B scripts/garage.py --package $pkg --audit
-python -B scripts/qualify.py $pkg "$local\verify-01"
+python -B scripts/check_machine.py $pkg --boothush $sdk
+python -B scripts/qualify.py $pkg "$local\verify-01" --launch-only
 ```
 
 The importer accepts the [verified ISO or an explicit existing data folder](docs/media.md). Keep installers, extracts, generated headers, populated packages, profiles, captures, evidence, logs and diagnostics private. No installer or bundled executable runs. The [garage](docs/garage.md) is optional. For the faster build run `python -B scripts/optimize.py --version 17 --data "$local\media\data" --out "$local\opt-01"` after building BootHush. Add `--exe "$local\opt-01\build\boothush.exe"` to the package build. Keep the whole package together and leave earlier versions in place. This requires LLVM-MinGW's profile runtime and llvm-profdata. With the data option, training uses a short private race. Omitting the data option trains on the original synthetic fixture, which intentionally omits the retail artwork and live mesh. For original synthetic data omit `--records` and replace the build's `--data PATH` with `--fixture` and skip both import and garage.
 
 ## Incremental build
 
-This local milestone reused a trusted 0.7 garage and its converted headers. For this path replace the data argument to both build.py and garage.py with --reuse followed by the existing 0.7 package directory. The previous package and its saved profile stay untouched. The adjacent art-cache must contain a unique converted skyline and city matching the old sector counts and instrument page. If a circuit has no new cache, its old textures and combined panorama remain in use with guest-generated building depth. Circuit 1008 uses this fallback in the local test build. Fresh data builds use the new split planes for every course.
+The 0.8.0 build reused a trusted 0.7 garage and its converted headers. For this path replace the data argument to both build.py and garage.py with --reuse followed by the existing 0.7 package directory. The previous package and its saved profile stay untouched. The adjacent art-cache must contain a unique converted skyline and city matching the old sector counts and instrument page. If a circuit has no new cache, its old textures and combined panorama remain in use with guest-generated building depth. Circuit 1008 uses this fallback in the local test build. Fresh data builds use the new split planes for every course.
 
 ## Reproduce the tests
 
 Use fresh private destinations. The race test adds a full win and loss. The benchmark alternates activity collection on and off. Film requires FFmpeg and FFprobe on PATH. Every capture larger than 19,800,000 bytes also produces NSFU-BH-19.8MB.mp4 with the same frame count, resolution and AAC stream. A saved film uses the guest timeline and cannot establish interactive performance.
 
 ```powershell
-$env:NSFU_EXE = (Resolve-Path "$bh\out\arm\boothush.exe").Path
+$env:BOOTHUSH_ROOT = $bh
+$env:NSFU_EXE = (Resolve-Path "$sdk/bin/boothush.exe").Path
 $env:NSFU_TEST_V16 = $pkg
 $env:NSFU_TEST_PACK = $pkg
 $env:NSFU_ROAD_BOARD = "17"

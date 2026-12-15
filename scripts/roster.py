@@ -183,11 +183,12 @@ def table(data):
     return "\n".join(lines) + "\n"
 
 
-def write(board_dir, package_dir):
+def write(board_dir, package_dir, *, board=None):
     """Write a fresh package census. Do not carry evidence between builds."""
     manifest = json.loads((package_dir / "nsfu.images.json").read_bytes())
     labels = json.loads((package_dir / "dashboard.json").read_bytes())
-    board = load_boards(board_dir, manifest["board_id"])
+    if board is None:
+        board = load_boards(board_dir, manifest["board_id"])
     report = census(*board, manifest, labels)
     for file, content in (("processors.json", json.dumps(report, indent=2) + "\n"),
                           ("processors.md", table(report))):

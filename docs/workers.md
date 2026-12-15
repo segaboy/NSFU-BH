@@ -145,8 +145,8 @@ BootHush build available, run the synthetic driver and the independent
 causal replay in a fresh output directory.
 
 ```powershell
-$env:BOOTHUSH_ROOT = (Resolve-Path ..\boothush-nsfu-bh).Path
-$env:NSFU_EXE = Join-Path $env:BOOTHUSH_ROOT 'out\arm\boothush.exe'
+$env:BOOTHUSH_ROOT = (Resolve-Path ..\boothush).Path
+$env:NSFU_EXE = Join-Path $env:BOOTHUSH_ROOT 'out\windows\boothush.exe'
 python -B tests\test_workers.py -v
 python -B scripts\causal.py --fixture --v13 --crew --music --boothush $env:BOOTHUSH_ROOT --out ("..\.nsfu-bh-local\causal-" + [guid]::NewGuid().ToString('N'))
 ```

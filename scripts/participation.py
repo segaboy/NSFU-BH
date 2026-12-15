@@ -5,6 +5,7 @@ from pathlib import Path
 import argparse
 import json
 from replay import require, dump, sha
+import nsfu_machine as machine
 
 
 def classify(chip, data):
@@ -63,7 +64,7 @@ def audit(pkg,film):
     require(data["status"]=="guest_time_limit" and not data["trace"]["dropped"],"incomplete run")
     require(data["board_id"]==images["board_id"]==lock["board_id"] and
             data["lock_sha256"]==images["board_lock_sha256"]==lock["lock_sha256"],"board mismatch")
-    require(summary["host_sha256"]==sha(pkg/"boothush.exe"),"different executable")
+    require(summary["host_sha256"]==sha(pkg/machine.CLI),"different executable")
     expect=Counter((x["target_id"],x.get("offset",0),sha(pkg/x["path"])) for x in images["images"])
     found=Counter((x["target_id"],x["offset"],x["sha256"]) for x in data["guest_image_segments"])
     require(expect==found, "film and package segments differ")

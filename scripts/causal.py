@@ -15,8 +15,10 @@ import subprocess
 import sys
 
 if __package__:
+    from . import nsfu_machine as machine
     from .roster import ARM, BRIDGE, GTE, ST, digest, require
 else:
+    import nsfu_machine as machine
     from roster import ARM, BRIDGE, GTE, ST, digest, require
 
 
@@ -163,12 +165,14 @@ def build(out, name, opts):
     args = [sys.executable, "-B", BUILD, "--out", pkg]
     if opts.boothush:
         args.extend(["--boothush", opts.boothush.resolve()])
-    for flag in ("v10", "v12", "v13", "v14", "v15", "v16", "v17", "ensemble", "music", "crew", "records"):
+    # Preserve the original experiment's v11 default for historical captures.
+    args.append(next((f"--v{n}" for n in range(10, 18) if getattr(opts, f"v{n}", False)), "--v11"))
+    for flag in ("ensemble", "music", "crew", "records"):
         if getattr(opts, flag, False):
             args.append("--" + flag)
     args.extend(["--data", opts.data.resolve()] if opts.data else ["--fixture"])
     if name != "base":
-        args.extend(["--hold", name, "--exe", out / "base" / "boothush.exe"])
+        args.extend(["--hold", name, "--exe", out / "base" / machine.CLI])
     elif getattr(opts,"exe",None):
         args.extend(["--exe", opts.exe.resolve(strict=True)])
     if opts.basic:
@@ -191,7 +195,7 @@ def run(out, pkg, name):
     if version >= 13:
         for bank in ("n64.rsp_dmem_4k", "jaguar.tom_local_ram_4k"):
             probes.extend(["--inspect-bank", bank + ":0xf00:4"])
-    command([pkg / "boothush.exe", "--machine", "custom", "--board", board + ".lock.json",
+    command([pkg / machine.CLI, "--machine", "custom", "--board", machine.board_file(pkg, board + ".lock.json"),
              "--images", "nsfu.images.json", "--input", inp, "--ticks", "1600000000",
              "--until-us", str(STOP_US), "--timeout-ms", "330000",
              "--coalesce-polls", "--evidence", evidence, "--video-fps", "8", "--extended-audio",
@@ -496,7 +500,7 @@ def observe(out, name):
         # SPC700 writes the S-DSP through ARAM-mapped registers. Its internal
         # events appear as device counters rather than generic bus trace rows.
         outputs[AUDIO["lead"]] = [spc["sdsp_reg_writes"], spc["sdsp_kon_events"]]
-    return dict(manifest=digest(manifest), host=sha256((pkg / "boothush.exe").read_bytes()).hexdigest(),
+    return dict(manifest=digest(manifest), host=sha256((pkg / machine.CLI).read_bytes()).hexdigest(),
                 config=digest(config), data=data,
                 lock=manifest["lock_sha256"], input=manifest["input_sha256"], controls=controls,
                 programs={k: v["program"]["sha256"] for k, v in chips.items()},

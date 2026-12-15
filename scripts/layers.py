@@ -10,9 +10,11 @@ import tempfile
 import numpy as np
 
 if __package__:
+    from . import nsfu_machine as machine
     from .replay import require, run, dump, sha
     from .roster import V15_HASH, V16_HASH, V17_HASH
 else:
+    import nsfu_machine as machine
     from replay import require, run, dump, sha
     from roster import V15_HASH, V16_HASH, V17_HASH
 
@@ -135,10 +137,11 @@ def prove(package,out):
         if (package/"diagnostics/metro.json").is_file():
             (scratch/"diagnostics").mkdir()
             shutil.copyfile(package/"diagnostics/metro.json",scratch/"diagnostics/metro.json")
-        for name in ["boothush.exe","drive.json",lock]+[i["path"] for i in manifest["images"]]:
+        boards = {lock, machine.board_file(package, lock).name}
+        for name in [machine.CLI,"drive.json",*boards]+[i["path"] for i in manifest["images"]]:
             src=(package/name).resolve(strict=True)
             require(src.parent==package.resolve() and src.name==name,"non-local image")
-            shutil.copyfile(src,scratch/name)
+            shutil.copy2(src,scratch/name)
         for item in manifest["images"]:
             require(sha(scratch/item["path"])==item["sha256"],"input checksum mismatch")
         targets=("car.vram","city.bin","night.rgb565","surface.vram")

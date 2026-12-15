@@ -136,7 +136,7 @@ def prepare(old: Path, package: Path, boothush: Path, art):
     manifest = json.loads(base)
     board = manifest["board_id"]
     require(board == "idea0002-full-v17", "need a v17 destination")
-    contract = json.loads((boothush/"boards"/(board+".generated.json")).read_bytes())
+    contract = g.machine.contract(boothush, board)
     abi = contract["guest_abi"]
     require(abi["version"] == 17 and contract["board_lock_sha256"] == manifest["board_lock_sha256"]
             == json.loads(local(package, board+".lock.json").read_bytes())["lock_sha256"],
@@ -144,10 +144,10 @@ def prepare(old: Path, package: Path, boothush: Path, art):
     slots = [img["path"] for img in manifest["images"]]
     require(all(slots.count(name)==1 for name in LAYERS | {"race.arm","gear.bin","mesh.pvr","damage.bin"}),
             "incomplete v17 base")
-    menu = g.picker(board,cars,tracks,tunes)
-    records = (package/"diagnostics/records.json").is_file()
-    if records:
-        menu = menu.replace(b"--play-window ", b"--play-window --battery 3do.dram_2m:0x1a0000:1024 --battery-file Circuit.sav ")
+    records = (package/"diagnostics"/"records.json").is_file()
+    menu = g.picker(board, cars, tracks, tunes,
+                    machine_file=g.machine.board_file(package, board+".lock.json").suffix == ".bhm",
+                    records=records)
     index = dict(version=2, board=board, crew=True, base_sha256=digest(base), launcher_sha256=digest(menu),
                  cars=cars, tracks=tracks, tunes=tunes, profiles={}, courses={}, views={},
                  inputs=previous["inputs"], art_sources=previous["art_sources"],

@@ -16,9 +16,13 @@ sys.path.insert(0, str(SRC))
 import workers
 import crew
 
-BH = Path(os.environ.get("BOOTHUSH_ROOT", ROOT.parent / "boothush-nsfu-bh")).resolve()
+BH = Path(os.environ.get("BOOTHUSH_ROOT") or os.environ.get("NSFU_BOOTHUSH")
+          or ROOT.parent / "boothush").resolve()
 BOARDS = BH / "boards"
-EXE = Path(os.environ.get("NSFU_EXE", BH / "out/guest/boothush.exe")).resolve()
+NATIVE, CLI = ("windows", "boothush.exe") if os.name == "nt" else ("linux", "boothush")
+BUILDS = [BH / "bin" / CLI, BH / "out/package/bin" / CLI, BH / "out/boothush-native-win64/bin" / CLI,
+          *[BH / "out" / d / CLI for d in (NATIVE, "guest", "arm")]]
+EXE = Path(os.environ.get("NSFU_EXE") or next((p for p in BUILDS if p.is_file()), BUILDS[0])).resolve()
 LLVM = os.environ.get("BOOTHUSH_ARM_LLVM_BIN") or os.environ.get("PATH")
 V10 = "idea0002-full-v10"
 V11 = "idea0002-full-v11"
@@ -105,6 +109,7 @@ def contract(version=V10):
     return json.loads((BOARDS / (version + ".generated.json")).read_bytes())
 
 
+@unittest.skipUnless((BOARDS / (V10 + ".generated.json")).is_file(), "requires historical source boards")
 class Generation(unittest.TestCase):
     def test_bad_board_and_gear_bands(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -162,7 +167,7 @@ class Generation(unittest.TestCase):
                 workers.add_workers(tmp, dict(images=[]), contract(V13))
 
 
-@unittest.skipUnless(EXE.is_file() and all(shutil.which(i, path=LLVM) for i in ("clang", "ld.lld")),
+@unittest.skipUnless((BOARDS / (V10 + ".generated.json")).is_file() and EXE.is_file() and all(shutil.which(i, path=LLVM) for i in ("clang", "ld.lld")),
                      "set NSFU_EXE and BOOTHUSH_ARM_LLVM_BIN for ARM board regression")
 class Board(unittest.TestCase):
     @classmethod

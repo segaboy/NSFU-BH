@@ -11,9 +11,11 @@ from pathlib import Path
 from struct import unpack_from
 
 if __package__:
+    from . import nsfu_machine as machine
     from .causal import FIELDS, command, mirror_counters, read, save, segment_hashes, ta_counters
     from .roster import V14_HASH, V15_HASH, V16_HASH, V17_HASH, require
 else:
+    import nsfu_machine as machine
     from causal import FIELDS, command, mirror_counters, read, save, segment_hashes, ta_counters
     from roster import V14_HASH, V15_HASH, V16_HASH, V17_HASH, require
 
@@ -54,7 +56,7 @@ def window(name, key, top):
 def capture(pkg, out, name):
     key, top = layout(pkg)
     source, stop, _ = window(name, key, top)
-    args = [pkg / "boothush.exe", "--machine", "custom", "--board", LOCKS[key],
+    args = [pkg / machine.CLI, "--machine", "custom", "--board", machine.board_file(pkg, LOCKS[key]),
             "--images", "nsfu.images.json", "--input", out / (source + ".json"), "--ticks", "1000000000",
             "--until-us", str(stop), "--timeout-ms", "160000", "--coalesce-polls",
             "--evidence", out / name, "--video-fps", "1", "--extended-audio"]
@@ -327,7 +329,7 @@ def main():
     require(frames["run"][fs] != frames["idle"][idle["vdp"]["fs"]], "rear image independent of player")
     require(frames["run"][fs] != frames["next"][fs ^ 1], "consecutive rear images identical")
     result = dict(schema_version="nsfu.mirror.v2", board=key,
-                  host=sha256((pkg / "boothush.exe").read_bytes()).hexdigest(), replays=results)
+                  host=sha256((pkg / machine.CLI).read_bytes()).hexdigest(), replays=results)
     report = out / "mirror-v2.json"
     if report.exists():
         require(read(report) == result, "captured result drifted")

@@ -1,5 +1,20 @@
 # NSFU-BH engineering log
 
+## 2026-12-15 / 0.8.1
+
+The [SDK port](machine.md) uses BootHush main at `85d4fb19daec3a563374f2035815dc0c0e6ef8f9`. The source checkout and staged Windows x64 developer kit matched on the SDK, public C header, all-chips selector and frozen v17 lock. The staged CLI SHA-256 is `bd8ec9ee0ff5926a8c3b5d378ed51babbe488c7edf44514696ebde90dad1900a`. The board DLL SHA-256 is `2f07dfb5836300e02d348fbef322294e294f1a111683fd560e123317c8a74945`. No emulator or Tideworks source changes were required.
+
+The migration preserved the guest ABI and the 0.8.0 guest images, including the 1008 art fallback. It audited all 640 combinations and 270 unique objects before and after the move. Play, the moved Start shortcut beside stale launchers and Garage with Skyline / 1008 / tune 3 each booted with `--check`. The automatic regression run passed 146 Python tests with 17 optional private cases skipped. The embedded CTest suite passed both its control and error cases.
+
+| Comparison | Result |
+| --- | --- |
+| SDK machine vs frozen lock vs previous Windows runtime, 450 ms | Identical 164-word guest state, final 640 by 480 RGB frame, 11 publications and all 19,845 PCM samples |
+| New C host, 0.8.1 machine vs 0.8.0 lock, right at 3.7 s | At 4.5 s the same 43,404,668 ticks, 132 publications, video and audio fingerprints, 198,450 samples, 55 km/h and lateral position 1099/256 m |
+| SDK dashboard replay, 4.15 s | 121 frames, zero late guest frames, 39 instruction streams, 61 GTE commands and 61 reads, 159,210 PVR2 triangles |
+| Full inventory in that replay | 165 of 254 entries observed, 64 with no qualifying observation, 25 without backends |
+
+Measured guest work was 10.964 ms median and 19.582 ms p95. The headless run with evidence and dashboard capture took 6.168 wall seconds, or 19.6 published frames per host second. This includes startup and capture overhead. Window pacing, live audio, controller hardware, Linux execution and a complete race were outside this check. No new per-chip causal claim follows from the short activity audit.
+
 ## 2026-12-15 / 0.8.0
 
 [Play](../README.md) starts the stock RX7 at Market Street. [City blocks](city.md) now have depth, roof edges and inset glass with luminous trim. The PS1 draws wider sidewalks, raised curbs, rails, crossing stripes and wet highlights. A separately scrolled 1024 by 256 Saturn VDP2 direct-color layer shows the distant towers behind that scene. PowerVR2 handles the seven vehicle meshes, depth and final 640 by 480 output. The 32X mirror and radar track all six nearby cars. The player and field share one focal length. Contact wraps around the lap boundary, while ranking uses unwrapped distance. The [RSP and TOM](road-jobs.md) evaluate two road samples for headlight intensity and visibility.
@@ -117,7 +132,7 @@ A three-pass alternating 5.9-second RX7 drive measured 5.646 s median wall time 
 Use a network-isolated local test environment for the remaining checks. From the repository root with a fresh private output path, the full processor experiment is as follows.
 
 ```powershell
-python -B scripts/causal.py --data ..\.nsfu-bh-local\media\data --records --v17 --crew --ensemble --exe ..\.nsfu-bh-local\NSFU-BH-0.8.0\boothush.exe --parallel 2 --out ..\.nsfu-bh-local\proof-v17-city-next
+python -B scripts/causal.py --data ..\.nsfu-bh-local\media\data --records --v17 --crew --ensemble --exe ..\.nsfu-bh-local\NSFU-BH-0.8.1\boothush.exe --parallel 2 --out ..\.nsfu-bh-local\proof-v17-city-next
 ```
 
 Keep the 40 processor tests distinct from non-CPU work. The 32X framebuffer pair, Saturn VDP1, its VRAM and the Saturn low work bank now have measured effects. Next, verify the remaining control cases, close the host frame-time gap and complete the 1008 skyline conversion. Other open work includes remaining video devices, programmable add-ons, exact collision surfaces, richer AI, event types, full career, recorded media and real-world pacing. The game package is private. No public push is established by this log.

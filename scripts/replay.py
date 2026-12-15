@@ -12,6 +12,11 @@ import struct
 import subprocess
 from time import perf_counter
 
+if __package__:
+    from . import nsfu_machine as machine
+else:
+    import nsfu_machine as machine
+
 FIELDS = """tick phase request reply keys distance lateral speed gear rpm boost shake rival
 lights skid hits opponent place elapsed checkpoint lap wrong late fault frame render_us
 max_us sim_us boosting steer segment countdown road count inverse progress hz_ticks laps
@@ -55,13 +60,13 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     package = package.resolve(strict=True)
     output = output.resolve()
     output.mkdir(exist_ok=False,parents=True)
-    lock = next(package.glob("*.lock.json"))
+    lock = machine.board_file(package)
     source = package/(inputs+".json") if isinstance(inputs,str) else output/"controls.json"
     if not isinstance(inputs,str):
         dump(source,dict(schema_version="boothush.input_replay.v1",
              events=[dict(time_ns=int(ms*1e6),device_id="board.play_controls",pin="buttons",value=value)
                      for ms,value in inputs]))
-    exe = exe or package/"boothush.exe"
+    exe = exe or package/machine.CLI
     timeout = max(60,ceil(seconds*10))
     pack=(package/"fleet.pvr").is_file()
     metro=(package/"diagnostics"/"metro.json").is_file()

@@ -6,8 +6,10 @@ from pathlib import Path
 import re
 
 if __package__:
+    from .nsfu_machine import default_root
     from .roster import load_boards, require, unique
 else:
+    from nsfu_machine import default_root
     from roster import load_boards, require, unique
 
 
@@ -149,7 +151,7 @@ def audit(bh, board_id):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--boothush", type=Path, default=ROOT.parent / "boothush-nsfu-bh")
+    ap.add_argument("--boothush", type=Path, default=default_root())
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     target = ROOT / "docs" / "board-gaps.md"

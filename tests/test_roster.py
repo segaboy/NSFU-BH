@@ -19,7 +19,9 @@ import roster
 import workers
 
 
-BOARDS = Path(os.environ.get("BOOTHUSH_ROOT", ROOT.parent / "boothush-nsfu-bh")) / "boards"
+BH = Path(os.environ.get("BOOTHUSH_ROOT") or os.environ.get("NSFU_BOOTHUSH")
+          or ROOT.parent / "boothush").resolve()
+BOARDS = BH / "boards"
 ID = "idea0002-full-v10"
 
 
