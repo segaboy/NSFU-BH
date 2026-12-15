@@ -8,7 +8,8 @@ or 640 choices. Selections apply to one launch. A records build shares the
 local `Circuit.sav` across cars and tracks. Close the game and reopen the
 garage to change the setup.
 
-In 0.8.1 the menu boots `nsfu.bhm` from the package root. Profile paths
+In 0.9.0 the menu requires a complete v18 board with strict validation.
+The 0.8.1 menu boots `nsfu.bhm` from the package root. Profile paths
 remain relative to the selected manifest under `garage`. The [upgrade
 tool](../README.md) preserves a trusted v17 garage and regenerates just
 the launcher and index metadata. New packages have a separate save.

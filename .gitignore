@@ -18,6 +18,7 @@
 !COPYING
 !src/dashboard.json
 !boards/nsfu.bhm
+!boards/nsfu-v18.bhm
 !examples/embedded/CMakeLists.txt
 /out/
 /cache/

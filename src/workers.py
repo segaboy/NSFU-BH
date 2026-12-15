@@ -552,8 +552,8 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
     """Append guest images and register private build diagnostics."""
     abi = contract["guest_abi"]
     version = abi["version"]
-    if version not in (10, 11, 12, 13, 14, 15, 16, 17):
-        raise ValueError("expected board v10..v17")
+    if version not in (10, 11, 12, 13, 14, 15, 16, 17, 18):
+        raise ValueError("expected board v10..v18")
     urban = version >= 16 and any(m["path"] == "fleet.pvr" for m in manifest["images"])
     vector = version >= 13
     twins = version >= 12
@@ -584,7 +584,7 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
             ("arm60_genesis_ram_base", 0x06000000),
             ("m68k_work_ram_base", 0x100000), ("m68k_work_ram_size", 65536),
             ("arm60_timer_us", 0x05000004))):
-        raise ValueError("expected board v10..v17 Genesis work RAM and timer")
+        raise ValueError("expected board v10..v18 Genesis work RAM and timer")
     if twins and any(abi[k] != v for k,v in (
             ("sh2_secondary_base", 0x06000000), ("sh2_secondary_offset", 0x10000),
             ("sh2_secondary_size", 0x10000), ("sh2_exchange_size", 0x100),

@@ -1,5 +1,23 @@
 # NSFU-BH engineering log
 
+## 2026-12-15 / 0.9.0
+
+BootHush `a81e4d4582626fc5b2cb668f5cafd4fb6ad60b80` adds [v18](board-v18.md) on a local branch. The isolated Windows CLI was linked from the updated resolver, machine and runtime objects plus the matching existing host objects and libraries. CLI SHA-256 `5b4a0745b9d0742ac8055a8882a4ebb540de4a34d4981cab94f3c2e0c65f4e61`. The new C library SHA-256 is `bf85a47cfe568b026fe7c5968c7b6530a1e532e26aa61395340f049a4d0b515c`.
+
+| Check | Observed |
+| --- | --- |
+| Strict validation | 254 registered entries, 32 display functions, 40 processor interfaces, zero missing backends |
+| Device tests | All 25 per-device C++ vectors, both ARM masters, rejected invalid accesses, custom subset and wiring tests passed |
+| Guest dashboard run | 4.15 s guest time, 121 publications, zero late, 11.885 ms median and 20.292 ms p95 guest work |
+| Host speed in that run | 19.57 fps with sampled graphics, audio and dashboard evidence. Interactive speed remains unmeasured |
+| Activity | 203 of 254 observed including all 39 firmware engines, GTE, 25 new devices, 61 banks. 51 entries lack evidence in this run |
+| New devices | 35 commands per device, 280 result words read from each, 1,120 DMA bytes on the SCU |
+| In-process host | Right turn, 4.5 s, 55 km/h, 132 frames, 198,450 samples, no trace drops or late frames |
+| Windows package | Stock RX7 and Skyline / 1008 / tune 3 launched headlessly. All 640 choices and 270 unique objects audited. Player saves are separate |
+| Regression tests | 146 passed, 17 optional cases skipped in the game suite. 26 BootHush machine tests and six new raster integration tests passed |
+
+The game uses the previously converted private garage. Track 1008 retains the older combined panorama. Automatic review interrupted the isolated Tideworks comparison after flagging an outbound Visual Studio telemetry connection. All six Vault reports matched byte for byte. The 144 captured campaign frames matched the archived baseline. The remaining 40 samples, campaign audio, final manifest and dashboard-off comparison are unverified. Neither a physical controller nor the live player window was tested. Linux remains untested.
+
 ## 2026-12-15 / 0.8.1
 
 The [SDK port](machine.md) uses BootHush main at `85d4fb19daec3a563374f2035815dc0c0e6ef8f9`. The source checkout and staged Windows x64 developer kit matched on the SDK, public C header, all-chips selector and frozen v17 lock. The staged CLI SHA-256 is `bd8ec9ee0ff5926a8c3b5d378ed51babbe488c7edf44514696ebde90dad1900a`. The board DLL SHA-256 is `2f07dfb5836300e02d348fbef322294e294f1a111683fd560e123317c8a74945`. No emulator or Tideworks source changes were required.
@@ -132,7 +150,7 @@ A three-pass alternating 5.9-second RX7 drive measured 5.646 s median wall time 
 Use a network-isolated local test environment for the remaining checks. From the repository root with a fresh private output path, the full processor experiment is as follows.
 
 ```powershell
-python -B scripts/causal.py --data ..\.nsfu-bh-local\media\data --records --v17 --crew --ensemble --exe ..\.nsfu-bh-local\NSFU-BH-0.8.1\boothush.exe --parallel 2 --out ..\.nsfu-bh-local\proof-v17-city-next
+python -B scripts/causal.py --boothush ..\boothush-nsfu-platform --data ..\.nsfu-bh-local\media\data --records --v18 --crew --ensemble --exe ..\.nsfu-bh-local\NSFU-BH-0.9.0\boothush.exe --parallel 2 --out ..\.nsfu-bh-local\proof-v18-next
 ```
 
 Keep the 40 processor tests distinct from non-CPU work. The 32X framebuffer pair, Saturn VDP1, its VRAM and the Saturn low work bank now have measured effects. Next, verify the remaining control cases, close the host frame-time gap and complete the 1008 skyline conversion. Other open work includes remaining video devices, programmable add-ons, exact collision surfaces, richer AI, event types, full career, recorded media and real-world pacing. The game package is private. No public push is established by this log.

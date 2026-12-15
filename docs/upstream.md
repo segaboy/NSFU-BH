@@ -6,6 +6,13 @@ Its asset readers and simulation are separate from drawing. The guest adopts
 that division, with bounded Python conversion before boot and fixed-point C
 on the motherboard during play. No original executable or DLL runs.
 
+## V18 update
+
+The 0.9.0 build uses the new graphics and DMA backends for a segmented
+countdown and shift indicator. The existing scene and audio paths remain
+in place. See [the register and rendering notes](machine.md) for the limits
+of the integration and [the verification log](engineering-log.md) for results.
+
 ## Host integration
 
 | Feature | 0.8.1 status |

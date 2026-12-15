@@ -12,7 +12,8 @@ from replay import FIELDS, NO_WINDOW, dump, require
 
 def test(package, finish=False):
     pkg=package.resolve(strict=True)
-    board=machine.board_file(pkg)
+    board_id=machine.read(pkg/"nsfu.images.json")["board_id"]
+    board=machine.board_file(pkg, board_id+".lock.json")
     require((pkg/"diagnostics"/"records.json").is_file(), "build with --records first")
     with TemporaryDirectory() as folder:
         home=Path(folder)
@@ -23,7 +24,7 @@ def test(package, finish=False):
             dump(inp,dict(schema_version="boothush.input_replay.v1",
                 events=[dict(time_ns=t*1000000,device_id="board.play_controls",pin="buttons",value=v)
                         for t,v in events]))
-            cmd=[pkg/machine.CLI,"--machine","custom","--board",board,"--images",pkg/manifest,
+            cmd=[pkg/machine.CLI,"--machine","custom","--board",board,*machine.strict_args(board_id),"--images",pkg/manifest,
                  "--input",inp,"--ticks","10000000000","--until-us",str(int(1000000*duration)),
                  "--battery","3do.dram_2m:0x1a0000:1024","--battery-file",save,
                  "--inspect-bank","3do.dram_2m:0x180000:216","--inspect-bank","3do.dram_2m:0x1a0000:56",

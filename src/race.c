@@ -28,6 +28,9 @@ static int section(int distance);
 #include "proximity.h"
 #endif
 #include "display.h"
+#ifdef NSFU_RASTER_BASE
+#include "shift_lights.h"
+#endif
 
 static void fault(int reason) {
     JOB->fault=reason;
@@ -249,6 +252,9 @@ static void render(void) {
     JOB->render_us=TIME-start;
     draw_car();
     hud();
+#ifdef NSFU_RASTER_BASE
+    shift_lights();
+#endif
 #ifdef NSFU_PACK
     proximity_draw();
 #endif

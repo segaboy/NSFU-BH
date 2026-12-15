@@ -25,7 +25,7 @@ BODY = 0x140000
 TUNE = 0x144000
 DRAM = "3do.dram_2m"
 MENU = "Garage-NSFU-BH.cmd"
-BOARDS = {f"idea0002-full-v{n}": n for n in (10, 11, 12, 13, 14, 15, 16, 17)}
+BOARDS = {f"idea0002-full-v{n}": n for n in range(10, 19)}
 TUNES = (0, 1, 2, 3)
 PARAMS = ("GEARS", "IDLE", "REDLINE", "RPM_SCALE", "NITRO_SCALE", "STEER_Q8", "DRAG_Q20", "RPM_RATIO")
 TABLES = (("shift_kmh", 6), ("spin_q5", 6), ("force_q8", 54), ("nitro_q8", 6))
@@ -103,6 +103,7 @@ def board_flags(abi, crew):
     flags = [f"-D{k.upper()}={int(abi[k])}" for k in (
         "ps1_gpu_base", "arm60_timer_us", "arm60_play_controls", "arm60_frame_publish",
         "arm60_genesis_ram_base", "st018_dram_base")]
+    flags.extend(machine.raster_flags(abi))
     if version >= 11:
         flags.extend([f"-DPVR2_BASE={int(abi['pvr2_base'])}", "-DNATIVE_480"])
     if version >= 12:
@@ -156,7 +157,8 @@ def picker(board, cars, tracks, tunes, *, machine_file=False, records=False):
     for items, valid in ((cars, convert.CARS), (tracks, convert.TRACKS), (tunes, TUNES)):
         require(items and len(set(items)) == len(items) and set(items) <= set(valid)
                 and all(type(x) is type(valid[0]) for x in items), "bad menu")
-    require(not machine_file or board == machine.BOARD, "wrong machine ABI")
+    require(not machine_file or board in machine.PINS, "wrong machine ABI")
+    strict = " --strict-full" if machine.strict_args(board) else ""
     target = machine.MACHINE if machine_file else board + ".lock.json"
     lines = ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
              'pushd "%~dp0" || exit /b 2', "setlocal EnableDelayedExpansion", 'set "errorlevel="',
@@ -194,7 +196,7 @@ def picker(board, cars, tracks, tunes, *, machine_file=False, records=False):
                   'if not exist "!images!" goto bad', 'if not exist ".\\boothush.exe" goto bad',
                   'echo   !car!    /    !track!    /    Tune !tune!',
                   'echo   W/S drive   A/D steer   F nitrous   Space recover   E pause   R restart',
-                  f'".\\boothush.exe" --machine custom --board {target} --images "!images!" !mode!',
+                  f'".\\boothush.exe" --machine custom --board {target}{strict} --images "!images!" !mode!',
                   'set "rc=!errorlevel!"', "popd", "exit /b !rc!", ":bad",
                   "echo   Invalid choice or incomplete installation.", "popd", "exit /b 2",
                   ":cancel", "popd", "exit /b 0"])
@@ -246,13 +248,15 @@ def audit(package):
     index = json.loads((path / "index.json").read_bytes())
     board = machine.board_file(package, index["board"]+".lock.json")
     if board.suffix == ".bhm":
-        machine.lock_data(package/machine.LOCK)
-        require(machine.read(board) == machine.descriptor(machine.LOCK), "modified machine selector")
+        machine.lock_data(package/(index["board"]+".lock.json"), index["board"])
     base_raw = local(package, "nsfu.images.json").read_bytes()
     require(index["base_sha256"] == digest(base_raw)
             and index["launcher_sha256"] == digest((package / MENU).read_bytes()),
             "base manifest or garage launcher has changed")
     base = json.loads(base_raw)
+    require(base["board_id"] == index["board"] and
+            (index["board"] not in machine.PINS or base["board_lock_sha256"] == machine.PINS[index["board"]]),
+            "unexpected garage board")
     slots = [img["path"] for img in base["images"]]
     require(slots.count("race.arm") == slots.count("gear.bin") == 1, "invalid base image map")
     program, shifts = slots.index("race.arm"), slots.index("gear.bin")
@@ -398,7 +402,7 @@ def main():
     parser.add_argument("--package", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--data", type=Path)
-    mode.add_argument("--reuse", type=Path, help="use an existing trusted 0.7 garage for v17")
+    mode.add_argument("--reuse", type=Path, help="use an existing trusted 0.7 garage for v17 or v18")
     mode.add_argument("--audit", action="store_true", help="verify all stored profiles without rebuilding")
     parser.add_argument("--crew", action="store_true", help="use with a --crew base package")
     parser.add_argument("--boothush", type=Path, default=machine.default_root())

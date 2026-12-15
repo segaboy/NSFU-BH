@@ -16,6 +16,10 @@ def classify(chip, data):
         n=data["masters"][key]["instructions"]
         if n: return "firmware", f"{n:,} retired"
     v=data["devices"].get(key,{})
+    if chip["backend_kind"].startswith("raster_") and v.get("commands") and v.get("result_reads"):
+        count=v.get("dma_bytes") or v["output_samples"]
+        unit="DMA bytes" if v.get("dma_bytes") else "samples"
+        return "raster", f"{v['commands']:,} commands, {count:,} {unit}, {v['result_reads']:,} result reads"
     if key in ("genesis.addon_svp","snes.addon_dsp1","snes.addon_cx4","snes.addon_spc7110") and v.get("ops_executed"):
         return "math", f"{v['ops_executed']:,} proximity commands"
     if key=="ps1.gte_cop2" and v.get("commands") and v.get("reads"):

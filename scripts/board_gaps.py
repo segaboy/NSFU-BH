@@ -110,6 +110,7 @@ def audit(bh, board_id):
             f"`0x{abi['pvr2_base']:08x}` window can also start list DMA from VRAM. The renderer writes "
             "a keyed RGB565 layer between the PS1 scene and Saturn sprites.", "",
         ])
+    command = "python -B scripts/board_gaps.py" + (" --v18" if board_id.endswith("-v18") else "")
     lines = [
         "# Full board wiring audit", "",
         f"Board `{board_id}` at `{lock['lock_sha256']}`.", "",
@@ -131,13 +132,13 @@ def audit(bh, board_id):
         "Counts include endpoints and intermediate bridges. A dependency alone establishes no data flow. "
         "The local-storage group comes from `CartridgeBus::stores` and the Genesis VDP reset bindings. "
         "These bindings still need guest-side use. The last group shows one example per instance.", "",
-        "Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the checked-in table.", "",
+        f"Regenerate with `{command}`. Add `--check` to test the checked-in table.", "",
         "## Display and auxiliary processor paths", "",
         "| Route | Producer | Destination | Protocol | Width (bits) |",
         "| --- | --- | --- | --- | ---: |",
     ]
     for route in lock["routes"]:
-        if (route["route_id"].startswith(("route.v17_", "route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
+        if (route["route_id"].startswith(("route.v18.", "route.v17_", "route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
                 route["protocol"] in {"arm60_shared_vram", "st018_vram", "arm60_publish", "mips_cop2"}):
             lines.append(f"| `{route['route_id']}` | `{route['from_id']}` | `{route['to_id']}` | "
                          f"`{route['protocol']}` | {route['width_bits']} |")
@@ -152,10 +153,11 @@ def audit(bh, board_id):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--boothush", type=Path, default=default_root())
+    ap.add_argument("--v18", action="store_true")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
-    target = ROOT / "docs" / "board-gaps.md"
-    content = audit(args.boothush, "idea0002-full-v17")
+    target = ROOT / "docs" / ("board-v18.md" if args.v18 else "board-gaps.md")
+    content = audit(args.boothush, "idea0002-full-v18" if args.v18 else "idea0002-full-v17")
     if args.check:
         require(target.read_text(encoding="utf-8") == content, "stale full-board audit")
     else:

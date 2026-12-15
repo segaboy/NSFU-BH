@@ -107,7 +107,12 @@ int main(int argc, char **argv) {
     char board[4096], images[4096], error[512] = {0};
     if (!join(board, sizeof board, argv[1], "nsfu.bhm") ||
         !join(images, sizeof images, argv[1], "nsfu.images.json")) return 2;
-    if (frozen && !join(board, sizeof board, argv[1], "idea0002-full-v17.lock.json")) return 2;
+    if (frozen) {
+        if (!join(board, sizeof board, argv[1], "idea0002-full-v18.lock.json")) return 2;
+        FILE *v18 = fopen(board, "rb");
+        if (v18) fclose(v18);
+        else if (!join(board, sizeof board, argv[1], "idea0002-full-v17.lock.json")) return 2;
+    }
     bh_board *b = NULL;
     bh_board_result r = bh_board_open(board, images, &b, error, sizeof error);
     if (r != BH_BOARD_OK) {

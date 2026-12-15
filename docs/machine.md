@@ -1,5 +1,30 @@
 # BootHush integration
 
+## V18 and the shift lights
+
+The local 0.9.0 game requests `--strict-full` on the [v18 board](board-v18.md).
+Its canonical hash is `3ffda29e6cf10cde6b824031c2abb7d08448b92483a528f7a4ecb7dfd695e8b2`.
+The reference adds 50 ARM apertures and 76 routes. No v17 lock changed.
+
+The ARM60 recomputes the strip when the lamp count changes. The countdown
+fills it left to right. Engine speed takes over after launch. A lamp spans
+eight samples. The guest uploads the device's own source format, submits
+a command and reads each result. ANTIC feeds GTIA. N64 VI samples the
+RDP's fill in shared RDRAM. The PC Engine VDC and SNES PPU1 feed their
+color stages. The Saturn SCU transfers 32 bytes from high work RAM into
+the gap at VDP1 offset `0xc00`. Its readback selects the DMA lamp's pixels.
+
+Nonzero samples open each lamp's emission mask. The guest colors the
+lit lenses cyan, amber or red, caches the row and uploads the five-row
+BGR555 strip through PS1 GP0 at (220,462). PowerVR2 handles final output.
+The SDK check verifies that each of the 25 ports completed commands,
+all eight result words per command were read and all 25 lamp centers
+differ from their edges. These tests cover this workload. Hardware
+fidelity, total inventory participation and an interactive 30 fps remain
+separate questions.
+
+## Historical v17 integration
+
 | Interface | What the game uses | How to verify |
 | --- | --- | --- |
 | Machine v1 | `boards/nsfu.bhm` selects all v17 hardware in a sibling BootHush checkout. Each package uses the same selector with a local base path. | Use `--board-validate` or resolve the machine and compare the entire lock. |

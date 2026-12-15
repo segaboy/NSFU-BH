@@ -60,7 +60,8 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     package = package.resolve(strict=True)
     output = output.resolve()
     output.mkdir(exist_ok=False,parents=True)
-    lock = machine.board_file(package)
+    board = machine.read(package/"nsfu.images.json")["board_id"]
+    lock = machine.board_file(package, board+".lock.json")
     source = package/(inputs+".json") if isinstance(inputs,str) else output/"controls.json"
     if not isinstance(inputs,str):
         dump(source,dict(schema_version="boothush.input_replay.v1",
@@ -71,7 +72,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     pack=(package/"fleet.pvr").is_file()
     metro=(package/"diagnostics"/"metro.json").is_file()
     fields=FIELDS+(METRO_FIELDS if metro else PACK_FIELDS) if pack else FIELDS
-    args = [exe,"--machine","custom","--board",lock,"--images",package/"nsfu.images.json",
+    args = [exe,"--machine","custom","--board",lock,*machine.strict_args(board),"--images",package/"nsfu.images.json",
             "--input",source,"--ticks",str(ceil(80_000_000*seconds)),"--until-us",str(round(seconds*1e6)),
             "--timeout-ms",str(timeout*1000),"--inspect-bank",f"3do.dram_2m:0x180000:{4*len(fields)}"]
     for i in range(ceil(min(4096,seconds*30)/1024)):

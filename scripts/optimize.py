@@ -36,7 +36,9 @@ def optimize(bh,out,jobs,version,data=None):
     call(sys.executable,"-B",ROOT/"scripts"/"build.py",f"--v{version}","--ensemble","--crew",
          *(["--data",data.resolve(strict=True),"--records"] if data else ["--fixture"]),"--out",seed,"--exe",exe,"--boothush",bh)
     with (out/"training.json").open("xb") as result:
-        call(exe,"--machine","custom","--board","nsfu.bhm" if version==17 else f"idea0002-full-v{version}.lock.json","--images","nsfu.images.json",
+        board = f"idea0002-full-v{version}"
+        call(exe,"--machine","custom","--board",machine.board_file(seed,board+".lock.json"),
+             *machine.strict_args(board),"--images","nsfu.images.json",
              "--input","drive.json","--dashboard-labels","dashboard.json","--activity-json","activity.json",
              "--check-stream","--ticks","500000000","--until-us","6300000","--timeout-ms","90000",
              cwd=seed,output=result)
@@ -54,7 +56,7 @@ if __name__=="__main__":
     parser.add_argument("--boothush",type=Path,default=machine.default_root())
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--jobs",type=int,choices=range(1,9),default=3)
-    parser.add_argument("--version",type=int,choices=(13,14,15,16,17),default=17)
+    parser.add_argument("--version",type=int,choices=range(13,19),default=17)
     parser.add_argument("--data",type=Path,help="exercise the retail-data path during private profile training")
     args=parser.parse_args()
     optimize(args.boothush.resolve(strict=True),args.out,args.jobs,args.version,args.data)

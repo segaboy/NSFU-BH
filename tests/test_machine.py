@@ -7,6 +7,7 @@ import shutil
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+import time
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,7 +104,16 @@ class LiveSDK(unittest.TestCase):
             upgrade.upgrade(prev, out, self.root, self.exe)
             with self.assertRaisesRegex(ValueError, "new"):
                 upgrade.upgrade(prev, out, self.root, self.exe)
-            moved = out.rename(root/"moved package")
+            # Windows can briefly retain a handle to the packaged executable
+            # just after the SDK process exits. Still require a real move.
+            for attempt in range(11):
+                try:
+                    moved = out.rename(root/"moved package")
+                    break
+                except PermissionError:
+                    if os.name != "nt" or attempt == 10:
+                        raise
+                    time.sleep(0.1)
             self.assertFalse((moved/"Circuit.sav").exists())
             self.assertEqual((prev/"Circuit.sav").read_bytes(), b"keep this private")
             self.assertEqual(machine.read(moved/"nsfu.images.json"), manifest)

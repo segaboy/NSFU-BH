@@ -2,7 +2,13 @@
 
 Drive an RX7 through circuit 1001 on BootHush's full IDEA-0002 board. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to small guest processors. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
 
-## Play 0.8.1
+## Play 0.9.0
+
+The new strip below the car fills during the countdown and follows engine RPM after launch. Watch the lamps change from cyan to amber and red. The 25 sections come from 24 newly implemented graphics functions and a Saturn SCU transfer on [board v18](docs/board-v18.md). The guest reads all eight output words for each section, constructs a 200 by 5 image and sends it to the PS1 GPU. The Dreamcast still publishes the 640 by 480 game. The 16:9 client and separate monitor are unchanged.
+
+BootHush accepts this board with `--strict-full`. All 254 entries have a backend. The [first measured drive](docs/engineering-log.md) observed activity on 203 of them. The new devices implement selected commands. Full donor-console graphics pipelines and clock-accurate timing remain open work.
+
+### Compatibility with 0.8.1
 
 This release moves the 0.8 race and garage to BootHush's machine SDK. The Windows launchers open a portable `nsfu.bhm` beside the game. The game still draws at 640 by 480 with a separate right-hand monitor. Existing installations and saves stay in their own folders.
 
@@ -41,11 +47,39 @@ The ARM60 runs 60 Hz fixed-point simulation in groups of four steps, polls contr
 
 The default client and capture are **16:9**. The game occupies the left 75% at **4:3**. At 1920×1080 it uses 1440×1080 while the panel uses 480×1080. The overview pins the race CPU, scene CPU and Genesis bridge, ranks the remaining slots by measured recent activity, and reports active processors outside the visible page. CHG counts sampled changes, CMD counts commands. Memory bars measure distinct bytes loaded or written since boot. These are neither heap statistics nor CPU utilization. Host rates are unavailable in offline frames. Use the other pages for jobs, traffic and individual device information.
 
-This is a quick-race milestone. The original meshes, road, marker and vehicle parameters are reduced offline. Near scenery uses reduced textured panels positioned along the route. The distant skyline rearranges materials from the disc. See the [mesh notes](docs/mesh.md) and [city renderer](docs/city.md) for limitations and the CPU and GPU division of work. Three rivals and three recycling traffic vehicles share a route-relative road model. Contact uses the shortest gap around the circuit, with unwrapped progress for standings. Tight side-by-side contact is approximate. In Club, bends can be negotiated too easily by holding the accelerator. The original game's menus, full physics, world geometry, traffic, career, customization catalogue, music recordings, movies and multiplayer remain incomplete. The current sound is guest synthesis. All 40 processor interfaces are present. The full board has **254 instances** and still has unused chips. See the [wiring audit](docs/board-gaps.md) and [processor evidence](docs/processors.md).
+This is a quick-race milestone. The original meshes, road, marker and vehicle parameters are reduced offline. Near scenery uses reduced textured panels positioned along the route. The distant skyline rearranges materials from the disc. See the [mesh notes](docs/mesh.md) and [city renderer](docs/city.md) for limitations and the CPU and GPU division of work. Three rivals and three recycling traffic vehicles share a route-relative road model. Contact uses the shortest gap around the circuit, with unwrapped progress for standings. Tight side-by-side contact is approximate. In Club, bends can be negotiated too easily by holding the accelerator. The original game's menus, full physics, world geometry, traffic, career, customization catalogue, music recordings, movies and multiplayer remain incomplete. The current sound is guest synthesis. All 40 processor interfaces are present. The full board has **254 instances** and still has unused chips. See the [v18 wiring audit](docs/board-v18.md) and [processor evidence](docs/processors.md).
 
 ## Build on Windows
 
 Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firmware also requires Clang and LLD with an ARM target. Set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory if needed. Use fresh output directories outside the source tree.
+
+### Local v18 dependency
+
+The 0.9.0 build uses the local BootHush branch `ports/nsfu-machine` at `a81e4d4582626fc5b2cb668f5cafd4fb6ad60b80`. That branch has not been published. Its board generator and runtime must match. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
+
+```powershell
+$bh = (Resolve-Path ..\boothush-nsfu-platform).Path
+$exe = "$bh\out\raster18\boothush.exe"
+$local = '..\.nsfu-bh-local'
+$pkg = "$local\v18-training-01"
+python -B scripts/build.py --v18 --crew --ensemble --fixture --boothush $bh --exe $exe --out $pkg
+python -B scripts/check_machine.py $pkg --boothush $bh
+```
+
+For the local eight-course build, use a new destination and the trusted 0.7 package with its converted art cache.
+
+```powershell
+$old = "$local\NSFU-BH-0.7.0"
+$pkg = "$local\v18-game-01"
+python -B scripts/build.py --v18 --crew --ensemble --records --reuse $old --boothush $bh --exe $exe --out $pkg
+python -B scripts/garage.py --reuse $old --package $pkg --boothush $bh
+python -B scripts/check_machine.py $pkg --boothush $bh
+python -B scripts/qualify.py $pkg "$local\verify-v18" --launch-only
+```
+
+A fresh build can replace both `--reuse $old` arguments with `--data` and the directory containing your verified PC data. The v18 revision recompiles the race program for each course. `scripts/upgrade.py` preserves an existing v17 guest and cannot add the new display operations.
+
+### Historical v17 builds
 
 Use the [BootHush source](https://github.com/segaboy/boothush) at revision `85d4fb19daec3a563374f2035815dc0c0e6ef8f9` or the corresponding Windows developer package. The package must include `bin/boothush.exe`, `sdk/boothush.py`, `boards` and third-party notices. The old port branch is no longer required. Run from this checkout. In these examples the extracted SDK is under the sibling BootHush checkout. Set `$sdk` to your own extracted directory if different.
 

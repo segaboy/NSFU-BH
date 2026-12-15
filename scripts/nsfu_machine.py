@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Bind NSFU's existing v17 guest ABI to BootHush machine SDK v1."""
+"""Bind NSFU's v17 and v18 guest ABIs to BootHush machine SDK v1."""
 from hashlib import sha256
 import importlib.util
 import json
@@ -19,6 +19,21 @@ LOCK = BOARD + ".lock.json"
 MACHINE = "nsfu.bhm"
 CLI = "boothush.exe" if os.name == "nt" else "boothush"
 PIN = roster.V17_HASH
+BOARD18 = "idea0002-full-v18"
+PINS = {BOARD: PIN, BOARD18: roster.V18_HASH}
+TEMPLATES = {BOARD: (MACHINE, "boothush"), BOARD18: ("nsfu-v18.bhm", "boothush-nsfu-platform")}
+
+
+def strict_args(board):
+    return ["--strict-full"] if board == BOARD18 else []
+
+
+def raster_flags(abi):
+    if abi["version"] < 18:
+        return []
+    if abi.get("raster_base") != 0x12000000 or abi.get("raster_stride") != 256:
+        raise ValueError("unexpected raster register layout")
+    return [f"-DNSFU_RASTER_BASE=0x{abi['raster_base']:08x}"]
 
 
 def default_root():
@@ -58,36 +73,38 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def lock_data(path):
+def lock_data(path, board=BOARD):
     lock = read(path)
     payload = {k: v for k, v in lock.items() if k != "lock_sha256"}
-    if (lock.get("board_id") != BOARD or lock.get("lock_sha256") != PIN
-            or roster.digest(payload) != PIN):
-        raise ValueError("expected the pinned v17 lock and guest ABI")
+    if (board not in PINS or lock.get("board_id") != board or lock.get("lock_sha256") != PINS[board]
+            or roster.digest(payload) != PINS[board]):
+        raise ValueError(f"expected the pinned {board} lock and guest ABI")
     return lock
 
 
 def contract(root, board):
     gen = root/"boards"/(board + ".generated.json")
-    if board != BOARD or gen.is_file():
+    if board not in PINS or gen.is_file():
         return read(gen)
     # The binary SDK ships the complete lock without the generator's sidecars.
-    lock = lock_data(root/"boards"/LOCK)
-    return dict(lock, board_lock_sha256=PIN)
+    lock = lock_data(root/"boards"/(board+".lock.json"), board)
+    return dict(lock, board_lock_sha256=PINS[board])
 
 
-def descriptor(base):
-    return dict(schema_version="boothush.machine.v1", hardware="all", base=base, base_sha256=PIN)
+def descriptor(base, board=BOARD):
+    return dict(schema_version="boothush.machine.v1", hardware="all", base=base, base_sha256=PINS[board])
 
 
 def board_file(package, fallback=None):
     package = package.resolve()
     machine = package/MACHINE
     if machine.is_file():
-        if fallback and fallback != LOCK:
-            raise ValueError("NSFU machine supplied for the wrong board revision")
+        if fallback:
+            board = fallback.removesuffix(".lock.json")
+            if board not in PINS or read(machine) != descriptor(fallback, board):
+                raise ValueError("NSFU machine supplied for the wrong board revision")
         return machine
-    if (package/"diagnostics"/"platform.json").exists():
+    if fallback == BOARD18+".lock.json" or (package/"diagnostics"/"platform.json").exists():
         raise FileNotFoundError(machine)
     if fallback:
         return package/fallback
@@ -97,10 +114,10 @@ def board_file(package, fallback=None):
     return locks[0]
 
 
-def check_catalog(lock, catalog):
+def check_catalog(lock, catalog, board=BOARD):
     parts = roster.unique(lock["instances"])
     live = roster.unique(catalog["instances"])
-    if (catalog["lock_sha256"] != PIN or catalog["board_id"] != BOARD
+    if (board not in PINS or catalog["lock_sha256"] != PINS[board] or catalog["board_id"] != board
             or parts.keys() != live.keys()):
         raise ValueError("runtime catalog does not match the pinned board")
     cpus = {}
@@ -118,43 +135,49 @@ def check_catalog(lock, catalog):
 
 def stage(root, exe, out, manifest):
     """Resolve the actual portable machine before binding a single image."""
-    src = root/"boards"/LOCK
-    lock = lock_data(src)
-    if manifest["board_id"] != BOARD or manifest["board_lock_sha256"] != PIN:
-        raise ValueError("wrong board for v17 firmware")
-    template = read(ROOT/"boards"/MACHINE)
-    if template != descriptor("../../boothush/boards/"+LOCK):
-        raise ValueError("NSFU requires all hardware on the pinned v17 board")
-    shutil.copy2(src, out/LOCK)
+    board = manifest["board_id"]
+    if board not in PINS or manifest["board_lock_sha256"] != PINS[board]:
+        raise ValueError("wrong board for the selected firmware")
+    pin = PINS[board]
+    filename = board+".lock.json"
+    src = root/"boards"/filename
+    lock = lock_data(src, board)
+    template_name, sibling = TEMPLATES[board]
+    template = read(ROOT/"boards"/template_name)
+    if template != descriptor(f"../../{sibling}/boards/{filename}", board):
+        raise ValueError(f"NSFU requires all hardware on the pinned {board} board")
+    shutil.copy2(src, out/filename)
     shutil.copy2(exe, out/CLI)
     api = sdk(root, out/CLI)
-    cpus = check_catalog(lock, api.catalog(out/LOCK))
-    report = api.write_machine(out/MACHINE, out/LOCK, template["hardware"], base_sha256=PIN)
+    cpus = check_catalog(lock, api.catalog(out/filename), board)
+    report = api.write_machine(out/MACHINE, out/filename, template["hardware"], base_sha256=pin)
     summary = report["summary"]
-    if (not summary["valid"] or report["lock_sha256"] != PIN
+    if (not summary["valid"] or report["lock_sha256"] != pin
             or summary["counts"]["total_instances"] != len(lock["instances"])):
         raise ValueError("unexpected effective machine")
+    if board == BOARD18 and (not summary["full_board_runnable"] or summary["unsupported_instance_ids"]):
+        raise ValueError("v18 requires a runtime with all device backends")
     with tempfile.TemporaryDirectory(dir=out) as tmp:
-        resolved = Path(tmp)/LOCK
+        resolved = Path(tmp)/filename
         api.resolve(out/MACHINE, resolved)
         if read(resolved) != lock:
             raise ValueError("machine resolution changed the guest contract")
     images = [dict(row, path=out/row["path"]) for row in manifest["images"]]
     path = out/"nsfu.images.json"
     bound = api.write_images(path, out/MACHINE, images, mix_q8=manifest.get("mix_q8"))
-    if dict(bound, board_id=BOARD) != manifest:
+    if dict(bound, board_id=board) != manifest:
         raise ValueError("SDK binding changed guest image descriptors")
     # Preserve board_id and the project's stable ordering for the profile index.
     path.write_text(json.dumps(manifest, indent=2)+"\n", encoding="utf-8")
     details = {k: summary[k] for k in ("counts", "boot_cpu", "supported_instance_ids",
                                       "unsupported_instance_ids", "full_board_runnable")}
-    details.update(schema_version="nsfu.platform.v1", machine=MACHINE, lock_sha256=PIN,
+    details.update(schema_version="nsfu.platform.v1", machine=MACHINE, lock_sha256=pin,
                    machine_sha256=sha256((out/MACHINE).read_bytes()).hexdigest(),
                    sdk_sha256=sha256(sdk_path(root).read_bytes()).hexdigest(),
                    cli_sha256=sha256((out/CLI).read_bytes()).hexdigest())
     (out/"diagnostics"/"platform.json").write_text(json.dumps(details, indent=2)+"\n", encoding="utf-8")
-    if (root/"boards"/(BOARD+".generated.json")).exists():
-        return roster.load_boards(root/"boards", BOARD)
+    if (root/"boards"/(board+".generated.json")).exists():
+        return roster.load_boards(root/"boards", board)
     # The SDK has no donor-replacement history. The live catalog above still
     # checks each processor and peripheral against the whole pinned lock.
     return lock, cpus, {}

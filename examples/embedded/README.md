@@ -56,7 +56,9 @@ chosen direction at 3,700 ms. It steps to absolute deadlines no more than
 
 The program opens `nsfu.bhm` with `nsfu.images.json`. Missing or malformed
 machines fail the run. Add `--lock` to select `idea0002-full-v17.lock.json`
-explicitly for comparison or to run an older v17 package.
+for an older package. When a v18 lock is present the explicit lock
+comparison uses that version first. A v18 package requires the matching
+BootHush library from the isolated v18 build.
 
 The JSON reports published frames, drained samples, digital reads and the
 guest's own phase, buttons, speed and progress. Distance and lateral position

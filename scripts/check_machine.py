@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare a packaged v17 machine and lock, optionally against an earlier package."""
+"""Compare a packaged v17 or v18 machine and lock, optionally against an earlier package."""
 import argparse
 from hashlib import sha256
 import json
@@ -12,12 +12,12 @@ import wave
 import nsfu_machine as machine
 
 
-def probe(root, package, board, replay, evidence):
+def probe(root, package, board, replay, evidence, board_id):
     sdk = machine.sdk(root, package / machine.CLI)
     # src/board.h extends the 74-word RaceBus with the six-car telemetry block.
     words = 164 if (package / "diagnostics/metro.json").is_file() else 74
     report = sdk.run(package / board, package / "nsfu.images.json", replay=replay,
-                     until_us=450_000, ticks=36_000_000, timeout_ms=15_000,
+                     strict_full=board_id == machine.BOARD18, until_us=450_000, ticks=36_000_000, timeout_ms=15_000,
                      inspect=[("3do.dram_2m", 0x180000, words * 4)], evidence=evidence)
 
     def require(valid, message):
@@ -26,7 +26,7 @@ def probe(root, package, board, replay, evidence):
 
     require(report["status"] == "guest_time_limit" and not report["trace"]["dropped"],
             "incomplete guest run or trace")
-    require(report["board_id"] == machine.BOARD and report["lock_sha256"] == machine.PIN,
+    require(report["board_id"] == board_id and report["lock_sha256"] == machine.PINS[board_id],
             "unexpected board identity")
     require(report["input_sha256"] == sha256(replay.read_bytes()).hexdigest()
             and report["input_accounting"]["controls_reads"] > 0, "missing drive input")
@@ -47,6 +47,20 @@ def probe(root, package, board, replay, evidence):
     require(ppm.startswith(header) and len(pixels) == 640 * 480 * 3
             and sha256(ppm).hexdigest() == video["frame_ppm_sha256"], "invalid 640x480 frame")
 
+    if board_id == machine.BOARD18:
+        lock = machine.read(package / (board_id+".lock.json"))
+        raster = [row["instance_id"] for row in lock["instances"] if row["backend_kind"].startswith("raster_")]
+        require(len(raster) == 25, "missing raster devices")
+        for device in raster:
+            item = report["devices"][device]
+            require(item["commands"] > 0 and item["result_reads"] == 8 * item["commands"],
+                    "missing command or unconsumed results on " + device)
+        # Each column in the 25-lamp row is one sample from a real guest read.
+        strip = (464 * 640 + 220) * 3
+        for i in range(25):
+            offset = strip + i * 24
+            require(pixels[offset:offset+3] != pixels[offset+9:offset+12], f"blank lamp {i}")
+
     mix = report["audio"]["mix"]
     with wave.open(str(evidence / "mix.wav"), "rb") as sound:
         samples = sound.getnframes()
@@ -62,18 +76,20 @@ def probe(root, package, board, replay, evidence):
 
 def check(root, package, previous=None):
     replay = package / "drive.json"
-    if machine.read(package / machine.MACHINE) != machine.descriptor(machine.LOCK):
+    board_id = machine.read(package/"nsfu.images.json")["board_id"]
+    lock = board_id+".lock.json"
+    if board_id not in machine.PINS or machine.read(package / machine.MACHINE) != machine.descriptor(lock, board_id):
         raise ValueError("unexpected machine selector")
-    machine.lock_data(package / machine.LOCK)
+    machine.lock_data(package / lock, board_id)
     with tempfile.TemporaryDirectory(dir=package.resolve().parent) as tmp:
         evidence = Path(tmp)
-        result = probe(root, package, machine.MACHINE, replay, evidence / "machine")
+        result = probe(root, package, machine.MACHINE, replay, evidence / "machine", board_id)
         checks = [("lock", package)]
         if previous:
             # Use the older package's runtime and guest with the exact same controls.
             checks.append(("previous", previous))
         for label, folder in checks:
-            other = probe(root, folder, machine.LOCK, replay, evidence / label)
+            other = probe(root, folder, lock, replay, evidence / label, board_id)
             changed = [key for key in result if result[key] != other[key]]
             if changed:
                 raise ValueError(f"{label} differs from {machine.MACHINE} in {', '.join(changed)}")
@@ -85,7 +101,7 @@ if __name__ == "__main__":
     parser.add_argument("package", type=Path)
     parser.add_argument("--boothush", type=Path, default=machine.default_root(),
                         help="BootHush source or SDK directory")
-    parser.add_argument("--previous", type=Path, help="earlier v17 package with its own runtime")
+    parser.add_argument("--previous", type=Path, help="earlier package on the same board with its own runtime")
     args = parser.parse_args()
     try:
         print(json.dumps(check(args.boothush, args.package, args.previous), indent=2))

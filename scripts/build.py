@@ -40,6 +40,7 @@ def schedule(sequence):
 
 def launcher(out, shortcut, manifest, records=False):
     lock = manifest["board_id"] + ".lock.json"
+    strict = " --strict-full" if machine.strict_args(manifest["board_id"]) else ""
     board = machine.board_file(out, lock).name
     check = ["boothush.exe", lock, *([board] if board != lock else []), "nsfu.images.json", "dashboard.json", "processors.json",
              *[i["path"] for i in manifest["images"]]]
@@ -50,7 +51,7 @@ def launcher(out, shortcut, manifest, records=False):
             'if /i "%~1"=="--check" set "mode=--ticks 16000000 --until-us 300000 --timeout-ms 15000 --check-stream"',
             'echo NSFU-BH   W/S drive   A/D steer   F nitrous   Space recover   E pause   R restart',
             'echo See processors.md for the complete board inventory. F2 monitor   F11 size   PgUp/PgDn pages',
-            f'".\\boothush.exe" --machine custom --board {board} --images nsfu.images.json %mode%',
+            f'".\\boothush.exe" --machine custom --board {board}{strict} --images nsfu.images.json %mode%',
             'set "rc=%errorlevel%"', "popd", "exit /b %rc%", ":error",
             "echo Missing NSFU-BH data. Keep the whole package together.", "popd", "exit /b 2"]
     if records:
@@ -67,7 +68,7 @@ def launcher(out, shortcut, manifest, records=False):
 
 
 def build(args):
-    version = next((n for n in range(10, 18) if getattr(args, f"v{n}", False)), None)
+    version = next((n for n in range(10, 19) if getattr(args, f"v{n}", False)), None)
     if version is None:
         version = 17
         args.crew = args.ensemble = True
@@ -79,8 +80,8 @@ def build(args):
     abi = contract["guest_abi"]
     if (abi != lock["guest_abi"] or abi["version"] != version
             or contract["board_lock_sha256"] != lock["lock_sha256"]
-            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH,15:roster.V15_HASH,16:roster.V16_HASH,17:roster.V17_HASH}[version]):
-        raise ValueError("Use the matching BootHush v10/v11/v12/v13/v14/v15/v16/v17 contract and lock")
+            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH,15:roster.V15_HASH,16:roster.V16_HASH,17:roster.V17_HASH,18:roster.V18_HASH}[version]):
+        raise ValueError("Use the matching BootHush v10 through v18 contract and lock")
     exe = machine.executable(bh, args.exe)
     if not exe.is_file():
         raise FileNotFoundError(exe)
@@ -92,8 +93,8 @@ def build(args):
     tmp.mkdir()
     reuse=getattr(args,"reuse",None)
     if reuse:
-        if version!=17 or (args.track,args.car,args.tune)!=(1001,"RX7",0):
-            raise ValueError("--reuse requires a v17 stock RX7 base")
+        if version not in (17, 18) or (args.track,args.car,args.tune)!=(1001,"RX7",0):
+            raise ValueError("--reuse requires a v17 or v18 stock RX7 base")
         import converted
         source=converted.Previous(reuse)
         source.headers(tmp)
@@ -177,6 +178,8 @@ def build(args):
             ("streets","snes.addon_st018","snes.st018_ram_16k",0x3ff0,0x3800 if version>=16 and args.data else 0x3000)]:
         filename = name+".arm"
         options = ["-include", "car.h"] if args.data and name=="race" else []
+        if name == "race":
+            options.extend(machine.raster_flags(abi))
         tool([clang,"--target=arm-none-eabi","-march=armv4","-marm","-Oz" if name=="streets" and args.data and version>=16 else "-O2","-std=c11",
               "-fomit-frame-pointer","-ffreestanding","-fno-builtin","-fno-unwind-tables",
               "-Wall","-Wextra","-Werror","-I",tmp,*defines,*options,"-c",SRC/(name+".c"),"-o",name+".o"])
@@ -272,7 +275,7 @@ def build(args):
 def finish(bh, exe, out, manifest, records, shortcut=None):
     board = manifest["board_id"]
     inventory = None
-    if board == machine.BOARD:
+    if board in machine.PINS:
         inventory = machine.stage(bh, exe, out, manifest)
     else:
         dump(out/"nsfu.images.json", manifest)
@@ -330,6 +333,7 @@ if __name__ == "__main__":
     versions.add_argument("--v11",action="store_true",help="historical default board")
     versions.add_argument("--v16",action="store_true")
     versions.add_argument("--v17",action="store_true")
+    versions.add_argument("--v18",action="store_true",help="full raster board, requires --crew")
     versions.add_argument("--v15",action="store_true")
     versions.add_argument("--v14",action="store_true")
     versions.add_argument("--v13",action="store_true")

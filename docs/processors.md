@@ -2,7 +2,16 @@
 
 Each build generates `processors.json` and `processors.md` next to the launcher. The JSON includes the role, clock, byte order, bus width, executable ranges, I/O paths, selected image, digest and job of every processor, plus the other 214 devices. The Markdown groups identical architectures by donor and retains the physical instance IDs. The build records packaging only. Runtime fields start at `null` for each fresh package.
 
-## Machine SDK
+## V18 device evidence
+
+The processor count remains 40. The [v18 additions](board-v18.md) are
+24 graphics functions and the Saturn SCU transfer interface. During the
+4.15-second dashboard check, all 39 instruction streams and the GTE were
+active. Each new port returned 280 samples or transfer words to the guest.
+The activity report observed 203 entries and left 51 without a qualifying
+signal. Registration alone receives no activity credit.
+
+## V17 machine SDK
 
 The v17 builder checks the live BootHush catalog against the canonical board lock. A complete source checkout also permits checking the generator, selection, ledger and donor replacement records. These sidecars are absent from the developer kit. In that case the package leaves the replacement history empty. The machine support list and runtime fingerprints are in `diagnostics/platform.json`.
 
