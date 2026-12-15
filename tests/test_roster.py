@@ -79,6 +79,29 @@ class Census(unittest.TestCase):
         self.assertEqual({row["instance_id"] for row in report["processors"] if not row["mapped"]},
                          {roster.GTE})
 
+    @unittest.skipUnless((BOARDS / "idea0002-full-v14.lock.json").is_file(), "optional BootHush v14 contract")
+    def test_rear_display_v14(self):
+        board = roster.load_boards(BOARDS, "idea0002-full-v14")
+        report = roster.census(*board, {"board_lock_sha256": roster.V14_HASH, "images": []}, {})
+        self.assertEqual(report["counts"]["instances"], 254)
+        self.assertEqual(report["counts"]["implemented"], 40)
+        self.assertEqual(report["counts"]["mapped"], 39)
+        self.assertEqual(report["counts"]["packaged"], 0)
+        self.assertIsNone(report["counts"]["causally_verified"])
+        self.assertEqual({row["instance_id"] for row in report["processors"]}, set(causal.CHIPS.values()))
+        other = {r["instance_id"]: r["backend_kind"] for r in report["other_devices"]}
+        vdp = "sega32x.vdp_315_5781"
+        self.assertEqual(other[vdp], "sega32x_vdp_direct")
+        for owner in (roster.ARM, roster.ST):
+            maps = {m["target_id"]: m for m in board[0]["address_maps"] if m["master_id"] == owner}
+            self.assertEqual(maps[vdp]["base"], 0x09040000)
+            self.assertEqual(maps[vdp]["allowed_widths"], [2])
+            for i in (0, 1):
+                bank = maps[f"sega32x.fb_dram_{i}_128k"]
+                self.assertEqual(bank["base"], 0x09000000 + 0x20000*i)
+                self.assertEqual(bank["size"], 0x20000)
+                self.assertTrue(bank["read"] and bank["write"] and not bank["exec"])
+
     @unittest.skipUnless((BOARDS / (ID + ".lock.json")).is_file(), "optional BootHush v10 contract")
     def test_full_v10(self):
         lock, cpus, strap = roster.load_boards(BOARDS, ID)
@@ -122,6 +145,20 @@ class Census(unittest.TestCase):
 
 
 class ReplayProof(unittest.TestCase):
+    def test_mirror_counters(self):
+        video = {"published_frames": 20}
+        vdp = dict(frames=8, fs=0, swaps=8, register_writes=44, pixels_read=128*28*8,
+                   line_reads=28*8, bank0_reads=129*28*4, bank1_reads=129*28*4,
+                   visible_pixels=28000, output_pixels=112000)
+        def checked(row):
+            return causal.mirror_counters(dict(video=video, devices={"sega32x.vdp_315_5781": row}))
+        self.assertEqual(checked(vdp), vdp)
+        for bad in (dict(swaps=1), dict(fs=2), dict(pixels_read=0), dict(visible_pixels=0),
+                    dict(output_pixels=111999), dict(register_writes=0), dict(frames=21),
+                    dict(line_reads=0), dict(bank0_reads=0), dict(bank1_reads=0)):
+            with self.assertRaisesRegex(ValueError, "32X"):
+                checked(vdp | bad)
+
     def test_wind_isolation(self):
         base = dict(frames={1:"a",2:"b",3:"c"}, jobs={"wind":{"replies":[0,7]}})
         variant = dict(frames={1:"d",2:"e",3:"f"}, jobs={"wind":{"replies":[6,7]}})

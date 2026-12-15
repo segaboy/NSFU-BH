@@ -55,6 +55,39 @@ def controls(pkg,out):
     restart=run(pkg,out/"restart",5,[*route,(4300,256),(4500,0)],"off")["state"]
     require(restart["phase"]==1 and restart["elapsed"]==0 and restart["distance"]==0,"restart failed")
     print("PASS steering, throttle, pause, recovery, reverse, wrong-way and restart",flush=True)
+    if (pkg/"idea0002-full-v14.lock.json").is_file():
+        rival_selection(pkg,out)
+
+
+def rival_selection(pkg,out):
+    def drive(mode,button):
+        result=run(pkg,out/mode,6.1,[(135,64),(270,0),(385,button),(520,0),
+                   (670,256),(790,1)],"stats")
+        require(result["late"]==0, f"{mode} missed a deadline")
+        return result["state"]
+    a,b=drive("club",0),drive("pro",128)
+    require(a["phase"]==b["phase"]==2 and a["elapsed"]==b["elapsed"],"rival start skew")
+    require(b["opponent"]>a["opponent"]>0,"F did not select a faster opponent")
+    print("PASS rival preset",a["opponent"],b["opponent"],"Q8 m",flush=True)
+
+
+def duel(pkg,out):
+    require((pkg/"idea0002-full-v14.lock.json").is_file(), "requires v14")
+    meta=json.loads((pkg/"diagnostics"/"course.manifest.json").read_bytes())
+    require(str(meta["course"])=="1001" and meta["car"]=="RX7", "RX7 and track 1001 required")
+    start=[(135,64),(270,0),(385,128),(520,0),(670,256),(790,1)]
+    alternate=[(6200,9),(6800,1),(8800,5),(9300,129),(10300,1),(16700,2),
+               (19300,1),(28200,5),(29400,1),(40500,2),(43300,1),(52000,9),
+               (52600,1),(67800,2),(69800,1),(73000,129),(74700,1)]
+    results=[]
+    for name,seconds,choices in [("pro-throttle",108,start),("pro-late-braking",107,start+alternate)]:
+        state=run(pkg,out/name,seconds,choices,"stats")["state"]
+        require(state["phase"] in (4,5) and state["place"]==state["phase"]-3
+                and state["distance"]>0 and not state["late"],f"{name} failed to finish")
+        print(name, "place",state["place"],"time",state["elapsed"]/60,flush=True)
+        results.append(state)
+    require([r["place"] for r in results]==[1,2] and results[1]["checkpoint"]==2,
+            "expected a complete win and an active loss after both splits")
 
 
 def race(pkg,out,fixture):
@@ -73,6 +106,7 @@ if __name__=="__main__":
     ap.add_argument("output",type=Path)
     ap.add_argument("--shortcut",type=Path)
     ap.add_argument("--race",action="store_true",help="includes complete RX7/1001 or training win and loss")
+    ap.add_argument("--duel",action="store_true",help="two complete v14 RX7 Pro races with different inputs")
     ap.add_argument("--launch-only",action="store_true")
     ap.add_argument("--skip-launch",action="store_true")
     a=ap.parse_args()
@@ -82,6 +116,8 @@ if __name__=="__main__":
         launches(package,shortcut.resolve(strict=True))
     if not a.launch_only:
         controls(package,a.output)
+        if a.duel:
+            duel(package,a.output)
         if a.race:
             fixture=json.loads((package/"diagnostics"/"course.manifest.json").read_bytes())["fixture"]
             race(package,a.output,fixture)

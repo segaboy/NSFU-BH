@@ -32,6 +32,9 @@ static void fault(int reason) {
 static void restart(void) {
     drive_init(&driver);
     JOB->laps=JOB->selection;
+#ifdef NSFU_MIRROR
+    JOB->pro=JOB->next_pro;
+#endif
     JOB->pace=3;
     JOB->damage=JOB->lane=JOB->street=JOB->launch=JOB->wake=JOB->backup=0;
     JOB->rescue=JOB->marker=JOB->danger=JOB->wind=JOB->delta=JOB->heat=0;
@@ -63,6 +66,9 @@ static void update(int keys) {
         return;
     }
     if(JOB->phase==3) {
+#ifdef NSFU_MIRROR
+        if(down&128) JOB->next_pro^=1;
+#endif
 #ifdef NSFU_RECORDS
         if(down&60) {
             int count=paint_count(RECORDS->beaten);
@@ -127,7 +133,13 @@ static void update(int keys) {
     JOB->boosting=nitro && w.boost;
     for(int i=0;i<4;i++) {
         if(!driver.countdown && !driver.finish) {
+#ifdef NSFU_MIRROR
+            ai_speed=drive_ai_controller(ai_speed,w.rival,section(JOB->opponent),w.turn,JOB->pro);
+            // A continuous rail scrape dissipates speed on the harder setting.
+            if(JOB->pro && driver.contact && driver.speed>256) driver.speed-=24;
+#else
             ai_speed=drive_ai_speed(ai_speed,w.rival,section(JOB->opponent),w.turn);
+#endif
             if(gas && w.slip && driver.speed<16000) driver.speed+=(int)w.slip;
             JOB->opponent+=drive_integral(ai_speed,&ai_rem);
             JOB->traffic+=drive_integral((17-JOB->pace)*256,&other_rem);
@@ -164,10 +176,16 @@ static void snapshot(void) {
     int m=bound(driver.distance-LENGTH*driver.lap,0,LENGTH)>>8;
     JOB->progress=driver.finish==1?133:(m*133)/(LENGTH>>8);
 }
+#ifdef NSFU_MIRROR
+#include "mirror.h"
+#endif
 static void render(void) {
     int seq=JOB->frame+1;
     uint32_t start=TIME;
     FENCE(); JOB->request=seq;
+#ifdef NSFU_MIRROR
+    rear_view();
+#endif
     while(JOB->reply!=seq) {
         if(TIME-start>=120000) fault(51);
         IDLE();

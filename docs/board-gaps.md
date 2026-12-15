@@ -1,14 +1,16 @@
 # Full board wiring audit
 
-Board `idea0002-full-v13` at `ddbf40404cd625cb835700bb5807f3c32aaa04a6bff65f0750e6cd8da6489337`.
+Board `idea0002-full-v14` at `be0f7ca1f0cebaa348dd182d6eb95ff077a87efa6bbff42e7ffc734ebedf4dd3`.
 
-**254 instances** include board helpers, memory banks and chip subfunctions. The ledger lists 226 instances with registered backends. 28 instances still need backends and 20 registered instances lack a known data path. Each instance still needs separate evidence of useful, consumed work in the running game.
+**254 instances** include board helpers, memory banks and chip subfunctions. The ledger lists 227 instances with registered backends. 27 instances still need backends and 18 registered instances lack a known data path. Each instance still needs separate evidence of useful, consumed work in the running game.
 
 Of 40 processor entries, 40 have backends and 39 have executable windows. GTE shares the R3000A's COP2 instruction path. Its GPF vector multiply has no private program. The little-endian ARM60 replaces the donor CPU under the same ID and counts once.
 
 The Saturn and 32X secondaries each map the second 64 KiB of their own donor RAM. The last 256 bytes at physical offset `0x1ff00` are shared with the corresponding primary. The RSP has separate 4 KiB instruction and data banks. The VR4300 shares its data bank. The Jaguar GPU shares 4 KiB with the Jaguar 68000. Each producer controls its local worker through a register window. The other TOM functions and N64 graphics pipeline remain incomplete.
 
-The lock declares 198 routes and 237 address windows. Counts include endpoints and intermediate bridges. A dependency alone establishes no data flow. The local-storage group comes from `CartridgeBus::stores` and the Genesis VDP reset bindings. These bindings still need guest-side use. The last group shows one example per instance.
+The ARM60 and ST018 share two 128 KiB 32X framebuffer banks at `0x09000000` and `0x09020000`. The control window at `0x09040000` accepts 16-bit transfers. The VDP selects a bank at frame publication and reads a 128×28 direct-color window through its line table. The custom bridge applies the color key, priority and 2× scaling for the 640×480 PVR2 output.
+
+The lock declares 207 routes and 243 address windows. Counts include endpoints and intermediate bridges. A dependency alone establishes no data flow. The local-storage group comes from `CartridgeBus::stores` and the Genesis VDP reset bindings. These bindings still need guest-side use. The last group shows one example per instance.
 
 Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the checked-in table.
 
@@ -39,8 +41,17 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | `route.v13_tom_gpu_local` | `jaguar.tom_gpu` | `jaguar.tom_local_ram_4k` | `tom_gpu_local` | 32 |
 | `route.v13_jaguar_m68k_gpu_ram` | `jaguar.cpu_m68000` | `jaguar.tom_local_ram_4k` | `jaguar_m68k_gpu_ram` | 16 |
 | `route.v13_jaguar_gpu_control` | `jaguar.cpu_m68000` | `jaguar.tom_gpu` | `jaguar_gpu_control` | 16 |
+| `route.v14_3do_cpu_arm60_fb0` | `3do.cpu_arm60` | `sega32x.fb_dram_0_128k` | `sega32x_le_words` | 32 |
+| `route.v14_3do_cpu_arm60_fb1` | `3do.cpu_arm60` | `sega32x.fb_dram_1_128k` | `sega32x_le_words` | 32 |
+| `route.v14_3do_cpu_arm60_vdp` | `3do.cpu_arm60` | `sega32x.vdp_315_5781` | `sega32x_vdp_mmio` | 16 |
+| `route.v14_snes_addon_st018_fb0` | `snes.addon_st018` | `sega32x.fb_dram_0_128k` | `sega32x_le_words` | 32 |
+| `route.v14_snes_addon_st018_fb1` | `snes.addon_st018` | `sega32x.fb_dram_1_128k` | `sega32x_le_words` | 32 |
+| `route.v14_snes_addon_st018_vdp` | `snes.addon_st018` | `sega32x.vdp_315_5781` | `sega32x_vdp_mmio` | 16 |
+| `route.v14_vdp_fb0` | `sega32x.vdp_315_5781` | `sega32x.fb_dram_0_128k` | `sega32x_direct_words` | 16 |
+| `route.v14_vdp_fb1` | `sega32x.vdp_315_5781` | `sega32x.fb_dram_1_128k` | `sega32x_direct_words` | 16 |
+| `route.v14_sega32x_overlay` | `sega32x.vdp_315_5781` | `dreamcast.pvr2_clx2` | `sega32x_bgr555_overlay` | 16 |
 
-## Backend missing (28)
+## Backend missing (27)
 
 | Instance | Role | Backend | Routes | Windows | Required companions or dependents |
 | --- | --- | --- | ---: | ---: | --- |
@@ -66,14 +77,13 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | `saturn.scu` | helper | `unimplemented` | 0 | 0 | None listed |
 | `saturn.vdp1` | gpu | `unimplemented` | 0 | 0 | `saturn.vdp1_vram_512k` |
 | `saturn.vdp2` | video | `unimplemented` | 0 | 0 | `saturn.vdp2_vram_512k` |
-| `sega32x.vdp_315_5781` | video | `unimplemented` | 0 | 0 | `sega32x.fb_dram_0_128k`, `sega32x.fb_dram_1_128k`, `sega32x.pwm_audio` |
 | `segacd.asic_315_5548` | gpu | `unimplemented` | 0 | 0 | `segacd.word_ram_256k` |
 | `sms.vdp_315_5124` | video | `unimplemented` | 0 | 0 | `sms.psg_sn76489`, `sms.vram_16k` |
 | `snes.ppu1_5c77` | video | `unimplemented` | 0 | 0 | `snes.ppu2_5c78`, `snes.vram_64k` |
 | `snes.ppu2_5c78` | video | `unimplemented` | 0 | 0 | `snes.ppu1_5c77` |
 | `wsc.sphinx_video` | video | `unimplemented` | 0 | 0 | `wsc.sphinx_audio`, `wsc.sram_64k` |
 
-## Registered without a known path (20)
+## Registered without a known path (18)
 
 | Instance | Role | Backend | Routes | Windows | Required companions or dependents |
 | --- | --- | --- | ---: | ---: | --- |
@@ -91,8 +101,6 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | `saturn.vdp1_vram_512k` | vram | `memory_bank` | 0 | 0 | `saturn.vdp1` |
 | `saturn.vdp2_vram_512k` | vram | `memory_bank` | 0 | 0 | `saturn.vdp2` |
 | `saturn.work_ram_low_1m` | memory | `memory_bank` | 0 | 0 | None listed |
-| `sega32x.fb_dram_0_128k` | vram | `memory_bank` | 0 | 0 | `sega32x.vdp_315_5781` |
-| `sega32x.fb_dram_1_128k` | vram | `memory_bank` | 0 | 0 | `sega32x.vdp_315_5781` |
 | `segacd.pcm_ram_64k` | sound_ram | `memory_bank` | 0 | 0 | `segacd.pcm_rf5c164` |
 | `segacd.word_ram_256k` | memory | `memory_bank` | 0 | 0 | `segacd.asic_315_5548` |
 | `sms.vram_16k` | vram | `memory_bank` | 0 | 0 | `sms.vdp_315_5124` |
@@ -115,12 +123,12 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | `nes.vram_2k` | vram | `memory_bank` | 0 | 0 | `nes.addon_mmc3` |
 | `snes.obc1_ram_8k` | memory | `memory_bank` | 0 | 0 | `snes.addon_obc1` |
 
-## Explicit route or address map (194)
+## Explicit route or address map (197)
 
 | Instance | Role | Backend | Routes | Windows | Route or window |
 | --- | --- | --- | ---: | ---: | --- |
 | `3do.clio_dspp` | audio_dsp | `console_dsp_audio` | 3 | 2 | `route.3do_cpu_arm60_to_audio` |
-| `3do.cpu_arm60` | cpu | `cpu_arm32` | 8 | 9 | `route.bridge_m68k_to_3do` |
+| `3do.cpu_arm60` | cpu | `cpu_arm32` | 11 | 12 | `route.bridge_m68k_to_3do` |
 | `3do.dram_2m` | memory | `memory_bank` | 1 | 2 | `route.v9_st018_dram` |
 | `atari2600.addon_dpc` | audio | `addon_dpc` | 2 | 2 | `route.atari2600_addon_dpc_to_mixer` |
 | `atari2600.addon_sara_ram_128b` | memory | `memory_bank` | 0 | 1 | `atari2600.cpu_6507` at `0x00000e00` |
@@ -187,7 +195,7 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | `dreamcast.audio_ram_2m` | sound_ram | `memory_bank` | 0 | 1 | `dreamcast.aica_arm7` at `0x00000000` |
 | `dreamcast.cpu_sh4` | cpu | `sh4_core` | 2 | 3 | `route.m68k_to_sh4_reset` |
 | `dreamcast.main_ram_16m` | memory | `memory_bank` | 1 | 3 | `route.v9_st018_scratch` |
-| `dreamcast.pvr2_clx2` | gpu | `pvr2_display` | 5 | 2 | `route.v11_3do_cpu_arm60_pvr2` |
+| `dreamcast.pvr2_clx2` | gpu | `pvr2_display` | 6 | 2 | `route.v11_3do_cpu_arm60_pvr2` |
 | `dreamcast.tmu0` | io | `helper_mailbox` | 1 | 2 | `route.v6_genesis_cpu_m68000_442020` |
 | `dreamcast.vram_8m` | vram | `memory_bank` | 3 | 3 | `route.v8_arm60_shared_vram` |
 | `gameboy.addon_mbc3` | cartridge | `addon_mbc3` | 2 | 2 | `route.v6_gameboy_cpu_lr35902_000000` |
@@ -281,8 +289,11 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | `saturn.work_ram_high_1m` | memory | `memory_bank` | 2 | 2 | `route.v12_saturn_sh2_master_ram` |
 | `sega32x.cpu_sh2_master` | sub_cpu | `sh2_core` | 3 | 3 | `route.bridge_m68k_to_32x` |
 | `sega32x.cpu_sh2_slave` | sub_cpu | `sh2_core` | 1 | 1 | `route.v12_sega32x_sh2_slave_ram` |
+| `sega32x.fb_dram_0_128k` | vram | `memory_bank` | 3 | 2 | `route.v14_3do_cpu_arm60_fb0` |
+| `sega32x.fb_dram_1_128k` | vram | `memory_bank` | 3 | 2 | `route.v14_3do_cpu_arm60_fb1` |
 | `sega32x.pwm_audio` | audio | `sega32x_pwm` | 3 | 2 | `route.sega32x_to_audio` |
 | `sega32x.sdram_256k` | memory | `memory_bank` | 2 | 2 | `route.v12_sega32x_sh2_master_ram` |
+| `sega32x.vdp_315_5781` | video | `sega32x_vdp_direct` | 5 | 2 | `route.v14_3do_cpu_arm60_vdp` |
 | `segacd.cpu_m68000_sub` | sub_cpu | `m68000_moira` | 2 | 3 | `route.bridge_m68k_to_segacd` |
 | `segacd.pcm_rf5c164` | audio | `console_dsp_audio` | 3 | 2 | `route.segacd_cpu_m68000_sub_to_audio` |
 | `segacd.prg_ram_512k` | memory | `memory_bank` | 0 | 1 | `segacd.cpu_m68000_sub` at `0x00000000` |
@@ -298,7 +309,7 @@ Regenerate with `python -B scripts/board_gaps.py`. Add `--check` to test the che
 | `snes.addon_sdd1` | helper | `addon_sdd1` | 1 | 1 | `route.m68k_to_snes_addon_sdd1` |
 | `snes.addon_spc7110` | helper | `addon_spc7110` | 1 | 1 | `route.m68k_to_snes_addon_spc7110` |
 | `snes.addon_srtc` | cartridge | `addon_srtc` | 1 | 1 | `route.v6_genesis_cpu_m68000_442010` |
-| `snes.addon_st018` | sub_cpu | `cpu_arm32` | 6 | 7 | `route.bridge_m68k_to_st018` |
+| `snes.addon_st018` | sub_cpu | `cpu_arm32` | 9 | 10 | `route.bridge_m68k_to_st018` |
 | `snes.addon_superfx` | sub_cpu | `cpu_superfx` | 1 | 2 | `route.bridge_m68k_to_superfx` |
 | `snes.aram_64k` | sound_ram | `memory_bank` | 0 | 1 | `snes.cpu_spc700` at `0x00000000` |
 | `snes.bs_psram_512k` | memory | `memory_bank` | 1 | 1 | `route.v6_genesis_cpu_m68000_500000` |

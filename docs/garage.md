@@ -4,8 +4,9 @@ Double-click **Garage-NSFU-BH.cmd** beside **Play-NSFU-BH.cmd**. Press the
 letter beside a car, the digit beside a circuit, then the tune level from
 **0** (stock) through **3**. The race opens automatically. Press **X** at
 any prompt to leave. The full garage offers 20 cars × 8 circuits × 4 tunes,
-or 640 choices. Selections apply to one launch. A records build shares the local Circuit.sav across cars and tracks. Close the game and reopen
-the garage to change the setup.
+or 640 choices. Selections apply to one launch. A records build shares the
+local `Circuit.sav` across cars and tracks. Close the game and reopen the
+garage to change the setup.
 
 The regular Play launcher and generated Start shortcut retain the original
 quick start. In a default build this opens an RX7 on circuit 1001 at stock
@@ -39,10 +40,16 @@ The audit validates all profile and shared-object hashes without booting.
 It reconstructs each image map from the base package to check the wait
 cycles, worker bindings and memory addresses.
 Use `--boothush PATH` to specify a different matching worktree. The board ID
-comes from the base package. For v12 and v13 the garage enables the twin
-workers and PS1 geometry coprocessor in each circuit program. The v13 build
-requires `--crew` and reads the extended results from the N64 RSP and Jaguar
-TOM GPU workers.
+comes from the base package. For v12 through v14 the garage enables the twin
+workers and PS1 geometry coprocessor in each circuit program. Builds for
+v13 and v14 require `--crew` and read the extended results from the N64 RSP
+and Jaguar TOM GPU workers.
+
+For the 32X rear-view mirror, build a fresh package with `--v14` in place
+of `--v13`. The garage validates both 128 KiB framebuffer addresses and the
+VDP register base, compiles each race program with the mirror enabled, and
+shares the base package's street renderer across all selections.
+
 Older v10 and v11 packages retain their own compile settings. The presence
 of crew firmware enables its guest code automatically, and `--crew`
 additionally requires this firmware. Music, audio bindings and wait cycles
@@ -83,5 +90,8 @@ process environment variable `NSFU_TEST_GARAGE` to a trusted local package
 path to also audit every selection and boot the last choice. The test
 checks the observed segment digests and a headless video publication.
 Set `NSFU_TEST_GARAGE_SAMPLE=1` as well to boot a rotating sample covering
-each car, circuit and tune at least once. These checks stop after the first
-300 ms. They do not drive all 640 combinations.
+each car, circuit and tune at least once. The short checks stop after the first
+300 ms. On v14 the sample also drives the final selection for 6.1 guest
+seconds and checks visible mirror pixels, swaps and traffic on both banks.
+For a records build it checks that a temporary save was written, without
+accessing your `Circuit.sav`. This covers a subset of the 640 combinations.

@@ -119,6 +119,9 @@ static void hud(void) {
     word(149,16,"/",1,WHITE);
     num(154,16,JOB->laps,1,1,WHITE);
     word(164,16,COURSE_NAME,1,ICE);
+#ifdef NSFU_MIRROR
+    if(JOB->pro) word(182,16,"PRO",1,PINK);
+#endif
     rect(7,202,78,31,INK);
     word(12,207,CAR_NAME,2,WHITE);
     word(12,222,"N2O",1,ICE);
@@ -139,10 +142,17 @@ static void hud(void) {
         rect(12,186,7*JOB->warning,2,PINK);
     }
     if(JOB->gate) {
+#ifdef NSFU_MIRROR
+        rect(120,64,80,9,INK);
+        word(125,66,"GATE",1,ICE);
+        rect(145,66,8*JOB->gate,5,LEMON);
+        if(JOB->gate_pulse) rect(121,73,11*JOB->gate_pulse,1,WHITE);
+#else
         rect(120,26,80,9,INK);
         word(125,28,"GATE",1,ICE);
         rect(145,28,8*JOB->gate,5,LEMON);
         if(JOB->gate_pulse) rect(121,35,11*JOB->gate_pulse,1,WHITE);
+#endif
     }
     if(JOB->corner_light) {
         GP0=0xe1000020;
@@ -162,7 +172,11 @@ static void hud(void) {
     }
     if(JOB->heat) { word(260,184,"BRAKE",1,WHITE); rect(283,184,JOB->heat*3,4,PINK); }
     if(JOB->marker) { word(95,16,"CP",1,ICE); num(106,16,JOB->marker,1,1,WHITE); }
+#ifdef NSFU_MIRROR
+    if(JOB->danger) { rect(72,37,22,8,JOB->danger>=2?PINK:LEMON); word(75,39,"SLOW",1,INK); }
+#else
     if(JOB->danger) { rect(72,37,34,8,JOB->danger>=2?PINK:LEMON); word(77,39,"SLOW",1,INK); }
+#endif
     if(JOB->delta) {
         for(int i=0;i<JOB->delta;i++) rect(143+i*5,231,4,2,ICE);
     }
@@ -178,7 +192,13 @@ static void hud(void) {
     } else if(JOB->phase==3) {
         rect(61,49,198,102,INK);
         rect(61,49,198,3,ICE);
+#ifdef NSFU_MIRROR
+        word(76,56,"QUICK RACE",2,WHITE);
+        word(76,70,"F     RIVAL",2,ICE);
+        word(190,70,JOB->next_pro?"PRO":"CLUB",2,LEMON);
+#else
         word(76,61,"QUICK RACE",3,WHITE);
+#endif
         word(76,84,"A/D   PAINT",2,ICE);
 #ifdef NSFU_RECORDS
         num(198,84,JOB->style+1,1,2,LEMON);

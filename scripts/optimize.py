@@ -10,7 +10,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def optimize(bh,out,jobs):
+def optimize(bh,out,jobs,version):
     out=out.resolve()
     if out.is_relative_to(ROOT) and not out.is_relative_to(ROOT/"out"):
         raise ValueError("choose a private output outside the checkout")
@@ -32,10 +32,10 @@ def optimize(bh,out,jobs):
     make=["cmake","--build",build,"-j",str(jobs),"--target","boothush"]
     call(*config,"-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG -fprofile-generate")
     call(*make)
-    call(sys.executable,"-B",ROOT/"scripts"/"build.py","--v13","--ensemble","--crew",
+    call(sys.executable,"-B",ROOT/"scripts"/"build.py",f"--v{version}","--ensemble","--crew",
          "--fixture","--out",seed,"--exe",exe,"--boothush",bh)
     with (out/"training.json").open("xb") as result:
-        call(exe,"--machine","custom","--board","idea0002-full-v13.lock.json","--images","nsfu.images.json",
+        call(exe,"--machine","custom","--board",f"idea0002-full-v{version}.lock.json","--images","nsfu.images.json",
              "--input","drive.json","--dashboard-labels","dashboard.json","--activity-json","activity.json",
              "--check-stream","--ticks","500000000","--until-us","6300000","--timeout-ms","90000",
              cwd=seed,output=result)
@@ -53,5 +53,6 @@ if __name__=="__main__":
     parser.add_argument("--boothush",type=Path,default=ROOT.parent/"boothush-nsfu-bh")
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--jobs",type=int,choices=range(1,9),default=3)
+    parser.add_argument("--version",type=int,choices=(13,14),default=14)
     args=parser.parse_args()
-    optimize(args.boothush.resolve(strict=True),args.out,args.jobs)
+    optimize(args.boothush.resolve(strict=True),args.out,args.jobs,args.version)

@@ -134,11 +134,15 @@ class GarageTests(unittest.TestCase):
     def test_board_selection_and_flags(self):
         abi = dict(ps1_gpu_base=1, arm60_timer_us=2, arm60_play_controls=3,
                    arm60_frame_publish=4, arm60_genesis_ram_base=5, st018_dram_base=6, pvr2_base=7)
-        for version in (10, 11, 12, 13):
+        mirror = dict(sega32x_fb0_base=0x09000000, sega32x_fb1_base=0x09020000,
+                      sega32x_vdp_base=0x09040000, sega32x_fb_size=0x20000)
+        for version in (10, 11, 12, 13, 14):
+            if version == 14:
+                abi.update(mirror)
             board = f"idea0002-full-v{version}"
             self.assertIn((board + ".lock.json").encode(), garage.picker(board, ["RX7"], [1001], [0]))
             for crew in (False, True):
-                if version == 13 and not crew:
+                if version >= 13 and not crew:
                     with self.assertRaisesRegex(ValueError, "requires a --crew"):
                         garage.board_flags(dict(abi, version=version), crew)
                     continue
@@ -148,9 +152,16 @@ class GarageTests(unittest.TestCase):
                 self.assertEqual("-DNSFU_TWINS=1" in flags, version >= 12)
                 self.assertEqual("-DNSFU_GTE=1" in flags, version >= 12)
                 self.assertEqual("-DNSFU_VECTOR=1" in flags, version >= 13)
+                self.assertEqual("-DNSFU_MIRROR=1" in flags, version == 14)
+                for key, addr in mirror.items():
+                    if key.endswith("_base"):
+                        self.assertEqual(f"-D{key.upper()}=0x{addr:08X}" in flags, version == 14)
                 self.assertEqual("-DNSFU_CREW=1" in flags, crew)
         with self.assertRaisesRegex(ValueError, "unsupported board"):
             garage.board_flags(dict(abi, version=99), False)
+        for key in mirror:
+            with self.assertRaisesRegex(ValueError, "32X mirror layout"):
+                garage.board_flags(dict(abi, version=14, **{key: 1}), True)
 
     def test_v12_preserves_wait_states_and_audio(self):
         board = "idea0002-full-v12"
@@ -195,6 +206,34 @@ class GarageTests(unittest.TestCase):
                 if sample != (car, track, tune):
                     with self.subTest(profile=sample):
                         self.check_boot(root, *sample)
+            if garage.BOARDS[index["board"]] == 14:
+                self.check_mirror(root, index["board"], f"{car}-{track}-{tune}.json")
+
+    def check_mirror(self, root, board, profile):
+        # The mirror is disabled throughout the short launcher check and grid countdown.
+        with tempfile.TemporaryDirectory() as tmp:
+            save = Path(tmp) / "test.sav"
+            cmd = [root / "boothush.exe", "--machine", "custom", "--board", board + ".lock.json",
+                   "--images", "garage/" + profile, "--input", "gas.json", "--ticks", "500000000",
+                   "--until-us", "6100000", "--timeout-ms", "90000", "--coalesce-polls", "--check-stream"]
+            records = (root / "diagnostics" / "records.json").is_file()
+            if records:
+                cmd.extend(["--battery", "3do.dram_2m:0x1a0000:1024", "--battery-file", save])
+            proc = subprocess.run(cmd, cwd=root, timeout=100, capture_output=True,
+                                  creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(proc.returncode, 0, (proc.stderr[:300], proc.stdout[-300:]))
+            report = json.loads(proc.stdout)
+            self.assertEqual(report["status"], "guest_time_limit")
+            vdp = report["devices"]["sega32x.vdp_315_5781"]
+            self.assertGreater(vdp["swaps"], 1)
+            self.assertGreater(vdp["visible_pixels"], 0)
+            for frame in (0, 1):
+                bank = report["memory_banks"][f"sega32x.fb_dram_{frame}_128k"]
+                self.assertGreater(bank["writes"], 0)
+                self.assertGreater(bank["reads"], 0)
+                self.assertLess(bank["high_water_written_offset"], bank["usable_bytes"])
+            if records:
+                self.assertGreaterEqual(save.stat().st_size, 1024)
 
     def check_boot(self, root, car, track, tune):
         profile = root / "garage" / f"{car}-{track}-{tune}.json"

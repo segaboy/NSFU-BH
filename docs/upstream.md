@@ -83,3 +83,7 @@ installer qualification, and online play. Those counts belong to upstream.
 The board port also lacks the complete frontend, three-opponent simulation,
 PC career progression and save compatibility, drag, drift, knockout, full garage customization, full
 traffic, movies and the original audio library.
+
+## Additions on the board
+
+The optional challenge profile keeps course wins and best laps across cars. The v14 rear-view camera projects signed gaps, line markings and the rear road in guest code, using a clipped 32X direct-color surface. It is an independent implementation. The Pro AI preset and scrape penalty extend the port's Club controller. These additions are separate from the feature counts at the pinned revision. The display still uses symbolic building silhouettes and the mirror uses a reduced road model.

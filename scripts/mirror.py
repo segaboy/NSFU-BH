@@ -1,0 +1,221 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Verify a v14 RX7 / 1001 package in five headless replays.
+
+Use the stock tune and a fresh private output directory. Captures contain game
+data. The check never opens the player's battery save or the live window.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from pathlib import Path
+from struct import unpack_from
+
+if __package__:
+    from .causal import FIELDS, command, mirror_counters, read, save
+    from .roster import V14_HASH, require
+else:
+    from causal import FIELDS, command, mirror_counters, read, save
+    from roster import V14_HASH, require
+
+
+W, H, X, Y = 128, 28, 192, 68
+BANKS = ("sega32x.fb_dram_0_128k", "sega32x.fb_dram_1_128k")
+VDP = "sega32x.vdp_315_5781"
+EVENTS = {"accelerate": [(100, 1), (3100, 129), (5000, 1)],
+          "idle": [(100, 0)], "pause": [(100, 1), (6400, 64), (6700, 0)]}
+# Replay file stem, guest microseconds, expected race phase.
+CASES = {"run": ("accelerate", 8_220_000, 2), "next": ("accelerate", 8_253_334, 2),
+         "idle": ("idle", 8_220_000, 2), "countdown": ("accelerate", 2_220_000, 1),
+         "paused": ("pause", 8_220_000, 3)}
+
+
+def capture(pkg, out, name):
+    source, stop, _ = CASES[name]
+    args = [pkg / "boothush.exe", "--machine", "custom", "--board", "idea0002-full-v14.lock.json",
+            "--images", "nsfu.images.json", "--input", out / (source + ".json"), "--ticks", "1000000000",
+            "--until-us", str(stop), "--timeout-ms", "160000", "--coalesce-polls",
+            "--evidence", out / name, "--video-fps", "1", "--extended-audio"]
+
+    def inspect(bank, offset, length):
+        args.extend(["--inspect-bank", f"{bank}:{offset}:{length}"])
+
+    inspect("3do.dram_2m", 0x180000, 288)
+    # Each inspection has a 4096-byte limit. Include the line table and all
+    # tapped color words in both pages, plus PS1 pixels behind the keyed corners.
+    for bank in BANKS:
+        end = 2 * (256 + 320 * (H - 1) + W)
+        for offset in range(0, end, 4096):
+            inspect(bank, offset, min(4096, end - offset))
+    for y in range(H):
+        inspect("ps1.vram_1m", (Y + 2*y) * 2048 + 2 * (X - 2), 2048 + 4 * (W + 2))
+    command(args, pkg)
+
+
+def c5(x):
+    return (x << 3) | (x >> 2)
+
+
+def c6(x):
+    return (x << 2) | (x >> 4)
+
+
+def rgb555(word):
+    return bytes((c5(word & 31), c5((word >> 5) & 31), c5((word >> 10) & 31)))
+
+
+def underlying(ps1, pvr):
+    if ps1:
+        green = (ps1 >> 5) & 31
+        return bytes((c5(ps1 & 31), c6((green << 1) | (green >> 4)), c5((ps1 >> 10) & 31)))
+    return bytes((c5(pvr >> 11), c6((pvr >> 5) & 63), c5(pvr & 31)))
+
+
+def decode_page(parts):
+    data = b"".join(piece for _, piece in sorted(parts.items()))
+    pointers = unpack_from("<28H", data)
+    require(pointers == tuple(256 + 320*i for i in range(H)), "malformed mirror line table")
+    samples = [unpack_from("<128H", data, 2*ptr) for ptr in pointers]
+    require(len({p for row in samples for p in row}) >= 5, "unpopulated mirror")
+    return samples
+
+
+def pixels(frame, pages, fs, ps1, panorama, origin):
+    """Check every output pixel and two columns on each side independently."""
+    covered = keyed = margin = different = 0
+    for y in range(H*2):
+        for x in range(-2, W*2 + 2):
+            index = 3 * ((Y + y) * 640 + X + x)
+            rgb = frame[index:index+3]
+            sample = pages[fs][y//2][x//2] if pages and 0 <= x < W*2 else 0
+            if sample & 32767:
+                require(sample & 32768, "direct color lacks through flag")
+                expected = rgb555(sample)
+                covered += 1
+                other = pages[fs ^ 1][y//2][x//2]
+                different += bool(other and sample != other)
+            else:
+                offset = 2048 * (y % 2) + 2 * (x + 2)
+                address = origin + (Y + y)*2048 + (X + x)*2
+                expected = underlying(unpack_from("<H", ps1[y//2], offset)[0],
+                                      unpack_from("<H", panorama, address)[0])
+                if 0 <= x < W*2:
+                    keyed += 1
+                else:
+                    margin += 1
+            require(rgb == expected, f"RGB mismatch at {x+X},{y+Y}: expected {expected.hex()}, got {rgb.hex()}")
+    if pages:
+        require(covered == 14176 and keyed == 160, "incorrect mirror coverage or cut corners")
+    else:
+        require(keyed == W*H*4, "overlay visible when disabled")
+    return dict(checked_rgb=covered, checked_keyed=keyed, checked_margin=margin, active_vs_inactive=different)
+
+
+def observe(pkg, out, name):
+    folder = out / name
+    m = read(folder / "run_manifest.json")
+    source, stop, phase = CASES[name]
+    require(m["lock_sha256"] == V14_HASH and m["status"] == "guest_time_limit"
+            and m["requested_stop_us"] == stop, f"{name} did not reach the requested boundary")
+    pending = sum(t * 1000 > stop for t, _ in EVENTS[source])
+    require(m["input_sha256"] == sha256((out / (source + ".json")).read_bytes()).hexdigest()
+            and m["input_accounting"]["pending"] == pending, "input mismatch")
+    require(not m["trace"]["dropped"] and not m["video"]["dropped_frames"], f"{name} dropped evidence")
+    images = read(pkg / "nsfu.images.json")["images"]
+    require([(p["target_id"], p.get("offset", 0), p["sha256"]) for p in images] ==
+            [(p["target_id"], p["offset"], p["sha256"]) for p in m["guest_image_segments"]],
+            "capture and package have different guest images")
+    require(sum(row["instructions"] > 0 for row in m["masters"].values()) == 39
+            and m["devices"]["ps1.gte_cop2"]["commands"] > 0, "missing processor")
+    raw = (folder / "frame.ppm").read_bytes()
+    require(sha256(raw).hexdigest() == m["video"]["frame_ppm_sha256"], "corrupt PPM")
+    fmt, size, depth, frame = raw.split(b"\n", 3)
+    require(fmt == b"P6" and size == b"640 480" and depth == b"255" and len(frame) == 640*480*3,
+            "unexpected native picture format")
+    banks = {}
+    for inspection in m["inspections"]:
+        buf = banks.setdefault(inspection["bank_id"], {})
+        buf[inspection["offset"]] = bytes.fromhex(inspection["bytes"])
+    ram = banks["3do.dram_2m"][0x180000]
+    state = dict(zip(FIELDS, unpack_from("<32i", ram), strict=True))
+    require(state["phase"] == phase and not state["late_frames"] and not state["fault"]
+            and state["request"] == state["reply"] == state["frame"] == m["video"]["published_frames"],
+            f"{name} incomplete frame or unexpected state {state}")
+    vdp = m["devices"][VDP]
+    require(vdp["mode"] == (2 if phase == 2 else 0), f"{name} unexpected display mode")
+    pages = []
+    if phase == 2:
+        mirror_counters(m)
+        pages = [decode_page(banks[bank]) for bank in BANKS]
+    elif name == "countdown":
+        require(not vdp["frames"] and not vdp["pixels_read"], "countdown read a framebuffer")
+    else:
+        require(0 < vdp["frames"] < state["frame"], "no active frames before pause")
+
+    ps1 = [row for _, row in sorted(banks["ps1.vram_1m"].items())]
+    panorama = (pkg / "night.rgb565").read_bytes()
+    require(sha256(panorama).hexdigest() == m["guest_image_hashes"]["dreamcast.vram_8m"]
+            and not m["memory_banks"]["dreamcast.vram_8m"]["writes"], "stale panorama")
+    origin = m["devices"]["dreamcast.pvr2_clx2"]["fb_r_sof1"]
+    result = pixels(frame, pages, vdp["fs"], ps1, panorama, origin)
+    traffic, = unpack_from("<i", ram, 152)
+    lamps = []
+    gap = state["distance"] - state["opponent_distance"]
+    if pages:
+        bright = 0x8000 | 31 | (31 << 5) | (30 << 10)
+        lamps = [[x, y] for y, row in enumerate(pages[vdp["fs"]]) for x, p in enumerate(row) if p == bright]
+        require(traffic > state["distance"], "traffic must stay ahead for this isolated rival probe")
+        if name == "idle":
+            require(gap < 0 and not lamps, "reflected a vehicle that was ahead")
+        else:
+            require(256 <= gap <= 120*256 and len(lamps) == 2, "missing pair of rival headlamps")
+    result.update(vdp=vdp, publication=state["frame"], distance_q8=state["distance"],
+                  rival_q8=state["opponent_distance"], controls=state["keys"], traffic_q8=traffic,
+                  rival_headlights=lamps, frame=m["video"]["frame_ppm_sha256"])
+    print(name, "frame", state["frame"], "bank", vdp["fs"], "display pixels", result["checked_rgb"])
+    return pages, result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--package", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--analyze", action="store_true", help="recheck captures from the same build")
+    opts = parser.parse_args()
+    pkg, out = opts.package.resolve(), opts.out.resolve()
+    roster = read(pkg / "processors.json")
+    require(roster["board_lock_sha256"] == V14_HASH and roster["counts"]["packaged"] == 39,
+            "expected a complete v14 package")
+    if not opts.analyze:
+        out.mkdir(parents=True)
+        for kind, events in EVENTS.items():
+            save(out / (kind + ".json"), dict(schema_version="boothush.input_replay.v1",
+                 events=[dict(time_ns=t*1000000, device_id="board.play_controls", pin="buttons", value=mask)
+                         for t, mask in events]))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda name: capture(pkg, out, name), CASES))
+    frames, results = {}, {}
+    for name in CASES:
+        frames[name], results[name] = observe(pkg, out, name)
+    a, b, idle = (results[k] for k in ("run", "next", "idle"))
+    require(a["publication"] + 1 == b["publication"] and a["publication"] == idle["publication"],
+            "unmatched replay stops")
+    require(a["distance_q8"] > 0 and idle["distance_q8"] == 0 and a["controls"] == 1 and not idle["controls"],
+            "unexpected guest input")
+    fs = a["vdp"]["fs"]
+    require(fs != b["vdp"]["fs"] and b["vdp"]["swaps"] == a["vdp"]["swaps"] + 1
+            and b["vdp"]["frames"] == a["vdp"]["frames"] + 1, "no adjacent swap")
+    require(frames["run"][fs] == frames["next"][fs], "scanned bank overwritten too early")
+    require(frames["run"][fs] != frames["idle"][idle["vdp"]["fs"]], "rear image independent of player")
+    require(frames["run"][fs] != frames["next"][fs ^ 1], "consecutive rear images identical")
+    result = dict(schema_version="nsfu.mirror.v2", board=V14_HASH,
+                  host=sha256((pkg / "boothush.exe").read_bytes()).hexdigest(), replays=results)
+    report = out / "mirror-v2.json"
+    if report.exists():
+        require(read(report) == result, "captured result drifted")
+    else:
+        save(report, result)
+    print("PASS: page flip, retained page, changing rear image, headlamps and disabled overlay")
+
+
+if __name__ == "__main__":
+    main()

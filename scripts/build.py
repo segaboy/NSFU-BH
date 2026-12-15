@@ -67,7 +67,7 @@ def launcher(out, shortcut, manifest, records=False):
 
 def build(args):
     global ID, LOCK
-    version = 13 if args.v13 else 10 if args.v10 else 12 if args.v12 else 11
+    version = 14 if args.v14 else 13 if args.v13 else 10 if args.v10 else 12 if args.v12 else 11
     ID = "idea0002-full-v"+str(version)
     LOCK = ID + ".lock.json"
     bh = args.boothush.resolve(strict=True)
@@ -77,8 +77,8 @@ def build(args):
     abi = contract["guest_abi"]
     if (abi != lock["guest_abi"] or abi["version"] != version
             or contract["board_lock_sha256"] != lock["lock_sha256"]
-            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH}[version]):
-        raise ValueError("Use the matching BootHush v10/v11/v12/v13 contract and lock")
+            or lock["lock_sha256"] != {10:roster.V10_HASH,11:roster.V11_HASH,12:roster.V12_HASH,13:roster.V13_HASH,14:roster.V14_HASH}[version]):
+        raise ValueError("Use the matching BootHush v10/v11/v12/v13/v14 contract and lock")
     exe = args.exe or bh/"out"/("guest" if args.v10 else "arm")/"boothush.exe"
     if not exe.is_file():
         raise FileNotFoundError(exe)
@@ -123,17 +123,20 @@ def build(args):
     inv = ",".join(str(65536//max(i,1)) for i in range(2048))
     (tmp/"inverse.h").write_text("static const int inverse[2048]={"+inv+"};\n", encoding="ascii")
     if args.records:
-        if version!=13 or not args.data:
-            raise ValueError("--records requires the v13 data build")
+        if version<13 or not args.data:
+            raise ValueError("--records requires v13 or v14 with game data")
         defines.append("-DNSFU_RECORDS=1")
         dump(tmp/"records.json",dict(offset=0x1a0000,size=1024,bank="3do.dram_2m"))
     if args.hold in ("view","throttle"):
         defines += ["-DHOLD_"+args.hold.upper()]
     if version>=12:
         defines += ["-DNSFU_TWINS=1","-DNSFU_GTE=1"]
-    if version==13:
+    if version>=14:
+        defines += ["-DNSFU_MIRROR=1"]+["-D"+key.upper()+"="+str(abi[key]) for key in
+                    ("sega32x_fb0_base","sega32x_fb1_base","sega32x_vdp_base")]
+    if version>=13:
         if not args.crew:
-            raise ValueError("v13 requires --crew for Jaguar control")
+            raise ValueError("v13 and v14 require --crew for Jaguar control")
         defines += ["-DNSFU_VECTOR=1"]
     if args.crew:
         defines += ["-DNSFU_CREW=1"]
@@ -179,7 +182,7 @@ def build(args):
     if "_ensemble" in manifest:
         raise ValueError("music.py lacks ensemble support")
     dump(out/"nsfu.images.json",manifest)
-    labels = workers.dashboard(twins=version>=12,crew=args.crew,vector=version==13)
+    labels = workers.dashboard(twins=version>=12,crew=args.crew,vector=version>=13)
     if args.music:
         labels.update(music.dashboard())
     labels["3do.cpu_arm60"] = dict(system="3DO",name="ARM60",role="Race + HUD",monitor="3do.dram_2m:0x180000:4")
@@ -189,6 +192,9 @@ def build(args):
     labels["ps1.vram_1m"] = dict(system="PS1",name="VRAM")
     labels["3do.dram_2m"] = dict(system="3DO",name="Race RAM")
     labels["snes.st018_ram_16k"] = dict(system="SNES",name="City RAM")
+    if version>=14:
+        for i in (0,1):
+            labels[f"sega32x.fb_dram_{i}_128k"]=dict(system="32X", name=f"Mirror {i}",priority=5-i)
     labels["dreamcast.vram_8m"]=dict(system="DC",name="PVR2 VRAM")
     for priority, cpu, bank in [
         (9,"3do.cpu_arm60","3do.dram_2m"),
@@ -248,6 +254,7 @@ if __name__ == "__main__":
     p.add_argument("--music",action="store_true")
     p.add_argument("--crew",action="store_true")
     versions=p.add_mutually_exclusive_group()
+    versions.add_argument("--v14",action="store_true")
     versions.add_argument("--v13",action="store_true")
     versions.add_argument("--v12",action="store_true")
     versions.add_argument("--v10",action="store_true",help="legacy 320x240 PS1-only output")

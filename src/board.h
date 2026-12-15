@@ -20,6 +20,7 @@ typedef struct {
     int flame, warning, turn, gate, shift, slip;
     int damage, pace, lane, street, launch, wake, backup, rescue, marker, danger, wind, delta, heat;
     int gate_pulse, urgency, corner_light, closing, avoidance;
+    int pro, next_pro;
 } RaceBus;
 static inline int bound(int x, int a, int b) { return x<a?a:x>b?b:x; }
 static inline int mag(int x) { return x<0?-x:x; }

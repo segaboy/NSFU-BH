@@ -6,22 +6,22 @@ Each build generates `processors.json` and `processors.md` next to the launcher.
 
 Each board lock contains 254 instance IDs. The 24 CPU, 6 audio CPU and 10 sub-CPU entries give **40** processor rows. V10 classifies all 40 as instruction-boundary entries. The board includes 39 programmable execution engines and one command coprocessor in this set. The denominator stays 40, including unsupported parts. A named backend means a model is registered. Its instruction set may still be partial.
 
-| Step | v10 | v11 | v12 | v13 | Check |
-| --- | ---: | ---: | ---: | ---: | --- |
-| IDs present | 40 | 40 | 40 | 40 | Compare every catalog ID, helper and replacement against the lock and ledger |
-| Declared backend | 37 | 37 | 38 | 40 | Cross-check generated toolchains, clocks, bus metadata and the GTE interface |
-| Executable address range | 35 | 35 | 37 | 39 | Require an executable mapping owned by that exact processor |
-| Command-driven backend | 0 | 0 | 1 | 1 | Check the COP2 instruction and resulting transfers in the R3000A stream |
+| Step | v10 | v11 | v12 | v13 | v14 | Check |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| IDs present | 40 | 40 | 40 | 40 | 40 | Compare every catalog ID, helper and replacement against the lock and ledger |
+| Declared backend | 37 | 37 | 38 | 40 | 40 | Cross-check generated toolchains, clocks, bus metadata and the GTE interface |
+| Executable address range | 35 | 35 | 37 | 39 | 39 | Require an executable mapping owned by that exact processor |
+| Command-driven backend | 0 | 0 | 1 | 1 | 1 | Check the COP2 instruction and resulting transfers in the R3000A stream |
 
 For each run the verifier compares program and segment hashes, counts positive instruction streams and records command activity separately. It credits useful work and causal verification only when one changed output affects the resulting picture, sound or motion.
 
 ### Discrepancies and other programmable parts
 
-- `3do.cpu_arm60` is present once. The v8 generator excludes the big-endian catalog entry, then adds a little-endian replacement with that same ID and 12.5 MHz clock. The resolver appends explicit instances after donor filtering. All four locks, generated toolchains, executable maps and observed instruction counts agree.
+- `3do.cpu_arm60` is present once. The v8 generator excludes the big-endian catalog entry, then adds a little-endian replacement with that same ID and 12.5 MHz clock. The resolver appends explicit instances after donor filtering. All five locks, generated toolchains, executable maps and observed instruction counts agree.
 - V10 and v11 register SH-2 backends for `saturn.cpu_sh2_slave` and `sega32x.cpu_sh2_slave` without executable ranges. V12 adds distinct images at separate offsets in their respective shared RAMs. Each master sends the original tagged byte to RAM at offset `0x1ff00`, waits for the matching ACK one byte later and packs the secondary result from the third byte into bits 5–3 of its reply.
 - V12 reclassifies `ps1.gte_cop2` as command-driven. The R3000A issues two MTC2 transfers per live sample, executes GPF and reads RGB2 with MFC2. The lighting mask uses bits 5–4 of its reply. The verifier checks instruction words at offsets `0x70`, `0x74` and `0x80`, GTE reads, writes and five-cycle command count. Holding the lighting result preserves the same GPF work and the same corner penalty. The test for the penalty also preserves the GTE result.
 - V13 adds executable ranges and partial execution engines for `jaguar.tom_gpu` and `n64.rsp`. The Jaguar 68000 commands TOM through its control registers and local RAM. The VR4300 releases the RSP after posting in DMEM. Both post the tagged request at offset `0xf00`, check the reply at `0xf01` and return the secondary result in bits 5–3 of the main worker reply. The RSP task uses scalar instructions.
-- The VDP, PS1 GPU, PVR2 display and other video devices are outside those 40 rows. V11 adds the PVR2 display backend. Its framebuffer reads and PS1 GP0 packets are separate evidence. Neither is a CPU instruction count.
+- The VDP, PS1 GPU, PVR2 display and other video devices are outside those 40 rows. V11 adds the PVR2 display backend. V14 adds direct-color scanout on the existing 32X VDP. Framebuffer reads and PS1 GP0 packets are separate evidence. Neither is a CPU instruction count.
 - The six audio DSP rows include `3do.clio_dspp`, `dreamcast.aica_dsp`, `jaguar.jerry_asic`, `saturn.scsp_fh1`, `ps1.spu` and `snes.dsp_sdsp`. BootHush models their register or sample processing. A synthesizer producing a stem does not establish that its embedded DSP runs microcode.
 - The Saturn SCU has an unimplemented DSP function. The Genesis SVP and SNES CX4, DSP1 and DSP2 use command-level models. The SNES S-DD1 and SPC7110 provide hardware data operations. Display-list devices such as ANTIC and MARIA likewise lack independently scheduled CPU instruction streams. These parts remain visible in the JSON inventory. A future programmable backend must be reviewed separately.
 
@@ -34,7 +34,7 @@ python -B tests/test_roster.py
 python -B scripts/causal.py --fixture --v13 --crew --ensemble --parallel 3 --out ..\.nsfu-bh-local\training-proof
 ```
 
-For the historical display path, replace `--v13 --crew --ensemble` with `--v10`. For a quick intervention, append `--only lights` and choose a fresh output path. To test game data, replace `--fixture` with `--data PATH`. Gate proximity depends on the actual course. A short run on 1001 does not reach the first split warning. Use `--seconds` to adjust the replay within the emulator's evidence limits or choose jobs reached in the interval. An untriggered job or truncated trace causes the corresponding test to fail.
+Choose `--v14` in place of `--v13` for the rear view. For the historical display path, replace `--v13 --crew --ensemble` with `--v10`. For a quick intervention, append `--only lights` and choose a fresh output path. To test game data, replace `--fixture` with `--data PATH`. The optional `--records` build on v13 and v14 starts with clean emulated RAM for each replay. The verifier never opens a player's save. Gate proximity depends on the actual course. A short run on 1001 does not reach the first split warning. Use `--seconds` to adjust the replay within the emulator's evidence limits or choose jobs reached in the interval. An untriggered job or truncated trace causes the corresponding test to fail.
 
 The standard run lets the opponent start first, accelerates in its slipstream, empties the nitrous tank, catches traffic, steers into the wall, brakes and accelerates again. With `--crew` it also reverses briefly and uses recovery after impact. The fixture includes a short S-bend. Every variant starts from a clean boot and uses the same emulator, clock, driver input and data. The alternate input stays still. It pauses and restarts with `--crew` to vary the start lamps and the ACK timing of the free-running 6507 wind generator. The harness checks guest-observed button transitions, matched publications, final telemetry and every mailbox exchange. It repeats the baseline and compares the complete decoded manifest, including state, video hashes, audio and trace digest.
 
@@ -44,16 +44,31 @@ The ARM60 writes the first 256 accepted wind and gap samples to DRAM at `0x18600
 
 The private output contains `causal.json` and `causal.md` with per-chip results. Individual `run-*` folders contain full manifests, sampled pictures, stems and trace IDs. Keep this entire tree private. Timed evidence captures include file I/O and instrumentation and should not be used as interactive performance measurements.
 
-## Measured v13 interventions
+## V14 rear-view check
 
-The synthetic-course qualification captured 15.22 guest seconds with 39 firmware images and one command coprocessor. All 40 entries executed and each received a separate successful intervention on this same guest configuration. The repeated baseline matched the entire decoded manifest. The driver comparison used the same images with different controls.
+Run the headless mirror check against a locally built v14 package using the stock RX7 on 1001. The verifier samples live memory and pictures in a fresh private directory. Supply the local data root through `NSFU_DATA`.
 
-The run published 454 frames at 640×480, read controls 227 times and completed 228 worker batches including reset. No frame missed its guest deadline. Batch counts include initialization, while the music, wind, proximity and GTE counts refer to live samples. The GTE completed 227 GPF operations in 1,135 command cycles. The first frame listed is a matching sampled publication with a changed picture. Sound entries mean the target register stream, stem and mixed WAV all changed. Distances show baseline and held positions at the stop time. These results are specific to this test segment and board revision. They do not measure full instruction-set coverage or a complete retail race.
+```powershell
+python -B scripts/build.py --data "$env:NSFU_DATA" --v14 --crew --ensemble --records --out ..\.nsfu-bh-local\mirror-game
+python -B scripts/mirror.py --package ..\.nsfu-bh-local\mirror-game --out ..\.nsfu-bh-local\mirror-proof
+```
+
+Add `--analyze` to the second command to verify the existing captures against the same package. Keep the entire output, including `mirror-v2.json`, on the local machine.
+
+The ARM60 draws into the inactive 128 KiB 32X bank, then requests a swap at publication. The first 28 little-endian words point to rows at word offsets `256 + 320 × y`. The board displays 128 RGB555 samples per row, doubles each axis and places the crop at (192, 68) within 640×480. The verifier checks swaps, both bank read counts, line pointers read, source samples and visible output totals.
+
+Five private RX7 and 1001 replays checked the mirror before the Pro rival option was added. Publications 244 and 245 switched banks from 0 to 1. The previous front page remained intact. Both active pages matched the published picture across 14,176 colored pixels, 160 transparent corner pixels and 224 adjacent pixels. Transparent and adjacent pixels matched the underlying PS1 and PVR2 images. Two headlights appeared with the rival behind. The stationary comparison had the rival ahead and no headlights. The countdown and pause captures retained the underlying view throughout the mirror rectangle.
+
+## Measured v13 and v14 interventions
+
+Each board revision completed 43 synthetic-course runs of 15.22 guest seconds with 39 firmware images and one command coprocessor. These comprise the baseline, an identical repeat, a different driver input and 40 independent interventions. Both baseline repeats matched the entire decoded manifest for their respective boards. All 40 entries on each board had a measured downstream effect. The v14 snapshot predates the optional Pro rival. It scanned 352 rear views and composited 4,989,952 visible mirror pixels.
+
+Each baseline published 454 frames at 640×480, read controls 227 times and completed 228 worker batches including reset. No frame missed its guest deadline. Batch counts include initialization, while the music, wind, proximity and GTE counts refer to live samples. The GTE completed 227 GPF operations in 1,135 command cycles. The first frame listed is a matching sampled publication with a changed picture. Sound entries mean the target register stream, stem and mixed WAV all changed. Distances show baseline and held positions at the stop time. When the two captures differ, the table gives v13 first and v14 second. These results apply to this test segment and the tested board snapshots. They do not measure full instruction-set coverage or a complete retail race.
 
 | Instance | Held result | Completed | Measured change | Consumer and observable effect |
 | --- | --- | ---: | --- | --- |
-| `3do.cpu_arm60` | `throttle` | 227 | frame 102, 364.45 to -3.45 m | Ignore gas after reading controls. Travel and the rendered route change. |
-| `snes.addon_st018` | `view` | 454 | frame 87 | Freeze the road sample position. The PS1 output changes at unchanged vehicle coordinates. |
+| `3do.cpu_arm60` | `throttle` | 227 | frame 102, 364.45 to -3.45 m / frame 98, 364.45 to -3.45 m | Ignore gas after reading controls. Travel and the rendered route change. |
+| `snes.addon_st018` | `view` | 454 | frame 87 / frame 84 | Freeze the road sample position. The PS1 output changes at unchanged vehicle coordinates. |
 | `genesis.cpu_m68000` | `bridge` | 228 | psg_sn76489 and mix | Gate the RPM payload forwarded to the exhaust Z80. Engine writes and sound change. |
 | `nes.cpu_2a03` | `gear` | 228 | frame 140, psg_sn76489 and mix | Keep first gear. Rev response and engine pitch change. |
 | `colecovision.cpu_z80a` | `rpm` | 228 | frame 1, psg_sn76489 and mix | Suppress rev integration. Both tachometer and exhaust change. |

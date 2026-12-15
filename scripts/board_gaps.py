@@ -75,6 +75,19 @@ def audit(bh, board_id):
         groups[idx].append(f"| `{name}` | {part['role']} | `{part['backend_kind']}` | "
                            f"{len(routes[name])} | {len(windows[name])} | {example} |")
     mapped = {m["master_id"] for m in lock["address_maps"] if m["exec"]} & cpus.keys()
+    display = lock["output_contracts"]["play_display"]
+    overlay = display.get("sega32x_overlay")
+    video = []
+    if overlay:
+        abi = lock["guest_abi"]
+        video = [
+            f"The ARM60 and ST018 share two {abi['sega32x_fb_size'] // 1024} KiB 32X framebuffer banks at "
+            f"`0x{abi['sega32x_fb0_base']:08x}` and `0x{abi['sega32x_fb1_base']:08x}`. "
+            f"The control window at `0x{abi['sega32x_vdp_base']:08x}` accepts 16-bit transfers. "
+            f"The VDP selects a bank at frame publication and reads a {overlay['width']}×{overlay['height']} "
+            f"direct-color window through its line table. The custom bridge applies the color key, priority and "
+            f"{overlay['scale']}× scaling for the {display['width']}×{display['height']} PVR2 output.", "",
+        ]
     lines = [
         "# Full board wiring audit", "",
         f"Board `{board_id}` at `{lock['lock_sha256']}`.", "",
@@ -91,6 +104,7 @@ def audit(bh, board_id):
         "The RSP has separate 4 KiB instruction and data banks. The VR4300 shares its data bank. "
         "The Jaguar GPU shares 4 KiB with the Jaguar 68000. Each producer controls its local worker "
         "through a register window. The other TOM functions and N64 graphics pipeline remain incomplete.", "",
+        *video,
         f"The lock declares {len(lock['routes'])} routes and {len(lock['address_maps'])} address windows. "
         "Counts include endpoints and intermediate bridges. A dependency alone establishes no data flow. "
         "The local-storage group comes from `CartridgeBus::stores` and the Genesis VDP reset bindings. "
@@ -101,7 +115,7 @@ def audit(bh, board_id):
         "| --- | --- | --- | --- | ---: |",
     ]
     for route in lock["routes"]:
-        if (route["route_id"].startswith(("route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
+        if (route["route_id"].startswith(("route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
                 route["protocol"] in {"arm60_shared_vram", "st018_vram", "arm60_publish", "mips_cop2"}):
             lines.append(f"| `{route['route_id']}` | `{route['from_id']}` | `{route['to_id']}` | "
                          f"`{route['protocol']}` | {route['width_bits']} |")
@@ -119,7 +133,7 @@ def main():
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     target = ROOT / "docs" / "board-gaps.md"
-    content = audit(args.boothush, "idea0002-full-v13")
+    content = audit(args.boothush, "idea0002-full-v14")
     if args.check:
         require(target.read_text(encoding="utf-8") == content, "stale full-board audit")
     else:

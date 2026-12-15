@@ -24,7 +24,7 @@ BODY = 0x140000
 TUNE = 0x144000
 DRAM = "3do.dram_2m"
 MENU = "Garage-NSFU-BH.cmd"
-BOARDS = {f"idea0002-full-v{n}": n for n in (10, 11, 12, 13)}
+BOARDS = {f"idea0002-full-v{n}": n for n in (10, 11, 12, 13, 14)}
 TUNES = (0, 1, 2, 3)
 PARAMS = ("GEARS", "IDLE", "REDLINE", "RPM_SCALE", "NITRO_SCALE", "STEER_Q8", "DRAG_Q20", "RPM_RATIO")
 TABLES = (("shift_kmh", 6), ("spin_q5", 6), ("force_q8", 54), ("nitro_q8", 6))
@@ -107,8 +107,15 @@ def board_flags(abi, crew):
     if version >= 12:
         flags.extend(["-DNSFU_TWINS=1", "-DNSFU_GTE=1"])
     if version >= 13:
-        require(crew, "v13 requires a --crew base package for Jaguar control")
+        require(crew, f"v{version} requires a --crew base package for Jaguar control")
         flags.append("-DNSFU_VECTOR=1")
+    if version == 14:
+        mirror = {"sega32x_fb0_base": 0x09000000, "sega32x_fb1_base": 0x09020000,
+                  "sega32x_vdp_base": 0x09040000}
+        require(abi.get("sega32x_fb_size") == 0x20000 and
+                all(abi.get(key) == addr for key, addr in mirror.items()), "unexpected 32X mirror layout")
+        flags.append("-DNSFU_MIRROR=1")
+        flags.extend(f"-D{key.upper()}=0x{abi[key]:08X}" for key in mirror)
     if crew:
         flags.append("-DNSFU_CREW=1")
     return flags

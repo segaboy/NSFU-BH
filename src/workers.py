@@ -486,20 +486,23 @@ def _bridge(ports, hold, audio=b""):
 def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=False, crew=False, gte=False):
     """Append guest images and register private build diagnostics."""
     abi = contract["guest_abi"]
-    vector = abi["version"] == 13
-    twins = abi["version"] in (12, 13)
+    version = abi["version"]
+    if version not in (10, 11, 12, 13, 14):
+        raise ValueError("expected board v10..v14")
+    vector = version >= 13
+    twins = version >= 12
     if vector:
         import rsp
         import tom
         if not crew:
-            raise ValueError("The v13 TOM GPU needs the Jaguar 68000 crew worker")
+            raise ValueError(f"The v{version} TOM GPU needs the Jaguar 68000 crew worker")
     if gte and not twins:
         raise ValueError("GTE support needs board v12")
     if audio:
         import music
     if crew:
         import crew as road
-        if abi["version"] not in (11, 12, 13):
+        if version < 11:
             raise ValueError("The optional crew needs board v11 Super FX byte transfers")
     if (hold is not None and hold not in HOLD and not (audio and hold in music.HOLD)
             and not (crew and hold in road.HOLD) and not (twins and hold in TWINS.values())
@@ -510,11 +513,11 @@ def add_workers(directory, manifest, contract, hold=None, shifts=None, *, audio=
     if (not 0 <= len(shifts) <= 5 or any(type(v) is not int or not 6 <= v < 372 for v in shifts)
             or any(a//6 >= b//6 for a, b in zip(shifts, shifts[1:]))):
         raise ValueError("upshifts must be increasing wheel-speed bands in 1..366 km/h")
-    if abi["version"] not in (10, 11, 12, 13) or any(abi[k] != v for k, v in (
+    if any(abi[k] != v for k, v in (
             ("arm60_genesis_ram_base", 0x06000000),
             ("m68k_work_ram_base", 0x100000), ("m68k_work_ram_size", 65536),
             ("arm60_timer_us", 0x05000004))):
-        raise ValueError("expected board v10..v13 Genesis work RAM and timer")
+        raise ValueError("expected board v10..v14 Genesis work RAM and timer")
     if twins and any(abi[k] != v for k,v in (
             ("sh2_secondary_base", 0x06000000), ("sh2_secondary_offset", 0x10000),
             ("sh2_secondary_size", 0x10000), ("sh2_exchange_size", 0x100),

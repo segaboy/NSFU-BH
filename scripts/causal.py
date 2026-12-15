@@ -155,18 +155,9 @@ def build(out, name, opts):
     args = [sys.executable, "-B", BUILD, "--out", pkg]
     if opts.boothush:
         args.extend(["--boothush", opts.boothush.resolve()])
-    if opts.v10:
-        args.append("--v10")
-    if getattr(opts, "v12", False):
-        args.append("--v12")
-    if getattr(opts, "v13", False):
-        args.append("--v13")
-    if getattr(opts, "ensemble", False):
-        args.append("--ensemble")
-    if opts.music:
-        args.append("--music")
-    if opts.crew:
-        args.append("--crew")
+    for flag in ("v10", "v12", "v13", "v14", "ensemble", "music", "crew", "records"):
+        if getattr(opts, flag, False):
+            args.append("--" + flag)
     args.extend(["--data", opts.data.resolve()] if opts.data else ["--fixture"])
     if name != "base":
         args.extend(["--hold", name, "--exe", out / "base" / "boothush.exe"])
@@ -181,11 +172,12 @@ def run(out, pkg, name):
     evidence = out / ("run-" + name)
     board = read(pkg / "processors.json")["board_id"]
     probes = []
-    if board in ("idea0002-full-v12", "idea0002-full-v13"):
+    version = int(board.removeprefix("idea0002-full-v"))
+    if version >= 12:
         for bank in ("saturn.work_ram_high_1m", "sega32x.sdram_256k"):
             probes.extend(["--inspect-bank", bank + ":0x1ff00:3"])
         probes.extend(["--inspect-bank", "ps1.main_ram_2m:0x70:20"])
-    if board == "idea0002-full-v13":
+    if version >= 13:
         for bank in ("n64.rsp_dmem_4k", "jaguar.tom_local_ram_4k"):
             probes.extend(["--inspect-bank", bank + ":0xf00:4"])
     command([pkg / "boothush.exe", "--machine", "custom", "--board", board + ".lock.json",
@@ -209,6 +201,22 @@ def decode(events, cpu):
         result.append((req & 63, rsp & 63, cmd["id"], reply["id"], reply["time_ns"] - cmd["time_ns"]))
     require(result, f"no work returned by {cpu}")
     return result
+
+
+def mirror_counters(manifest):
+    """Check the optional v14 display layer independently of processor work."""
+    vdp = manifest["devices"]["sega32x.vdp_315_5781"]
+    frames = vdp["frames"]
+    per_bank = (128 + 1) * 28   # A line pointer followed by 128 color words
+    require(0 < frames <= manifest["video"]["published_frames"] and vdp["fs"] == frames % 2
+            and vdp["swaps"] == frames and vdp["register_writes"] >= frames
+            and vdp["line_reads"] == 28 * frames and vdp["pixels_read"] == 128 * 28 * frames
+            and vdp["bank0_reads"] == per_bank * (frames // 2)
+            and vdp["bank1_reads"] == per_bank * ((frames + 1) // 2)
+            and 0 < vdp["visible_pixels"] <= vdp["pixels_read"]
+            and vdp["output_pixels"] == 4 * vdp["visible_pixels"],
+            "missing, unflipped or incomplete 32X rear view")
+    return vdp
 
 
 def observe(out, name):
@@ -265,13 +273,13 @@ def observe(out, name):
             f"{name}: fault, pending work or missed deadline {state}, box {box_raw[:5].hex()}")
     gp = manifest["devices"]["ps1.gpu"]
     require(gp["gp0_st018"] and gp["triangles"] and gp["display_reads"], "no ST018 geometry")
-    v13 = roster["board_id"] == "idea0002-full-v13"
-    v12 = v13 or roster["board_id"] == "idea0002-full-v12"
-    lanes = PACKED | LOCAL_PACKED if v13 else PACKED
-    if v12 or roster["board_id"] == "idea0002-full-v11":
+    version = int(roster["board_id"].removeprefix("idea0002-full-v"))
+    lanes = PACKED | LOCAL_PACKED if version >= 13 else PACKED
+    if version >= 11:
         pvr = manifest["devices"]["dreamcast.pvr2_clx2"]
         require(pvr["frames"] and pvr["pixels_read"] and manifest["video"]["native_width"] == 640
                 and manifest["video"]["native_height"] == 480, "no 640x480 PVR display")
+    mirror = mirror_counters(manifest) if version >= 14 else None
     samples = {s["publication"]: s["sha256"] for s in manifest["video"]["samples"]}
     frames = {s["publication"]: s["file"] for s in manifest["video"]["samples"]}
     trace = evidence / "trace.jsonl"
@@ -336,7 +344,7 @@ def observe(out, name):
         jobs[job] = dict(port=port, commands=[p[0] for p in pairs], replies=[p[1] for p in pairs],
                          request_events=[p[2] for p in pairs], reply_events=[p[3] for p in pairs],
                          worst_ns=max(p[4] for p in pairs))
-        if v12 and job in lanes:
+        if version >= 12 and job in lanes:
             role, shift = lanes[job]
             jobs[role] = {**jobs[job], "replies": [p[1] >> shift for p in pairs]}
             jobs[job]["replies"] = [p[1] & ((1 << shift) - 1) for p in pairs]
@@ -344,7 +352,7 @@ def observe(out, name):
             require(state[job] == jobs[job]["replies"][-1], f"{name}: uncommitted reply {cpu}")
     stems = manifest["audio"]["stems"]
     coprocessor = None
-    if v12:
+    if version >= 12:
         for i, role in enumerate(("gate_pulse", "urgency")):
             req, ack, result = extra[1+i]
             row = jobs[role]
@@ -361,7 +369,7 @@ def observe(out, name):
                 and coprocessor["writes"] == count * 2 and coprocessor["cycles"] == count * 5
                 and state["gte"] == jobs["gte"]["replies"][-1],
                 f"{name}: COP2 command consumption mismatch")
-    if v13:
+    if version >= 13:
         for i, role in enumerate(LOCAL):
             req, ack, result, _ = extra[4+i]
             row = jobs[role]
@@ -390,7 +398,7 @@ def observe(out, name):
                 lock=manifest["lock_sha256"], input=manifest["input_sha256"], controls=controls,
                 programs={k: v["program"]["sha256"] for k, v in chips.items()},
                 instructions={k: m["instructions"] for k, m in manifest["masters"].items()},
-                state=state, jobs=jobs, frames=samples, files=frames, gpu=gp, coprocessor=coprocessor,
+                state=state, jobs=jobs, frames=samples, files=frames, gpu=gp, coprocessor=coprocessor, mirror=mirror,
                 pcm=manifest["audio"]["mix"]["wav_sha256"],
                 music=ticks, nonzero={k: stems[v]["nonzero_samples"] for k,v in AUDIO.items() if v in stems},
                 stems={k: stems[v]["wav_sha256"] for k, v in AUDIO.items() if v in stems},
@@ -556,6 +564,8 @@ def check(out, jobs):
                   manifests=dict(base=base["manifest"], repeat=repeat["manifest"], idle=idle["manifest"]),
                   input=base["input"], controls=base["controls"], state=base["state"],
                   configuration=base["config"], results=measurements)
+    if base["mirror"]:
+        result["mirror"] = base["mirror"]
     for role, cpu in (JOBS | CREW | ADDED | LOCAL).items():
         if cpu in measurements:
             record = base["jobs"][role]
@@ -596,9 +606,11 @@ def main():
     revision.add_argument("--v10", action="store_true")
     revision.add_argument("--v12", action="store_true")
     revision.add_argument("--v13", action="store_true")
+    revision.add_argument("--v14", action="store_true")
     ap.add_argument("--music", action="store_true", help="include the three board music players")
     ap.add_argument("--ensemble", action="store_true", help="include music players and additional accents")
     ap.add_argument("--crew", action="store_true", help="include the secondary race workers")
+    ap.add_argument("--records", action="store_true", help="enable the records guest with blank private RAM")
     ap.add_argument("--boothush", type=Path)
     ap.add_argument("--parallel", type=int, choices=(1, 2, 3), default=1)
     ap.add_argument("--seconds", type=int, choices=range(5, 60), default=15, metavar="5..59",
@@ -607,11 +619,21 @@ def main():
     ap.add_argument("--analyze", action="store_true", help="inspect an existing, unreported capture")
     opts = ap.parse_args()
     STOP_US = opts.seconds * 1_000_000 + 220_000
+    vector = opts.v13 or opts.v14
+    require(not vector or opts.crew, "v13 and v14 require --crew for Jaguar control")
+    require(not opts.records or (vector and opts.data), "--records requires --data with v13 or v14")
     enabled = [*CORE, *(MUSIC if opts.music or opts.ensemble else ()), *(CREW if opts.crew else ()),
-               *(ADDED if opts.v12 or opts.v13 else ()), *(LOCAL if opts.v13 else ())]
+               *(ADDED if opts.v12 or vector else ()), *(LOCAL if vector else ())]
     out, jobs = opts.out.resolve(), opts.only or enabled
     require(set(jobs) <= set(enabled), "missing optional worker group")
     require(len(set(jobs)) == len(jobs), "duplicate intervention")
+    if opts.analyze:
+        package = out / "base"
+        version = next((v for v in (10, 12, 13, 14) if getattr(opts, f"v{v}")), 11)
+        require(read(package / "processors.json")["board_id"] == f"idea0002-full-v{version}",
+                "capture uses a different board revision")
+        require(opts.records == (package / "diagnostics" / "records.json").is_file(),
+                "capture uses a different records option")
     if not opts.analyze:
         out.mkdir(parents=True)
         replay(out / "attack.json", False, opts.crew)

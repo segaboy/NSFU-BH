@@ -24,6 +24,7 @@ V10 = "idea0002-full-v10"
 V11 = "idea0002-full-v11"
 V12 = "idea0002-full-v12"
 V13 = "idea0002-full-v13"
+V14 = "idea0002-full-v14"
 CFLAGS = ["--target=arm-none-eabi", "-march=armv4", "-marm", "-O2", "-ffreestanding",
           "-fno-builtin", "-fomit-frame-pointer", "-fno-unwind-tables",
           "-std=c11", "-Wall", "-Wextra", "-Werror"]
@@ -124,6 +125,16 @@ class Generation(unittest.TestCase):
                 data = (Path(tmp) / im["path"]).read_bytes()
                 self.assertEqual(sha256(data).hexdigest(), im["sha256"])
 
+    @unittest.skipUnless((BOARDS / (V14 + ".generated.json")).is_file(), "v14 unavailable")
+    def test_v14_preserves_worker_images(self):
+        images = []
+        for board in (V13, V14):
+            with tempfile.TemporaryDirectory() as tmp:
+                manifest = dict(images=[])
+                workers.add_workers(tmp, manifest, contract(board), crew=True, gte=True, audio=True)
+                images.append(manifest["images"])
+        self.assertEqual(images[0], images[1])
+
     def test_nested_routes(self):
         with tempfile.TemporaryDirectory() as tmp:
             m = dict(images=[])
@@ -179,7 +190,7 @@ class Board(unittest.TestCase):
             m = dict(schema_version="boothush.guest_images.v1", board_id=version,
                      board_lock_sha256=c["board_lock_sha256"], images=[])
             workers.add_workers(tmp, m, c, hold=hold, shifts=[54, 94, 150, 205],
-                                crew=extra or version == V13, gte=version in (V12, V13))
+                                crew=extra or version in (V13, V14), gte=version in (V12, V13, V14))
             if idle_sender:
                 # The bridge here has no crew. This ROM publishes once and
                 # keeps reading READY while its first byte awaits an ACK.
@@ -201,7 +212,7 @@ class Board(unittest.TestCase):
                 data[pos + 5] = 31
                 im["sha256"] = sha256(data).hexdigest()
                 (root / im["path"]).write_bytes(data)
-            arm = arm_image or {V12: self.twins_arm, V13: self.vector_arm}.get(
+            arm = arm_image or {V12: self.twins_arm, V13: self.vector_arm, V14: self.vector_arm}.get(
                 version, self.crew_arm if extra else self.arm)
             (root / "driver.bin").write_bytes(arm)
             m["images"].append(dict(target_id="3do.dram_2m", cpu_id="3do.cpu_arm60",
@@ -330,6 +341,14 @@ class Board(unittest.TestCase):
         for image, fault in (("gate_pulse", 14), ("urgency", 15)):
             stalled, _, _ = self.probe(version=V12, missing=image)
             self.assertEqual(stalled[0][0], fault)
+
+    @unittest.skipUnless((BOARDS / (V14 + ".lock.json")).is_file(), "v14 unavailable")
+    def test_v14_worker_signals(self):
+        rows, box, old = self.probe(version=V13)
+        next_rows, next_box, new = self.probe(version=V14)
+        self.assertEqual((rows, box), (next_rows, next_box))
+        for key in ("crew", "twins", "vector"):
+            self.assertEqual(old[key], new[key])
 
     def test_v13_signals(self):
         rows, box, r = self.probe(version=V13)

@@ -1,6 +1,22 @@
 # NSFU-BH engineering log
 
-## 2026-12-15 · 0.3.1 release candidate
+## 2026-12-15 / 0.4.0
+
+The v14 lock SHA-256 is be0f7ca1f0cebaa348dd182d6eb95ff077a87efa6bbff42e7ffc734ebedf4dd3. BootHush build 4027ec1e4edf50e2f23468a4377dc0312c3fc7b3 used LLVM profile data from a synthetic v14 race. Executable SHA-256 is 77070a9f38cf4b2e461ae3332da9c1c3dae96400c57edd04c0da35fbd9c1ab98.
+
+ARM60 draws the rear view while ST018 projects the forward road. The 32X VDP reads a 28-line table and a direct-color view of the route and trailing cars. It swaps two 128 KiB banks. The board overlays a keyed 128x28 crop at 2x on the main PVR2 output. Five replay stops checked the 14,176 opaque pixels, 160 keyed pixels, 224 neighbors, bank swaps, retention, idle input and overlay suppression. Those checks also passed with the new Pro option present and Club selected.
+
+In the 14-second recording the game published 417 native 640x480 frames. The video contains 420 samples at 30 fps, 1920x1080 and 44.1 kHz audio. The VDP performed 315 swaps and composited 4,465,440 visible mirror pixels. The overview showed 14 of 40 active processors and counted 26 off-page. The activity audit found 158 measured IDs among 254. These include 39 independent processors, GTE, 36 nonzero sound sources, 45 memory banks, 3 displays, 30 bridges, 3 bus/reset controls and 1 input. There were 27 unsupported IDs and 69 without a qualifying observation. Activity alone cannot prove causal contribution.
+
+All 40 processor interventions passed across 43 synthetic v14 runs before adding the optional Pro setting. See [results](processors.md). The final version passed 72 port tests, all 640 garage manifest checks, moved and direct launcher tests, profile restore and an RX7 win. The emulator passed 8 native board groups, 33 contract cases and dual-ARM video tests. All 224 campaign artifacts matched the earlier Tideworks baseline, and all six Vault tests passed.
+
+In Pro, selected with E, F, R in succession, the rival's nominal speed limit rises from 41 to 60 m/s. The braking and cornering limits also rise, and rail contact reduces player speed. Holding throttle won in 88.40 s with 19 contacts and a 251 m lead. This is still too easy. The second driver steered, braked, used nitrous, passed both splits and lost after 94.08 s with 22 contacts. Both runs recorded zero missed deadlines. Direct and garage builds can differ in audio timing even with matching driving telemetry. Repeat runs within a configuration are deterministic.
+
+Nine alternating 5.9-second RX7 runs agreed on inspected state, frame count, PCM and ticks. Ordinary Release achieved 0.962x real time, profiled Release 1.190x without collection and 1.074x with it. Collection increased median wall time by 10.7% under concurrent load. Guest work measured 12.642 ms median and 14.542 ms p95, zero late frames. The final probe showed 1,807,938 distinct bytes loaded or written. A separate hidden test took 585.4 ms for 162 panel paintings and GDI flushes, or 3.61 ms per draw. Live desktop pacing and speaker underruns are unverified.
+
+Publication is pending. Shell DNS could not resolve GitHub. The authenticated connector returned 404 for the destination and cannot create repositories. All history remains local.
+
+## 2026-12-15 / 0.3.1
 
 The target is one 254-instance IDEA-0002 motherboard running a source adaptation of Michael Malura's re-nfsu. The v13 lock SHA-256 is `ddbf40404cd625cb835700bb5807f3c32aaa04a6bff65f0750e6cd8da6489337`. The matching unpublished BootHush code is `ce6bdf6f87bd57630bcce36de55ba18cb9ebeead` on `ports/nsfu-bh`, branched from local `92a0d143b9c5880c7f0ea1546b0a7002e52166f5`. Tideworks remains at `27110202c6c6179be5e8400a928da97d1601ae54`. Development uses an isolated checkout. Do not publish game data or recordings. See [upstream](upstream.md) for the implementation map and fidelity gaps.
 
@@ -32,7 +48,7 @@ A three-pass alternating 5.9-second RX7 drive measured 5.646 s median wall time 
 From the repository root, with the tools described in the README and a fresh private output path, run the following to repeat the processor experiment.
 
 ```powershell
-python -B scripts/causal.py --fixture --v13 --crew --ensemble --parallel 3 --out ..\.nsfu-bh-local\proof-next
+python -B scripts/causal.py --fixture --v14 --crew --ensemble --parallel 3 --out ..\.nsfu-bh-local\proof-next
 ```
 
-Keep the 40 processor tests distinct from non-CPU work. The next hardware step is a versioned route and device implementation for the 32X framebuffer pair. Exercise it in the game and compare controlled replays before crediting any new chip. Other open work includes remaining video devices, programmable add-ons, exact collision surfaces, richer AI, event types, full career, recorded media and real-world pacing. The game package is private. No public push is established by this log.
+Keep the 40 processor tests distinct from non-CPU work. The 32X framebuffer pair is now routed. A next hardware candidate is the Saturn VDP1 with its own 512 KiB VRAM. Exercise a visible command stream before crediting either chip. Other open work includes remaining video devices, programmable add-ons, exact collision surfaces, richer AI, event types, full career, recorded media and real-world pacing. The game package is private. No public push is established by this log.
