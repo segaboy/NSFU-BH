@@ -2,6 +2,20 @@
 
 Drive an RX7 through circuit 1001 on BootHush's full IDEA-0002 board. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to small guest processors. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
 
+## Open in BootHush Desktop
+
+Desktop identifies this checkout by [game.json](game.json). The [project
+lock](project.lock.json) records the tested v19 engine and board. Cloning
+gets you the source and synthetic test inputs. The full game requires your
+own verified PC data and the **local v19 engine** described below. Desktop
+can manage the checkout even when that engine is unavailable.
+
+From a BootHush source checkout with project support, run
+`python -B sdk/project.py check <path-to-NSFU-BH>` to check the layout
+without running project code. Then follow the [Windows build](#build-on-windows)
+from the game directory. The current builder produces a native game folder.
+It does not yet export a `.bhp` or `.bhc`.
+
 ## Play 0.10.0
 
 Start with **Play-NSFU-BH.cmd** or choose a car, track and tune in **Garage-NSFU-BH.cmd**. The new steering strip shows the recent peak and changes color as the car slides. Two small graphs beside it follow driver inputs and chassis loads. Watch the brake and throttle lamps at the ends of the RPM strip and the bend arrows under the course name. Four short tones mark the start.
@@ -58,10 +72,13 @@ Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firm
 The 0.10.0 build uses the local BootHush branch `ports/nsfu-machine` at `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`. That branch has not been published. Its board generator and runtime must match. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
 
 ```powershell
-$bh = (Resolve-Path ..\boothush-nsfu-platform).Path
+$workspace = (Get-Item ..)
+if ($workspace.Name -eq 'Projects') { $workspace = $workspace.Parent }
+$bh = (Resolve-Path "$workspace\boothush-nsfu-platform").Path
 $exe = "$bh\out\perf19\boothush.exe"
-$local = '..\.nsfu-bh-local'
+$local = "$workspace\Builds\org.segaboy.nsfu-bh"
 $pkg = "$local\v19-training-01"
+python -B -m unittest tests.test_machine.Packaging
 python -B scripts/build.py --v19 --crew --ensemble --fixture --boothush $bh --exe $exe --out $pkg
 python -B scripts/check_machine.py $pkg --boothush $bh
 ```
@@ -84,9 +101,11 @@ A fresh build can replace both `--reuse $old` arguments with `--data` and the di
 Use the [BootHush source](https://github.com/segaboy/boothush) at revision `85d4fb19daec3a563374f2035815dc0c0e6ef8f9` or the corresponding Windows developer package. The package must include `bin/boothush.exe`, `sdk/boothush.py`, `boards` and third-party notices. The old port branch is no longer required. Run from this checkout. In these examples the extracted SDK is under the sibling BootHush checkout. Set `$sdk` to your own extracted directory if different.
 
 ```powershell
-$bh = (Resolve-Path ..\boothush).Path
+$workspace = (Get-Item ..)
+if ($workspace.Name -eq 'Projects') { $workspace = $workspace.Parent }
+$bh = (Resolve-Path "$workspace\boothush").Path
 $sdk = "$bh\out\boothush-native-win64"
-$local = '..\.nsfu-bh-local'
+$local = "$workspace\Builds\org.segaboy.nsfu-bh"
 $pkg = "$local\NSFU-BH-build-01"
 ```
 

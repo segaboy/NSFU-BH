@@ -1,0 +1,17 @@
+{
+  "schema_version": "boothush.project-lock.v1",
+  "game_id": "org.segaboy.nsfu-bh",
+  "minimum_boothush_revision": "9a9e5f70499e228ff438e6c9b896f7dcd221ed47",
+  "boothush_revision": "9a9e5f70499e228ff438e6c9b896f7dcd221ed47",
+  "boothush_branch": "ports/nsfu-machine",
+  "boothush_availability": "local-only",
+  "board_id": "idea0002-full-v19",
+  "base_sha256": "cede2a10eb89029444576d3810c07b36f9e513cb8bd707bdae4d1ea8fed1a7cc",
+  "board_lock_sha256": "cede2a10eb89029444576d3810c07b36f9e513cb8bd707bdae4d1ea8fed1a7cc",
+  "windows_x64": {
+    "cli_sha256": "3d563716b4728b5de4eb66e1778edf5d5095db80a6f8c0b76d0b10cafa3c2858",
+    "board_library_sha256": "08828477eda9bf48ccccd9b3147cd80d2f71da9ad008501c7a8f4155a2daae52"
+  },
+  "evidence": "docs/engineering-log.md",
+  "guide_revision": "a85c1858469b8ab95043ed1b6d7faf7745da7e95"
+}

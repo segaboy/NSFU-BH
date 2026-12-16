@@ -13,6 +13,8 @@
 !*.ld
 !.gitignore
 !.gitattributes
+!/game.json
+!/project.lock.json
 !LICENSE
 !NOTICE
 !COPYING

@@ -1,0 +1,13 @@
+{
+  "schema_version": "boothush.project.v1",
+  "game_id": "org.segaboy.nsfu-bh",
+  "title": "NSFU-BH",
+  "version": "0.10.0",
+  "requires_original_media": true,
+  "machine": {
+    "kind": "bhm",
+    "path": "boards/nsfu-v19.bhm"
+  },
+  "build": "scripts/build.py",
+  "players": { "min": 1, "max": 1 }
+}
