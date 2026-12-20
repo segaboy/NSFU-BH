@@ -72,7 +72,8 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     pack=(package/"fleet.pvr").is_file()
     metro=(package/"diagnostics"/"metro.json").is_file()
     fields=FIELDS+(METRO_FIELDS if metro else PACK_FIELDS) if pack else FIELDS
-    args = [exe,"--machine","custom","--board",lock,*machine.strict_args(board),"--images",package/"nsfu.images.json",
+    manifest = "DriftCourse.images.json" if inputs=="drift-track" else "nsfu.images.json"
+    args = [exe,"--machine","custom","--board",lock,*machine.strict_args(board),"--images",package/manifest,
             "--input",source,"--ticks",str(ceil(80_000_000*seconds)),"--until-us",str(round(seconds*1e6)),
             "--timeout-ms",str(timeout*1000),"--inspect-bank",f"3do.dram_2m:0x180000:{4*len(fields)}"]
     timing_pages=ceil(min(4096,seconds*30)/1024)
@@ -81,6 +82,12 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     if board==machine.BOARD19:
         for i in range(timing_pages):
             args += ["--inspect-bank",f"3do.dram_2m:0x{0x18a000+i*4096:x}:4096"]
+    has_event=(package/"diagnostics"/"drift.json").is_file()
+    if has_event:
+        meta=package/"diagnostics"/"events.json"
+        names=machine.read(meta if meta.exists() else meta.with_name("drift.json"))["fields"]
+        require(0<len(names)<=32, "invalid event inspection")
+        args += ["--inspect-bank",f"3do.dram_2m:0x187000:{4*len(names)}"]
     if film:
         args += ["--extended-audio","--evidence",output/"movie","--video-fps",str(fps)]
         if panel == "paint":
@@ -102,6 +109,8 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     d = json.loads(p.stdout)
     require(d["status"]=="guest_time_limit" and not d["trace"]["dropped"],"fault, timeout or incomplete trace")
     pieces = [bytes.fromhex(a["bytes"]) for a in d["inspections"]]
+    if has_event:
+        event=dict(zip(names,struct.unpack(f"<{len(names)}i",pieces.pop()),strict=True))
     s = dict(zip(fields,struct.unpack(f"<{len(fields)}i",pieces[0]),strict=True))
     require(not s["fault"] and s["phase"]!=6, f"guest fault {s['fault']}")
     frames = d["video"]["published_frames"]
@@ -118,6 +127,9 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
                 video=d["video"],profile=act.get("host_profile"),ticks=d["ticks_completed"],
                 populated_bytes=sum(a["populated_bytes"] for a in act.get("banks",{}).values()) or None,
                 audio=d.get("play"),host_sha256=sha(exe))
+    if has_event:
+        stat["event"]=event
+        stat["manifest"]=manifest
     if board==machine.BOARD19:
         raw=b"".join(pieces[1+timing_pages:])
         stamps=[v for (v,) in struct.iter_unpack("<I",raw)][:min(frames,4096)]
@@ -192,7 +204,7 @@ if __name__=="__main__":
     p.add_argument("package",type=Path)
     p.add_argument("output",type=Path)
     p.add_argument("--seconds",type=float,default=10)
-    p.add_argument("--input",choices=["gas","idle","drive"],default="drive")
+    p.add_argument("--input",choices=["gas","idle","drive","drift","knockout","drift-track"],default="drive")
     p.add_argument("--fps",type=int,choices=[10,15,30],default=15)
     comparison=p.add_mutually_exclusive_group()
     comparison.add_argument("--compare-exe",type=Path)

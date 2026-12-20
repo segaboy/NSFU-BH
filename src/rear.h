@@ -84,12 +84,14 @@ static void rear_view(void) {
         mirror_span(row,b,120,DIRECT(0x141c24U));
         mirror_span(row,a-2,a,DIRECT(0x727274U));
         mirror_span(row,b,b+2,DIRECT(0x677181U));
+#ifndef NSFU_DRIFT_COURSE
         mirror_span(row,center,center+1,DIRECT(0xd1b878U));
         if(y>19) mirror_span(row,center-2,center-1,DIRECT(0xb9a877U));
         if((scroll-m)&4) {
             mirror_span(row,center-(width>>1),center-(width>>1)+1,DIRECT(0xa2a5a4U));
             mirror_span(row,center+(width>>1),center+(width>>1)+1,DIRECT(0xa2a5a4U));
         }
+#endif
         if(y>=13 && y<=18 && ((scroll-m)&31)<depth[y-13]-m) {
             rear_lamp(image,a-1,y,-1);
             rear_lamp(image,b+1,y,1);

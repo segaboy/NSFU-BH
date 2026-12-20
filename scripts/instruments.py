@@ -121,7 +121,7 @@ def _instrument(idx, face):
 
 def _projection(root, track):
     """Use exactly the resampled, start-line-rotated path exported by convert.py."""
-    require(type(track) is int and track in TRACKS, "unknown circuit for instruments")
+    require(type(track) is int and track in TRACKS + (1302,), "unknown circuit for instruments")
     raw = (root / f"Tracks/TRACKB{track}.lzc").resolve(strict=True)
     require(raw.is_relative_to(root) and raw.is_file() and raw.stat().st_size <= MAX_BYTES,
             "invalid track file")

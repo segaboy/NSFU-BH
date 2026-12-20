@@ -119,6 +119,9 @@ static void h_standings(void) {
     for(int id=0;id<3;id++) {
         int j=id;
         dist[id]=JOB->field[id].distance;
+#ifdef NSFU_DRIFT
+        if(elimination && knockout.out[id]) dist[id]=-0x10000000-knockout.out[id];
+#endif
         while(j && dist[order[j-1]]<dist[id]) {
             order[j]=order[j-1];
             --j;
@@ -135,6 +138,11 @@ static void h_standings(void) {
         h_line(16,y+1,4,14,h_paint[id]);
         h_char(23,y,'1'+i,id==3?H_WHITE:H_COOL);
         h_text(42,y,id==3?CAR_NAME:names[id],H_WHITE);
+#ifdef NSFU_DRIFT
+        if(elimination && knockout.out[id]) {
+            h_text(131,y,"OUT",H_HOT);
+        } else
+#endif
         if(id==3) {
             h_text(131,y,"YOU",0x328080);
         } else {
@@ -173,6 +181,9 @@ static void h_markers(void) {
     if(JOB->marker) h_line(14+g->x,354+g->y,5,5,0xa0ef5d);
 #ifdef NSFU_PACK
     for(int i=3;i<6;i++) {
+#ifdef NSFU_DRIFT
+        if(solo) break;
+#endif
         int d=JOB->scene[i].distance;
         if(mag(physical_gap(d,JOB->distance))<128*256) {
             const struct RadarPoint *spot=h_point(d);
@@ -181,6 +192,13 @@ static void h_markers(void) {
     }
     int last_x[3],last_y[3];
     for(int i=0;i<3;i++) {
+#ifdef NSFU_DRIFT
+        if(solo) break;
+        if(elimination && knockout.out[i]) {
+            last_x[i]=last_y[i]=-20;
+            continue;
+        }
+#endif
         int distance=JOB->scene[i].distance;
         const struct RadarPoint *r=h_point(distance);
         int rx=16+r->x,ry=356+r->y;
@@ -288,7 +306,16 @@ static void h_corner(int x,int w,int flip) {
     GP0=rawxy(x+w,42); GP0=r|(135<<8);
 }
 
+#ifdef NSFU_DRIFT
+#include "drift_hud.h"
+#endif
 static void h_stats(void) {
+#ifdef NSFU_DRIFT
+#ifdef NSFU_DRIFT_COURSE
+    h_track(); return;
+#endif
+    if(attack) { h_attack(); return; }
+#endif
     h_corner(14,168,0);
     h_sprite(20,19,56,188,34,16,H_COOL);
     h_big(56,16,JOB->place,H_WHITE);
@@ -369,10 +396,37 @@ static void h_start(void) {
     GP0=rawxy(344,186+dy); GP0=(u+19)|(186<<8);
     for(int i=0;i<3;i++)
         h_sprite(292+20*i,185+dy,188,188,16,16,i<JOB->launch?H_HOT:0x292d32);
+#ifdef NSFU_DRIFT
+    if(solo) {
+        h_text(257,210+dy,"DRIFT TRACK 2",H_GOLD);
+        h_text(185,230+dy,"SLIDE THROUGH THE CORNERS",H_WHITE);
+        h_text(196,250+dy,"BEAT THREE RIVAL SCORES",H_COOL);
+        return;
+    }
+    if(elimination) {
+        h_text(256,210+dy,"LAP KNOCKOUT",H_GOLD);
+        h_text(186,230+dy,"LAST CAR OUT AFTER EACH LAP",H_WHITE);
+        h_text(237,250+dy,"SURVIVE THREE LAPS",H_COOL);
+        return;
+    }
+    if(attack) {
+        h_text(256,210+dy,"DRIFT ATTACK",H_GOLD);
+        h_text(173,230+dy,"BRAKE AND STEER   /   LINK SLIDES",H_WHITE);
+        h_text(190,250+dy,"STRAIGHTEN TO BANK POINTS",H_COOL);
+        return;
+    }
+#endif
     h_text(214,210+dy,"W  THROTTLE     E  RACE MENU",H_WHITE);
 }
 
 static void h_menu(void) {
+#ifdef NSFU_DRIFT
+#ifdef NSFU_DRIFT_COURSE
+    if(JOB->phase!=3) { h_track_results(); return; }
+#endif
+    if(elimination && JOB->phase!=3) { h_ko_results(); return; }
+    if(attack || JOB->phase==3) { h_event_menu(); return; }
+#endif
 #ifdef NSFU_PACK
     // Leave the chase model unobstructed at the bottom of the screen.
     static const char *const title[]={"FIRST PLACE","SECOND PLACE","THIRD PLACE","FOURTH PLACE"};
@@ -484,5 +538,8 @@ static void hud(void) {
     else if(driver.missed) h_text(276,144,"MISS GATE",H_GOLD);
     else if(JOB->wrong) h_text(276,144,"WRONG WAY",H_GOLD);
     else if(JOB->elapsed<45) h_text(310,144,"GO",H_GOLD);
+#ifdef NSFU_DRIFT
+    else if(elimination && JOB->phase==2) h_ko_alert();
+#endif
     GP0=0xe1000000;
 }

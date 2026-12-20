@@ -17,7 +17,13 @@ typedef struct { int x,y,w,s; } Projected;
 #define EYE 300
 #define NEAREST 31
 #endif
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+// The fleet samples sectors 0..15 and the following endpoint. Reclaim the
+// unused suffix of the old sprite camera's array for ST018 lighting code.
+static Ground line[17];
+#else
 static Ground line[24];
+#endif
 static int center,horizon,front;
 static const int *inv;
 
@@ -52,9 +58,16 @@ static inline void face(unsigned code,unsigned page,unsigned clut,
 static void fx(int x,int y,int w,int h,unsigned color,int mode,int streak) {
     if(w<2 || h<2 || x+w<0 || x-w>=640 || y+h<0 || y-h>=480) return;
     int u=streak?128:0;
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+    // Fan the reflection over the wet road. Start partway into the mask
+    // to put the brightest ripples close to the rear fascia.
+    int top=streak?w-(w>>1):w, v=streak?20:0;
+#else
+    int top=w, v=0;
+#endif
     face(0x2e000000|RGB(color),0x9a+(mode<<5),504,
-         pt(x-w,y-h),pt(x+w,y-h),pt(x-w,y+h),pt(x+w,y+h),
-         UV(u,0),UV(u+127,0),UV(u,127),UV(u+127,127));
+         pt(x-top,y-h),pt(x+top,y-h),pt(x-w,y+h),pt(x+w,y+h),
+         UV(u,v),UV(u+127,v),UV(u,127),UV(u+127,127));
 }
 
 #ifdef NSFU_TA
@@ -361,6 +374,9 @@ static void project(void) {
         if(group && (group & 31)==8 && path[group].width>=930 && mag(path[group].bend)<95)
             street=1;
         else if(g->w<1020 || mag(g->dir)>285) street=2;
+#ifdef NSFU_AUX19
+        if(JOB->mode==2) street=2;
+#endif
 #else
         if(i>=0) city(g,i<6?10:i<10?6:3);
 #endif

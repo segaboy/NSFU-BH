@@ -30,11 +30,24 @@ static inline int pack_gap(int delta) {
 }
 static void pack_publish(void) {
     int lead=0;
+#ifdef NSFU_DRIFT
+    if(elimination) while(lead<PACK_RIVALS-1 && knockout.out[lead]) ++lead;
+#endif
     for(int i=0;i<PACK_PLAYER;++i) {
         PackCar *c=pack_cars+i;
         JOB->field[i].distance=c->distance;
         JOB->field[i].lateral=c->lateral;
         JOB->field[i].speed=c->speed;
+#ifdef NSFU_DRIFT
+        // Racing opponents never reverse. A negative speed suppresses the
+        // draw on both video processors without changing the bus layout.
+        if(solo || (elimination && i<PACK_RIVALS && !ko_visible(&knockout,i)))
+            JOB->field[i].speed=-1;
+        if(elimination && i<PACK_RIVALS && knockout.out[i]) {
+            JOB->field[i].yaw=0;
+            continue;
+        }
+#endif
         // 57.3 degrees per radian, reduced gain at high speed.
         int gain=bound(6-(c->speed>>11),1,5);
         JOB->field[i].yaw=bound(c->side*gain,-24*256,24*256);
@@ -50,6 +63,12 @@ static void pack_publish(void) {
         if(gap<nearest) nearest=gap;
     }
     JOB->traffic=driver.distance+nearest;
+#ifdef NSFU_DRIFT
+    if(solo) {
+        JOB->opponent=driver.distance-300*256;
+        JOB->traffic=driver.distance+300*256;
+    }
+#endif
 }
 static void pack_start(void) {
     static const int grid[PACK_PLAYER]={-624,650,48,-784,904,-946};
@@ -77,6 +96,9 @@ static void pack_start(void) {
     JOB->passes=JOB->blocks=JOB->contacts=JOB->bumps=0;
     JOB->collisions=0;
     driver.place=4;
+#ifdef NSFU_DRIFT
+    if(solo) driver.place=1;
+#endif
     pack_publish();
 }
 
@@ -115,9 +137,15 @@ static void pack_civilian(int i) {
 // closing traffic. Replan at the controller cadence and integrate at 60 Hz.
 static void pack_plan(void) {
     int pro=JOB->pro;
+#ifdef NSFU_DRIFT
+    if(solo) return;
+#endif
     for(int i=PACK_TRAFFIC;i<PACK_PLAYER;i++) pack_civilian(i);
     for(int i=0;i<PACK_RIVALS;i++) {
         PackCar *c=pack_cars+i;
+#ifdef NSFU_DRIFT
+        if(elimination && c->done) continue;
+#endif
         int k=section(c->distance), next=section(c->distance+16*256);
         int outer=section(c->distance+48*256);
         int edge=bound(pack_edge(next),320,bound(pack_edge(k),320,1420));
@@ -192,9 +220,15 @@ static void pack_plan(void) {
 }
 
 static void pack_step(void) {
+#ifdef NSFU_DRIFT
+    if(solo) return;
+#endif
     int pro=JOB->pro;
     for(int i=0;i<PACK_PLAYER;i++) {
         PackCar *c=pack_cars+i;
+#ifdef NSFU_DRIFT
+        if(elimination && c->done) continue;
+#endif
         int diff=c->goal-c->speed;
         int accel=c->accel+((i<PACK_RIVALS && pro)?8:0);
         if(diff>0) c->speed+=bound((17*diff+256)>>9,1,accel);
@@ -270,6 +304,9 @@ static void pack_hit(int i,int j,unsigned *active) {
 
 static void pack_rank(void) {
     if(!driver.ticks) return;
+#ifdef NSFU_DRIFT
+    if(solo) return;
+#endif
     PackCar *p=pack_cars+PACK_PLAYER;
     p->distance=driver.distance; p->lateral=driver.lateral;
     p->speed=driver.speed; p->side=driver.side_speed;
@@ -298,7 +335,11 @@ static void pack_rank(void) {
     for(int i=0;i<PACK_RIVALS;i++) {
         PackCar *c=pack_cars+i;
         if(c->done || c->distance>driver.distance) ++place;
+#ifdef NSFU_DRIFT
+        if(!attack && !elimination && c->distance>=LENGTH*laps) c->done=1;
+#else
         if(c->distance>=LENGTH*laps) c->done=1;
+#endif
         finished+=c->done;
         for(int j=0;j<PACK_RIVALS;j++) if(i!=j) {
             unsigned bit=1u<<(i*3+j);
@@ -311,6 +352,18 @@ static void pack_rank(void) {
     driver.place=place;
     if(driver.lap>=laps) driver.finish=place==1?1:2;
     else if(finished==3) { driver.place=4; driver.finish=2; }
+
+#ifdef NSFU_DRIFT
+    if(elimination) {
+        int d[4];
+        for(int i=0;i<3;i++) d[i]=pack_cars[i].distance;
+        d[3]=driver.distance;
+        driver.place=ko_rank(&knockout,LENGTH,driver.lap,d);
+        for(int i=0;i<3;i++) pack_cars[i].done=knockout.out[i];
+        if(knockout.out[3]) driver.finish=2;
+        else driver.finish=knockout.remaining==1;
+    }
+#endif
 
     for(int i=PACK_TRAFFIC;i<PACK_PLAYER;++i) {
         PackCar *t=pack_cars+i;

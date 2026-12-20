@@ -2,6 +2,19 @@
 
 Each build generates `processors.json` and `processors.md` next to the launcher. The JSON includes the role, clock, byte order, bus width, executable ranges, I/O paths, selected image, digest and job of every processor, plus the other 214 devices. The Markdown groups identical architectures by donor and retains the physical instance IDs. The build records packaging only. Runtime fields start at `null` for each fresh package.
 
+## Drift Track 2 in 0.12.0
+
+The 20-second capture recorded 39 instruction streams and PS1 GTE commands
+and reads. This covers 40 of 40 processor entries. The final census observed
+254 of 254 IDs, including 94 memory instances and 36 non-silent stems.
+The ARM60 handles 60 Hz scoring, position, tyre marks and spray submission.
+ST018 projects the road. The PS1 GPU handles the road, shadows, dashboard
+and tyre effects. Dreamcast PVR2 draws the RX7 and publishes at 640 by 480.
+The independent 32X mirror drops the painted road lines on the drift course.
+The road events keep the other six vehicle slots in use. Their tail reflections
+now use the rear body point and projected depth for each lamp.
+The dedicated drift course suppresses those vehicles and uses opponent scores.
+
 ## V19 device evidence
 
 A ten-second instrumented drive observed the same 40 processor entries

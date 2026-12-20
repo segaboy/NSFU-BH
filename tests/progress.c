@@ -27,8 +27,15 @@ int main(void) {
     record_open(&p);
     assert(p.wins==16 && p.finishes==17 && p.beaten==255 && p.paint==3 && p.laps==3);
     for (int i=0;i<8;i++) assert(p.best[i]==6000u+i);
+    assert(!record_drift(&p,-1,42) && !record_drift(&p,8,42));
+    assert(!record_drift(&p,0,486001));
+    assert(record_drift(&p,0,500) && !record_drift(&p,0,499));
+    assert(record_drift(&p,7,3300) && !record_drift(&p,7,3300));
+    assert(p.wins==16 && p.finishes==17 && p.beaten==255);
+    p.drift_best[1]=~0u;
     p.paint=p.laps=p.best[0]=~0u;
     record_open(&p);
     assert(!p.paint && p.laps==1 && !p.best[0] && p.best[1]==6001);
+    assert(p.drift_best[0]==500 && p.drift_best[1]==0 && p.drift_best[7]==3300);
     return 0;
 }

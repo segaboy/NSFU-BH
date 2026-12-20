@@ -57,6 +57,14 @@ def launcher(out, shortcut, manifest, records=False):
     if records:
         cmd = [s.replace("--play-window ", "--play-window --battery 3do.dram_2m:0x1a0000:1024 --battery-file Circuit.sav ") for s in cmd]
     (out/"Play-NSFU-BH.cmd").write_text("\n".join(cmd)+"\n", newline="\r\n", encoding="ascii")
+    if (out/"diagnostics"/"drift.json").is_file():
+        drift = [s.replace("--images nsfu.images.json %mode%",
+                           "--images nsfu.images.json --overlay 3do.dram_2m:0x18f000:44524654 %mode%")
+                  .replace("--check-stream","--check-stream --inspect-bank 3do.dram_2m:0x187000:52")
+                  for s in cmd]
+        knockout = [s.replace("44524654","4c4b4f21").replace("0x187000:52","0x187000:84") for s in drift]
+        (out/"Knockout-NSFU-BH.cmd").write_text("\n".join(knockout)+"\n",newline="\r\n",encoding="ascii")
+        (out/"Drift-NSFU-BH.cmd").write_text("\n".join(drift)+"\n",newline="\r\n",encoding="ascii")
     location = str(out).replace("%", "%%")
     lines = ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
              f'pushd "{location}" || exit /b 2', 'if not exist ".\\Play-NSFU-BH.cmd" exit /b 2',
@@ -280,6 +288,16 @@ def build(args):
                                         (1,24),(2,9),(1,100)]))
     else:
         dump(out/"drive.json",schedule([(1,76),(129,21),(5,4),(9,3),(1,27),(2,9),(1,100)]))
+    if version==19 and args.data:
+        dump(tmp/"drift.json",dict(event="Drift Attack",duration_ticks=3600,rate_hz=60,
+             status_offset=0x187000,fields="active selected ticks score chain multiplier best_chain grace banked lost medal personal new_record".split()))
+        dump(tmp/"events.json",dict(version=1,status_offset=0x187000,
+             modes=["Circuit","Drift Attack","Lap Knockout","Drift"],
+             fields="active selected ticks score chain multiplier best_chain grace banked lost medal personal new_record mode queued survivors last_out skyline_out eclipse_out supra_out player_out focus civic eclipse zones".split()))
+        dump(out/"knockout.json",schedule([(64,2),(0,2),(512,2),(0,2),(512,2),(0,2),(256,1),(1,6000)]))
+        # Real button presses in the setup menu, then alternating brake slides.
+        dump(out/"drift.json",schedule([(64,2),(0,2),(512,2),(0,2),(256,1),(1,87),
+                                      (10,3),(1,12),(6,3),(1,12),(10,3),(1,2000)]))
     dump(out/"gas.json",schedule([(1,1800)]))
     dump(out/"idle.json",schedule([(0,1800)]))
     finish(bh, exe, out, manifest, args.records, args.shortcut)

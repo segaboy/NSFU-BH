@@ -21,8 +21,12 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.10.0 status |
+| Feature | 0.12.0 status |
 | --- | --- |
+| Lap Knockout | Four starters, three cuts, flashing and collision removal. The local race ends at player elimination |
+| Drift | RX7 on 1302. Guest fixed-point scoring, off-screen rivals and four projected zones. See [events](events.md) for approximations |
+| Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
+| Cartridge | Stock RX7 / 1001 machine and guest verified with the cartridge SDK. Other profiles require the native folder |
 | Port instrumentation | Steering, shift and pedal lights, course cues, 21 histories, start sounds and two-way lamp reflections on board v19 |
 | Display pacing | Guest alternates simulation and interpolated frames with a common 30 Hz publication phase |
 | Hardware selection | All 254 v19 entries registered and observed on a strict, pinned machine. Some backends implement only selected operations |
@@ -105,8 +109,8 @@ counts 58 of 68 upstream features passing. Its open entries include the
 rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
-The board port also lacks the complete frontend, three-opponent simulation,
-PC career progression and save compatibility, drag, drift, knockout, full garage customization, full
+The board port also lacks the complete frontend, all PC race settings,
+PC career progression and save compatibility, drag, the other drift tracks, full garage customization, full
 traffic, movies and the original audio library.
 
 ## Additions on the board

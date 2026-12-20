@@ -20,6 +20,10 @@ static struct { int bend,width; } course[COURSE_COUNT];
 static Drive driver;
 static struct { unsigned lane,turn,pace,rival,avoidance; } w;
 static int section(int distance) { return (distance>>11)&(COURSE_COUNT-1); }
+#define NSFU_DRIFT
+#include "knockout.h"
+static Knockout knockout;
+static int attack,solo,elimination;
 #include "pack.h"
 
 #define CHECK(condition) do { if(!(condition)) { \
@@ -341,6 +345,44 @@ static void ranking(void) {
     CHECK(pack_cars[3].speed==15*256);
 }
 
+static void knockout_rules(void) {
+    // The upstream synthetic drivers run at 40, 50, 45 and 35 m/s.
+    // Local player in this harness is the fastest driver (slot 3).
+    int v[4]={40,35,45,50},d[4]={0,0,0,0};
+    ko_reset(&knockout);
+    for(int t=1;t<=60;t++) {
+        for(int i=0;i<4;i++) d[i]=t*v[i];
+        CHECK(ko_rank(&knockout,1000,d[3]/1000,d)==1);
+        if(t<25) CHECK(knockout.remaining==4);
+        if(t==25) CHECK(knockout.out[1]==4 && d[1]<1000);
+        if(t==45) CHECK(knockout.out[0]==3 && d[0]<2000);
+    }
+    CHECK(knockout.remaining==1 && knockout.out[2]==2 && !knockout.out[3]);
+    // Exercise the actual race ranking, player loss, standings, collision
+    // exclusion, visual expiry and a new full game with fresh state.
+    for(int win=0;win<2;win++) {
+        ko_reset(&knockout);
+        elimination=1;
+        start(0);
+        JOB->laps=3;
+        for(int i=0;i<60*240 && !driver.finish;i++) {
+            if(!(i&3)) pack_plan();
+            tick(win,win);
+            if((i&3)==3) pack_publish();
+            for(int j=0;j<3;j++) if(knockout.out[j]) {
+                CHECK(pack_cars[j].done);
+                CHECK(!ko_visible(&knockout,j) || knockout.age[j]<120);
+            }
+        }
+        CHECK(driver.finish==(win?1:2));
+        CHECK(driver.place==(win?1:4));
+        CHECK(knockout.remaining==(win?1:3));
+    }
+    ko_reset(&knockout);
+    CHECK(knockout.remaining==4 && knockout.last==-1);
+    for(int i=0;i<4;i++) CHECK(!knockout.out[i]);
+}
+
 int main(int argc,char **argv) {
     if(argc!=2) return 2;
     if(!strcmp(argv[1],"grid")) grid();
@@ -350,6 +392,7 @@ int main(int argc,char **argv) {
     else if(!strcmp(argv[1],"civilians")) civilians();
     else if(!strcmp(argv[1],"lapped")) lapped();
     else if(!strcmp(argv[1],"corner")) corner();
+    else if(!strcmp(argv[1],"knockout")) knockout_rules();
     else return 2;
     return 0;
 }

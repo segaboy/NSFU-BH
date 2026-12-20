@@ -7,6 +7,9 @@
 
 static void vehicle3d(int index) {
     const volatile RaceCar *car=JOB->scene+index;
+#ifdef NSFU_AUX19
+    if(car->speed<0) return;
+#endif
     int gap=physical_gap(car->distance,JOB->distance);
     if(gap < -3*256 || gap>122*256 || JOB->phase>=3) return;
     int z=670+((gap*100)>>8)+((JOB->camera_z*100)>>10);
@@ -31,17 +34,33 @@ static void vehicle3d(int index) {
     Projected p=point(x,z,h,0);
     int w=(p.s>>8)+1;
     if(p.x+3*w<0 || p.x-3*w>=640 || p.y<155) return;
-    int rear_x=p.x-((sn*w)>>11);
     fx(p.x,p.y,2*w,(w*3)>>2,0x5c5550,2,0);
     // Aim a short pool of light down each vehicle's next road segment.
     // Reflection length grows as the rear axle approaches the lens.
     if(z<3800 && w>=6)
         fx(p.x+((sn*w)>>10),p.y-(w>>1),2*w,(w>>1)+1,
            index<3?0x373945:0x413b2e,1,0);
+#ifdef NSFU_AUX19
+    // The first position in the fleet mesh is the lower rear bumper.
+    // Estimate lamp spacing from its half-width and rotate each side in
+    // 3-D as for the TA vertices. Both streaks start at road height, so a
+    // car passing the camera cannot leave light floating under its centre.
+    int tail=m[0], offset=(m[1]*5)>>2;
+    for(int sign=-1;sign<=1;sign+=2) {
+        int side=sign*offset;
+        Projected lamp=point(x+((sn*tail-cs*side)>>12),z+((cs*tail+sn*side)>>12),h,0);
+        if(lamp.y>=480) continue;
+        int size=(lamp.s>>8)+1;
+        int trail=size+((size*size)>>7);
+        fx(lamp.x,lamp.y+trail,(size*3)>>2,trail,index<3?0x710904:0x510503,1,1);
+    }
+#else
+    int rear_x=p.x-((sn*w)>>11);
     int trail=w+2+((w*w)>>6);
     for(int side=-1;side<=1;side+=2)
         fx(rear_x+side*((w*3)>>2),p.y+trail,w>>1,trail,
            index<3?0x540605:0x3e0403,1,1);
+#endif
     // Scalar conversion tables in shared VRAM. Scatter projected Q3
     // positions to the corners which share them, retaining the UV seams.
     const volatile unsigned *screen=FLEET_MEM(0x460000)+4096;

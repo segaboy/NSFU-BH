@@ -21,6 +21,24 @@ static int ai_speed,ai_rem,other_rem;
 #include "profile.h"
 static int circuit;
 #endif
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+#define NSFU_DRIFT
+#include "drift_event.h"
+#include "knockout.h"
+static DriftEvent event;
+enum { CIRCUIT, ATTACK, KNOCKOUT, DRIFT_COURSE };
+static Knockout knockout;
+static int mode, queued, personal, new_record;
+#define attack (mode==ATTACK)
+#define solo (mode==DRIFT_COURSE)
+#define elimination (mode==KNOCKOUT)
+// The launch preference lives outside both the guest save and live race state.
+#define DRIFT_BOOT 0x18f000
+#define DRIFT_TAG 0x54465244u
+#ifdef NSFU_DRIFT_COURSE
+#include "drift_track.h"
+#endif
+#endif
 #ifdef NSFU_PACK
 static int section(int distance);
 #include "pack.h"
@@ -28,6 +46,9 @@ static int section(int distance);
 #include "proximity.h"
 #endif
 #include "display.h"
+#ifdef NSFU_DRIFT
+#include "spray.h"
+#endif
 #ifdef NSFU_AUX19
 #include "aux19.h"
 #include "cart19.h"
@@ -54,6 +75,17 @@ static void restart(void) {
     history19_index=0;
 #endif
     JOB->laps=JOB->selection;
+#ifdef NSFU_DRIFT
+    mode=queued;
+    if(elimination) JOB->laps=3;
+    ko_reset(&knockout);
+    new_record=0;
+#ifdef NSFU_DRIFT_COURSE
+    track_reset();
+#endif
+    drift_reset(&event);
+    spray_reset();
+#endif
 #ifdef NSFU_MIRROR
     JOB->pro=JOB->next_pro;
 #endif
@@ -91,11 +123,14 @@ static void update(int keys) {
     JOB->keys=keys;
     if(down&256) { restart(); return; }
     if(down&64) {
-        if(JOB->phase==3) JOB->phase=driver.countdown?1:2;
+        if(JOB->phase==3) JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
         else { mute(); JOB->phase=3; }
         return;
     }
     if(JOB->phase==3) {
+#ifdef NSFU_DRIFT
+        if(!solo && (down&512)) queued=queued==KNOCKOUT?CIRCUIT:queued+1;
+#endif
 #ifdef NSFU_MIRROR
         if(down&128) JOB->next_pro^=1;
 #endif
@@ -109,10 +144,15 @@ static void update(int keys) {
 #else
         if(down&60) JOB->style^=1;
 #endif
+#ifdef NSFU_DRIFT
+        if(queued!=CIRCUIT && !solo) return;
+#endif
         if(down&1) JOB->selection=JOB->selection==3?1:JOB->selection+1;
         if(down&2) JOB->selection=JOB->selection==1?3:JOB->selection-1;
 #ifdef NSFU_RECORDS
+#ifndef NSFU_DRIFT_COURSE
         if(down&3) RECORDS->laps=JOB->selection;
+#endif
 #endif
         return;
     }
@@ -177,6 +217,9 @@ static void update(int keys) {
     pack_plan();
 #endif
     for(int i=0;i<4;i++) {
+#ifdef NSFU_DRIFT
+        int prior_hits=driver.hits, live=!driver.countdown;
+#endif
         if(!driver.countdown && !driver.finish) {
 #ifdef NSFU_PACK
             pack_step();
@@ -207,6 +250,25 @@ static void update(int keys) {
         drive_step(&driver,gas,brake,turn,r->bend,!!(down&512) && !i,
             bound(((r->width-90)*655)>>8,320,5632),LENGTH,JOB->laps,-1,JOB->boosting);
         pack_rank();
+#ifdef NSFU_DRIFT
+#ifdef NSFU_DRIFT_COURSE
+        if(live) track_step(driver.hits!=prior_hits || driver.contact || driver.cooldown==120);
+#endif
+        if(attack && live) {
+            int foul=driver.hits!=prior_hits || driver.contact || driver.cooldown==120;
+            drift_step(&event,driver.speed,driver.slip_angle,driver.drift,foul);
+            // Circuit crossings still feed the map and workers. Only the
+            // clock can finish an attack, independent of the racing order.
+            driver.finish=event.ticks==DRIFT_DURATION ? (drift_medal(event.score)?1:2) : 0;
+            if(driver.finish && event.score>personal) {
+                personal=event.score;
+                new_record=1;
+#ifdef NSFU_RECORDS
+                record_drift(RECORDS,circuit,personal);
+#endif
+            }
+        }
+#endif
         if(driver.finish) break;
 #else
         drive_step(&driver,gas,brake,turn,r->bend,!!(down&512) && !i,
@@ -217,8 +279,14 @@ static void update(int keys) {
     pack_publish();
 #endif
     crash=driver.hits!=before;
-    if(driver.best_lap && (!JOB->best || driver.best_lap<JOB->best)) JOB->best=driver.best_lap;
     JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
+#ifdef NSFU_DRIFT
+    if(attack || solo) {
+        if(driver.finish) mute();
+        return;
+    }
+#endif
+    if(driver.best_lap && (!JOB->best || driver.best_lap<JOB->best)) JOB->best=driver.best_lap;
 #ifdef NSFU_RECORDS
     if(driver.best_lap) record_lap(RECORDS,circuit,driver.best_lap);
     if(driver.finish) record_finish(RECORDS,circuit,driver.finish);
@@ -226,6 +294,25 @@ static void update(int keys) {
     if(driver.finish) mute();
 }
 static void snapshot(void) {
+#ifdef NSFU_DRIFT
+    // Separate diagnostic page preserves the original 164-word RaceBus.
+    volatile int *status=(volatile int *)0x187000;
+    status[0]=attack; status[1]=queued==ATTACK; status[2]=event.ticks;
+    status[3]=event.score; status[4]=event.chain; status[5]=event.multiplier;
+    status[6]=event.best_chain; status[7]=event.grace; status[8]=event.banked;
+    status[9]=event.lost; status[10]=drift_medal(event.score);
+    status[11]=personal; status[12]=new_record;
+    status[13]=mode; status[14]=queued;
+    status[15]=knockout.remaining; status[16]=knockout.last;
+    for(int i=0;i<4;i++) status[17+i]=knockout.out[i];
+#ifdef NSFU_DRIFT_COURSE
+    status[2]=driver.ticks; status[3]=slide.score; status[4]=slide.chain;
+    status[5]=slide.multiplier; status[6]=slide.best_chain; status[7]=slide.grace;
+    status[8]=slide.banked; status[9]=slide.lost;
+    for(int i=0;i<3;i++) status[21+i]=points[i];
+    status[24]=zone_count;
+#endif
+#endif
     JOB->flame=w.flame; JOB->warning=w.warning; JOB->turn=w.turn;
     JOB->gate=w.gate; JOB->shift=w.shift; JOB->slip=w.slip;
     JOB->gear=w.gear; JOB->rpm=w.rpm; JOB->boost=w.boost; JOB->shake=w.shake;
@@ -236,7 +323,11 @@ static void snapshot(void) {
     JOB->wrong=driver.wrong_way; JOB->lap=driver.lap;
     JOB->steer=driver.steer; JOB->segment=section(JOB->distance);
     int m=bound(driver.distance-LENGTH*driver.lap,0,LENGTH)>>8;
-    JOB->progress=driver.finish==1?133:(m*133)/(LENGTH>>8);
+    int circuit_win=driver.finish==1;
+#ifdef NSFU_DRIFT
+    if(attack || solo) circuit_win=0;
+#endif
+    JOB->progress=circuit_win?133:(m*133)/(LENGTH>>8);
 }
 #ifdef NSFU_MIRROR
 #include "mirror.h"
@@ -266,6 +357,9 @@ static void render(void) {
 #endif
     JOB->render_us=TIME-start;
     draw_car();
+#ifdef NSFU_DRIFT
+    spray_draw();
+#endif
     hud();
 #ifdef NSFU_AUX19
     bridge19_draw();
@@ -307,7 +401,11 @@ void boot(void) {
     GP0=0xe3000000; GP0=0xe403bd3f; GP0=0xe5000000; GP0=0xe6000000;
 #endif
     JOB->road=(int)course; JOB->count=COURSE_COUNT; JOB->inverse=(int)inverse;
+#ifdef NSFU_DRIFT_COURSE
+    JOB->mode=2; // Dedicated drift course. No cross streets or centre lines.
+#else
     JOB->mode=COURSE_FIXTURE;
+#endif
 #ifdef NSFU_RECORDS
     record_open(RECORDS);
     circuit=record_index(COURSE_NAME);
@@ -316,6 +414,18 @@ void boot(void) {
     if(circuit>=0) JOB->best=RECORDS->best[circuit];
 #else
     JOB->selection=1;
+#endif
+#ifdef NSFU_DRIFT
+#ifdef NSFU_DRIFT_COURSE
+    queued=DRIFT_COURSE;
+    JOB->selection=1;
+#else
+    unsigned preference=PORT(DRIFT_BOOT);
+    queued=preference==DRIFT_TAG?ATTACK:preference==0x214f4b4cu?KNOCKOUT:CIRCUIT;
+#endif
+#ifdef NSFU_RECORDS
+    if(circuit>=0) personal=RECORDS->drift_best[circuit];
+#endif
 #endif
     uint32_t due=100000;
 #ifdef NSFU_AUX19

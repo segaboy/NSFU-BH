@@ -13,12 +13,32 @@ can manage the checkout even when that engine is unavailable.
 From a BootHush source checkout with project support, run
 `python -B sdk/project.py check <path-to-NSFU-BH>` to check the layout
 without running project code. Then follow the [Windows build](#build-on-windows)
-from the game directory. The current builder produces a native game folder.
-It does not yet export a `.bhp` or `.bhc`.
+from the game directory. The Windows folder includes the dashboard, game
+profiles and saved records. A [private cartridge](docs/cartridge.md)
+can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.10.0
+## Play 0.12.0
 
-Start with **Play-NSFU-BH.cmd** or choose a car, track and tune in **Garage-NSFU-BH.cmd**. The new steering strip shows the recent peak and changes color as the car slides. Two small graphs beside it follow driver inputs and chassis loads. Watch the brake and throttle lamps at the ends of the RPM strip and the bend arrows under the course name. Four short tones mark the start.
+Open **Drift-Track-NSFU-BH.cmd** to race the stock RX7 on Drift Track 2.
+Hold **W** to build speed. Above 80 km/h, tap **S** with **A** or **D** for
+about a quarter second. Return to **W** as the car turns. Keep moving forward
+and straighten out to bank the slide. The four scoring zones advance the
+Focus, Civic and Eclipse scores. On this course the RX7 has the road to itself.
+
+**Knockout-NSFU-BH.cmd** starts a four-car Lap Knockout. Third across the line
+at the end of lap one eliminates fourth. The next lap cuts the field to two.
+The first survivor home on lap three wins. **Drift-NSFU-BH.cmd** starts
+the port's separate 60-second Drift Attack on Market Street with traffic.
+
+In a circuit or garage race press **E**, then **Space** to cycle between
+Circuit, Drift Attack and Lap Knockout. **R** starts the selected event.
+**E** resumes the previous run. Drift Track 2 has its own course launcher.
+See the [event notes](docs/events.md) for scoring and differences from the
+PC game. The training fixture runs Circuit only.
+
+### Circuit and instruments
+
+Start with **Play-NSFU-BH.cmd** or choose a car, track and tune in **Garage-NSFU-BH.cmd**. The steering strip shows the recent peak and changes color as the car slides. Two small graphs beside it follow driver inputs and chassis loads. Watch the brake and throttle lamps at the ends of the RPM strip and the bend arrows under the course name. Four short tones mark the start.
 
 The [v19 board](docs/board-v19.md) keeps the 640 by 480 Dreamcast output and 16:9 client with its separate monitor. A ten-second drive produced a measured signal for **254 of 254** entries, including memory, helpers and subfunctions. The instrumented 30 Hz guest targets evenly spaced frames. The [engineering log](docs/engineering-log.md) distinguishes guest cadence, host throughput and video capture overhead.
 
@@ -41,8 +61,9 @@ Open **Play-NSFU-BH.cmd** for a stock RX7. **Garage-NSFU-BH.cmd** selects one of
 | Pause or resume | E | Start |
 | Choose Club or Pro while paused, then restart | F, then R | A, then Back |
 | Change paint while paused | A or D | D-pad left or right |
-| Select 1–3 laps for next start | W or S while paused | D-pad up or down |
-| Restart with selected laps | R | Back |
+| Select 1–3 laps for Circuit or Drift Track 2 | W or S while paused | D-pad up or down |
+| Cycle road events while paused | Space | B |
+| Start the selected event | R | Back |
 | Show monitor, resize, change page | F2, F11, Page Up / Down | Keyboard only |
 
 To try a [brake slide](docs/handling.md), reach 100 km/h and hold **S + D** for about a quarter second. Release both, then press **W** and tap **A** to straighten out. Watch the chase camera and the slip bar. An amber arrow by the mirror indicates a car within 12 m. Red double arrows warn of very close or fast-closing traffic.
@@ -53,7 +74,7 @@ The controller uses digital thresholds. Release a button before pressing it agai
 
 ## Eight-circuit challenge
 
-The records build keeps paint, selected lap count, wins and a best lap for each circuit in **Circuit.sav** beside Play. Close the game normally to save. Win on any course for a third paint option and win four different circuits for a fourth. The pause and result screens show eight boxes in track order. The underline marks the current track. Each box fills after a win in any car at any tune. This is an original quick-race challenge. It does not import the PC career. The one-kilobyte RAM slice and checksum are private to the package. Both live launchers share the save. Checks and replays use clean RAM. If the battery file is damaged the emulator refuses to load it. Preserve a copy before moving it out of the folder for a fresh profile.
+The records build keeps paint, selected lap count, wins and a best lap for each circuit in **Circuit.sav** beside Play. Close the game normally to save. Win on any course for a third paint option and win four different circuits for a fourth. The pause and result screens show eight boxes in track order. The underline marks the current track. Each box fills after a win in any car at any tune. This is an original quick-race challenge. It does not import the PC career. The one-kilobyte RAM slice and checksum are private to the package. All native game launchers share the save. The two drift modes store their own high scores. The dedicated Drift course keeps separate records for one, two and three laps. Checks and replays use clean RAM. If the battery file is damaged the emulator refuses to load it. Preserve a copy before moving it out of the folder for a fresh profile.
 
 ## What runs
 
@@ -69,7 +90,7 @@ Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firm
 
 ### Local v19 dependency
 
-The 0.10.0 build uses the local BootHush branch `ports/nsfu-machine` at `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`. That branch has not been published. Its board generator and runtime must match. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
+The 0.12.0 build uses the local BootHush branch `ports/nsfu-machine` at `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`. That branch has not been published. Its board generator and runtime must match. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
 
 ```powershell
 $workspace = (Get-Item ..)
@@ -90,6 +111,9 @@ $old = "$local\NSFU-BH-0.7.0"
 $pkg = "$local\v19-game-01"
 python -B scripts/build.py --v19 --crew --ensemble --records --reuse $old --boothush $bh --exe $exe --out $pkg
 python -B scripts/garage.py --reuse $old --package $pkg --boothush $bh
+# Set $data to the verified PC data directory for the optional Drift Track 2.
+python -B scripts/drift_course.py --package $pkg --data $data --boothush $bh
+python -B scripts/check_track.py $pkg
 python -B scripts/check_machine.py $pkg --boothush $bh
 python -B scripts/qualify.py $pkg "$local\verify-v19" --launch-only
 ```

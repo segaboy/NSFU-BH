@@ -248,10 +248,20 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     int v = d->speed;
     int counter = turn*d->slip_angle < 0;
     int enter = brake && turn && v >= 12*256 && !counter;
+#ifdef NSFU_DRIFT_COURSE
+    // A slower return to grip and a wider yaw range allow a sustained
+    // power slide through the tight corners of the dedicated course.
+    int fade = counter ? 30 : gas ? 6 : 8;
+#else
     int fade = counter ? 36 : gas ? 15 : 8;
+#endif
     d->drift = v < 8*256 ? 0 : drive_clamp(d->drift+(enter ? 24 : -fade),0,256);
     int sign = enter ? turn : (d->slip_angle>0)-(d->slip_angle<0);
+#ifdef NSFU_DRIFT_COURSE
+    int yaw = sign*d->drift*23;
+#else
     int yaw = sign*d->drift*14;
+#endif
     int rate = counter ? 560 : enter ? 384 : 256;
     d->slip_angle += drive_clamp(yaw-d->slip_angle,-rate,rate);
 

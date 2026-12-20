@@ -6,7 +6,7 @@ Check the game and engine Git roots and pending changes separately.
 
 - Keep the `game.json` ID stable. Preserve the hardware pins in
   `project.lock.json`, `boards/nsfu-v19.bhm` and `scripts/roster.py`.
-  Version 0.10.0 requires the local `ports/nsfu-machine` revision. Report
+  Version 0.12.0 requires the local `ports/nsfu-machine` revision. Report
   missing history or a missing v19 board. Do not silently build v17.
 - Keep game logic on the guest in `src/`. Put shared runtime changes in
   BootHush with a regression test. Keep `LICENSE` and `NOTICE` intact.
@@ -16,6 +16,6 @@ Check the game and engine Git roots and pending changes separately.
 - Run the README project check and the v19 `--fixture` build. Test that
   exact output with `scripts/check_machine.py` headlessly. Preserve the
   previous passing package. Record the tested revision, hosts, paths and
-  limits. The native package is a directory. Do not report a cartridge test.
+  limits. The native package is a directory. Report the separate stock cartridge test only after the SDK validates and boots it.
 - Update project metadata and the engineering log for release changes.
   Open an interactive window, push or publish only when requested.

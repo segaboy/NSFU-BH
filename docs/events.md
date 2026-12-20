@@ -1,0 +1,78 @@
+# Race events on IDEA-0002 v19
+
+| Native launcher | Start |
+| --- | --- |
+| Play-NSFU-BH.cmd | RX7 Circuit on Market Street |
+| Garage-NSFU-BH.cmd | Selected car, route and tune |
+| Knockout-NSFU-BH.cmd | Lap Knockout |
+| Drift-NSFU-BH.cmd | Drift Attack |
+| Drift-Track-NSFU-BH.cmd | RX7 on Drift Track 2 |
+
+Pause with E, cycle road events with Space and start with R. E resumes
+the current race. While driving, Space still recovers the car. In setup,
+F changes difficulty, A/D selects paint, and W/S adjusts the lap count
+for Circuit or Drift Track 2. The XInput equivalents are Start, B, Back,
+A and the D-pad. Launchers support a hidden `--check` boot.
+
+## Lap Knockout
+
+The rule follows Michael Malura's pinned [Race implementation](https://github.com/maluramichael/re-nfsu/blob/7587ed4545e868df5ebd21ecae57d0c695b1506e/engine/game/race.cpp).
+The four starters race three laps. At each lap boundary the next-to-last
+survivor eliminates the last. Unwrapped progress sets the running order.
+A retired rival keeps the final place, immediately loses collision and AI
+interaction, blinks for two seconds, then vanishes. The local player sees
+results immediately on elimination. Upstream can continue simulating
+the rest of the field. A win counts toward the course challenge.
+
+## Drift Track 2
+
+The private converter reads the player's PC 1302 route, RB city stream,
+map, unmarked pavement, 506 scenery panels and four forward type-6 scoring
+polygons. The 51-sector route uses the actual start and two fallback split
+gates. Opponents score when the player reaches the projected centre of each
+zone. Reverse travel cannot farm points. The PC zone values vary with lap.
+Three deterministic Club or Pro weights replace the full event, vehicle
+and skill tables. Polygons are reduced to distances along the local road.
+The skyline combines shared materials and the course texture set.
+
+The ARM60 uses a fixed-point adaptation of the [upstream scorer](https://github.com/maluramichael/re-nfsu/blob/7587ed4545e868df5ebd21ecae57d0c695b1506e/engine/game/drift_scoring.cpp).
+The stock RX7 uses class 0. Start a slide above 55 km/h at more than five
+degrees of slip, on new forward ground. Sustain it above 45 km/h. Earn
+more than 50 raw points over more than 0.1 seconds for a valid slide.
+The raw rate follows speed squared and absolute slip. The multiplier can
+rise to five. Straighten for just over 0.3 seconds to bank points. A wall
+strike or recovery breaks the slide. Finishing settles a valid slide.
+The course gives the rear wheels more slip and a slower return to grip.
+Angle decay approximates counter-yaw. Per-wheel surface bonuses, original
+wheel-contact physics and the complete PC car selection remain open.
+
+## Drift Attack
+
+An original 60-second side event uses the eight existing circuit profiles.
+Brake and turn to break traction. Link slides by switching sides or briefly
+regaining grip. The countdown and pause consume no time. Straighten for
+1.2 seconds to bank, or finish the event with the chain intact. Touching
+a barrier, colliding with traffic or recovering costs the pending chain.
+Bronze, silver and gold require 500, 1,500 and 3,000 banked points.
+
+## Engineering notes
+
+All gameplay runs in guest firmware. The stock launch override at
+`0x18f000` selects either timed Drift Attack or Knockout. The Track 2
+profile carries its own program and geometry. The 164-word RaceBus keeps
+its layout. The event inspection block lives at `0x187000`. The generated
+`diagnostics/events.json` lists fields and mode IDs. Negative opponent
+speed marks a hidden scene slot. The append-only 1 KiB battery page keeps
+the previous 56 bytes of Circuit fields followed by eight timed scores and
+three Track 2 scores. Existing installations and saves stay in their folders.
+
+Run these checks from the game source directory with a private native build
+in `$pkg` and a fresh output root in `$out`.
+
+~~~powershell
+python -B scripts/check_track.py $pkg
+python -B scripts/check_drift.py $pkg
+python -B scripts/replay.py $pkg "$out/track" --input drift-track --seconds 20 --film --fps 30
+python -B scripts/participation.py $pkg "$out/track"
+python -B scripts/replay.py $pkg "$out/knockout" --input knockout --seconds 10
+~~~

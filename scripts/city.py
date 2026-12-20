@@ -586,7 +586,7 @@ def _pack(sectors, locations):
 
 def bake(data, track=1001, *, ta=False, urban=False):
     """Return three 8bpp pages, three 256-color CLUTs and sector records."""
-    require(type(track) is int and track in TRACKS, "unknown circuit")
+    require(type(track) is int and track in TRACKS + (1302,), "unknown circuit")
     root = Path(data).resolve(strict=True)
     path = (root / f"Tracks/TRACKB{track}.lzc").resolve(strict=True)
     require(path.is_relative_to(root) and path.is_file(), "invalid route path")
@@ -599,7 +599,9 @@ def bake(data, track=1001, *, ta=False, urban=False):
     require(np.all(np.abs(forward) > .001), "degenerate route tangent")
     forward /= np.abs(forward)
     heights, widths = ground_and_walls(raw, route, forward, meta)
-    textures = TextureIndex(root, [STREAM]).by_hash
+    # Scenery instances live in RB, with additional materials in its satellite.
+    streams = ["Tracks/STREAML1RB.BUN", "Tracks/STREAML1RB_1302.BUN"] if track == 1302 else [STREAM]
+    textures = TextureIndex(root, streams).by_hash
     require(textures, "missing track texture pack")
     world = _world(next(iter(textures.values())).raw, route, textures)
     candidates = _route_cards(route, forward, heights, widths, _panels(*world), textures)

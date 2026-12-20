@@ -1,5 +1,70 @@
 # NSFU-BH engineering log
 
+## 2026-12-20 / 0.12.0
+
+The native Windows x64 build adds Drift Track 2 and Lap Knockout after
+the 0.11.0 Drift Attack prototype. [Event rules and controls](events.md)
+describe the source pin, approximations, launcher differences and save
+layout. The guest reuses the existing v19 machine, CLI and board DLL
+pinned in [project.lock.json](../project.lock.json). The isolated engine
+remains at `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`. The project check
+and cartridge adapter use the separate BootHush checkout at
+`0db87e27d22bd08e5fbec53b0c2e938f9b2da10c`. No emulator or Tideworks
+source changes were needed. The v19 engine remains local-only.
+
+### Course and presentation
+
+- Drift Track 2 uses the owner's PC route 1302, RB scenery, drift asphalt
+  and four zone awards. The 51 guest sectors span 408 m. The score test
+  finished in 898 active steps, with 1,176 points and a best slide of 248.
+  Focus scored 574, Eclipse 527, Civic 498. A second boot reloaded the
+  best with a fresh live score. The test used a disposable battery.
+- A 20 s recording measured 597 guest publications after startup, 30.00002
+  frames/s, no late frames and 33.362 ms p95 intervals. Guest work measured
+  18.634 ms median and 23.232 ms p95. The monitor showed 40 active processor
+  entries and 31 off-page at 11.197 s. The full census counted 254 IDs with
+  signals, including 39 instruction streams, GTE, 94 memory entries and 36
+  non-silent stems. Signals alone do not prove each device is essential.
+- The capture includes 600 encoded 1920 by 1080 frames and AAC audio.
+  The 640 by 480 game fills 1440 by 1080, next to the 480-pixel dashboard.
+  Collecting every image, monitor and audio block to disk took 29.15 s
+  before encoding. Capture throughput and guest cadence measure different
+  things. Windowed frame pacing and live controls remain unmeasured.
+- The ST018 places each rear lamp reflection using the projected bumper,
+  angle and depth. PS1 draws the tapered wet streaks, tyre spray and the
+  short history of rear tyre contacts. The renderer uses textured blended
+  primitives supported by the pinned board. The track mirror drops centre
+  stripes and the circuit adds continuous guardrails on the drift course.
+
+### Validation and limits
+
+The v19 training fixture and the private package passed machine-versus-lock
+checks. The SDK reopened the private stock cartridge, validated the design,
+and published ten frames and 19,849 samples in 450 ms. The direct, renamed,
+garage and event launchers passed from a separate folder, including stale
+neighbours. The garage audit covered 640 profiles and 275 unique images.
+Boot samples covered all 20 cars, eight circuits and four tune levels.
+The base uses a trusted 0.7.0 conversion. Track 1008 retains its combined
+panorama. Track 1302 is a separate stock RX7 profile with original artwork
+converted from local data.
+
+The Knockout harness tested the source crossing order and three-lap win
+and loss cases on a synthetic course. The headless road replay checked
+the four-starter menu and grid. The Drift Attack prototype banked a 1,167
+point chain, dropped 663 on a wall and 82 on recovery. The scoring harness
+covers the 60-second boundary. Windows was tested headlessly. Physical
+controls, Linux and the complete PC campaign remain open.
+
+Run the following from the game source with a fresh private output folder.
+
+~~~powershell
+$builds = '..\Builds\org.segaboy.nsfu-bh'
+$pkg = "$builds\NSFU-BH-0.12.0"
+python -B scripts/check_track.py $pkg
+python -B scripts/replay.py $pkg "$builds\drift-012-repeat" --input drift-track --film --fps 30 --seconds 20
+python -B scripts/participation.py $pkg "$builds\drift-012-repeat"
+~~~
+
 ## 2026-12-15 / 0.10.0
 
 The isolated BootHush branch `ports/nsfu-machine` contains dispatch and rendering

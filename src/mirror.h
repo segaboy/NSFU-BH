@@ -65,6 +65,9 @@ static void rear_field(volatile uint16_t *fb,const int *offset) {
     int distance=JOB->distance;
     int sorted[6],gaps[6],n=0;
     for(int id=0;id<6;id++) {
+#ifdef NSFU_AUX19
+        if(JOB->scene[id].speed<0) continue;
+#endif
         int g=physical_gap(distance,JOB->scene[id].distance);
         if(g<256 || g>120*256) continue;
         int i=n++;

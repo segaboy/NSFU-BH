@@ -28,7 +28,14 @@ typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 typedef struct { int x,y,w,s; } Projected;
 static Ground line[24];
 static int front,center,horizon;
-#define fx(...) ((void)0)
+#define NSFU_AUX19
+static int lights,source_x[2],source_y[2];
+static void fx(int x,int y,int w,int h,unsigned color,int mode,int streak) {
+    if(!streak) return;
+    CHECK(lights<2 && w>0 && h>0 && mode==1 && color!=0);
+    source_x[lights]=x;
+    source_y[lights++]=y-h;
+}
 static Projected point(int x,int z,int h,int w) {
     return (Projected){center+400*x/z,horizon+400*(260-h)/z,w,1024000/z};
 }
@@ -59,8 +66,19 @@ int main(void) {
         for(int i=0;i<6;++i) {
             JOB->scene[i].distance=i&1?0:JOB->distance;
             JOB->scene[i].yaw=JOB->body_yaw;
+            lights=0;
             vehicle3d(i);
             CHECK(JOB->submitted[i]==1);
+            CHECK(lights==2 && source_x[0]>source_x[1]);
+            if(!degrees) {
+                // Mock rear bumper is two metres behind the mesh origin.
+                int z=670+((JOB->camera_z*100)>>10)-200;
+                CHECK(source_y[0]==horizon+400*260/z && source_y[1]==source_y[0]);
+                CHECK(source_x[0]+source_x[1]==2*center);
+            } else {
+                // Yaw brings the outside lamp closer to the ground edge.
+                CHECK((source_y[0]-source_y[1])*degrees>0);
+            }
             const unsigned *list=vram+(0x402000+((i<4?i:i+4)<<16))/4;
             for(int j=0;j<3;++j)
                 for(int k=1;k<=3;++k) {
@@ -72,5 +90,13 @@ int main(void) {
         pvr_field();
     }
     for(int i=0;i<6;++i) CHECK(JOB->draws[i]==7);
+    // The nose can still be visible after both rear lights have left the
+    // bottom of the view. No wet-road streak should survive this pass.
+    JOB->camera_z=0;
+    JOB->scene[0].distance=JOB->distance-3*256;
+    JOB->scene[0].yaw=0;
+    lights=0;
+    vehicle3d(0);
+    CHECK(lights==0);
     return 0;
 }

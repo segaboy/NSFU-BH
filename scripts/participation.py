@@ -95,7 +95,9 @@ def audit(pkg,film):
     read=lambda path:json.loads(path.read_bytes())
     data=read(film/"result.json")
     summary=read(film/"summary.json")
-    images=read(pkg/"nsfu.images.json")
+    manifest=summary.get("manifest","nsfu.images.json")
+    require(manifest in ("nsfu.images.json","DriftCourse.images.json"), "unknown race manifest")
+    images=read(pkg/manifest)
     lock=read(pkg/(images["board_id"]+".lock.json"))
     require(data["status"]=="guest_time_limit" and not data["trace"]["dropped"],"incomplete run")
     require(data["board_id"]==images["board_id"]==lock["board_id"] and

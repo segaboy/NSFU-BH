@@ -127,13 +127,16 @@ def board_flags(abi, crew):
     return flags
 
 
-def course_image(tmp, abi, road, meta, inv, crew, records=False):
+def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False):
     (tmp / "course.h").write_text(guest_header(road, meta), encoding="ascii")
     (tmp / "inverse.h").write_bytes(inv)
     search = os.environ.get("BOOTHUSH_ARM_LLVM_BIN") or os.environ["PATH"]
     clang, linker = (shutil.which(tool, path=search) for tool in ("clang", "ld.lld"))
     require(clang and linker, "set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory")
     flags = board_flags(abi, crew)
+    if drift:
+        require(abi["version"] == 19 and meta["course"] == "1302", "unsupported drift track")
+        flags.extend(["-include", "drift_zones.h"])
     if abi["version"]>=16:
         flags.append("-DNSFU_PACK")
     if records:

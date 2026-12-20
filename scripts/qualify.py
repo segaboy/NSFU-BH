@@ -28,6 +28,20 @@ def launches(pkg,shortcut):
             return d
         a,b=check(start),check(pkg/"Play-NSFU-BH.cmd")
         require(a==b,"movable shortcut launched a different board or different guest")
+        if (pkg/"diagnostics/drift.json").is_file():
+            d=check(pkg/"Drift-NSFU-BH.cmd")
+            require(any(x["offset"]==0x187000 and bytes.fromhex(x["bytes"])[:8]==(1).to_bytes(4,"little")*2
+                        for x in d["inspections"]), "Drift launcher failed to select the event")
+            print("PASS direct Drift Attack startup",flush=True)
+        if (pkg/"diagnostics/events.json").is_file():
+            def mode(launcher, expected):
+                d=check(pkg/launcher)
+                require(any(x["offset"]==0x187000 and bytes.fromhex(x["bytes"])[52:60]==expected.to_bytes(4,"little")*2
+                            for x in d["inspections"]), f"{launcher} loaded the wrong mode")
+            mode("Knockout-NSFU-BH.cmd",2)
+            if (pkg/"DriftCourse.images.json").exists():
+                mode("Drift-Track-NSFU-BH.cmd",3)
+            print("PASS event launcher selection",flush=True)
         if (pkg/"Garage-NSFU-BH.cmd").is_file():
             c=check(pkg/"Garage-NSFU-BH.cmd","SKYLINE","1008","3")
             require(c["guest_image_hashes"]["3do.dram_2m"]!=a["guest_image_hashes"]["3do.dram_2m"],

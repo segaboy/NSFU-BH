@@ -45,6 +45,9 @@ class Pack(unittest.TestCase):
     def test_steering_counters_high_speed_pull(self):
         self.check_case("corner")
 
+    def test_knockout_crossings_and_outcomes(self):
+        self.check_case("knockout")
+
     def test_order_and_finish(self):
         self.check_case("ranking")
 
