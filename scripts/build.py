@@ -292,8 +292,8 @@ def build(args):
         dump(tmp/"drift.json",dict(event="Drift Attack",duration_ticks=3600,rate_hz=60,
              status_offset=0x187000,fields="active selected ticks score chain multiplier best_chain grace banked lost medal personal new_record".split()))
         dump(tmp/"events.json",dict(version=1,status_offset=0x187000,
-             modes=["Circuit","Drift Attack","Lap Knockout","Drift"],
-             fields="active selected ticks score chain multiplier best_chain grace banked lost medal personal new_record mode queued survivors last_out skyline_out eclipse_out supra_out player_out focus civic eclipse zones".split()))
+             modes=["Circuit","Drift Attack","Lap Knockout","Drift","Drag"],
+             fields="active selected ticks score chain multiplier best_chain grace banked lost medal personal new_record mode queued survivors last_out skyline_out eclipse_out supra_out player_out focus civic eclipse zones drag_rpm grade shifts perfect temperature critical retirement top_kmh lane changes launch_grade cleared drag_best winner_ticks quality".split()))
         dump(out/"knockout.json",schedule([(64,2),(0,2),(512,2),(0,2),(512,2),(0,2),(256,1),(1,6000)]))
         # Real button presses in the setup menu, then alternating brake slides.
         dump(out/"drift.json",schedule([(64,2),(0,2),(512,2),(0,2),(256,1),(1,87),

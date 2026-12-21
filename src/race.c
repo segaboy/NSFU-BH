@@ -26,7 +26,7 @@ static int circuit;
 #include "drift_event.h"
 #include "knockout.h"
 static DriftEvent event;
-enum { CIRCUIT, ATTACK, KNOCKOUT, DRIFT_COURSE };
+enum { CIRCUIT, ATTACK, KNOCKOUT, DRIFT_COURSE, DRAG };
 static Knockout knockout;
 static int mode, queued, personal, new_record;
 #define attack (mode==ATTACK)
@@ -42,12 +42,16 @@ static int mode, queued, personal, new_record;
 #ifdef NSFU_PACK
 static int section(int distance);
 #include "pack.h"
+#ifdef NSFU_DRAG_COURSE
+#include "drag.h"
+#endif
 #include "motion.h"
 #include "proximity.h"
 #endif
 #include "display.h"
 #ifdef NSFU_DRIFT
 #include "spray.h"
+#include "boost_fx.h"
 #endif
 #ifdef NSFU_AUX19
 #include "aux19.h"
@@ -85,6 +89,7 @@ static void restart(void) {
 #endif
     drift_reset(&event);
     spray_reset();
+    boost_fx_reset();
 #endif
 #ifdef NSFU_MIRROR
     JOB->pro=JOB->next_pro;
@@ -98,6 +103,9 @@ static void restart(void) {
 #ifdef NSFU_PACK
     crash=0;
     pack_start();
+#ifdef NSFU_DRAG_COURSE
+    drag_setup();
+#endif
     JOB->intersections=JOB->wet_lights=JOB->sidewalks=JOB->returns=0;
     JOB->alerts=0; JOB->range_q6=32767;
     camera_reset();
@@ -129,7 +137,7 @@ static void update(int keys) {
     }
     if(JOB->phase==3) {
 #ifdef NSFU_DRIFT
-        if(!solo && (down&512)) queued=queued==KNOCKOUT?CIRCUIT:queued+1;
+        if(mode!=DRAG && !solo && (down&512)) queued=queued==KNOCKOUT?CIRCUIT:queued+1;
 #endif
 #ifdef NSFU_MIRROR
         if(down&128) JOB->next_pro^=1;
@@ -169,13 +177,22 @@ static void update(int keys) {
     worker_sensors(gap<0?999:(gap>>8),course[section(driver.distance+24*256)].bend,
                    mag(gate-driver.distance)>>8,(JOB->opponent-driver.distance)>>8);
 #ifdef NSFU_CREW
-    crew_inputs(driver.countdown,driver.speed<0,!!(down&512),driver.place,driver.checkpoint,
+    crew_inputs(driver.countdown,driver.speed<0,
+#ifdef NSFU_DRAG_COURSE
+                0,
+#else
+                !!(down&512),
+#endif
+                driver.place,driver.checkpoint,
                 driver.lap,JOB->progress);
 #endif
 #ifdef NSFU_PACK
     const int near=section(driver.distance+8*256), far=section(driver.distance+32*256);
     worker_road(course[near].slope,course[far].slope,course[near].bend,course[far].bend);
     proximity_request();
+#endif
+#ifdef NSFU_DRAG_COURSE
+    manual_rpm=drag.rpm;
 #endif
     unsigned err=workers_tick(&w,mag(drive_kmh(&driver)),gas,brake,turn,nitro,crash,
                               driver.distance>JOB->opponent,0);
@@ -209,6 +226,17 @@ static void update(int keys) {
 #ifdef NSFU_VECTOR
     JOB->closing=w.closing;
     JOB->avoidance=w.avoidance;
+#endif
+#ifdef NSFU_DRAG_COURSE
+    if(mode==DRAG) {
+        int before=driver.hits;
+        JOB->boosting=nitro && w.boost && driver.gear>0;
+        drag_batch(down,gas,brake,turn);
+        crash=driver.hits!=before;
+        JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
+        if(driver.finish) mute();
+        return;
+    }
 #endif
     driver.gear=w.gear;
     int before=driver.hits;
@@ -317,6 +345,16 @@ static void snapshot(void) {
     JOB->gate=w.gate; JOB->shift=w.shift; JOB->slip=w.slip;
     JOB->gear=w.gear; JOB->rpm=w.rpm; JOB->boost=w.boost; JOB->shake=w.shake;
     JOB->rival=w.rival; JOB->lights=w.lights; JOB->skid=w.skid;
+#ifdef NSFU_DRAG_COURSE
+    JOB->gear=driver.gear;
+    JOB->rpm=(drag.rpm*NSFU_RPM_RATIO+32768)>>16;
+    status[2]=driver.ticks;
+    status[25]=drag.rpm; status[26]=drag.grade; status[27]=drag.shifts;
+    status[28]=drag.perfect; status[29]=drag.heat; status[30]=drag.critical;
+    status[31]=drag.status; status[32]=drag.top; status[33]=drag.lane;
+    status[34]=drag.lanes; status[35]=drag.launch; status[36]=drag.dodges;
+    status[37]=drag.best; status[38]=drag.winner; status[39]=drag.quality;
+#endif
 
     JOB->speed=drive_kmh(&driver); JOB->hits=driver.hits; JOB->countdown=driver.countdown;
     JOB->place=driver.place; JOB->elapsed=driver.ticks; JOB->checkpoint=driver.checkpoint;
@@ -326,6 +364,7 @@ static void snapshot(void) {
     int circuit_win=driver.finish==1;
 #ifdef NSFU_DRIFT
     if(attack || solo) circuit_win=0;
+    if(mode==DRAG && driver.lap) circuit_win=1;
 #endif
     JOB->progress=circuit_win?133:(m*133)/(LENGTH>>8);
 }
@@ -359,6 +398,7 @@ static void render(void) {
     draw_car();
 #ifdef NSFU_DRIFT
     spray_draw();
+    boost_fx_draw();
 #endif
     hud();
 #ifdef NSFU_AUX19
@@ -403,6 +443,8 @@ void boot(void) {
     JOB->road=(int)course; JOB->count=COURSE_COUNT; JOB->inverse=(int)inverse;
 #ifdef NSFU_DRIFT_COURSE
     JOB->mode=2; // Dedicated drift course. No cross streets or centre lines.
+#elif defined(NSFU_DRAG_COURSE)
+    JOB->mode=3; // One-way strip, no wraparound between the start and finish.
 #else
     JOB->mode=COURSE_FIXTURE;
 #endif
@@ -418,6 +460,9 @@ void boot(void) {
 #ifdef NSFU_DRIFT
 #ifdef NSFU_DRIFT_COURSE
     queued=DRIFT_COURSE;
+    JOB->selection=1;
+#elif defined(NSFU_DRAG_COURSE)
+    queued=DRAG;
     JOB->selection=1;
 #else
     unsigned preference=PORT(DRIFT_BOOT);

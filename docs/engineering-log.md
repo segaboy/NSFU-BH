@@ -1,5 +1,61 @@
 # NSFU-BH engineering log
 
+## 2026-12-21 / 0.13.0
+
+Open **Drag-NSFU-BH.cmd** in the new native Windows package. The [Drag
+guide](drag.md) covers controls, PC data conversion and fixed-point changes.
+The source pin is unchanged. The local BootHush v19 dependency remains
+`9a9e5f70499e228ff438e6c9b896f7dcd221ed47` per project.lock.json.
+The packaged CLI matched SHA-256
+`3d563716b4728b5de4eb66e1778edf5d5095db80a6f8c0b76d0b10cafa3c2858`.
+The build used the existing Windows runtime and LLVM-MinGW. No emulator
+or Tideworks edits. The 0.12.0 folder and its saves remain separate.
+
+### Play and verification
+
+- Converted the forward 1201 course from the owner's data. The timed mile
+  uses 201 sectors, 1,814 scenery panels and two closure intervals from
+  track collisions. The stock RX7 competes with three rivals. The player
+  controls the transmission after launch. The two presets keep separate
+  records in the reserved tail of the existing save.
+- First place in 1,681 active steps (28.017 s). The board graded the launch
+  and four upshifts Perfect, cleared both closures in two lane changes,
+  reached 265 km/h and recorded no contacts or missed deadlines. A new
+  boot with the same disposable battery reloaded the time. Holding first
+  gear retired the car at step 369. Removing only lateral input totalled
+  it at step 984. Both failures left the record empty after reboot.
+- In two eight-second runs, the monitor collection switch preserved ticks,
+  race state, event words, mixed PCM and the frame count. With collection
+  active the guest presented 237 frames after startup at 30.00004 Hz,
+  with zero late frames, 33.366 ms p95 interval and 23.559 ms p95 work.
+  Wall time was 5.96 s or 39.75 frames per second headlessly. See the
+  [CPU and graphics counts](processors.md). These samples do not measure
+  physical controls, live window pacing or sustained laptop thermals.
+- The project check, training fixture and private machine checks passed.
+  The SDK validated and booted the separate private stock 1001 cartridge
+  for 450 ms, ten frames and 19,849 samples. Drag needs the native folder.
+  The garage generated 640 profiles across 275 unique images. The Play
+  launcher, renamed shortcut with stale neighbours, event launchers and
+  a garage selection booted from outside the package. The 1302 regression
+  banked and reloaded 1,176 points. Windows headless only. Of 96 targeted
+  regression cases, 89 passed and seven skipped. The Drag and nitrous
+  checks ran, including synthetic races on both difficulty presets.
+- The strip uses four continuous lanes and three civilian slots. Scenery
+  remains panel-based. The PC career, full vehicle dynamics and world
+  geometry are still incomplete. The street processor has 384 bytes left
+  in its program allocation. The ARM60 issues the new PS1 draw calls.
+
+Run these checks from the project source with the private package in place.
+The race checks use a temporary battery outside the package.
+
+~~~powershell
+$builds = '..\Builds\org.segaboy.nsfu-bh'
+$pkg = "$builds\NSFU-BH-0.13.0"
+python -B scripts/check_drag.py $pkg
+python -B scripts/check_drag.py $pkg --case barrier
+python -B scripts/check_drag.py $pkg --case heat
+~~~
+
 ## 2026-12-20 / 0.12.0
 
 The native Windows x64 build adds Drift Track 2 and Lap Knockout after

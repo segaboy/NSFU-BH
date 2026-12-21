@@ -21,6 +21,10 @@ typedef struct {
 } Workers;
 
 static uint8_t sensors[4];
+#ifdef NSFU_DRAG_COURSE
+// The clutch is open at the tree. Use actual engine revs even at zero mph.
+static unsigned manual_rpm;
+#endif
 #ifdef NSFU_CREW
 #include "crew.h"
 #endif
@@ -167,6 +171,9 @@ static inline unsigned workers_tick(Workers *out, unsigned speed_kmh,
 #else
         static const uint8_t ratios[] = {0, 235, 146, 100, 79, 64, 55};
         unsigned target = ((speed * ratios[gear]) >> 8) + (throttle ? 11u : 6u);
+#endif
+#ifdef NSFU_DRAG_COURSE
+        target=(manual_rpm*NSFU_RPM_RATIO+32768u)>>16;
 #endif
         cmd[0] = (uint8_t)(1u + ((speed * 10923u) >> 16)); /* /6, exact to 366 */
         cmd[1] = (uint8_t)(target > 62 ? 62 : target);

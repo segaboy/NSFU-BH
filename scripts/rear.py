@@ -44,14 +44,14 @@ def _art(index, track):
 
 def bake(data, track, path):
     """Write rear_art.h in the guest compiler's private include directory."""
-    require(type(track) is int and track in TRACKS + (1302,), "unknown circuit")
+    require(type(track) is int and track in TRACKS + (1201, 1302), "unknown circuit")
     root = Path(data).resolve(strict=True)
     path = Path(path)
     require(path.suffix == ".h" and not path.is_symlink() and
             not path.resolve().is_relative_to(root), "invalid rear art destination")
     sources = ["Tracks/STREAML1RA.BUN", f"Tracks/TEX{track}TRACK.BIN"]
-    if track==1302:
-        sources.extend(["Tracks/STREAML1RB.BUN","Tracks/STREAML1RB_1302.BUN"])
+    if track in (1201,1302):
+        sources.extend(["Tracks/STREAML1RB.BUN",f"Tracks/STREAML1RB_{track}.BUN"])
     index = TextureIndex(root, sources)
     lines = ["#pragma once"]
     for name, values in _art(index, track).items():

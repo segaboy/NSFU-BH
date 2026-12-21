@@ -21,8 +21,10 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.12.0 status |
+| Feature | 0.13.0 status |
 | --- | --- |
+| Drag | Stock RX7 on 1201 with manual shifts, four lanes, construction closures and best times. See [source map and limits](drag.md) |
+| Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
 | Lap Knockout | Four starters, three cuts, flashing and collision removal. The local race ends at player elimination |
 | Drift | RX7 on 1302. Guest fixed-point scoring, off-screen rivals and four projected zones. See [events](events.md) for approximations |
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |

@@ -2,6 +2,28 @@
 
 Each build generates `processors.json` and `processors.md` next to the launcher. The JSON includes the role, clock, byte order, bus width, executable ranges, I/O paths, selected image, digest and job of every processor, plus the other 214 devices. The Markdown groups identical architectures by donor and retains the physical instance IDs. The build records packaging only. Runtime fields start at `null` for each fresh package.
 
+## Drag in 0.13.0
+
+An eight-second packaged replay sampled all 40 processor entries. Each of
+39 firmware masters retired instructions and the PS1 GTE ran 119 commands
+with 119 reads. All 94 memory instances recorded reads. Dreamcast PowerVR2
+rendered 237 frames, submitted 258,989 triangles and reported 4,783,733
+visible car pixels. The same controls with collection disabled matched the
+race state, event words, ticks, frame count and mixed PCM digest.
+
+| Processor | Drag contribution | Evidence and limits |
+| --- | --- | --- |
+| 3DO ARM60 | Samples manual changes, integrates lane moves, checks collisions and heat, submits the instrument and barrier geometry | The winning replay, held throttle and omitted lane changes produce three different outcomes on the packaged guest |
+| SNES ST018 | Projects the strip, buildings and six non-player car slots into scene commands | One-way distance tests suppress circuit wrap. The linked scene program ends at 0x3680, leaving 384 bytes before its 0x3800 limit |
+| NES CPU | Calculates the automatic ratio suggestion from road speed | The dashboard shows AUTO GEAR in Drag. Space and brake determine the actual gear. Other modes keep automatic shifting |
+| PS1 GPU | Draws the lane radar, shift band, barriers and nitrous lamp trails | Synthetic tests check PS1 command bounds, exposure and decay. No full-screen motion blur |
+| Dreamcast PVR2 | Renders the field and player and combines the 640 by 480 output | 237 TA renders in the sample. The monitor occupies a separate 480 by 1080 area in the 1080p layout |
+
+A separate development replay before the final HUD and engine sound
+adjustments recorded 254 of 254 device IDs, including 36 non-silent stems.
+This census measures activity. The three race outcomes test selected causal
+paths. They cannot establish independent necessity for every chip.
+
 ## Drift Track 2 in 0.12.0
 
 The 20-second capture recorded 39 instruction streams and PS1 GTE commands

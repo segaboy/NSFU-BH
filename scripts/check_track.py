@@ -30,7 +30,7 @@ def test(pkg):
             require(report["status"]=="guest_time_limit" and not report["trace"]["dropped"], "run incomplete")
             bus, status, save = [bytes.fromhex(x["bytes"]) for x in report["inspections"]]
             state = struct.unpack("<164i",bus)
-            event = dict(zip(meta["fields"],struct.unpack("<25i",status),strict=True))
+            event = dict(zip(meta["fields"][:25],struct.unpack("<25i",status),strict=True))
             require(state[22]==state[23]==state[39]==0 and event["mode"]==3, "late, fault, traffic or wrong mode")
             require(battery.read_bytes().endswith(save+bytes(924)), "record write failed")
             return state,event,struct.unpack("<25I",save)

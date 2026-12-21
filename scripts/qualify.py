@@ -41,6 +41,8 @@ def launches(pkg,shortcut):
             mode("Knockout-NSFU-BH.cmd",2)
             if (pkg/"DriftCourse.images.json").exists():
                 mode("Drift-Track-NSFU-BH.cmd",3)
+            if (pkg/"DragCourse.images.json").exists():
+                mode("Drag-NSFU-BH.cmd",4)
             print("PASS event launcher selection",flush=True)
         if (pkg/"Garage-NSFU-BH.cmd").is_file():
             c=check(pkg/"Garage-NSFU-BH.cmd","SKYLINE","1008","3")

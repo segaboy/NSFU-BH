@@ -153,6 +153,46 @@ def centreline(raw, meta):
     return [sample((i * length / count + start_m) % length) for i in range(count)]
 
 
+def drag_centreline(raw, meta):
+    """Clip the straight drag strip to its forward gates, excluding staging and runoff."""
+    paths = [(a, b) for tag, a, b in chunks(raw) if tag == 0x80034147]
+    require(len(paths) == 1, "expected one drag path")
+    fields = {tag: (a, b) for tag, a, b in chunks(raw, *paths[0])}
+    start, end = fields.get(0x34148, (0, 0))
+    nodes, stop = fields.get(0x34149, (0, 0))
+    require(end-start == 40 and (stop-nodes) % 20 == 0, "invalid drag path")
+    closed, first, last, length = struct.unpack_from("<xBhh6xf", raw, start)
+    require(not closed and 0 <= first < last-1 < (stop-nodes)//20 and 1590 < length <= 32768,
+            "expected open drag path")
+    path = [complex(*struct.unpack_from("<ff", raw, nodes + 20*i)) for i in range(first, last)]
+    require(all(abs(p.real) <= 4096 and abs(p.imag) <= 4096 for p in path), "invalid path node")
+    keys = [solid_key(name) for name in (b"ForwardStartLine", b"ForwardFinishLine")]
+    gates = {}
+    for tag, a, b in chunks(raw):
+        if tag != 0x34146:
+            continue
+        a = aligned(a, 16)
+        require(0 <= b-a <= 4096*48 and (b-a) % 48 == 0, "invalid drag marker table")
+        for offset in range(a, b, 48):
+            key, x, y = struct.unpack_from("<8xI4xff", raw, offset)
+            if key in keys:
+                require(key not in gates and abs(x) <= 4096 and abs(y) <= 4096, "invalid drag gate")
+                gates[key] = complex(x, y)
+    require(len(gates) == 2, "expected forward start and finish lines")
+    start, finish = (gates[key] for key in keys)
+    distance = abs(finish-start)
+    require(1590 < distance < 1700 and distance <= length, "expected a mile-long drag strip")
+    along = [(p-start) * (finish-start).conjugate() / distance for p in path]
+    require(along[0].real <= 0 and along[-1].real >= distance and
+            all(a.real < b.real for a,b in zip(along, along[1:])), "invalid forward drag path")
+    count = round(distance/8)
+    # The board addresses the beginning of each 8 m sector. The final line
+    # is the end of the last sector, never a segment returning to the start.
+    meta.update(source_length_m=distance, source_nodes=len(path), direction="forward",
+                projected_gates=2, split1_q24=1 << 22, split2_q24=1 << 23)
+    return [start+(finish-start)*(i/count) for i in range(count)]
+
+
 def ground_and_walls(raw, points, directions, meta):
     ranges = [(p, q) for t, p, q in chunks(raw) if t == 0x34132]
     require(len(ranges) == 1, "expected one track polygon table")

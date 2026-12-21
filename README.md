@@ -17,7 +17,23 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.12.0
+## Play 0.13.0
+
+Open **Drag-NSFU-BH.cmd** for the stock RX7 on **14th and Vine Construction**.
+Build revs with **W** in the final countdown second. Aim for the green band
+at launch. First gear engages automatically. Tap **Space** to shift up,
+**S + Space** to shift down and **A** or **D** to move one lane. Hold **F**
+with the throttle for nitrous. The right lane closes first. Watch the
+lower-left strip and move early. A hard collision or a blown engine ends
+the run. **R** retries, **E** pauses and **F** while paused switches between
+Club and Pro for the next start. The two presets keep separate best times.
+See [Drag](docs/drag.md) for gamepad controls, shift grades and conversion limits.
+
+Nitrous now stretches streetlights and their wet reflections in the
+forward view. The ARM60 projects each source using the road camera and
+the PS1 GPU blends the trails underneath the PowerVR2 cars.
+
+### Drift and Knockout
 
 Open **Drift-Track-NSFU-BH.cmd** to race the stock RX7 on Drift Track 2.
 Hold **W** to build speed. Above 80 km/h, tap **S** with **A** or **D** for
@@ -32,7 +48,7 @@ the port's separate 60-second Drift Attack on Market Street with traffic.
 
 In a circuit or garage race press **E**, then **Space** to cycle between
 Circuit, Drift Attack and Lap Knockout. **R** starts the selected event.
-**E** resumes the previous run. Drift Track 2 has its own course launcher.
+**E** resumes the previous run. Drift Track 2 and Drag have dedicated launchers.
 See the [event notes](docs/events.md) for scoring and differences from the
 PC game. The training fixture runs Circuit only.
 
@@ -57,7 +73,7 @@ Open **Play-NSFU-BH.cmd** for a stock RX7. **Garage-NSFU-BH.cmd** selects one of
 | Accelerate / brake, then reverse | W / S or up / down | Right / left trigger or D-pad up / down |
 | Steer | A / D or left / right | Stick or D-pad left / right |
 | Nitrous while accelerating | F | A |
-| Recover | Space | B |
+| Recover outside Drag | Space | B |
 | Pause or resume | E | Start |
 | Choose Club or Pro while paused, then restart | F, then R | A, then Back |
 | Change paint while paused | A or D | D-pad left or right |
@@ -90,7 +106,7 @@ Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firm
 
 ### Local v19 dependency
 
-The 0.12.0 build uses the local BootHush branch `ports/nsfu-machine` at `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`. That branch has not been published. Its board generator and runtime must match. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
+The 0.13.0 build uses the local BootHush branch `ports/nsfu-machine` at `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`. That branch has not been published. Its board generator and runtime must match. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
 
 ```powershell
 $workspace = (Get-Item ..)
@@ -111,9 +127,13 @@ $old = "$local\NSFU-BH-0.7.0"
 $pkg = "$local\v19-game-01"
 python -B scripts/build.py --v19 --crew --ensemble --records --reuse $old --boothush $bh --exe $exe --out $pkg
 python -B scripts/garage.py --reuse $old --package $pkg --boothush $bh
-# Set $data to the verified PC data directory for the optional Drift Track 2.
+# Set $data to the verified PC data directory for Drift Track 2 and Drag.
 python -B scripts/drift_course.py --package $pkg --data $data --boothush $bh
+python -B scripts/drag_course.py --package $pkg --data $data --boothush $bh
 python -B scripts/check_track.py $pkg
+python -B scripts/check_drag.py $pkg
+python -B scripts/check_drag.py $pkg --case heat
+python -B scripts/check_drag.py $pkg --case barrier
 python -B scripts/check_machine.py $pkg --boothush $bh
 python -B scripts/qualify.py $pkg "$local\verify-v19" --launch-only
 ```

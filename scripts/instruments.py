@@ -11,10 +11,10 @@ import struct
 from PIL import Image, ImageDraw, ImageFilter
 
 if __package__:
-    from .convert import MAX_BYTES, TRACKS, centreline, chunks, require, solid_key, unpack
+    from .convert import MAX_BYTES, TRACKS, centreline, drag_centreline, chunks, require, solid_key, unpack
     from .textures import TextureIndex
 else:
-    from convert import MAX_BYTES, TRACKS, centreline, chunks, require, solid_key, unpack
+    from convert import MAX_BYTES, TRACKS, centreline, drag_centreline, chunks, require, solid_key, unpack
     from textures import TextureIndex
 
 LETTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/:."
@@ -121,11 +121,12 @@ def _instrument(idx, face):
 
 def _projection(root, track):
     """Use exactly the resampled, start-line-rotated path exported by convert.py."""
-    require(type(track) is int and track in TRACKS + (1302,), "unknown circuit for instruments")
+    require(type(track) is int and track in TRACKS + (1201, 1302), "unknown circuit for instruments")
     raw = (root / f"Tracks/TRACKB{track}.lzc").resolve(strict=True)
     require(raw.is_relative_to(root) and raw.is_file() and raw.stat().st_size <= MAX_BYTES,
             "invalid track file")
-    pts = centreline(unpack(raw.read_bytes()), {})
+    path = drag_centreline if track == 1201 else centreline
+    pts = path(unpack(raw.read_bytes()), {})
     width, height = ([min(v), max(v)] for v in ([p.real for p in pts], [p.imag for p in pts]))
     center = complex(sum(width), sum(height)) / 2
     radius = max(abs(p-center) for p in pts)
@@ -146,7 +147,10 @@ def radar(data, track, path):
             "static const struct RadarPoint { unsigned char x,y; signed char dx,dy; }",
             f"radar_nodes[{count}]={{"]
     for j, p in enumerate(nodes):
-        v = nodes[(j+1) % count] - nodes[j-1]
+        if track == 1201:
+            v = nodes[min(j+1,count-1)] - nodes[max(0,j-1)]
+        else:
+            v = nodes[(j+1) % count] - nodes[j-1]
         require(abs(v) > 0, "degenerate radar tangent")
         tip = 7 * v / abs(v)
         rows.append(f"    {{{round(p.real)},{round(p.imag)},{round(tip.real)},{round(tip.imag)}}},")
@@ -168,9 +172,16 @@ def _radar(idx, nodes, span, track):
     im = Image.new("RGBA", (432, 432), (5, 17, 32, 255))
     im.paste(image.resize((s, s), SMOOTH), ((432-s)//2, (432-s)//2))
     dr = ImageDraw.Draw(im)
-    points = [(round(p.real*4), round(p.imag*4)) for p in nodes + nodes[:1]]
+    path = nodes if track == 1201 else nodes + nodes[:1]
+    points = [(round(p.real*4), round(p.imag*4)) for p in path]
     for color, line in [((4, 15, 30), 15), ((62, 145, 213), 11), ((217, 244, 255), 6)]:
         dr.line(points, color, line, joint="curve")
+    if track == 1201:
+        x, y = points[-1]
+        for i in range(3):
+            for j in range(4):
+                color = (240, 248, 252) if (i+j)%2 else (12, 22, 36)
+                dr.rectangle((x+8*i, y-16+8*j, x+8*i+7, y-9+8*j), color)
     mask = Image.new("L", im.size)
     ImageDraw.Draw(mask).ellipse((12, 12, 420, 420), 255)
     im.putalpha(mask)
@@ -193,10 +204,12 @@ def _track_name(language, track):
         for entry, offset in struct.iter_unpack("<II", language[start+table:start+table+8*count]):
             if entry == key:
                 p = start + text + offset
-                stop = language.find(b"\0", p, min(end, p+19))
+                stop = language.find(b"\0", p, min(end, p+(64 if track == 1201 else 19)))
                 require(p < stop, "bad PC circuit name")
                 name = language[p:stop].decode("ascii").upper()
-                require(all(c in LETTERS+" " for c in name), "unsupported PC circuit name")
+                if track == 1201:
+                    name = name.removesuffix(" CONSTRUCTION")
+                require(0 < len(name) <= 18 and all(c in LETTERS+" " for c in name), "unsupported PC circuit name")
                 return name
     raise ValueError("missing PC circuit name")
 

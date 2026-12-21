@@ -72,7 +72,8 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     pack=(package/"fleet.pvr").is_file()
     metro=(package/"diagnostics"/"metro.json").is_file()
     fields=FIELDS+(METRO_FIELDS if metro else PACK_FIELDS) if pack else FIELDS
-    manifest = "DriftCourse.images.json" if inputs=="drift-track" else "nsfu.images.json"
+    manifest = ("DragCourse.images.json" if inputs=="drag" else
+                "DriftCourse.images.json" if inputs=="drift-track" else "nsfu.images.json")
     args = [exe,"--machine","custom","--board",lock,*machine.strict_args(board),"--images",package/manifest,
             "--input",source,"--ticks",str(ceil(80_000_000*seconds)),"--until-us",str(round(seconds*1e6)),
             "--timeout-ms",str(timeout*1000),"--inspect-bank",f"3do.dram_2m:0x180000:{4*len(fields)}"]
@@ -86,7 +87,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     if has_event:
         meta=package/"diagnostics"/"events.json"
         names=machine.read(meta if meta.exists() else meta.with_name("drift.json"))["fields"]
-        require(0<len(names)<=32, "invalid event inspection")
+        require(0<len(names)<=40, "invalid event inspection")
         args += ["--inspect-bank",f"3do.dram_2m:0x187000:{4*len(names)}"]
     if film:
         args += ["--extended-audio","--evidence",output/"movie","--video-fps",str(fps)]
@@ -204,7 +205,7 @@ if __name__=="__main__":
     p.add_argument("package",type=Path)
     p.add_argument("output",type=Path)
     p.add_argument("--seconds",type=float,default=10)
-    p.add_argument("--input",choices=["gas","idle","drive","drift","knockout","drift-track"],default="drive")
+    p.add_argument("--input",choices=["gas","idle","drive","drift","knockout","drift-track","drag"],default="drive")
     p.add_argument("--fps",type=int,choices=[10,15,30],default=15)
     comparison=p.add_mutually_exclusive_group()
     comparison.add_argument("--compare-exe",type=Path)

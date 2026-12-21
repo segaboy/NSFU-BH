@@ -97,6 +97,9 @@ static void h_dash(void) {
         speed/=10;
     }
     if(JOB->speed<0) h_char(x+63,y+104,'R',H_HOT);
+#ifdef NSFU_DRAG_COURSE
+    else if(!JOB->gear) h_text(x+66,y+103,"N",H_GOLD);
+#endif
     else h_big(x+61,y+99,JOB->gear,H_GOLD);
     int lights=bound(JOB->shift,0,7);
     if(lights) h_sprite(x+98,y+69,206,188,7*lights,7,
@@ -308,8 +311,14 @@ static void h_corner(int x,int w,int flip) {
 
 #ifdef NSFU_DRIFT
 #include "drift_hud.h"
+#ifdef NSFU_DRAG_COURSE
+#include "drag_hud.h"
+#endif
 #endif
 static void h_stats(void) {
+#ifdef NSFU_DRAG_COURSE
+    if(mode==DRAG) { h_drag(); return; }
+#endif
 #ifdef NSFU_DRIFT
 #ifdef NSFU_DRIFT_COURSE
     h_track(); return;
@@ -397,6 +406,14 @@ static void h_start(void) {
     for(int i=0;i<3;i++)
         h_sprite(292+20*i,185+dy,188,188,16,16,i<JOB->launch?H_HOT:0x292d32);
 #ifdef NSFU_DRIFT
+#ifdef NSFU_DRAG_COURSE
+    if(mode==DRAG) {
+        h_text(225,157,"W THROTTLE    F NITROUS",H_WHITE);
+        h_text(207,177,"A/D LANE    SPACE SHIFT UP",H_COOL);
+        h_text(225,197,"S AND SPACE SHIFT DOWN",H_WHITE);
+        return;
+    }
+#endif
     if(solo) {
         h_text(257,210+dy,"DRIFT TRACK 2",H_GOLD);
         h_text(185,230+dy,"SLIDE THROUGH THE CORNERS",H_WHITE);
@@ -420,6 +437,9 @@ static void h_start(void) {
 }
 
 static void h_menu(void) {
+#ifdef NSFU_DRAG_COURSE
+    if(mode==DRAG) { h_drag_results(); return; }
+#endif
 #ifdef NSFU_DRIFT
 #ifdef NSFU_DRIFT_COURSE
     if(JOB->phase!=3) { h_track_results(); return; }
@@ -531,6 +551,10 @@ static void hud(void) {
         h_text(275,131,"RECOVERED",H_WHITE);
     }
     h_stats();
+#ifdef NSFU_DRAG_COURSE
+    if(mode==DRAG) h_strip();
+    else
+#endif
     h_map();
     h_dash();
     if(JOB->phase==1) h_start();

@@ -41,6 +41,9 @@ typedef struct {
 // Unwrapped race progress sets rank. Spatial queries use the shortest arc.
 static inline int physical_gap(int distance,int reference) {
     int gap=distance-reference, lap=JOB->count*2048;
+#ifdef NSFU_AUX19
+    if(JOB->mode==3) return gap;
+#endif
     // Three selectable laps and one traffic respawn beyond the line.
     for(int i=0;i<4;i++) {
         if(gap>lap/2) gap-=lap;

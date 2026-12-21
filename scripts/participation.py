@@ -96,7 +96,7 @@ def audit(pkg,film):
     data=read(film/"result.json")
     summary=read(film/"summary.json")
     manifest=summary.get("manifest","nsfu.images.json")
-    require(manifest in ("nsfu.images.json","DriftCourse.images.json"), "unknown race manifest")
+    require(manifest in ("nsfu.images.json","DriftCourse.images.json","DragCourse.images.json"), "unknown race manifest")
     images=read(pkg/manifest)
     lock=read(pkg/(images["board_id"]+".lock.json"))
     require(data["status"]=="guest_time_limit" and not data["trace"]["dropped"],"incomplete run")

@@ -24,6 +24,9 @@ static int pack_edge(int sector) {
 // Arc-length comparisons use the shortest gap. Standings, pursuit and
 // checkpoints still use signed, unwrapped progress.
 static inline int pack_gap(int delta) {
+#ifdef NSFU_DRAG_COURSE
+    if(mode==DRAG) return delta;
+#endif
     while(delta>LENGTH/2) delta-=LENGTH;
     while(delta<-(LENGTH/2)) delta+=LENGTH;
     return delta;
@@ -41,6 +44,9 @@ static void pack_publish(void) {
 #ifdef NSFU_DRIFT
         // Racing opponents never reverse. A negative speed suppresses the
         // draw on both video processors without changing the bus layout.
+#ifdef NSFU_DRAG_COURSE
+        if(c->done) JOB->field[i].speed=-1;
+#endif
         if(solo || (elimination && i<PACK_RIVALS && !ko_visible(&knockout,i)))
             JOB->field[i].speed=-1;
         if(elimination && i<PACK_RIVALS && knockout.out[i]) {
@@ -59,6 +65,9 @@ static void pack_publish(void) {
     int nearest=LENGTH;
     for(int i=PACK_TRAFFIC;i<PACK_PLAYER;++i) {
         int gap=pack_gap(pack_cars[i].distance-driver.distance);
+#ifdef NSFU_DRAG_COURSE
+        if(mode==DRAG && (gap<0 || pack_cars[i].done)) continue;
+#endif
         if(gap<0) gap+=LENGTH;
         if(gap<nearest) nearest=gap;
     }
