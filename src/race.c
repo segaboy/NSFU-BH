@@ -4,13 +4,20 @@
 #define BASE 0
 #include "board.h"
 #include "course.h"
+#ifdef NSFU_DISC
+#include "disc.h"
+#endif
 #include "driving.h"
 #include "rival.h"
 #include "workers.h"
 
 #include "inverse.h"
 #define LENGTH (COURSE_COUNT*2048)
+#ifdef NSFU_DISC
+_Static_assert(SEGMENT_M == 8, "unexpected road scale");
+#else
 _Static_assert(COURSE_COUNT >= 32 && COURSE_COUNT <= 4096 && SEGMENT_M == 8, "unexpected road scale");
+#endif
 static Drive driver;
 static Workers w;
 static int previous, crash;
@@ -125,17 +132,38 @@ static void mute(void) {
     unsigned e=workers_mute(&w);
     if(e) fault(e);
 }
+#ifdef NSFU_DISC
+#include "menu.h"
+static void course_bind(void) {
+    JOB->road=(int)course; JOB->count=COURSE_COUNT;
+    JOB->mode=COURSE_FIXTURE;
+    JOB->best=0;
+}
+#endif
 static void update(int keys) {
     int down=keys&~previous;
     previous=keys;
     JOB->keys=keys;
+#ifdef NSFU_DISC
+    if(!JOB->phase) { menu_front(down); return; }
+    if((down&64) && driver.finish) { menu_open(); return; }
+#endif
     if(down&256) { restart(); return; }
     if(down&64) {
         if(JOB->phase==3) JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
-        else { mute(); JOB->phase=3; }
+        else {
+            mute(); JOB->phase=3;
+#ifdef NSFU_DISC
+            menu_row=PAUSE_RESUME;
+#endif
+        }
         return;
     }
     if(JOB->phase==3) {
+#ifdef NSFU_DISC
+        menu_pause(down);
+        return;
+#endif
 #ifdef NSFU_DRIFT
         if(mode!=DRAG && !solo && (down&512)) queued=queued==KNOCKOUT?CIRCUIT:queued+1;
 #endif
@@ -414,6 +442,9 @@ static void render(void) {
 #ifdef NSFU_PACK
     proximity_draw();
 #endif
+#ifdef NSFU_DISC
+    if(!JOB->phase || JOB->phase==3) menu_draw();
+#endif
 #ifdef NSFU_AUX19
     uint32_t ready=TIME;
     while((int32_t)(TIME-publish_at)<0) IDLE();
@@ -440,12 +471,20 @@ void boot(void) {
     GP1=0; GP1=0x08000001; GP1=0x05000000; GP1=0x03000000;
     GP0=0xe3000000; GP0=0xe403bd3f; GP0=0xe5000000; GP0=0xe6000000;
 #endif
+#ifdef NSFU_DISC
+    JOB->inverse=(int)inverse;
+    int unreadable=disc_open();
+    if(!unreadable) unreadable=course_load(0);
+    if(unreadable) fault(60+unreadable);
+    course_bind();
+#else
     JOB->road=(int)course; JOB->count=COURSE_COUNT; JOB->inverse=(int)inverse;
+#endif
 #ifdef NSFU_DRIFT_COURSE
     JOB->mode=2; // Dedicated drift course. No cross streets or centre lines.
 #elif defined(NSFU_DRAG_COURSE)
     JOB->mode=3; // One-way strip, no wraparound between the start and finish.
-#else
+#elif !defined(NSFU_DISC)
     JOB->mode=COURSE_FIXTURE;
 #endif
 #ifdef NSFU_RECORDS
@@ -482,6 +521,9 @@ void boot(void) {
 #endif
     while((int32_t)(TIME-50000)<0) IDLE();
     restart();
+#ifdef NSFU_DISC
+    menu_open();
+#endif
     for(;;) {
         while((int32_t)(TIME-due)<0) IDLE();
         uint32_t start=TIME;
@@ -525,6 +567,17 @@ void boot(void) {
         if(++fraction==3) { ++due; fraction=0; }
 #else
         due+=(JOB->frame&1)?33333:33334;
+#endif
+#ifdef NSFU_DISC
+        if(menu_loading) {
+            unreadable=course_load(menu_course);
+            if(unreadable) fault(60+unreadable);
+            course_now=menu_course;
+            menu_loading=0;
+            course_bind();
+            restart();
+            due=TIME+1000; // A load is not a late frame.
+        }
 #endif
         if((int32_t)(TIME-due)>0) { ++JOB->late; due=TIME; }
     }

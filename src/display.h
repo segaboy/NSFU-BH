@@ -191,6 +191,9 @@ static void hud(void) {
         glow(0,0,320,240,0x192d5b+JOB->rescue*0x0d1620);
         word(119,68,"RECOVERED",2,WHITE);
     }
+#ifdef NSFU_DISC
+    if(!JOB->phase || JOB->phase==3) return; // menu.h draws these.
+#endif
     if(JOB->phase==1) {
         for(int i=0;i<3;i++) rect(148+i*9,34,6,4,i<JOB->launch?PINK:INK);
         rect(146,41,29,35,INK);

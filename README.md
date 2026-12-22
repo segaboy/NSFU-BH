@@ -140,6 +140,14 @@ python -B scripts/qualify.py $pkg "$local\verify-v19" --launch-only
 
 A fresh build can replace both `--reuse $old` arguments with `--data` and the directory containing your verified PC data. The v19 revision recompiles the race program for each course. `scripts/upgrade.py` preserves an existing v17 guest and cannot add the new display operations.
 
+### The v20 board
+
+`--v20` builds for the board with the media drive. Without `--data` or `--reuse` it starts in a main menu and loads its courses while it runs. See [docs/disc.md](docs/disc.md).
+
+```powershell
+python -B scripts/build.py --v20 --crew --ensemble --fixture --boothush $bh --exe $exe --out $pkg
+```
+
 ### Historical v17 builds
 
 Use the [BootHush source](https://github.com/segaboy/boothush) at revision `85d4fb19daec3a563374f2035815dc0c0e6ef8f9` or the corresponding Windows developer package. The package must include `bin/boothush.exe`, `sdk/boothush.py`, `boards` and third-party notices. The old port branch is no longer required. Run from this checkout. In these examples the extracted SDK is under the sibling BootHush checkout. Set `$sdk` to your own extracted directory if different.
