@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Roadside detail on the ST018. Everything stands behind the kerb, outside
+ * the racing surface, and is drawn with its own stretch of road. Nearer
+ * streets then cover it like any other part of the city. Units are cm.
+ */
+#pragma once
+
+// Fill the black gap beyond the pavement close to the camera. Farther out
+// the lit skyline must stay visible past the edge of the hill.
+static void ground_pass(void) {
+    for(int i=4;i>=0;i--) {
+        const Ground *g=line+i;
+        Projected b=point(g[1].x,g[1].z,g[1].h,g[1].w);
+        Projected a=point(g->x,g->z<240?240:g->z,g->h,g->w);
+        if(a.y<=b.y) continue;
+        for(int side=-1;side<=1;side+=2) {
+            int p=a.x+side*a.w,q=b.x+side*b.w;
+            face(0x2c3c3d42,0x9a,504,pt(p,a.y),pt(q,b.y),
+                 pt(p+side*px(1500,a.s),a.y),pt(q+side*px(1500,b.s),b.y),
+                 UV(0,192),UV(127,192),UV(0,255),UV(127,255));
+        }
+    }
+}
+
+// Runs of 32 m on alternating sides. Both ends of a run fall on a sector.
+static int barrier(int id,int side) {
+    return ((((unsigned)id>>2)*5+(side>0?3:0))&7)<2;
+}
+// A concrete barrier follows the kerb from row to row, so a street that
+// narrows can never leave it standing on the asphalt.
+static void barrier_strip(int x,int z,int ay,int by,int as,int bs,int side,int v0,int v1) {
+    int ah=(as*3)>>10,bh=(bs*3)>>10,aw=(as>>9)*side,bw=(bs>>9)*side;
+    face(0x2cffffff,0x8a,500,pt(x,ay-ah),pt(z,by-bh),pt(x,ay),pt(z,by),
+         UV(40,v0),UV(40,v1),UV(100,v0),UV(100,v1));
+    quad(pt(x,ay-ah),pt(z,by-bh),pt(x+aw,ay-ah),pt(z+bw,by-bh),0x8d9096);
+}
+
+// A post or cabinet: the face toward the driver, the road side and the top.
+static void block(const Ground *g,int side,int in,int size,int high,unsigned color) {
+    int x=side*(g->w+in);
+    CityRay a=city_ray(g,x,0),b=city_ray(g,x+side*size,0),c=city_ray(g,x,size);
+    if((unsigned)a.x>=640) return;
+    int up=EYE-g->h-high,down=horizon+px(EYE-g->h-16,a.s);
+    int t=horizon+px(up,a.s),r=horizon+px(up,c.s);
+    unsigned half=(color>>1)&0x7f7f7f;
+    quad(pt(a.x,t),pt(c.x,r),pt(a.x,down),pt(c.x,horizon+px(EYE-g->h-16,c.s)),color);
+    quad(pt(a.x,t),pt(b.x,t),pt(a.x,down),pt(b.x,down),half);
+}
+static void roadside(const Ground *g,int street) {
+    if(g->z<300 || street==1) return;
+    for(int side=-1;side<=1;side+=2) {
+        unsigned n=((unsigned)g->id*5+(side>0?3:0))&15;
+        if(barrier(g->id,side)) {
+            block(g,side,0,45,85,0x74777c);
+            block(g,side,-2,9,70,0xffa030);
+        } else if(n==8) block(g,side,60,70,125,0x3f6858);
+        else if(n&1) block(g,side,30,14,95,0xb4b8c0);
+    }
+}

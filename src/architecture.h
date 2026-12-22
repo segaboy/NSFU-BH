@@ -18,6 +18,28 @@ static inline unsigned fascia_uv(unsigned top,unsigned bottom,int height) {
     return (bottom&255)|((unsigned)v<<8);
 }
 
+#ifdef NSFU_AUX19
+// Light from the street falls off with height. The PS1 backend has no
+// Gouraud fill, so a near wall is drawn as four storeys of its own texture.
+static unsigned storey_uv(unsigned top,unsigned base,int k) {
+    int a=(int)(top>>8),b=(int)(base>>8);
+    return (top&255)|((unsigned)(a+(((b-a)*k)>>2))<<8);
+}
+// An upper tier stands above the light (lamp is -1).
+static void lit_wall(int x0,int t0,int b0,int x1,int t1,int b1,const unsigned *uv,
+                     unsigned tex,unsigned clut,int lamp) {
+    static const unsigned level[8]={0x454856,0x5a5c68,0x7c7a80,0xaea49e,
+                                    0x505260,0x74706f,0xaa9c8e,0xe6ccac};
+    for(int k=0;k<4;k++) {
+        int y0=t0+(((b0-t0)*k)>>2),z0=t0+(((b0-t0)*(k+1))>>2);
+        int y1=t1+(((b1-t1)*k)>>2),z1=t1+(((b1-t1)*(k+1))>>2);
+        if(z0<=0 && z1<=0) continue;
+        unsigned l=storey_uv(uv[0],uv[2],k+1),r=storey_uv(uv[1],uv[3],k+1);
+        face(0x2c000000|RGB(level[lamp<0?0:k+lamp]),tex,clut,pt(x0,y0),pt(x1,y1),pt(x0,z0),pt(x1,z1),
+             roof_uv(y0,z0,storey_uv(uv[0],uv[2],k),l),roof_uv(y1,z1,storey_uv(uv[1],uv[3],k),r),l,r);
+    }
+}
+#endif
 static void urban_city(const Ground *g,int budget) {
     const Sector *sector=((const Sector *)SATURN_LOW_BASE)+g->id;
     int count=bound((int)sector->count,0,budget);
@@ -53,6 +75,13 @@ static void urban_city(const Ground *g,int budget) {
             base0=horizon+px(above-360,a.s);
             base1=horizon+px(above-360,b.s);
         }
+#ifdef NSFU_AUX19
+        // Signs whose texture is turned on its side keep the single quad.
+        if(block && g->z<8400 && a.x!=b.x && (v[0].uv&255)==(l&255) && (v[1].uv&255)==(u&255)) {
+            const unsigned uv[4]={v[0].uv,v[1].uv,l,u};
+            lit_wall(a.x,t,base0,b.x,r,base1,uv,tex,clut,v[2].y>300?-1:(g->flags>>(side>0))&1?4:0);
+        } else
+#endif
         if(a.x!=b.x) {
             face(0x2c000000|RGB(tint),tex,clut,
                  pt(a.x,t),pt(b.x,r),pt(a.x,base0),pt(b.x,base1),

@@ -1,5 +1,80 @@
 # NSFU-BH engineering log
 
+## 2026-12-21 / World depth
+
+Sixteen views of 0.14.0 on 1001, the drag strip and the drift course showed
+these faults, worst first.
+
+1. Lane dashes bent into zigzags beyond about 10 m.
+2. Nothing solid stood at the kerb. The invisible wall had no cause.
+3. Black gaps opened between the pavement and the skyline.
+4. Building fronts had one flat tint from base to roof.
+5. Lamps lit the wet road but not the pavement or the walls near them.
+6. Few objects passed close to the car, so speed was hard to read.
+
+| 0.14.0 budget, 45 s of 1001 | Used | Limit |
+| --- | ---: | ---: |
+| ARM60 frame work, median / p95 / worst | 20.2 / 24.9 / 26.3 ms | 30 ms |
+| of which simulation, on a worker frame | 5.1 ms | |
+| of which waiting for the ST018 and fleet lists | 17.3 ms | |
+| PS1 triangles / rectangles / pixels per frame | 756 / 169 / 758 k | |
+| PS1 GP0 words per frame, ST018 / ARM60 | 2,934 / 1,316 | |
+| Saturn VDP1 commands / pixels per frame | 3.1 / 792 | |
+| PVR2 lists / triangles / DMA words per frame | 4.5 / 1,322 / 31,772 | |
+| ST018 program and data | 13,952 bytes | 14,336 |
+| PS1 VRAM right of the display | all six pages | 1 MiB |
+
+The PS1 backend has no Gouraud shading, so a gradient needs a second pass.
+
+### Roadside
+
+The ARM60 now draws the player shadow, headlight beams, tail reflections,
+wake and rain after the ST018 finishes. With the same drive, 385 of 450
+frames matched pixel for pixel. The rest differ by a few dozen rain pixels,
+because the 6507 that steers the rain runs freely. The move freed 1,272
+bytes and a shared coordinate clamp freed more. The roadside uses part of
+that and leaves 1,160.
+
+Runs of concrete barrier follow the kerb. Marker posts and cabinets fill
+other sectors, and a dark paved strip closes the gap beside the nearest
+40 m of road. An earlier version placed barriers from the sector start and
+put one on the asphalt where 1001 narrows. It also ran the ground to the
+horizon and hid the lit skyline. Both faults are now tests.
+
+| Eight-second drive, 1001 | 0.14.0 | Roadside |
+| --- | ---: | ---: |
+| Frame work p95 | 24.77 ms | 24.94 ms |
+| Frame work median | 13.61 ms | 17.29 ms |
+| Guest frames per second / late | 30.0001 / 0 | 30.0000 / 0 |
+| Host frames per second with collection | 42.1 | 39.7 |
+
+### Light on the street
+
+Each lamp now lays a pool on the road, kerb and pavement. A near wall is
+drawn as four storeys of its own texture, brightest at the pavement. Bays
+beside a lamp are brighter and warmer, and upper tiers stay dark. A first try
+added the halo texture to the walls. Its light fell off too fast to read, and
+few walls had a lamp, so it was dropped.
+
+The ST018 has 336 bytes left. The PS1 draws 1,053 triangles per frame over
+45 s. The finished private package against 0.14.0, eight seconds of 1001:
+
+| | 0.14.0 | World depth |
+| --- | ---: | ---: |
+| Frame work, median / p95 | 15.53 / 25.08 ms | 19.02 / 25.37 ms |
+| Guest frames per second / late | 30.0001 / 0 | 30.0000 / 0 |
+| Host frames per second with collection | 42.0 | 38.8 |
+
+The drag, drift and brake-slide checks gave the 0.14.0 results. In 599
+matching film frames, pixels that changed for one frame and came back
+averaged 556, against 574 in 0.14.0. A 40 s film had no late frames.
+Not tested: a live window, a controller, live audio or the other circuits.
+
+Still open: a black strip shows at the bottom corner of a wide pavement, as
+before. The building textures are coarse up close, the pieces of wall at
+narrowings end abruptly, and reflections ignore what stands in front of them.
+There are no parked cars. PS1 VRAM is full, so finer walls need a new atlas.
+
 ## 2026-12-21 / Checks for the current field
 
 Four checks failed on 0.13.0 and 0.14.0. The game had moved on and the
