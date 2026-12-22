@@ -449,19 +449,23 @@ def main():
     mode.add_argument("--demo", action="store_true", help="add made-up streets and cars to a --demo package")
     parser.add_argument("--chassis", type=Path,
                         help="game data to read each car's weight, tyres and brakes from, with --reuse")
+    parser.add_argument("--scenery", type=Path, help="game data to convert the streets from again, with --reuse")
     parser.add_argument("--crew", action="store_true", help="use with a --crew base package")
     parser.add_argument("--boothush", type=Path, default=machine.default_root())
     parser.add_argument("--cars", nargs="+", choices=convert.CARS, default=convert.CARS)
     parser.add_argument("--tracks", nargs="+", type=int, choices=convert.TRACKS, default=convert.TRACKS)
     parser.add_argument("--tunes", nargs="+", type=int, choices=TUNES, default=TUNES)
     args = parser.parse_args()
-    if args.chassis and not args.reuse:
-        parser.error("--chassis belongs to --reuse, --data already reads it")
+    if (args.chassis or args.scenery) and not args.reuse:
+        parser.error("--chassis and --scenery belong to --reuse, --data already reads them")
     try:
         if args.reuse:
-            import converted, reuse_garage
-            reuse_garage.prepare(args.reuse,args.package,args.boothush,converted.Previous(args.reuse).course,
-                                 args.chassis)
+            import converted, reuse_garage, visuals
+            cache = args.package.resolve().parent/"art-cache"
+            if args.scenery:
+                visuals.fill(args.scenery,cache,convert.TRACKS)
+            old = converted.Previous(args.reuse,args.scenery,cache)
+            reuse_garage.prepare(args.reuse,args.package,args.boothush,old.course,args.chassis)
             return
         if args.audit:
             audit(args.package)

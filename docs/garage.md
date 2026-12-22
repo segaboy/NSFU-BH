@@ -66,6 +66,10 @@ gets its own weight, tyres and brakes. The converter first requires the
 older power tables to match the data. Without `--chassis` every car
 sits on the synthetic chassis. Builds with `--data` always read it.
 
+The streets of a reused package keep what an older converter did wrong, such
+as mirrored signs. Add `--scenery` with the same directory to both commands,
+and the streets of all eight circuits are converted again, several at a time.
+
 Older v10 and v11 packages retain their own compile settings. The presence
 of crew firmware enables its guest code automatically, and `--crew`
 additionally requires this firmware. Music, audio bindings and wait cycles

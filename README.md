@@ -164,9 +164,9 @@ For the local eight-course build, use a new destination and the trusted 0.7 pack
 $old = "$local\NSFU-BH-0.7.0"
 $pkg = "$local\v19-game-01"
 # Set $data to the verified PC data directory. It supplies the weight, tyres
-# and brakes of each car, Drift Track 2 and Drag.
-python -B scripts/build.py --v19 --crew --ensemble --records --reuse $old --chassis $data --boothush $bh --exe $exe --out $pkg
-python -B scripts/garage.py --reuse $old --chassis $data --package $pkg --boothush $bh
+# and brakes of each car, the streets, Drift Track 2 and Drag.
+python -B scripts/build.py --v19 --crew --ensemble --records --reuse $old --chassis $data --scenery $data --boothush $bh --exe $exe --out $pkg
+python -B scripts/garage.py --reuse $old --chassis $data --scenery $data --package $pkg --boothush $bh
 python -B scripts/drift_course.py --package $pkg --data $data --boothush $bh
 python -B scripts/drag_course.py --package $pkg --data $data --boothush $bh
 python -B scripts/check_track.py $pkg
@@ -178,7 +178,7 @@ python -B scripts/check_machine.py $pkg --boothush $bh
 python -B scripts/qualify.py $pkg "$local\verify-v19" --launch-only
 ```
 
-A fresh build can replace `--reuse $old --chassis $data` with `--data $data` in both commands. The v19 revision recompiles the race program for each course. `scripts/upgrade.py` preserves an existing v17 guest and cannot add the new display operations.
+A fresh build can replace `--reuse $old --chassis $data --scenery $data` with `--data $data` in both commands. The v19 revision recompiles the race program for each course. `scripts/upgrade.py` preserves an existing v17 guest and cannot add the new display operations.
 
 ### The v20 board
 
@@ -240,7 +240,7 @@ The importer accepts the [verified ISO or an explicit existing data folder](docs
 
 ## Incremental build
 
-The 0.8.0 build reused a trusted 0.7 garage and its converted headers. For this path replace the data argument to both build.py and garage.py with --reuse followed by the existing 0.7 package directory, and --chassis followed by the PC data directory. Without --chassis every car drives on the synthetic chassis. The previous package and its saved profile stay untouched. The adjacent art-cache must contain a unique converted skyline and city matching the old sector counts and instrument page. If a circuit has no new cache, its old textures and combined panorama remain in use with guest-generated building depth. Circuit 1008 uses this fallback in the local test build. Fresh data builds use the new split planes for every course.
+The 0.8.0 build reused a trusted 0.7 garage and its converted headers. For this path replace the data argument to both build.py and garage.py with --reuse followed by the existing 0.7 package directory, and --chassis followed by the PC data directory. Without --chassis every car drives on the synthetic chassis. With --scenery and the PC data directory, the streets of all eight circuits are converted again. The previous package and its saved profile stay untouched. Without --scenery the streets come from the art-cache beside the old package, as an older converter left them. It must contain a unique converted skyline and city matching the old sector counts and instrument page. If a circuit has no such cache, its old textures and combined panorama remain in use with guest-generated building depth.
 
 ## Reproduce the tests
 

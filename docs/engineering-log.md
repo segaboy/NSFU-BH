@@ -1,6 +1,6 @@
 # NSFU-BH engineering log
 
-## 2026-12-22 / After 0.15.0
+## 2026-12-22 / 0.16.0
 
 ### Sprints and reversed tracks
 
@@ -37,7 +37,10 @@ check had seen:
 | --- | --- | --- |
 | Shop fronts read backwards | The converter turned the picture on the wrong side of the street. 0.15.0 has this fault too | It turns the picture on the right |
 | Signs and billboards seen from behind read backwards | The source draws both sides. The conversion dropped the plate at their back | The plate is kept. A sign without one is turned around |
-| Concrete slabs hung over the road, and a pillar ended in the air | Upright cards of a viaduct along the street | Only what crosses the whole street is kept, as one beam |
+| Red arrows before right-hand bends pointed left | They were turned around like letters | Only writing is turned |
+| A billboard far from the street, shop fronts and buses still read backwards | The converter judged them from 24 m away, when they have left the picture, and knew only the names of signs | It judges from farther away and knows the names of what carries writing |
+| The eight circuits kept their mirrored signs, and 1008 a flat backdrop | A build from the 0.7 package took their streets from an old cache | `--scenery` converts them again |
+| Concrete slabs hung over the road, and a pillar ended in the air | Upright cards of a viaduct along the street | Only what crosses the whole street is kept, as one beam on two posts |
 | The finish line came into view 12 to 23 m before the car | It lies flat on the road | A gate with a chequered board stands over it. It can be made out from about 100 m |
 | Barriers began as a blunt grey slab or ended in a spike | They started and stopped at full height | Both ends slope over 8 m |
 | The clock and the course's name got lost before the moon, a white wall or the gate | They had no backing | A dark plate lies behind them |

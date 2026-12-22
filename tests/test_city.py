@@ -151,11 +151,11 @@ class SignTests(unittest.TestCase):
         return [(key, points, kind) for sector in found for _, _, key, points, kind in sector]
 
     @staticmethod
-    def reading(cards):
-        """The picture's left and right edges as the driver sees them, from left to right."""
+    def reading(cards, ahead=24):
+        """The picture's left and right edges as a driver sees them that far ahead, from left to right."""
         ends = []
         for _, points, _ in cards:
-            ends.append(sorted((x/(z+24), u) for x, _, z, u, _ in points[:2]))
+            ends.append(sorted((x/(z+ahead), u) for x, _, z, u, _ in points[:2]))
         return [(round(a[1], 3), round(b[1], 3)) for a, b in sorted(ends)]
 
     def test_letters_read_the_same_from_behind(self):
@@ -174,8 +174,22 @@ class SignTests(unittest.TestCase):
 
     def test_arrow_goes_on_pointing_the_same_way(self):
         board = [(80+14j, 80+10j, 1, 3, 7, 0., 1.)]
-        self.assertEqual(self.reading(self.cards(*board, names={7: "SGN_ARROW"})), [(0, 1)])
-        self.assertEqual(self.reading(self.cards(*board, names={7: "SGN_ARROW"}, backwards=True)), [(1, 0)])
+        for name in ("SGN_ARROW", "SGN_CHEVRONRED", "SGN_NOLTURN"):
+            self.assertEqual(self.reading(self.cards(*board, names={7: name})), [(0, 1)])
+            self.assertEqual(self.reading(self.cards(*board, names={7: name}, backwards=True)), [(1, 0)])
+
+    def test_writing_on_walls_is_turned_and_plain_walls_are_not(self):
+        wall = [(80+14j, 80+10j, 0, 5, 7, 0., 1.)]
+        for name, seen in (("ARC_STOREFRONT", (0, 1)), ("OBJ_BOXCAR_END", (0, 1)), ("ARC_BRICK", (1, 0))):
+            self.assertEqual(self.reading(self.cards(*wall, names={7: name}, backwards=True)), [seen], name)
+
+    def test_sign_far_from_the_street_is_judged_from_farther_away(self):
+        # The driver crosses the plane of this sign 40 m before it. By then it has left the picture.
+        middle, along = 80+36j, (40+36j)/abs(40+36j)
+        board = [(middle-3*along, middle+3*along, 6, 9, 7, 0., 1.)]
+        for u in (0., 1.):
+            sign = [(*board[0][:5], u, 1-u)]
+            self.assertEqual(self.reading(self.cards(*sign, names={7: "SGN_ARENA"}), 72), [(0, 1)])
 
     def test_shop_fronts_read_from_left_to_right(self):
         for side in (False, True):
@@ -192,8 +206,12 @@ class SignTests(unittest.TestCase):
         bridge = [(120+14j, 121+5j, 6, 8, 7, 0., 1.), (121+5j, 122-4j, 6, 8, 7, 0., 1.), (122-4j, 123-13j, 6, 8, 7, 0., 1.)]
         self.assertEqual(self.cards(slab, names={7: "CONCRETE"}), [])
         cards = self.cards(slab, *bridge, names={7: "CONCRETE"})
-        self.assertEqual([kind for _, _, kind in cards], ["beam"]*2)
-        ends = sorted(x for _, points, _ in cards for x, *_ in points[:2])
+        self.assertEqual([kind for _, _, kind in cards], ["beam"]*2+["post"]*2)
+        for _, points, kind in cards[2:]:
+            self.assertGreater(min(abs(x) for x, *_ in points), 8)  # Beside the street.
+            self.assertLess(points[-1][1], 0)
+            self.assertGreaterEqual(points[0][1], 6)
+        ends = sorted(x for _, points, _ in cards[:2] for x, *_ in points[:2])
         self.assertLess(ends[0], -8)
         self.assertEqual(ends[1:3], [0, 0])
         self.assertGreater(ends[3], 8)

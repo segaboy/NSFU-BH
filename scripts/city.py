@@ -185,19 +185,33 @@ def _is_back(name):
     return _is_sign(name) and ("BACK" in name or name.endswith("_B"))
 
 
+# Parts of the names of walls and objects with writing: shop fronts, notices, buses, trucks and crates.
+WRITING = ("SHOP", "STORE", "PAWN", "CANOPY", "SHACK", "GARAGE", "PARKING", "PAYPARK", "PUB_PAY", "TRESPASS",
+           "VIOLATORS", "JUNKSIDE", "PULPMILL", "_BUS", "TRUCK", "BOXCAR", "TANKER_CRATE", "PINBALL", "_STWN",
+           "_STWL16", "_WDWL03", "_BUILD_20", "_BUILD_21", "WALLBRKGREY", "EARTHY")
+# Signs that only point somewhere.
+POINTING = "ARROW", "CHEVRON", "TURN", "MEDIAN"
+
+
+def _readable(name):
+    """Whether a picture has to be the right way round for the driver."""
+    return (_is_sign(name) or any(part in name for part in WRITING)) and not any(part in name for part in POINTING)
+
+
 def _face_driver(route, forward, panels, textures):
     """Signs as this direction of the course sees them.
 
     The source draws both sides of a polygon, so its letters read backwards
     from behind. Most signs hide that with a plate. Show the plate when the
     driver comes from behind and the sign when he does not. Where a sign has no
-    plate, turn its picture around. An arrow has to go on pointing the same way.
+    plate, turn its picture around, and do so with the writing on walls. An
+    arrow has to go on pointing the same way.
     """
     start, end, bottom, top, uv0, uv1, swapped, keys, buildings = panels
-    kinds = {k: (_is_sign(textures[k].name), _is_back(textures[k].name), "ARROW" in textures[k].name)
+    kinds = {k: (_is_sign(textures[k].name), _is_back(textures[k].name), _readable(textures[k].name))
              for k in map(int, set(keys.tolist()))}
-    sign, back, arrow = (np.array([kinds[int(k)][j] for k in keys], dtype=bool) for j in range(3))
-    rows = np.flatnonzero(sign)
+    sign, back, letters = (np.array([kinds[int(k)][j] for k in keys], dtype=bool) for j in range(3))
+    rows = np.flatnonzero(sign | letters)
     keep = np.ones(len(keys), dtype=bool)
     keep[back] = False
     if not len(rows):
@@ -205,37 +219,41 @@ def _face_driver(route, forward, panels, textures):
     middle, half = (start + end) / 2, np.abs(end - start) / 2
     near = np.concatenate([np.abs(middle[part, None] - route).argmin(axis=1)
                            for part in np.array_split(rows, len(rows) // 512 + 1)])
-    # Three sectors before a sign, its letters have to be readable.
-    eye = route[near] - 24 * np.asarray(forward)[near]
+    # Three sectors before a sign, its letters have to be readable. One that stands far from
+    # the street leaves the picture earlier.
+    aside = np.abs(((middle[rows] - route[near]) * np.conj(np.asarray(forward)[near])).imag)
+    eye = route[(near - np.ceil(np.clip(2 * aside, 24, 120) / 8).astype(int)) % len(route)]
     leftward = ((start[rows] - eye).conj() * (end[rows] - eye)).imag > 0
     level = np.where(swapped[rows], 1, 0)
     across = uv1[rows, level] - uv0[rows, level]
     down = uv0[rows, 1 - level] - uv1[rows, 1 - level]
     mirrored = (across * down < 0) ^ leftward ^ swapped[rows].astype(bool)
     fronts, plates = rows[mirrored & ~back[rows]], rows[back[rows]]
+    signs = fronts[sign[fronts]]
     hidden = np.zeros(len(keys), dtype=bool)
     height = (bottom + top) / 2
     for plate in plates:
-        along = (middle[fronts] - middle[plate]) * (end[plate] - start[plate]).conjugate() / (2 * half[plate])
+        along = (middle[signs] - middle[plate]) * (end[plate] - start[plate]).conjugate() / (2 * half[plate])
         on = ((np.abs(along.imag) < 1.5) & (np.abs(along.real) < half[plate] + 1)
-              & (height[fronts] > bottom[plate] - 1) & (height[fronts] < top[plate] + 1))
-        hidden[fronts[on]] = True
+              & (height[signs] > bottom[plate] - 1) & (height[signs] < top[plate] + 1))
+        hidden[signs[on]] = True
         keep[plate] = on.any()
     keep[hidden] = False
     uv0, uv1 = uv0.copy(), uv1.copy()
-    waiting = [int(row) for row in fronts if not hidden[row] and not arrow[row]]
-    while waiting:
-        # One picture can stretch over several panels. Turn all of them about its middle.
-        group = [waiting.pop()]
-        for row in group:
-            close = [other for other in waiting if keys[other] == keys[row] and swapped[other] == swapped[row]
-                     and abs(middle[other] - middle[row]) < half[other] + half[row] + .4]
-            group += close
-            waiting = [other for other in waiting if other not in close]
-        axis = int(swapped[group[0]])
-        ends = np.concatenate([uv0[group, axis], uv1[group, axis]])
-        total = ends.min() + ends.max()
-        uv0[group, axis], uv1[group, axis] = total - uv0[group, axis], total - uv1[group, axis]
+    turned = {}
+    for row in fronts[letters[fronts] & ~hidden[fronts]].tolist():
+        turned.setdefault((int(keys[row]), int(swapped[row])), []).append(row)
+    for (_, axis), waiting in turned.items():
+        while waiting:
+            # One picture can stretch over several panels. Turn all of them about its middle.
+            group = [waiting.pop()]
+            for row in group:
+                near = np.abs(middle[waiting] - middle[row]) < half[waiting] + half[row] + .4
+                group += [other for other, close in zip(waiting, near) if close]
+                waiting = [other for other, close in zip(waiting, near) if not close]
+            ends = np.concatenate([uv0[group, axis], uv1[group, axis]])
+            total = ends.min() + ends.max()
+            uv0[group, axis], uv1[group, axis] = total - uv0[group, axis], total - uv1[group, axis]
     return [x[keep] for x in (start, end, bottom, top, uv0, uv1, swapped, keys, buildings)]
 
 
@@ -369,7 +387,7 @@ def _overhead(cards, edge):
 
     The guest draws upright cards. Of a bridge or a viaduct along the street
     they show loose slabs without a deck or a pillar. One beam in two halves
-    stands for whatever crosses.
+    stands for whatever crosses, on a post at either side of the street.
     """
     hanging = [card for card in cards if card[4] == "detail" and card[3][-1][1] > 2]
     if not hanging:
@@ -397,6 +415,10 @@ def _overhead(cards, edge):
         corners = [(x, h, min(12., max(-12., middle + slope * x)), u, v)
                    for h, v in ((high, 0.), (low, 1.)) for x, u in ((a, 0.), (b, 1.))]
         cards.append((2., a >= 0, key, corners, "beam"))
+    for x in (max(first + .8, -edge - 1.5), min(last - .8, edge + 1.5)):
+        depth = min(12., max(-12., middle + slope * x))
+        corners = [(x + aside, h, depth, u, v) for h, v in ((low + .2, 0.), (-.4, 1.)) for aside, u in ((-.7, 0.), (.7, .2))]
+        cards.append((1.5, x >= 0, key, corners, "post"))
     return cards
 
 

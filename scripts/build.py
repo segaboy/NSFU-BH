@@ -115,7 +115,7 @@ def build(args):
             args.car=demo.CAR
         else:
             import converted
-            source=converted.Previous(reuse)
+            source=converted.Previous(reuse,args.scenery,out.parent/"art-cache")
         source.headers(tmp,args.chassis)
         args.data=reuse
     else:
@@ -379,6 +379,7 @@ if __name__ == "__main__":
     mode.add_argument("--demo", action="store_true", help="a made-up city, car and field in the four-car renderer")
     p.add_argument("--chassis", type=Path,
                    help="game data to read the car's weight, tyres and brakes from, with --reuse")
+    p.add_argument("--scenery", type=Path, help="game data to convert the streets from again, with --reuse")
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--boothush",type=Path,default=machine.default_root())
     p.add_argument("--exe",type=Path)
@@ -409,6 +410,6 @@ if __name__ == "__main__":
     p.add_argument("--records",action="store_true",help="enable the eight-circuit challenge and local battery save")
     p.add_argument("--basic",action="store_true",help="development build without wide-format instrumentation")
     options = p.parse_args()
-    if options.chassis and not options.reuse:
-        p.error("--chassis belongs to --reuse, --data already reads it")
+    if (options.chassis or options.scenery) and not options.reuse:
+        p.error("--chassis and --scenery belong to --reuse, --data already reads them")
     build(options)
