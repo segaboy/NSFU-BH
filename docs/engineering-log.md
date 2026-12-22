@@ -1,5 +1,24 @@
 # NSFU-BH engineering log
 
+## 2026-12-22 / After 0.15.0
+
+### Exhaust flame and lamps
+
+The recorded drives of 0.15.0 showed a blue cone hanging from the exhaust and
+dark discs around the tail lamps. Both had the same cause. The 0.15.0 sprites
+faded to black at the edge, for a chip that can add light. VDP1 can only
+replace a pixel or average it with the picture, so a black edge darkened the
+paint and the road.
+
+Every pixel of these sprites is now bright, and the edge thins out in a 4 by 4
+dot pattern. At full strength the flame is a jet of 31 to 38 pixels instead of
+a cone of 48 to 55. The PS1 GPU, which can add light, puts a blue patch on the
+road below it and a longer one in the wet surface. The private build draws this
+art itself instead of copying it from the 0.7 conversion.
+
+On the made-up street the drive ends in the same place as before. The 95th
+percentile of the frame work rose from 21,435 to 21,551 µs.
+
 ## 2026-12-22 / 0.15.0
 
 This version joins two pieces of work: a driving model with tyres, below, and

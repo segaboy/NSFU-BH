@@ -87,8 +87,8 @@ class Previous:
 
     def images(self,tmp):
         blobs=self.course(1001)
-        for name in ("car.vram","mesh.pvr"):
-            blobs[name]=self.read(name,self.checks[name])
+        blobs["car.vram"]=visuals.saturn()  # Lamps, flame and shadow. Nothing converted.
+        blobs["mesh.pvr"]=self.read("mesh.pvr",self.checks["mesh.pvr"])
         meta=json.loads((tmp/"art.json").read_bytes())
         meta["converted_images"]={k:sha256(v).hexdigest() for k,v in blobs.items()}
         (tmp/"art.json").write_text(json.dumps(meta,indent=2),encoding="utf-8")

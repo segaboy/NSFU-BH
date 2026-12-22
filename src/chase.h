@@ -139,12 +139,12 @@ static void draw_car(void) {
     int light=bound(JOB->lights,0,5);
     for(int j=0;j<2;j++) {
         int x=mount_x[j],y=mount_y[j];
-        part(0x64000+(light>=3)*0x1000,48,24,x-24,y-8-light,0xab,16+2*light);
-        if(JOB->backup) part(0x66000,48,24,x-24,y,0xab,11);
+        part(0x64000+(light>=3)*0x1000,48,24,x-24,y-8-light,0xa8,16+2*light);
+        if(JOB->backup) part(0x66000,48,24,x-24,y,0xa8,11);
     }
     if(JOB->flame)
         for(int j=2;j<2+pipes;j++)
-            part(0x67000,32,48,mount_x[j]-16,mount_y[j]-3,0xab,13+JOB->flame*5+((JOB->frame*7)&7));
+            part(0x67000,32,48,mount_x[j]-16,mount_y[j]-4,0xa8,10+JOB->flame*3+((JOB->frame*7)&7));
     *car_list=0x8000;
     FENCE();
     SATREG(0x20)=64; SATREG(0x22)=224; SATREG(0x24)=1; SATREG(4)=1;

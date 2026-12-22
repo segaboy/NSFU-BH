@@ -127,14 +127,23 @@ def saturn(frames=None,info=None):
         tex = np.where(mask,pack555(rgb.reshape(-1,3)).reshape(mask.shape),0).astype("<u2")
         require(offset>=4096+len(frames) and offset+tex.nbytes<=len(mem),"tail atlas overflow")
         mem[offset:offset+tex.nbytes] = tex.tobytes()
+    # VDP1 cannot add light, and half of a dark pixel would darken the picture.
+    # So every pixel of a glow is bright, and its edge thins out in dots.
+    dots = np.array([[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]])/16+1/32
+    def glow(offset,power,color,core):
+        color,core = np.array(color),np.array(core)
+        rgb = color+(core-color)*((power-.6)/.6).clip(0,1)[:,:,None]
+        stamp(offset,rgb,(power-.1)/.5>np.tile(dots,(power.shape[0]//4,power.shape[1]//4)))
     y,x = np.mgrid[-1:1:24j,-1:1:48j]
-    r = np.sqrt(x*x+y*y)
-    for i,color in enumerate(([240,14,4],[255,59,21],[234,236,231])):
-        power = (np.exp(-r*3.4)*1.3+np.exp(-abs(y)*23-abs(x)*1.2)*.7)
-        stamp(0x64000+0x1000*i,power[:,:,None]*color,r<.81)
+    lamp = np.exp(-np.hypot(x,y)*3.4)*1.3+np.exp(-abs(y)*9-abs(x)*2.6)*.4
+    glow(0x64000,lamp,[165,12,6],[215,38,20])      # Tail
+    glow(0x65000,lamp,[255,50,16],[255,190,150])   # Brake
+    glow(0x66000,lamp,[190,200,215],[255,255,255]) # Reverse
+    # The nitrous flame.
     y,x = np.mgrid[0:1:48j,-1:1:32j]
-    hot = (1-y)*np.exp(-x*x*(4+y*7))
-    stamp(0x67000,np.stack([hot**3*320,hot*248,100+hot*300],axis=-1),hot>.13)
+    width = .3+.42*np.sqrt(np.minimum(y*5,1))*(1-y)**.8
+    heat = np.exp(-(x/width)**2*1.1)*(1-y)**.55*np.sqrt(np.minimum(y*14,1))
+    glow(0x67000,heat*1.3,[30,110,255],[232,246,255])
     y,x = np.mgrid[-1:1:44j,-1:1:128j]
     stamp(0x68000,np.zeros((*x.shape,3)),x**4+y**4<1)
     return bytes(mem)
