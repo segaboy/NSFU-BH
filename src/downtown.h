@@ -131,7 +131,9 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,in
     // Subdivide both in depth and across the road near the camera.
 #ifdef NSFU_TA
     // Keep each tile under the GPU clip span without splitting small strips.
-    int count=a.w>820?4:a.w>410?2:1;
+    // The lane dash runs down the middle of the texture. Two triangles bend
+    // it into a zigzag unless they meet there.
+    int count=a.w>820?4:a.w>40?2:1;
 #else
     int count=a.s>5100?4:1;
 #endif

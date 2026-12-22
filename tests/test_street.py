@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Run the whole ST018 street pass on a synthetic road and read its packets."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SIZES = {0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1}
+# Packet words hold blue, green and red.
+ROAD, KERB, BARRIER, SIDE_STREET, GROUND = 0x8a, 0x817977, 0xffffff, 0x615d60, 0x3c3d42
+
+HARNESS = r"""
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+static uint32_t memory[0x80000], sink[0x4000], cmds[65536];
+static unsigned words;
+#define BASE ((uintptr_t)memory)
+#define PS1_GPU_BASE ((uintptr_t)sink)
+#define PVR2_BASE ((uintptr_t)sink)
+#define PVR2_VRAM_BASE ((uintptr_t)sink)
+#define ARM60_TIMER_US ((uintptr_t)sink)
+#include "board.h"
+#undef GP0
+#define GP0 cmds[words++]
+struct Route { int16_t bend,slope,width; uint16_t scenery; };
+static uint8_t sectors[580*64];
+#define SATURN_LOW_BASE ((uintptr_t)sectors)
+#include "downtown.h"
+int main(int argc,char **argv) {
+    (void)argc;
+    struct Route *path=(struct Route *)(BASE+0x1000);
+    int *table=(int *)(BASE+0x2000);
+    for(int i=0;i<2048;i++) table[i]=65536/(i?i:1);
+    // A bend, a crest and a street that narrows by a third in one sector.
+    for(int i=0;i<64;i++) path[i]=(struct Route){i>20&&i<34?90:0,i>40?30:-10,i%9<5?1000:660,3};
+    JOB->road=0x1000; JOB->inverse=0x2000; JOB->count=64; JOB->phase=2;
+    JOB->distance=atoi(argv[1]); JOB->segment=(JOB->distance>>11)&63;
+    JOB->lateral=atoi(argv[2]); JOB->camera_x=320; JOB->camera_y=207;
+    for(int i=0;i<6;i++) JOB->scene[i].speed=-1;
+    project();
+    for(unsigned i=0;i<words;i++) printf("%08x\n",cmds[i]);
+    return words>=65536;
+}
+"""
+
+
+def packets(stream):
+    i = 0
+    while i < len(stream):
+        size = SIZES[stream[i] >> 24]
+        yield stream[i:i+size]
+        i += size
+    assert i == len(stream)
+
+
+def xy(word):
+    return tuple((v & 0xffff ^ 0x8000)-0x8000 for v in (word, word >> 16))
+
+
+class Street(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cc = shutil.which("clang", path=os.getenv("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("cc")
+        if not cc:
+            raise unittest.SkipTest("requires a C compiler")
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.folder.cleanup)
+        source, cls.exe = (Path(cls.folder.name)/n for n in ("street.c", "street.exe"))
+        source.write_text(HARNESS, encoding="ascii")
+        subprocess.run([cc, "-std=gnu11", "-O1", "-DNSFU_PACK", "-DNSFU_AUX19", "-DNSFU_TA", "-DNSFU_CITY",
+                        "-DNATIVE_480", "-I", ROOT/"src", source, "-o", cls.exe], check=True, timeout=60)
+        cls.scenes = []
+        for step in range(48):
+            out = subprocess.run([cls.exe, str(step*2048+step*331), str((step % 5-2)*400)],
+                                 check=True, capture_output=True, text=True, timeout=10).stdout
+            cls.scenes.append(list(packets([int(w, 16) for w in out.split()])))
+
+    def test_lane_dash_always_lies_on_an_edge(self):
+        checked = 0
+        for scene in self.scenes:
+            for p in scene:
+                if p[0] >> 24 != 0x2c or p[4] >> 16 != ROAD or p[0] & 0xffffff in (BARRIER, SIDE_STREET):
+                    continue
+                u = [p[k] & 255 for k in (2, 6)]
+                if min(u) or max(u) < 255:  # part of a split lane
+                    checked += 1
+                    self.assertFalse(min(u) < 120 and max(u) > 136, u)
+                elif abs(xy(p[5])[0]-xy(p[1])[0]) > 41:
+                    self.fail("a wide lane bends its dash across two triangles")
+        self.assertGreater(checked, 1000)
+
+    def test_packet_budget(self):
+        self.assertLess(max(sum(map(len, scene)) for scene in self.scenes), 6000)
+
+
+if __name__ == "__main__":
+    unittest.main()
