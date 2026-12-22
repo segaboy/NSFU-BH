@@ -331,8 +331,8 @@ static inline void drive_rail(Drive *d, int width, int sine, int turning, int le
     int edge = width - ((drive_mag(sine)*DRIVE_CORNER) >> 14);
     if (edge < 0) edge = 0;
     /* Rubbing along a rail takes over a third of the speed in a second, and
-     * leaning on it takes half. That is harsher than friction alone, or a
-     * rail would replace the brakes. */
+     * leaning on it three quarters. That is harsher than friction alone, or
+     * a rail would replace the brakes. */
     if (d->scrape > DRIVE_SCRAPE-8 && d->speed > 256) d->speed -= (d->speed*(lean ? DRIVE_LEAN : 32)) >> 12;
     if (d->scrape) --d->scrape;
     if (drive_mag(d->lateral) <= edge) {
