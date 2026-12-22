@@ -40,6 +40,7 @@ STEPS = {"request", "reply", "frame", "tick"}
 FIRST = 100000  # The first frame of a program that boots the board, in microseconds.
 LEAD = 30000  # From the start of a program to its first frame.
 COUNTDOWN = 81  # Frames from a restart to GO.
+GEARBOX = "nes.mmc5_exram_1k", 0xf0  # The five shift points that front_gears of src/front.h writes.
 
 
 def tap(key, times=1):
@@ -270,9 +271,14 @@ def fitted(game, folder, seconds, car=1, tune=2):
     expected = [(g.DRAM, at, raw[:1024]) for at, raw in zip((g.BODY, g.TUNE), parts)]
     # The new mesh goes behind the colour buffer. The first one stays where it was.
     expected += game.windows(dict(entry["mesh"], offset=0x5a0000))+game.scenery(0)
-    run = play(game, BOOT+OPEN_GARAGE+fit(car, tune)+start()+[(GAS, 30*seconds+120)], folder/"run", expected)
+    gears, = struct.unpack_from("<i", parts[1])
+    shifts = struct.unpack_from(f"<{gears-1}i", parts[1], 4*len(g.PARAMS))
+    points = *GEARBOX, bytes(1+(kmh*10923 >> 16) for kmh in (*shifts, *[1524]*(6-gears)))
+    run = play(game, BOOT+OPEN_GARAGE+fit(car, tune)+start()+[(GAS, 30*seconds+120)], folder/"run",
+               [*expected, points])
+    require((GEARBOX[0], hex(GEARBOX[1])) not in run.missing, "the gearbox has the shift points of another car")
     result = on_course(game, run, 0, CIRCUIT, car, tune)
-    require(run.session["boots"] == 0 and run.state["gear"] >= 3, "the gearbox did not follow the car")
+    require(run.session["boots"] == 0 and run.state["gear"] >= 2, "the car did not shift up")
     if game.original:
         twin(game, run, f"garage/{entry['name']}-{game.courses[0]['name']}-{tune}.json", folder/"twin")
     return dict(result, car=entry["name"], gear=run.state["gear"])
