@@ -44,6 +44,10 @@ class Chassis(unittest.TestCase):
         self.assertLess(soft["GRIP_FRONT"], base["GRIP_FRONT"])
         self.assertLess(soft["GRIP_REAR"], base["GRIP_REAR"])
         self.assertEqual(soft["BRAKE"], base["BRAKE"])
+        # A few tuned tyres grip slightly better sliding than holding.
+        sticky = chassis.compile_chassis(change(car, (0xe0, 2.0)))
+        self.assertGreater(sticky["BRAKE"], base["BRAKE"])
+        self.assertEqual(sticky["GRIP_FRONT"], base["GRIP_FRONT"])
         weak = chassis.compile_chassis(change(car, (0x274, .2)))
         self.assertEqual(weak["BRAKE"], round(256*.95*16*.2/.35))
         # A slower turning body has less leverage for the same push.
