@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The made-up city must build and run the complete four-car program."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/"scripts"))
+import demo
+import grid
+import replay
+import visuals
+
+ARM = shutil.which("clang", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN") or os.environ.get("PATH"))
+
+
+class Streets(unittest.TestCase):
+    def test_every_street_is_a_closed_circuit(self):
+        for row in demo.STREETS:
+            street = demo.Street(*row)
+            with self.subTest(street=street.name):
+                steps = [abs(b-a) for a, b in zip(street.points, street.points[1:]+street.points[:1])]
+                self.assertTrue(all(7.5 < step < 8.1 for step in steps), (min(steps), max(steps)))
+                self.assertAlmostEqual(abs(sum(bend for bend, _, _, _ in street.road)), 6283, delta=len(steps))
+                self.assertEqual(sum(slope for _, slope, _, _ in street.road), 0)
+                self.assertTrue(all(abs(bend) < 230 and abs(slope) < 55 and 600 < width < 1200
+                                    for bend, slope, width, _ in street.road))
+
+
+class Images(unittest.TestCase):
+    def test_images_fit_their_memories(self):
+        banks = {"city.bin": 1 << 20, "surface.vram": 1 << 20, "night.rgb565": 0x100000, "sky.vdp2": 512 << 10,
+                 "car.vram": 512 << 10, "mesh.pvr": grid.BASE-0x100000}
+        with TemporaryDirectory() as tmp:
+            source = demo.Source()
+            source.headers(Path(tmp))
+            images = {name: (target, raw) for name, target, raw in source.images(Path(tmp))}
+            self.assertEqual(set(images), set(banks))
+            for name, (target, raw) in images.items():
+                self.assertEqual(target, visuals.DEST[name])
+                self.assertTrue(0 < len(raw) <= banks[name], (name, len(raw)))
+            self.assertTrue(json.loads((Path(tmp)/"course.manifest.json").read_text())["made_up"])
+
+
+@unittest.skipUnless(os.environ.get("BOOTHUSH_ROOT") and os.environ.get("NSFU_EXE") and ARM,
+                     "set BOOTHUSH_ROOT and NSFU_EXE and install Clang for ARM for the live drive")
+class Drive(unittest.TestCase):
+    def test_four_cars_race_without_game_data(self):
+        with TemporaryDirectory() as tmp:
+            package = Path(tmp)/"game"
+            subprocess.run([sys.executable, "-B", ROOT/"scripts"/"build.py", "--demo", "--skip-drives", "--v19",
+                            "--crew", "--ensemble", "--records", "--boothush", os.environ["BOOTHUSH_ROOT"],
+                            "--exe", os.environ["NSFU_EXE"], "--out", package], check=True, capture_output=True, timeout=120)
+            self.assertFalse((package/"drift.json").exists())
+            result = replay.run(package, Path(tmp)/"drive", 8, "drive", "off")
+        state = result["state"]
+        self.assertEqual((state["phase"], result["late"], result["frames"]), (2, 0, 237))
+        self.assertGreater(state["distance"], 60*256)
+        # The city, its lights and every car of the field were drawn.
+        for name in ("sidewalks", "wet_lights", *(f"{car}_frames" for car in replay.FIELD_NAMES)):
+            self.assertGreater(state[name], 0, name)
+
+
+if __name__ == "__main__":
+    unittest.main()

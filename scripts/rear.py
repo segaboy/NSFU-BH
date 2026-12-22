@@ -52,9 +52,12 @@ def bake(data, track, path):
     sources = ["Tracks/STREAML1RA.BUN", f"Tracks/TEX{track}TRACK.BIN"]
     if track in (1201,1302):
         sources.extend(["Tracks/STREAML1RB.BUN",f"Tracks/STREAML1RB_{track}.BUN"])
-    index = TextureIndex(root, sources)
+    write(_art(TextureIndex(root, sources), track), path)
+
+
+def write(art, path):
     lines = ["#pragma once"]
-    for name, values in _art(index, track).items():
+    for name, values in art.items():
         h, w = values.shape
         lines.append(f"static const uint32_t {name}[{h}][{w}]={{")
         for row in values:
