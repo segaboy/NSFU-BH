@@ -15,9 +15,13 @@ def car(split=.5, torque=.25):
     def write(offset, *values):
         struct.pack_into(f"<{len(values)}f", record, 0x110 + offset, *values)
 
-    write(0x20, .35)
-    write(0x80, .35)
-    write(0x110, 1)
+    write(0x10, 1.2, .7, 0, 0, .35)
+    write(0x70, -1.3, .7, 0, 0, .35)
+    write(0xd0, 12, 1, 1, 1.8, 1.4)
+    write(0xf0, 12, 1, 1, 1.8, 1.4)
+    write(0x110, 1, 4.2, 1.7, 1.2)
+    write(0x160, 2)
+    write(0x274, .4)
     write(0x1b0, .5, 0, 3.5, 3.5, split)
     struct.pack_into("<i", record, 0x110 + 0x1c8, 2)
     write(0x1d8, 3, 1.5)

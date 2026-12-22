@@ -159,6 +159,7 @@ static void drag_player(int gas,int brake,int turn,int boost) {
     driver.side_speed+=bound(want-driver.side_speed,-118,118);
     driver.lateral+=drive_integral(driver.side_speed,&driver.side_rem);
     driver.steer=driver.side_speed*2;
+    driver.heading=driver.steer-(driver.steer>>3);
     driver.roll=-(driver.side_speed>>2);
     int force=driver.gear?drive_force(&driver,gas,boost):0;
     if(drag.bonus) {

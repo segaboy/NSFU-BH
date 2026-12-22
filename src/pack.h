@@ -13,6 +13,7 @@ typedef struct {
 
 static PackCar pack_cars[PACK_PLAYER+1];
 static unsigned pack_seed, pack_touch, pack_behind;
+static int pack_spin; // Turn that contacts of one step give the player.
 
 static unsigned pack_random(void) {
     pack_seed=1664525u*pack_seed+1013904223u;
@@ -79,11 +80,23 @@ static void pack_publish(void) {
     }
 #endif
 }
+// Rivals drive cars of the player's class. Sample its pull at full throttle,
+// less the air, in Q8 m/s per 60 Hz step and for every 8 m/s.
+static int pack_pull[11];
+static void pack_class(void) {
+    for(int i=0;i<=10;i++) {
+        driver.speed=i*8*256;
+        int force=drive_force(&driver,1,0)-drive_air(driver.speed);
+        pack_pull[i]=bound((force*1093)>>16,0,52);
+    }
+    driver.speed=0;
+}
 static void pack_start(void) {
     static const int grid[PACK_PLAYER]={-624,650,48,-784,904,-946};
     static const int start_m[PACK_PLAYER]={6,11,16,140,174,210};
     pack_seed=COURSE_COUNT*3541u+COURSE_SPLIT1_Q24;
     pack_touch=pack_behind=0;
+    pack_class();
     for(int i=0;i<=PACK_PLAYER;++i) {
         PackCar *c=pack_cars+i;
         // Explicit scalar stores on the freestanding ARM.
@@ -99,7 +112,8 @@ static void pack_start(void) {
             c->accel=16+2*(i-PACK_TRAFFIC);
             continue;
         }
-        c->accel=37-2*i+(int)(pack_random()&1);
+        // Small differences between three cars of one class.
+        c->accel=(int)(pack_random()&1)-2*i;
         c->bias=(int)(pack_random()&63)-32+(2-i)*80;
     }
     JOB->passes=JOB->blocks=JOB->contacts=JOB->bumps=0;
@@ -165,7 +179,6 @@ static void pack_plan(void) {
         // Keep the brake horizon and acceleration limits active. Neither
         // speed nor progress is copied directly from the player.
         int lag=driver.distance-c->distance-(8+3*i)*256;
-        if(pro) goal+=510;
         if(lag>0 && w.rival) {
             int allowance=bound(lag,0,((int)w.rival*12)*256);
             int target=driver.speed+bound(lag>>2,0,9*256);
@@ -239,9 +252,10 @@ static void pack_step(void) {
         if(elimination && c->done) continue;
 #endif
         int diff=c->goal-c->speed;
-        int accel=c->accel+((i<PACK_RIVALS && pro)?8:0);
+        int accel=c->accel;
+        if(i<PACK_RIVALS) accel=bound(accel+drive_lookup(pack_pull,10,c->speed>>3),1,52);
         if(diff>0) c->speed+=bound((17*diff+256)>>9,1,accel);
-        else if(diff<-128) c->speed-=bound((13*(-diff)+128)>>8,1,pro?73:43);
+        else if(diff<-128) c->speed-=bound((13*(-diff)+128)>>8,1,pro?RIVAL_PRO_STOP:43);
         else if(diff<0) --c->speed;
         c->distance+=drive_integral(c->speed,&c->forward_rem);
         int side=bound(c->speed>>2,0,i>=PACK_TRAFFIC?420:1152);
@@ -256,6 +270,12 @@ static void pack_step(void) {
     }
 }
 
+// A push on the player's body, in Q8 m/s, turns the nose with its distance
+// from the centre of mass in Q8 m. Offsets point ahead for a push to the
+// right, and to the left for a push forward.
+static void pack_twist(int push,int offset) {
+    pack_spin+=drive_scale(drive_scale(push*offset,8)*NSFU_LEVER,4);
+}
 // Axis-aligned contact in the lane frame. Split the impulse between
 // both cars and separate the overlap. A persistent pair counts once.
 static void pack_hit(int i,int j,unsigned *active) {
@@ -285,6 +305,7 @@ static void pack_hit(int i,int j,unsigned *active) {
             int impulse=((relative*151+128)>>8)*sign;
             a->speed-=impulse; b->speed+=impulse;
             if(a->speed<0) a->speed=0;
+            if(j==PACK_PLAYER) pack_twist(impulse,dx>>1);
             // Off-centre bumper strikes displace the lighter traffic car.
             if(i>=PACK_TRAFFIC) {
                 int kick=bound((dx*relative)>>10,-1750,1750);
@@ -302,6 +323,7 @@ static void pack_hit(int i,int j,unsigned *active) {
         if(relative>0) {
             int impulse=((relative*151+128)>>8)*sign;
             a->side-=impulse; b->side+=impulse;
+            if(j==PACK_PLAYER) pack_twist(impulse,-(dz>>1));
             // Tangential friction on a scrape.
             int drag=bound((a->speed-b->speed)>>3,-(relative>>2),relative>>2);
             a->speed-=drag; b->speed+=drag;
@@ -320,6 +342,7 @@ static void pack_rank(void) {
     p->distance=driver.distance; p->lateral=driver.lateral;
     p->speed=driver.speed; p->side=driver.side_speed;
     unsigned active=0;
+    pack_spin=0;
     for(int i=0;i<PACK_PLAYER;i++)
         for(int j=i+1;j<PACK_PLAYER+(driver.cooldown<=105);j++) pack_hit(i,j,&active);
     pack_touch=active;
@@ -328,6 +351,7 @@ static void pack_rank(void) {
     driver.speed=p->speed;
     driver.side_speed=p->side;
     driver.lateral=p->lateral;
+    driver.spin=bound(driver.spin+bound(pack_spin,-60*256,60*256),-200*256,200*256);
     if(active) {
         for(int i=0;i<PACK_PLAYER;i++) {
             PackCar *c=pack_cars+i;

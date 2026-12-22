@@ -17,12 +17,22 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.14.0
+## Play 0.15.0
 
-The game now reads the controls on every displayed frame. Quick steering
-taps, lane changes and shifts that 0.13.0 could miss take effect, and held
-steering shows up sooner. Speeds, rivals, nitrous use and scoring rules are
-unchanged. See the [measurements](docs/engineering-log.md).
+**The car has weight and tyres.** Its own weight, tyres, driveline and brakes
+decide how it corners, slides and stops. Brake before a bend, turn in early
+and get back on the throttle on the way out. Going in too fast ends at the
+barrier, and a hit now turns the car. See [handling](docs/handling.md).
+
+**Rivals drive your class of car.** A tuned car meets tuned rivals. Club takes
+the bends gently. Pro drives close to the limit of the tyres.
+
+**The street has depth.** Barriers, marker posts and cabinets line the kerb.
+Lamps light the road, the pavement and the building fronts. Lane lines stay
+straight in the distance.
+
+The game still reads the controls on every displayed frame. The
+[engineering log](docs/engineering-log.md) has the measurements.
 
 Open **Drag-NSFU-BH.cmd** for the stock RX7 on **14th and Vine Construction**.
 Build revs with **W** in the final countdown second. Aim for the green band
@@ -41,9 +51,10 @@ the PS1 GPU blends the trails underneath the PowerVR2 cars.
 ### Drift and Knockout
 
 Open **Drift-Track-NSFU-BH.cmd** to race the stock RX7 on Drift Track 2.
-Hold **W** to build speed. Above 80 km/h, tap **S** with **A** or **D** for
-about a quarter second. Return to **W** as the car turns. Keep moving forward
-and straighten out to bank the slide. The four scoring zones advance the
+Hold **W** to build speed. Above 80 km/h, hold **S** with **A** or **D** for
+about a quarter second, then change to **W** and keep the steering key held.
+The slide lasts until you let go. The opposite key swings the car over into
+the next one. Keep moving forward and straighten out to bank the slide. The four scoring zones advance the
 Focus, Civic and Eclipse scores. On this course the RX7 has the road to itself.
 
 **Knockout-NSFU-BH.cmd** starts a four-car Lap Knockout. Third across the line
@@ -87,9 +98,9 @@ Open **Play-NSFU-BH.cmd** for a stock RX7. **Garage-NSFU-BH.cmd** selects one of
 | Start the selected event | R | Back |
 | Show monitor, resize, change page | F2, F11, Page Up / Down | Keyboard only |
 
-To try a [brake slide](docs/handling.md), reach 100 km/h and hold **S + D** for about a quarter second. Release both, then press **W** and tap **A** to straighten out. Watch the chase camera and the slip bar. An amber arrow by the mirror indicates a car within 12 m. Red double arrows warn of very close or fast-closing traffic.
+To try a [brake slide](docs/handling.md), turn into a right-hand bend at 100 km/h and hold **S + D** for about half a second. Change to **W + D** to hold the slide, then tap **A** to straighten out. Watch the chase camera and the slip bar. An amber arrow by the mirror indicates a car within 12 m. Red double arrows warn of very close or fast-closing traffic.
 
-Pro raises the rivals' braking, cornering, acceleration and top speed limits. Riding a barrier in Pro scrubs off extra speed. The choice takes effect on restart and resets on exit. Once the start message clears, the mirror shows the road and any nearby cars behind you. Pause, results, a missed gate and a wrong-way warning suppress it.
+Pro raises the rivals' cornering, braking and top speed limits. Riding a barrier in Pro scrubs off extra speed. The choice takes effect on restart and resets on exit. Once the start message clears, the mirror shows the road and any nearby cars behind you. Pause, results, a missed gate and a wrong-way warning suppress it.
 
 The controller uses digital thresholds. Release a button before pressing it again for a menu action. The game runs a bounded 30-minute guest session. Pause before leaving the window. Focus loss clears controls. The automated tests never poll a physical pad.
 
@@ -111,7 +122,7 @@ Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firm
 
 ### The v19 board
 
-The port uses the v19 board in the main BootHush repository, checked out beside this one. It needs a revision that contains `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`, and the board generator and runtime must come from the same checkout. The 0.13.0 and 0.14.0 packages were built from that revision itself. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
+The port uses the v19 board in the main BootHush repository, checked out beside this one. It needs a revision that contains `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`, and the board generator and runtime must come from the same checkout. The 0.13.0 to 0.15.0 packages were built from that revision itself. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
 
 ```powershell
 $workspace = (Get-Item ..)
@@ -130,9 +141,10 @@ For the local eight-course build, use a new destination and the trusted 0.7 pack
 ```powershell
 $old = "$local\NSFU-BH-0.7.0"
 $pkg = "$local\v19-game-01"
-python -B scripts/build.py --v19 --crew --ensemble --records --reuse $old --boothush $bh --exe $exe --out $pkg
-python -B scripts/garage.py --reuse $old --package $pkg --boothush $bh
-# Set $data to the verified PC data directory for Drift Track 2 and Drag.
+# Set $data to the verified PC data directory. It supplies the weight, tyres
+# and brakes of each car, Drift Track 2 and Drag.
+python -B scripts/build.py --v19 --crew --ensemble --records --reuse $old --chassis $data --boothush $bh --exe $exe --out $pkg
+python -B scripts/garage.py --reuse $old --chassis $data --package $pkg --boothush $bh
 python -B scripts/drift_course.py --package $pkg --data $data --boothush $bh
 python -B scripts/drag_course.py --package $pkg --data $data --boothush $bh
 python -B scripts/check_track.py $pkg
@@ -144,7 +156,7 @@ python -B scripts/check_machine.py $pkg --boothush $bh
 python -B scripts/qualify.py $pkg "$local\verify-v19" --launch-only
 ```
 
-A fresh build can replace both `--reuse $old` arguments with `--data` and the directory containing your verified PC data. The v19 revision recompiles the race program for each course. `scripts/upgrade.py` preserves an existing v17 guest and cannot add the new display operations.
+A fresh build can replace `--reuse $old --chassis $data` with `--data $data` in both commands. The v19 revision recompiles the race program for each course. `scripts/upgrade.py` preserves an existing v17 guest and cannot add the new display operations.
 
 ### The v20 board
 
@@ -202,7 +214,7 @@ The importer accepts the [verified ISO or an explicit existing data folder](docs
 
 ## Incremental build
 
-The 0.8.0 build reused a trusted 0.7 garage and its converted headers. For this path replace the data argument to both build.py and garage.py with --reuse followed by the existing 0.7 package directory. The previous package and its saved profile stay untouched. The adjacent art-cache must contain a unique converted skyline and city matching the old sector counts and instrument page. If a circuit has no new cache, its old textures and combined panorama remain in use with guest-generated building depth. Circuit 1008 uses this fallback in the local test build. Fresh data builds use the new split planes for every course.
+The 0.8.0 build reused a trusted 0.7 garage and its converted headers. For this path replace the data argument to both build.py and garage.py with --reuse followed by the existing 0.7 package directory, and --chassis followed by the PC data directory. Without --chassis every car drives on the synthetic chassis. The previous package and its saved profile stay untouched. The adjacent art-cache must contain a unique converted skyline and city matching the old sector counts and instrument page. If a circuit has no new cache, its old textures and combined panorama remain in use with guest-generated building depth. Circuit 1008 uses this fallback in the local test build. Fresh data builds use the new split planes for every course.
 
 ## Reproduce the tests
 

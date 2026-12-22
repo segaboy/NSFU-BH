@@ -60,7 +60,7 @@ def presses(keys):
     return events
 
 
-def record(package, root, out, seconds, margin=12, lead=30):
+def record(package, root, out, seconds, margin=6, lead=51):
     package = package.resolve(strict=True)
     plain = compile_race(package, root, out/"plain")
     require(plain == (package/"race.arm").read_bytes(),
@@ -101,8 +101,8 @@ if __name__ == "__main__":
     ap.add_argument("output", type=Path)
     ap.add_argument("--boothush", type=Path, default=machine.default_root())
     ap.add_argument("--seconds", type=float, default=108)
-    ap.add_argument("--margin", type=int, default=12, help="m/s above the rivals' corner speed")
-    ap.add_argument("--lead", type=int, default=30, help="steering look-ahead in 1/64 s")
+    ap.add_argument("--margin", type=int, default=6, help="quarter m/s above the rivals' corner speed")
+    ap.add_argument("--lead", type=int, default=51, help="steering look-ahead in 1/64 s")
     args = ap.parse_args()
     args.output.mkdir(parents=True)
     events, state = record(args.package, args.boothush.resolve(), args.output.resolve(), args.seconds,

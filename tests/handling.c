@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Host regression of the 60 Hz guest driving model, using synthetic inputs. */
+ * Host regression of the 60 Hz guest driving model, using synthetic inputs.
+ * tests/test_handling.py compiles it once for every chassis. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "driving.h"
@@ -7,6 +8,7 @@
 #define CHECK(test) do { if (!(test)) { \
     fprintf(stderr, "handling.c line %d: %s\n", __LINE__, #test); exit(1); \
 } } while (0)
+enum { DEGREE = 256, METRE = 256, WIDTH = 20*256 };
 
 static void start(Drive *d, int speed) {
     drive_init(d);
@@ -14,35 +16,110 @@ static void start(Drive *d, int speed) {
     d->speed = speed*256;
 }
 
-static void step(Drive *d, int gas, int brake, int turn, int slope) {
-    drive_road(d,slope);
-    drive_step(d,gas,brake,turn,0,0,20*256,5000*256,1,0,0);
+static void on_bend(Drive *d, int gas, int brake, int turn, int bend) {
+    drive_road(d,0);
+    drive_step(d,gas,brake,turn,bend,0,400*256,5000*256,1,0,0);
 }
 
+static void step(Drive *d, int gas, int brake, int turn, int slope) {
+    drive_road(d,slope);
+    drive_step(d,gas,brake,turn,0,0,WIDTH,5000*256,1,0,0);
+}
+
+/* A held key turns the car promptly, and it straightens on release. */
+static void steering(void) {
+    for (int turn=-1; turn<=1; turn+=2) {
+        Drive d, tap;
+        start(&d,33);
+        tap = d;
+        for (int i=0; i<6; ++i) step(&d,1,0,turn,0);
+        CHECK(d.heading*turn > DEGREE/2 && d.spin*turn > 8*DEGREE);
+        CHECK(d.roll*turn < 0);
+        for (int i=6; i<30; ++i) step(&d,1,0,turn,0);
+        CHECK(d.lateral*turn > METRE && d.lateral*turn < 5*METRE/2);
+        CHECK(!d.drift && drive_mag(d.slip_angle) < 5*DEGREE);
+        for (int i=0; i<120; ++i) step(&d,1,0,0,0);
+        CHECK(drive_mag(d.heading) < DEGREE && drive_mag(d.side_speed) < METRE);
+        CHECK(!d.hits);
+        for (int i=0; i<2; ++i) step(&tap,1,0,turn,0);
+        for (int i=0; i<120; ++i) step(&tap,1,0,0,0);
+        CHECK(tap.lateral*turn > METRE/50 && tap.lateral*turn < 2*METRE/5);
+        CHECK(!tap.side_speed && !tap.heading && !tap.spin);
+    }
+}
+
+/* The tyres hold about 11 m/s² round a bend and let go well before 19. A car
+ * without steering follows a gentle bend, but no more than that. */
+static void bends(void) {
+    for (int turn=-1; turn<=1; turn+=2) {
+        int bend = turn*80;
+        Drive held, wide, easy, loose;
+        start(&held,33);
+        wide = easy = loose = held;
+        for (int i=0; i<300; ++i) {
+            held.speed = 33*256;
+            wide.speed = 44*256;
+            easy.speed = loose.speed = 22*256;
+            int ahead = held.lateral + held.side_speed/2;
+            on_bend(&held,1,0,ahead*turn < 0 ? turn : 0,bend);
+            CHECK(drive_mag(held.lateral) < 5*METRE/2 && !held.drift);
+            if (i < 120) on_bend(&wide,1,0,turn,bend);
+            on_bend(&easy,1,0,0,bend);
+            if (i < 120) {
+                loose.speed = 33*256;
+                on_bend(&loose,1,0,0,bend);
+            }
+        }
+        CHECK(wide.lateral*turn < -3*METRE);
+        CHECK(drive_mag(easy.lateral) < 3*METRE/2);
+        CHECK(loose.lateral*turn < -3*METRE);
+    }
+}
+
+/* Round a bend, brake and steer to unsettle the rear, then hold the slide
+ * with power and the key. */
 static void slide(void) {
-    for (int direction=-1; direction<=1; direction+=2) {
+    for (int turn=-1; turn<=1; turn+=2) {
+        int bend = turn*120;
         Drive d;
         start(&d,30);
-        for (int i=0; i<12; ++i) step(&d,0,1,direction,0);
-        CHECK(d.drift==256 && d.slip_angle==direction*14*256);
-        CHECK(d.pitch < -256 && d.roll*direction < -256);
-        CHECK(d.side_speed*direction>256 && d.lateral*direction>0);
-        CHECK(d.speed<30*256 && d.speed>26*256);
-        int initial=d.speed;
-        Drive coast=d, counter=d;
-        for (int i=0; i<8; ++i) {
-            step(&coast,0,0,0,0);
-            step(&d,1,0,0,0);
-            step(&counter,1,0,-direction,0);
+        for (int i=0; i<12; ++i) on_bend(&d,0,1,turn,bend);
+        CHECK(d.slip_angle*turn < 4*DEGREE && !d.drift);
+        CHECK(d.pitch < -256 && d.roll*turn < 0);
+        for (int i=12; i<27; ++i) on_bend(&d,0,1,turn,bend);
+        CHECK(d.slip_angle*turn > 6*DEGREE && d.drift && d.loose == 256);
+        CHECK(d.speed < 25*256 && d.speed > 20*256);
+        int peak = 0, slowest = d.speed;
+        Drive event = d, coast = d, counter;
+        for (int i=0; i<42; ++i) {
+            on_bend(&d,1,0,turn,bend);
+            if (d.slip_angle*turn > peak) peak = d.slip_angle*turn;
         }
-        CHECK(!counter.drift && !counter.slip_angle);
-        CHECK(d.drift>0 && d.drift<coast.drift);
-        CHECK(d.side_speed*direction>counter.side_speed*direction);
-        CHECK(d.speed>initial && d.pitch>0);
-        for (int i=0; i<12; ++i) step(&d,1,0,0,0);
-        CHECK(!d.drift && !d.slip_angle && d.speed>coast.speed);
-        for (int i=0; i<120; ++i) step(&d,1,0,0,0);
-        CHECK(!d.side_speed && !d.roll);
+        CHECK(peak > 9*DEGREE && peak < 17*DEGREE && d.drift == 256);
+        CHECK(d.slip_angle*turn > 6*DEGREE && d.speed > (slowest*9)/10);
+        /* The opposite key catches the slide without swinging it over. */
+        counter = d;
+        for (int i=0; i<27; ++i) on_bend(&counter,1,0,-turn,bend);
+        CHECK(drive_mag(counter.slip_angle) < 4*DEGREE && !counter.loose);
+        for (int i=0; i<60; ++i) {
+            on_bend(&counter,1,0,0,0);
+            CHECK(drive_mag(counter.slip_angle) < 5*DEGREE);
+        }
+        CHECK(!counter.drift);
+        /* Without a key it ends by itself. */
+        for (int i=0; i<90; ++i) {
+            on_bend(&coast,0,0,0,0);
+            on_bend(&d,1,0,0,0);
+        }
+        CHECK(!d.drift && !d.loose && drive_mag(d.slip_angle) < 3*DEGREE);
+        CHECK(!coast.drift && !coast.loose && drive_mag(coast.slip_angle) < 3*DEGREE);
+        CHECK(d.speed > coast.speed);
+        /* A drift event keeps the same slide going, and lets it swing over. */
+        event.drifting = 1;
+        for (int i=0; i<120; ++i) on_bend(&event,1,0,turn,bend);
+        CHECK(event.slip_angle*turn > 8*DEGREE && event.loose == 256 && event.drift == 256);
+        for (int i=0; i<60; ++i) on_bend(&event,1,0,-turn,0);
+        CHECK(event.slip_angle*turn < -5*DEGREE);
     }
 }
 
@@ -60,14 +137,16 @@ static void load_transfer(void) {
     CHECK(brake.speed==both.speed);
     CHECK(turn.roll<0 && turn.side_speed>0 && turn.side_speed<4*256);
     CHECK(!turn.drift && !brake.drift);
+    CHECK(!gas.heading && !brake.heading && !gas.lateral && !brake.lateral);
     for (int i=0; i<240; ++i) step(&both,1,1,0,0);
     CHECK(!both.speed && !both.reverse_latch && !both.pitch);
     start(&brake,-9);
     step(&brake,1,1,0,0);
     CHECK(brake.speed>-9*256 && brake.speed<-8*256);
+    /* Too slow for a slide. */
     start(&brake,11);
-    for (int i=0; i<20; ++i) step(&brake,0,1,1,0);
-    CHECK(!brake.drift && !brake.slip_angle);
+    for (int i=0; i<40; ++i) step(&brake,0,1,1,0);
+    CHECK(!brake.drift && !brake.loose);
 }
 
 static void suspension(void) {
@@ -89,44 +168,108 @@ static void suspension(void) {
     CHECK(!climb.heave && !climb.heave_rate);
 }
 
-static void recovery(void) {
-    Drive d;
-    start(&d,35);
-    for (int i=0; i<12; ++i) step(&d,0,1,1,0);
-    d.lateral=20*256;
-    step(&d,0,1,1,32);
-    CHECK(d.hits==1 && d.contact==1 && d.side_speed<0);
-    CHECK(d.drift<=128 && d.drift>0);
-    int prior=d.distance;
-    drive_step(&d,0,0,0,0,1,20*256,5000*256,1,0,0);
-    CHECK(d.distance==prior && d.cooldown==120 && !d.lateral);
-    CHECK(!d.drift && !d.slip_angle && !d.roll && !d.pitch && !d.heave);
-    CHECK(!d.roll_rate && !d.pitch_rate && !d.heave_rate && !d.grade);
-}
-
-static void stress(void) {
-    Drive d;
-    start(&d,90);
-    unsigned state=1227;
-    for (int i=0; i<30000; ++i) {
-        if (!(i&7)) state=state*1664525u+1013904223u;
-        int slope=(int)(state>>16)-32768;
-        int width=(int)(state%5300)+320;
-        drive_road(&d,slope);
-        drive_step(&d,!!(state&3),!!(state&4),(int)((state>>8)%3)-1,
-                   ((int)state%3100),0,width,60000*256,2,0,!!(state&8));
-        CHECK(!d.finish && drive_mag(d.lateral)<=width);
-        CHECK(d.drift>=0 && d.drift<=256 && drive_mag(d.slip_angle)<=14*256);
-        CHECK(drive_mag(d.roll)<=768 && drive_mag(d.pitch)<=768);
-        CHECK(drive_mag(d.heave)<=48 && drive_mag(d.grade)<=55);
+/* A glancing blow turns the car along the rail and counts once. */
+static void rail(void) {
+    for (int side=-1; side<=1; side+=2) {
+        Drive d;
+        start(&d,44);
+        d.heading = side*12*DEGREE;
+        d.side_speed = side*9*256;
+        d.lateral = side*(WIDTH-2*METRE);
+        for (int i=0; i<90; ++i) {
+            step(&d,1,0,0,0);
+            CHECK(drive_mag(d.lateral) <= WIDTH);
+        }
+        CHECK(d.hits == 1 && d.speed > 39*256);
+        CHECK(drive_mag(d.heading) < 3*DEGREE && drive_mag(d.side_speed) < 2*METRE);
+        CHECK(d.lateral*side > 0);
     }
 }
 
+static void recovery(void) {
+    Drive d;
+    start(&d,35);
+    for (int i=0; i<27; ++i) step(&d,0,1,1,0);
+    int loose = d.loose;
+    d.lateral = WIDTH;
+    step(&d,0,1,1,32);
+    CHECK(d.hits==1 && d.contact==1 && d.lateral<WIDTH);
+    CHECK(d.drift<=128 && d.loose<loose && d.scrape==DRIVE_SCRAPE);
+    int prior=d.distance;
+    drive_step(&d,0,0,0,0,1,WIDTH,5000*256,1,0,0);
+    CHECK(d.distance==prior && d.cooldown==120 && !d.lateral);
+    CHECK(!d.drift && !d.slip_angle && !d.roll && !d.pitch && !d.heave);
+    CHECK(!d.roll_rate && !d.pitch_rate && !d.heave_rate && !d.grade);
+    CHECK(!d.heading && !d.spin && !d.path && !d.loose && !d.scrape);
+}
+
+/* Any keys on any road stay in range, and mirrored inputs mirror the car. */
+static void stress(int event) {
+    Drive d, other;
+    start(&d,90);
+    d.drifting = event;
+    other = d;
+    unsigned state=1227;
+    for (int i=0; i<60000; ++i) {
+        if (!(i&7)) state=state*1664525u+1013904223u;
+        int slope=(int)(state>>16)-32768;
+        int width=(int)(state%5300)+320;
+        int turn=(int)((state>>8)%3)-1, bend=(int)(state%6200)-3100;
+        int gas=!!(state&3), brake=!!(state&4), boost=!!(state&8);
+        drive_road(&d,slope);
+        drive_road(&other,slope);
+        drive_step(&d,gas,brake,turn,bend,0,width,60000*256,2,0,boost);
+        drive_step(&other,gas,brake,-turn,-bend,0,width,60000*256,2,0,boost);
+        CHECK(!d.finish && drive_mag(d.lateral)<=width);
+        CHECK(d.drift>=0 && d.drift<=256 && d.loose>=0 && d.loose<=256);
+        CHECK(drive_mag(d.slip_angle)<=DRIVE_NOSE && drive_mag(d.heading)<=DRIVE_NOSE);
+        CHECK(drive_mag(d.side_speed)<=30*256 && drive_mag(d.spin)<=512*256);
+        CHECK(drive_mag(d.roll)<=768 && drive_mag(d.pitch)<=768);
+        CHECK(drive_mag(d.heave)<=48 && drive_mag(d.grade)<=55);
+        CHECK(d.lateral==-other.lateral && d.speed==other.speed && d.heading==-other.heading);
+        CHECK(d.spin==-other.spin && d.slip_angle==-other.slip_angle && d.hits==other.hits);
+        /* Slow down now and then, a fast car never uses the low speeds. */
+        if (!(state%97)) d.speed=other.speed=(int)(state>>24)*32-1024;
+    }
+}
+
+/* Figures of this chassis for test_handling.py, all in Q8: the hardest it
+ * corners in m/s² and its slip then, its slip on full power out of a tight
+ * bend, and what a second on the brakes takes off its speed. */
+static void report(void) {
+    Drive d;
+    int path = 0, slip = 0, power = 0;
+    start(&d,30);
+    for (int i=0; i<90; ++i) {
+        d.speed = 30*256;
+        on_bend(&d,0,0,1,130);
+        if (i >= 60) {
+            path += d.path;
+            slip += d.slip_angle;
+        }
+    }
+    start(&d,20);
+    for (int i=0; i<60; ++i) {
+        drive_road(&d,0);
+        drive_step(&d,1,0,1,200,0,400*256,5000*256,1,0,1);
+        if (d.slip_angle > power) power = d.slip_angle;
+    }
+    start(&d,40);
+    for (int i=0; i<60; ++i) on_bend(&d,0,1,0,0);
+    printf("{\"corner\":%d,\"slip\":%d,\"power\":%d,\"brake\":%d}\n",
+           path*10/573,slip/30,power,40*256-d.speed);
+}
+
 int main(void) {
+    steering();
+    bends();
     slide();
     load_transfer();
     suspension();
+    rail();
     recovery();
-    stress();
+    stress(0);
+    stress(1);
+    report();
     return 0;
 }

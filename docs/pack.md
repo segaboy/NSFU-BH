@@ -37,11 +37,24 @@ can move once toward an approaching racer's lane, hold for 0.6 s, then wait
 until at least 32 controller samples have elapsed before attempting another
 move. A contact risk overrides the defensive hold.
 
-Pro raises the cornering, acceleration, braking and speed limits. Club and
-Pro both allow pursuit when the SMS has authorized a response and the rival
-is behind its gap target. A rival can request up to twice its normal corner
-target, limited by the worker, distance and speed caps. Longitudinal and
-lateral acceleration limits still apply. This approximates rubber banding.
+All three rivals drive cars of the player's class. At the start of a race
+the guest samples the player's own pull at full throttle, less the air, for
+every 8 m/s. A tuned car meets tuned rivals. Club drives these cars gently.
+Pro takes them close to the limit of the player's tyres.
+
+| Limit | Club | Pro |
+| --- | --- | --- |
+| Cornering | 9 m/s² | Five sixths of the player's tyre grip, about 13 m/s² |
+| Braking | 10 m/s² | 12 m/s² |
+| Planned top speed | 41 m/s | 60 m/s |
+
+Up to 0.14.0 Pro cornered at 20 m/s² in every car. That is more than the new
+tyres hold.
+
+Club and Pro both allow pursuit when the SMS has authorized a response and
+the rival is behind its gap target. A rival can request up to twice its normal
+corner target, limited by the worker, distance and speed caps. Longitudinal
+and lateral acceleration limits still apply. This approximates rubber banding.
 The full RacerAITuning tables, lane graph, AI nitrous strategy, per-wheel
 suspension and vehicle-specific opponent drivetrains remain outside this
 version.
@@ -67,7 +80,8 @@ through to finish. The model
 uses a 4.25 by 1.75 m rectangle aligned to the road. The smaller overlap
 selects an end or side strike. A closing pair exchanges normal velocity,
 with a separate tangential loss on a side scrape. The player also receives
-a pitch or roll impulse. Traffic can deflect sideways from an offset hit.
+a pitch or roll impulse, and an offset hit [turns the car](handling.md).
+Traffic can deflect sideways from an offset hit.
 Player distance remains governed by the ordered checkpoint integrator.
 Recovery gives the player 15 ticks of separation from other vehicles.
 
@@ -109,9 +123,10 @@ The synthetic tests compile the production guest header in a host harness.
 They check repeated starts, traffic recycling, both passing sides, braking
 on a narrow road, defensive cooldown, all four finish positions, idle loss,
 spring impulses, all 21 contact bits, lapped contacts in both directions,
-lane-change safety, high-speed understeer and wins on both presets using
-synthetic direct boost inputs. These wins are independent of the retail
-vehicle tables and worker-controlled boost duration.
+lane-change safety, high-speed understeer, rivals that match the player's
+car and wins on both presets using synthetic direct boost inputs. These wins
+are independent of the retail vehicle tables and worker-controlled boost
+duration.
 
 ```powershell
 python -B -m unittest discover -s tests -p test_pack.py -v

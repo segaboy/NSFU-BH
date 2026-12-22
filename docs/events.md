@@ -42,15 +42,18 @@ more than 50 raw points over more than 0.1 seconds for a valid slide.
 The raw rate follows speed squared and absolute slip. The multiplier can
 rise to five. Straighten for just over 0.3 seconds to bank points. A wall
 strike or recovery breaks the slide. Finishing settles a valid slide.
-The course gives the rear wheels more slip and a slower return to grip.
-Angle decay approximates counter-yaw. Per-wheel surface bonuses, original
-wheel-contact physics and the complete PC car selection remain open.
+The [driving model](handling.md) uses looser tyres here. A quarter of a second
+of brake and steering starts a slide of 10 to 20 degrees, and it lasts while
+the key is held. The opposite key swings the car over and links two slides.
+Per-wheel surface bonuses, original wheel-contact physics and the complete
+PC car selection remain open.
 
 ## Drift Attack
 
 An original 60-second side event uses the eight existing circuit profiles.
-Brake and turn to break traction. Link slides by switching sides or briefly
-regaining grip. The countdown and pause consume no time. Straighten for
+It uses the same looser tyres as Drift Track 2. Brake and turn to break
+traction and hold the key to keep sliding. Link slides by switching sides or
+briefly regaining grip. The countdown and pause consume no time. Straighten for
 1.2 seconds to bank, or finish the event with the chain intact. Touching
 a barrier, colliding with traffic or recovering costs the pending chain.
 Bronze, silver and gold require 500, 1,500 and 3,000 banked points.

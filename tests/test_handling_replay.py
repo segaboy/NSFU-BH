@@ -13,9 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from replay import FIELDS, NO_WINDOW
 
 # Milliseconds and button masks. Accelerate and boost, brake into the first
-# right-hand bend, coast briefly, countersteer under power and release.
+# right-hand bend for half a second, hold the slide on the power, catch it
+# with the opposite key and drive out.
 ENTRY = [(122, 1), (5189, 129), (6389, 10)]
-EXIT = [(6656, 0), (6789, 5), (6922, 1)]
+EXIT = [(6889, 9), (7189, 5), (7489, 1)]
 MOTION = "drift roll heave slip_angle camera_x camera_y camera_z body_yaw".split()
 PEAKS = "drift_ticks peak_slip peak_roll peak_pitch peak_heave".split()
 
@@ -53,25 +54,26 @@ def sample(package, events, end_ms):
 class GuestHandling(unittest.TestCase):
     def test_brake_slide_and_exit(self):
         package = Path(os.environ["NSFU_TEST_PACK"]).resolve(strict=True)
-        first, entry = sample(package, ENTRY, 6659)
-        second, leave = sample(package, ENTRY+EXIT, 7295)
+        first, entry = sample(package, ENTRY, 6889)
+        second, leave = sample(package, ENTRY+EXIT, 9000)
         for report, state in ((first, entry), (second, leave)):
             self.assertEqual(report["status"], "guest_time_limit")
             self.assertEqual((state["phase"], state["fault"], state["late"]), (2, 0, 0))
             self.assertGreater(report["devices"]["dreamcast.pvr2_clx2"]["ta_visible_pixels"], 0)
-            for name, ceiling in (("peak_slip", 3584), ("peak_roll", 768),
+            for name, ceiling in (("peak_slip", 6144), ("peak_roll", 768),
                                   ("peak_pitch", 768), ("peak_heave", 48)):
                 self.assertGreater(state[name], 0, name)
                 self.assertLessEqual(state[name], ceiling, name)
         self.assertEqual(entry["keys"], 10)
-        self.assertGreater(entry["drift"], 128)
-        self.assertGreater(entry["slip_angle"], 8*256)
-        self.assertGreater(entry["body_yaw"], 12*256)
+        self.assertGreater(entry["drift"], 64)
+        self.assertGreater(entry["slip_angle"], 6*256)
+        self.assertGreater(entry["body_yaw"], 6*256)
         self.assertLess(entry["pitch"], 0)
         self.assertLess(entry["roll"], 0)
         self.assertGreater(entry["drift_ticks"], 0)
         self.assertEqual(leave["keys"], 1)
-        self.assertEqual((leave["drift"], leave["slip_angle"]), (0, 0))
+        self.assertEqual(leave["drift"], 0)
+        self.assertLess(abs(leave["slip_angle"]), 3*256)
         self.assertLess(abs(leave["body_yaw"]), abs(entry["body_yaw"]))
         self.assertGreater(leave["drift_ticks"], entry["drift_ticks"])
         self.assertGreater(leave["distance"], entry["distance"])

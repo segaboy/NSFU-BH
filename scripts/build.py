@@ -107,7 +107,7 @@ def build(args):
             raise ValueError("--reuse requires a v17 through v20 stock RX7 base")
         import converted
         source=converted.Previous(reuse)
-        source.headers(tmp)
+        source.headers(tmp,args.chassis)
         args.data=reuse
     else:
         convert.convert(tmp/"course.h",args.data,args.track,args.car,disc=on_disc)
@@ -358,6 +358,8 @@ if __name__ == "__main__":
     mode.add_argument("--fixture", action="store_true")
     mode.add_argument("--data", type=Path)
     mode.add_argument("--reuse", type=Path, help="trusted previous 0.7 package and local converted cache")
+    p.add_argument("--chassis", type=Path,
+                   help="game data to read the car's weight, tyres and brakes from, with --reuse")
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--boothush",type=Path,default=machine.default_root())
     p.add_argument("--exe",type=Path)
@@ -385,4 +387,7 @@ if __name__ == "__main__":
     p.add_argument("--car",choices=convert.CARS,default="RX7")
     p.add_argument("--records",action="store_true",help="enable the eight-circuit challenge and local battery save")
     p.add_argument("--basic",action="store_true",help="development build without wide-format instrumentation")
-    build(p.parse_args())
+    options = p.parse_args()
+    if options.chassis and not options.reuse:
+        p.error("--chassis belongs to --reuse, --data already reads it")
+    build(options)

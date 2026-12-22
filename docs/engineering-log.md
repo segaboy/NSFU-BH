@@ -1,5 +1,50 @@
 # NSFU-BH engineering log
 
+## 2026-12-22 / 0.15.0
+
+This version joins two pieces of work: a driving model with tyres, below, and
+the street depth in the next section.
+
+### Handling
+
+`src/driving.h` now moves two axles with a tyre limit, a heading and a yaw
+rate. [Handling](handling.md) describes the model, the measurements against
+0.14.0 and the limits.
+
+In 0.14.0 a key set the speed across the road, so the car cornered at 22 to
+121 m/s² and never ran out of grip. The brake set the slip angle, 14 degrees
+within 0.2 seconds, and it ended just as fast. A rail stopped the sideways
+speed but could not turn the car. `scripts/handling_trace.py` records both
+models under the same keys.
+
+| Expectation | 0.14.0 | 0.15.0 | Cause |
+| --- | --- | --- | --- |
+| Slide reference | 14 degrees after 12 steps, gone after 8 more | 8.7 degrees after 27 steps on a bend, 12.9 at most, caught in 0.15 s | The rear axle has to lose its grip first |
+| Cornering | No limit | 13 to 16 m/s² | Tyres |
+| Pro rivals | 20 m/s² in bends, extra pull and target speed | Five sixths of the player's grip and the player's pull | The old field left every tyre behind |
+| Nitrous that wins Pro in `tests/pack.c` | 540 steps | 60 steps | Rivals pull like the player's car |
+| Tune image | 80 words | 92 words | Twelve chassis constants follow the tables |
+| Test driver in `src/line.h` | Steers at once towards its line | Judges where the car will be in 0.8 s and brakes for bends | The car has inertia |
+
+One-lap races on twelve made-up roads, on the host with the guest's own code.
+The drivers press keys like a person. They see the road 200 ms late, the
+strong one 150 ms, and brake for the cornering speed they trust.
+
+| Wins out of 12 | Club, 0.14.0 | Club, 0.15.0 | Pro, 0.14.0 | Pro, 0.15.0 |
+| --- | ---: | ---: | ---: | ---: |
+| Throttle alone | 9 | 10 | 0 | 0 |
+| Careful, 8 m/s² | 0 | 5 | 0 | 0 |
+| Average, 11 m/s² | 12 | 11 | 0 | 0 |
+| Good, 13 m/s² | 11 | 12 | 0 | 1 |
+| Strong, 14 m/s² | 12 | 12 | 0 | 9 |
+| Test driver | 12 | 11 | 0 | 10 |
+
+The old Pro field finished more than 15 seconds ahead of all five. Pro is
+harder over three laps, where the strong driver averages third.
+
+A physics step takes 189 µs on the ARM60, against 82 µs, so a frame of two
+steps costs 0.2 ms more.
+
 ## 2026-12-21 / World depth
 
 Sixteen views of 0.14.0 on 1001, the drag strip and the drift course showed

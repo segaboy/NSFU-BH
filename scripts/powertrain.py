@@ -13,8 +13,10 @@ import struct
 import tempfile
 
 if __package__:
+    from .chassis import compile_chassis, defines
     from .convert import chunks, unpack, require
 else:
+    from chassis import compile_chassis, defines
     from convert import chunks, unpack, require
 
 
@@ -126,6 +128,7 @@ def compile_record(record, tune=0):
     table("spin_q5", [32*x for x in spin])
     table("force_q8", [pwr*x*256 for pwr in power for x in torque])
     table("nitro_q8", [pwr*nitro*256 for pwr in power])
+    lines.extend(defines(compile_chassis(record, tune)))
     return "\n".join(lines) + "\n", shifts
 
 

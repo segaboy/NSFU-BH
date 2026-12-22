@@ -2,15 +2,20 @@
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "scripts"), str(Path(__file__).resolve().parent)]
+import chassis
 import garage
 import convert
+import powertrain
+import reuse_garage
+from test_powertrain import synthetic_car
 
 BOARD = "idea0002-full-v11"
 
@@ -21,7 +26,7 @@ def tune_fixture():
     for field, size in garage.TABLES:
         values = ",".join(map(str, range(1, 1 + (size // 6) * 5)))
         lines.append(f"static const int drive_{field}[] = {{{values}}};")
-    return "\n".join(lines)
+    return "\n".join(lines+chassis.defines(dict(zip(chassis.FIELDS, range(600, 612), strict=True))))
 
 
 def fake_package(root):
@@ -67,16 +72,39 @@ class GarageTests(unittest.TestCase):
     def test_tune_word_order_and_padding(self):
         source = tune_fixture()
         payload = garage.tune_image(source)
-        words = struct.unpack("<80i", payload)
+        words = struct.unpack("<92i", payload)
         self.assertEqual(words[:8], (5, 900, 7200, 1900, 2500, 200, 800, (60 << 16) // 7200))
         self.assertEqual(words[8:14], (1, 2, 3, 4, 5, 0))
         self.assertEqual(words[20:65], tuple(range(1, 46)))
         self.assertEqual(words[65:74], (0,) * 9)
+        self.assertEqual(words[80:], tuple(range(600, 612)))
         self.assertLess(garage.TUNE + len(payload), 0x180000)
         for bad in (source.replace("GEARS 5", "GEARS 7"), source.replace("REDLINE 7200", "REDLINE 0"),
-                    source.replace("drive_force_q8", "unused")):
+                    source.replace("drive_force_q8", "unused"), source.replace("NSFU_BRAKE", "NSFU_OTHER"),
+                    source+"\n#define NSFU_EXTRA 1"):
             with self.assertRaises(ValueError):
                 garage.tune_image(bad)
+
+    def test_guest_reads_every_tune_word(self):
+        road, _, _ = convert.fixture()
+        code = garage.guest_header(road, dict(course="1001", split1_q24=100, split2_q24=200))
+        words = struct.unpack("<92i", garage.tune_image(tune_fixture()))
+        reads = dict(re.findall(r"^#define NSFU_(\w+) \(\*\(const int \*\)(\d+)\)$", code, re.M))
+        self.assertEqual(set(reads), set(garage.PARAMS) | set(chassis.FIELDS))
+        for value, name in enumerate(chassis.FIELDS, 600):
+            self.assertEqual(words[(int(reads[name])-garage.TUNE)//4], value)
+
+    def test_chassis_for_an_older_tune_image(self):
+        record = synthetic_car()
+        fresh = garage.tune_image(powertrain.compile_record(record)[0])
+        self.assertEqual(reuse_garage.tuning(fresh[:320], record, 0), fresh)
+        plain = struct.unpack("<92i", reuse_garage.tuning(fresh[:320], None, 0))
+        self.assertEqual(plain[:80], struct.unpack("<80i", fresh[:320]))
+        self.assertEqual(dict(zip(chassis.FIELDS, plain[80:])), chassis.synthetic())
+        changed = bytes([fresh[0]^1])+fresh[1:320]
+        for image in (changed, fresh, fresh[:316]):
+            with self.assertRaises(ValueError):
+                reuse_garage.tuning(image, record, 0)
 
     def test_deduplicate_reuse_and_audit(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -51,7 +51,7 @@ static void tick(int gas,int boost) {
 static unsigned trace(int pro) {
     start(pro);
     unsigned result=0;
-    for(int f=0;f<150;++f) {
+    for(int f=0;f<270;++f) {
         pack_plan();
         for(int i=0;i<4;++i) tick(1,0);
         pack_publish();
@@ -95,18 +95,46 @@ static void grid(void) {
     CHECK(driver.finish==2 && driver.place==4 && driver.checkpoint==0);
     CHECK(!driver.distance || (driver.hits && driver.distance<40*256));
     CHECK(JOB->passes>0);
-    // Direct synthetic force inputs prove that a complete race can be
-    // won on either preset. The ROM controls its own nitrous allowance.
+    // A second of nitrous off the line wins a complete straight race on
+    // either preset. The ROM controls its own nitrous allowance.
     for(int pro=0;pro<2;pro++) {
         start(pro);
         for(int f=0;f<2000 && !driver.finish;f++) {
             pack_plan();
             for(int j=0;j<4 && !driver.finish;j++)
-                tick(1,driver.ticks<(pro?540:60));
+                tick(1,driver.ticks<60);
             pack_publish();
         }
         CHECK(driver.finish==1 && driver.place==1 && driver.lap==1);
     }
+}
+
+// Rivals accelerate like the player's car. Only Pro uses all of its grip.
+static void rivals(void) {
+    start(1);
+    for(int i=0;i<10;i++) CHECK(pack_pull[i]>=pack_pull[i+1] && pack_pull[i]<=52);
+    CHECK(pack_pull[0]>20 && !pack_pull[10] && !driver.speed);
+    int reached[2];
+    for(int pro=0;pro<2;pro++) {
+        start(pro);
+        for(int i=1;i<PACK_PLAYER;i++) pack_cars[i].distance=LENGTH/2+i*20*256;
+        driver.countdown=0;
+        driver.lateral=-pack_edge(0);
+        driver.distance=6*256;
+        while(driver.ticks<60*8) {
+            if(!(driver.ticks&3)) pack_plan();
+            tick(1,0);
+        }
+        int gap=pack_cars[0].distance-driver.distance;
+        CHECK(mag(gap)<14*256);
+        for(int i=0;i<COURSE_COUNT;i++) course[i].bend=80;
+        reached[pro]=drive_ai_plan(50*256,0,pro);
+        CHECK(reached[pro]<=drive_ai_plan(50*256,0,1));
+        for(int i=0;i<COURSE_COUNT;i++) course[i].bend=i<2?0:80;
+        CHECK(drive_ai_plan(50*256,0,pro)>reached[pro]);
+    }
+    CHECK(reached[0]>29*256 && reached[0]<31*256);
+    CHECK(reached[1]>35*256 && reached[1]<37*256);
 }
 
 static void isolate(void) {
@@ -162,7 +190,7 @@ static void plan(void) {
     pack_plan();
     CHECK(a->goal>cruise && a->distance==pos && a->speed==v);
     pack_step();
-    CHECK(a->speed>v && a->speed<=v+a->accel);
+    CHECK(a->speed>v && a->speed<=v+a->accel+pack_pull[0]);
     int slow=t->goal, lane=t->lane;
     w.pace=7; w.avoidance=7;
     pack_plan();
@@ -192,6 +220,21 @@ static void contact(void) {
     CHECK(driver.side_speed>0 && a->side<3*256 && driver.roll_rate<0);
     CHECK(driver.lateral-a->lateral==448);
     CHECK(JOB->contacts==2 && JOB->collisions==2);
+    // A push from the left at the tail turns the nose left, at the nose right.
+    for(int end=-1;end<=1;end+=2) {
+        isolate();
+        a->distance=driver.distance+end*2*256;
+        a->lateral=-400;
+        a->side=3*256;
+        pack_rank();
+        CHECK(driver.side_speed>0 && driver.spin*end>5*256);
+    }
+    // A shunt on the left of the rear bumper turns the nose right.
+    isolate();
+    a->distance=driver.distance-4*256;
+    a->lateral=-300;
+    pack_rank();
+    CHECK(driver.speed>0 && driver.spin>5*256 && driver.spin<=60*256);
     isolate();
     driver.cooldown=120;
     a->distance=driver.distance+4*256;
@@ -387,6 +430,7 @@ int main(int argc,char **argv) {
     if(argc!=2) return 2;
     if(!strcmp(argv[1],"grid")) grid();
     else if(!strcmp(argv[1],"plan")) plan();
+    else if(!strcmp(argv[1],"rivals")) rivals();
     else if(!strcmp(argv[1],"contact")) contact();
     else if(!strcmp(argv[1],"ranking")) ranking();
     else if(!strcmp(argv[1],"civilians")) civilians();
