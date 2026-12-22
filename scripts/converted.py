@@ -9,6 +9,7 @@ import struct
 
 import grid
 import polygons
+import powertrain
 import visuals
 from convert import require
 
@@ -40,12 +41,22 @@ class Previous:
         require(sha256(raw).hexdigest()==expected,"changed converted object")
         return raw
 
-    def headers(self,tmp):
+    def headers(self,tmp,data=None):
+        """Copy the converted headers. With game data, add the car's chassis."""
         src=self.root/"diagnostics"
         for name in ("course.h","car.h","course.manifest.json","powertrain.json","radar.h","rear_art.h","art.json"):
             p=(src/name).resolve(strict=True)
             require(p.is_relative_to(src) and p.stat().st_size<2000000,"invalid local diagnostic")
             (tmp/name).write_bytes(p.read_bytes())
+        if data:
+            # A 0.7 package has no chassis. Convert its car again and require
+            # the same source and the same engine.
+            car=(tmp/"car.h").read_bytes()
+            old=json.loads((tmp/"powertrain.json").read_bytes())
+            new=powertrain.bake(data,tmp/"car.h",old["car"],old["tune"])
+            require(all(new[k]==old[k] for k in ("source_sha256","shifts")) and
+                    (tmp/"car.h").read_bytes().startswith(car),"the game data does not match the cache")
+            (tmp/"powertrain.json").write_text(json.dumps(new),encoding="utf-8")
         polygons.optics(tmp/"optics.h")
 
     def course(self,track):

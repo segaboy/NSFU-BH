@@ -1,62 +1,136 @@
 # Four-car handling
 
-## Try a brake slide
+## Brake for corners, then slide
 
-Accelerate to about 100 km/h. Hold **S** and **D** for a fifth of a
-second, release both and accelerate. The nose rotates right, the rear
-steps out and the car continues moving sideways as the steering unwinds.
-Tap **A** on the way out to catch the slide earlier. Reverse left and
-right for the opposite turn. You can keep **W** held through a brake tap.
-With a controller, use the brake trigger and steer into the bend.
+The tyres have a limit. A bend of 100 m radius holds the synthetic car up to
+about 130 km/h. Go in faster and it runs wide into the barrier. Brake before
+the bend, steer early and get back on the throttle on the way out.
+
+To slide, turn into a right-hand bend at about 100 km/h. Hold **S** and **D**
+for about half a second, then change to **W** and keep **D** held. The rear
+steps out by 9 to 14 degrees and comes back within a second and a half. Tap
+**A** to catch it sooner. Reverse left and right for the opposite bend. You
+can keep **W** held through the brake tap. With a controller, use the brake
+trigger and steer into the bend. A quick stab at the brake does not break
+traction on a circuit.
+
+Drift Track 2 and Drift Attack use looser tyres. A quarter of a second of
+**S** and **D** is enough, and the slide lasts for as long as you hold the
+key. Press **A** to swing the car over to the other side, or let go to
+straighten out.
 
 ## Guest model
 
 The four-car build enables `NSFU_PACK` in `src/driving.h`. The ARM60
-integrates two 60 Hz steps per 30 Hz controls sample. The player car
-retains its converted gearing, torque tables, drag and steering limit. These
-additions approximate body motion and tyre loading in route coordinates.
-The upstream `Vehicle::step` uses wheel contacts and a rigid body. This
-guest version has one lateral velocity, a forward speed and a small set
-of sprung body modes. It omits per-wheel torque and suspension geometry.
+integrates two 60 Hz steps per 30 Hz controls sample. The upstream
+`Vehicle::step` moves a rigid body on four sprung wheels. The guest reduces
+that to two axles in road coordinates. The car has a speed along the road, a
+speed across it, a heading relative to it and a yaw rate. Each axle pushes
+sideways up to its grip, and the two pushes turn the car.
 
 | Input | Guest response |
 | --- | --- |
-| Steering | Speed and steering angle set desired lateral velocity. Tyre grip limits the change on each step. Bend load grows with the square of speed. Above 144 km/h outward pull increases further, reaching 1.75 times the base load at 230 km/h. Steer into a bend early to keep off the outer barrier. |
-| Brake plus steering | At 12 m/s or faster, deceleration loads the front axle and reduced rear grip starts a slide. The maximum slip angle is 14 degrees. |
-| Slide | Lateral velocity responds more slowly. The brake force and lateral correction share grip. Scrub slows the car as the slip angle increases. |
-| Power or countersteer | Power restores grip faster than coasting. Countersteer unwinds the wheel toward centre and damps yaw faster still. Below 8 m/s the car regains full traction. |
-| Barrier impact | Contact removes forward speed, rebounds away from the edge and sends an impulse to the suspension. **Space** clears slip, rotation and spring motion along with the normal recovery. |
+| Steering | A key asks for more than the front tyres have. The nose turns in and the wheel eases once the car follows. A tyre reaches its limit at about seven degrees of slip. Without a key the wheel lines the car up with the road. That help fades as the load of the bend grows, so an easy bend holds itself and a fast one runs wide. |
+| Throttle and brake | Braking moves load to the front axle, power to the rear. Both use up grip that cornering would need. As upstream, the engine's pull counts one and a half times, so a strong front-wheel-drive car runs wide on power. A key cannot ease the throttle, so the front axle always keeps 70% of its grip and the rear one 45%. Power alone brings the rear out by one to four degrees. |
+| Brake plus steering | At 12 m/s or faster the rear axle works loose over a third of a second. Up to 10 more degrees of slip follow, or 18 in a drift event. |
+| Slide | Power and the key keep it going. On a circuit the rear axle recovers within about two seconds. In a drift event it stays loose until you release the key. |
+| Countersteer | The opposite key catches a slide and then steers the other way. |
+| Barrier impact | The nearest corner of the car touches first, so a hit turns the nose or the tail along the rail. Restitution is 0.1 and friction 0.3, as upstream. Nose and tail count as one contact. Rubbing along the barrier takes over a third of the speed in a second. Upstream has no such rule, but with keys alone a player could otherwise hold the throttle and let the barrier steer. **Space** clears slip, rotation and spring motion along with the normal recovery. |
+| Other cars | A push away from the centre of the car turns it. See [the field](pack.md). |
 | Grade and acceleration | The change in road rise at each eight-metre sample excites the vertical spring. Forward acceleration raises the nose. Braking pitches it down. Cornering loads the outside of the car. |
 
 Body pitch and roll are signed Q8 degrees, clamped to three degrees
 either way. Positive roll lowers the right side. Positive pitch raises
 the nose. Vertical motion is signed Q10 metres, limited to 48 units
 (about 4.7 cm) either side of the resting position. The camera and
-body projection use the states of the current frame. Suspension motion is computed
-by the guest even when the monitor is hidden.
+body projection use the states of the current frame. Suspension motion is
+computed by the guest even when the monitor is hidden. A mirrored drive gives
+a mirrored result, step for step.
+
+The nose stays within 24 degrees of the road's direction. On a straight a
+slide ends early for that reason, and the car cannot spin round. Springs,
+camber, wheel spin and separate loads on the left and right wheels are not
+modelled.
+
+## Weight, tyres and brakes of each car
+
+`scripts/chassis.py` reads a car's weight, centre of mass, yaw inertia,
+tyres, driveline and brakes at each tune level. It reduces them to twelve
+constants in the [tune image](garage.md). Without game data the guest uses the
+synthetic car in `src/driving.h`.
+
+The grip is the upstream tyre curve at the resting load of each axle. Two
+axles without springs answer the wheel more slowly than four sprung wheels.
+Scaling the yaw inertia by 0.56 brings them in line with the upstream code.
+Tyre grip and braking agree within 1% with the benchmark that upstream
+publishes for one car, and cornering on the road within 5%.
+
+## Compared with 0.14.0
+
+Up to 0.14.0 a car had no cornering limit. A key set the speed across the
+road, and the slip angle was set by the brake. `scripts/handling_trace.py`
+plays the same keys on both models.
+
+| Synthetic car | 0.14.0 | 0.15.0 |
+| --- | ---: | ---: |
+| Cornering, 250 m bend, m/s² | 18.6 | 14.8 |
+| Cornering, 160 m bend, m/s² | 29.1 | 14.7 |
+| Cornering, 100 m bend, m/s² | 46.5 | 14.6 |
+| Cornering, 63 m bend, m/s² | 73.0 | 14.5 |
+| Cornering, 36 m bend, m/s² | 127.7 | 14.6 |
+| Cornering on full power, 100 m bend, m/s² | 67.3 | 13.9 |
+| Braking from 100 km/h, m | 31.3 | 31.3 |
+| Nose down after 0.2 s of braking, degrees | 2.05 | 2.05 |
+| Nose after 0.1 s of a key at 120 km/h, degrees | 2.74 | 1.22 |
+| Nose after 0.3 s of it, degrees | 7.89 | 7.55 |
+| Moved by that 0.3 s, m | 1.85 | 2.07 |
+| Settled after the key, s | 0.47 | 0.87 |
+| Slip on power from 60 km/h, degrees | 0.00 | 1.46 |
+| Slip after 12 steps of brake and key, degrees | 14.0 | 0.52 |
+| Slip after 27 steps on a bend, degrees | 14.0 | 8.20 |
+| Most slip with power and the key, degrees | 13.2 | 12.7 |
+| Slip after 0.7 s of that, degrees | 0.00 | 10.5 |
+| Opposite key until under 4 degrees, s | 0.00 | 0.15 |
+| Steered into a rail at 160 km/h, km/h lost | 5.49 | 29.7 |
+| Nose towards the rail before it, degrees | 6.21 | 6.89 |
+| 0.2 s after it, degrees | -0.14 | -0.67 |
+| 0.5 s after it, degrees | 0.00 | -1.92 |
+| Off the rail 1.5 s after it, m | 0.05 | 0.63 |
+| Key held into the rail for 1 s on power, km/h lost | 17.0 | 61.5 |
+| Club rival, 100 m bend, m/s² | 9.00 | 6.75 |
+| Pro rival, 100 m bend, m/s² | 20.0 | 10.2 |
+
+In the cornering rows the throttle only holds the speed. 0.14.0 took every one
+of these bends at its top speed of 245 km/h.
+
+The older reference reached 14 degrees of slip after twelve steps of brake
+and steering from 108 km/h, and lost it after eight steps of countersteer.
+The rear axle now has to lose its grip first, so twelve steps leave less than
+a degree. The slide builds over half a second and fades instead of stopping.
 
 ## Verification
 
-Run `python -B -m unittest discover -s tests -p test_handling.py -v` with
-Clang on the path. Set `NSFU_TEST_DATA` to the private extracted game
-directory for a second test using the stock RX7 powertrain. Both use the
-same header as the guest. They check opposite turns, drift thresholds,
-countersteering, grip on exit, brake priority, vertical damping, wall
-recovery and 30,000 steps of bounded variation in grade, bend and pedals.
+```powershell
+python -B -m unittest discover -s tests -p "test_handling*.py" -v
+python -B -m unittest tests.test_chassis tests.test_pack -v
+python -B scripts/handling_trace.py "$local\handling-01" --data "$local\media\data" --car RX7
+```
 
-The synthetic test in tests/pack.c compares steering into the curve and
-driving straight at full throttle on matching left and right bends at 230 km/h. Steering into
-the curve reduces lateral excursion in both directions.
+The first two need Clang on the path and no game data. `test_handling.py`
+runs the guest's own header with the synthetic car and eight made-up ones.
+They cover front, rear and four-wheel drive, light and heavy weights and
+strong engines. It checks turn-in, bends, slides, countersteering, load transfer, rails,
+recovery and 60,000 mirrored steps of random grade, bend and keys for both
+kinds of tyre. Set `NSFU_TEST_DATA` to the private extracted game directory to
+run the same checks on all 20 cars at all four tune levels.
 
-In the stock RX7 host reference, twelve steps of braking and steering
-from 108 km/h on level ground reach 14 degrees of slip. Eight steps of
-power with opposite steering clear the slip. These are repeatable input
-checks. They do not predict a lap result in traffic.
+The trace writes one row per 60 Hz step for this checkout and for an earlier
+revision, `--before`, with a summary. Leave out `--data` for the synthetic
+car. Traces of a private car stay private.
 
-Set `NSFU_TEST_PACK` to the private four-car package directory and run
-`python -B -m unittest discover -s tests -p test_handling_replay.py -v`.
-This separate test samples ARM60 state from two headless Market Street
-drives. Both accelerate from the grid and hit the brakes while steering
-right. The second drive also coasts, countersteers and exits under power.
-The test checks the active slide, camera, positive suspension travel peak,
-tyre grip recovery, continued progress and PVR2 output.
+Set `NSFU_TEST_PACK` to the private four-car package directory to include
+`test_handling_replay.py`. It samples ARM60 state from two headless Market
+Street drives. Both accelerate from the grid and brake while steering right.
+The second also holds the slide with power, countersteers and exits under
+power. The test checks the active slide, camera, positive suspension travel
+peak, tyre grip recovery, continued progress and PVR2 output.

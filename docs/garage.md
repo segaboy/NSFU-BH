@@ -59,6 +59,13 @@ V14 and v15 use the 32X rear-view mirror. The garage validates both 128 KiB fram
 VDP register base, compiles each race program with the mirror enabled, and
 shares the base package's street renderer across all selections.
 
+A garage built with `--reuse` takes its art and power tables from the older
+package. That package has no chassis constants. Add `--chassis` with the
+verified PC data directory to both `build.py` and `garage.py`, and each car
+gets its own weight, tyres and brakes. The converter first requires the
+older power tables to match the data. Without `--chassis` every car
+sits on the synthetic chassis. Builds with `--data` always read it.
+
 Older v10 and v11 packages retain their own compile settings. The presence
 of crew firmware enables its guest code automatically, and `--crew`
 additionally requires this firmware. Music, audio bindings and wait cycles
@@ -94,7 +101,7 @@ identical results across profiles and reuse matching original images.
 | `garage/CAR-TRACK-TUNE.json` | BootHush image map for one selection, retaining original standby periods, polling delays and mix bindings |
 | 3DO DRAM below `0x140000` | ARM60 race program and selected circuit, constrained by the linker |
 | 3DO DRAM at `0x140000` | Twelve-byte car name, 32-bit triangle count and 20-byte face records |
-| 3DO DRAM at `0x144000` | Eight 32-bit scalar settings and 72 signed table entries, including padding |
+| 3DO DRAM at `0x144000` | Eight 32-bit scalar settings, 72 signed table entries with padding, and twelve [chassis constants](handling.md) |
 | NES boot ROM | Selected automatic shift thresholds in the same firmware as a direct build |
 
 Guest programs and tables use little-endian data. The two added DRAM

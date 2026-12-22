@@ -17,6 +17,7 @@ sys.path.insert(0, str(SRC))
 sys.path.insert(0, str(ROOT / "scripts"))
 import convert
 from convert import require
+import chassis
 import powertrain
 import workers
 import nsfu_machine as machine
@@ -63,7 +64,7 @@ def tune_image(header):
     values = {key: int(v) for key, v in re.findall(r"^#define NSFU_(\w+) (-?\d+)$", header, re.M)}
     arrays = {key: list(map(int, row.split(","))) for key, row in
               re.findall(r"^static const int drive_(\w+)\[\] = \{([-\d,]+)\};$", header, re.M)}
-    require(set(values) == set(PARAMS[:-1]) and 0 < values["GEARS"] <= 6
+    require(set(values) == set(PARAMS[:-1]) | set(chassis.FIELDS) and 0 < values["GEARS"] <= 6
             and values["REDLINE"] > 0, "unexpected powertrain constants")
     values["RPM_RATIO"] = (60 << 16) // values["REDLINE"]
     words = [values[k] for k in PARAMS]
@@ -71,6 +72,8 @@ def tune_image(header):
         nums = arrays.get(name, [])
         require(len(nums) == values["GEARS"] * (capacity // 6), f"unexpected {name} count")
         words.extend(nums + [0] * (capacity - len(nums)))
+    # The chassis follows the tables, so older images are a prefix of new ones.
+    words.extend(values[k] for k in chassis.FIELDS)
     return struct.pack(f"<{len(words)}i", *words)
 
 
@@ -93,6 +96,9 @@ def guest_header(road, meta):
     for key, count in TABLES:
         lines.append(f"#define drive_{key} ((const int *){address})")
         address += count * 4
+    for key in chassis.FIELDS:
+        lines.append(f"#define NSFU_{key} (*(const int *){address})")
+        address += 4
     require(address < 0x180000, "garage tables overlap guest state")
     return "\n".join(lines) + "\n"
 
@@ -127,7 +133,7 @@ def board_flags(abi, crew):
     return flags
 
 
-def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False, drag=False):
+def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False, drag=False, extra=()):
     (tmp / "course.h").write_text(guest_header(road, meta), encoding="ascii")
     (tmp / "inverse.h").write_bytes(inv)
     search = os.environ.get("BOOTHUSH_ARM_LLVM_BIN") or os.environ["PATH"]
@@ -144,6 +150,7 @@ def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False,
         flags.append("-DNSFU_PACK")
     if records:
         flags.append("-DNSFU_RECORDS=1")
+    flags.extend(extra)
     # Dynamic constants change signedness diagnostics for nonnegative gear counts.
     for command in (
         [clang, "--target=arm-none-eabi", "-march=armv4", "-marm", "-O2", "-std=c11",
@@ -336,7 +343,8 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
     index["source"] = {
         file.relative_to(ROOT).as_posix(): digest(file.read_bytes())
         for file in [Path(__file__).resolve(), Path(convert.__file__).resolve(),
-                     Path(powertrain.__file__).resolve(), Path(workers.__file__).resolve(),
+                     Path(powertrain.__file__).resolve(), Path(chassis.__file__).resolve(),
+                     Path(workers.__file__).resolve(),
                      Path(convert.__file__).with_name("markers.py").resolve(),
                      SRC / "guest.ld", SRC / "race.c", *sorted(SRC.glob("*.h"))]
     }
@@ -411,16 +419,21 @@ def main():
     mode.add_argument("--data", type=Path)
     mode.add_argument("--reuse", type=Path, help="use an existing trusted 0.7 garage for v17 through v19")
     mode.add_argument("--audit", action="store_true", help="verify all stored profiles without rebuilding")
+    parser.add_argument("--chassis", type=Path,
+                        help="game data to read each car's weight, tyres and brakes from, with --reuse")
     parser.add_argument("--crew", action="store_true", help="use with a --crew base package")
     parser.add_argument("--boothush", type=Path, default=machine.default_root())
     parser.add_argument("--cars", nargs="+", choices=convert.CARS, default=convert.CARS)
     parser.add_argument("--tracks", nargs="+", type=int, choices=convert.TRACKS, default=convert.TRACKS)
     parser.add_argument("--tunes", nargs="+", type=int, choices=TUNES, default=TUNES)
     args = parser.parse_args()
+    if args.chassis and not args.reuse:
+        parser.error("--chassis belongs to --reuse, --data already reads it")
     try:
         if args.reuse:
             import converted, reuse_garage
-            reuse_garage.prepare(args.reuse,args.package,args.boothush,converted.Previous(args.reuse).course)
+            reuse_garage.prepare(args.reuse,args.package,args.boothush,converted.Previous(args.reuse).course,
+                                 args.chassis)
             return
         if args.audit:
             audit(args.package)

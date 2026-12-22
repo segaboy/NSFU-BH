@@ -50,7 +50,7 @@ static void h_attack(void) {
     if(tier<3) {
         int target=tier==0?DRIFT_BRONZE:tier==1?DRIFT_SILVER:DRIFT_GOLD;
         h_text(19,52,event_tiers[tier+1],tier_ink[tier+1]);
-        h_number(178,52,target,4,H_WHITE);
+        h_number(178,52,target,5,H_WHITE);
     } else h_text(19,52,"GOLD SECURED",H_GOLD);
 
     if(JOB->phase!=2) return;
@@ -147,7 +147,7 @@ static void h_event_menu(void) {
         h_text(172,180,new_record?"NEW RECORD":"PERSONAL BEST",new_record?H_GOLD:H_COOL);
         h_number(457,180,personal,6,H_GOLD);
         h_text(172,202,tier==3?"GOLD TARGET MET":"NEXT MEDAL",H_COOL);
-        if(tier<3) h_number(457,202,tier==0?DRIFT_BRONZE:tier==1?DRIFT_SILVER:DRIFT_GOLD,4,H_WHITE);
+        if(tier<3) h_number(457,202,tier==0?DRIFT_BRONZE:tier==1?DRIFT_SILVER:DRIFT_GOLD,5,H_WHITE);
         h_text(172,226,"R  TRY AGAIN",H_GOLD);
         h_text(366,226,"E  SETUP",H_WHITE);
     }

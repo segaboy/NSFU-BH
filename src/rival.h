@@ -6,15 +6,32 @@
 #ifndef NSFU_RIVAL_H
 #define NSFU_RIVAL_H
 
+/* The guest player brakes at 12 m/s², or 51/256 m/s per step. Its tyres hold
+ * their grip in Q12 m/s per step. Round a long bend a player can use five
+ * sixths of that. Pro rivals use two thirds. */
+#define RIVAL_PRO_BRAKE 12
+#define RIVAL_PRO_STOP 51
+#ifndef RIVAL_PRO_GRIP
+#define RIVAL_PRO_GRIP 76
+#endif
+#ifndef RIVAL_CLUB_LATERAL
+#define RIVAL_CLUB_LATERAL 54000
+#endif
+#ifdef NSFU_PACK
+#define RIVAL_PRO_LATERAL (RIVAL_PRO_GRIP*(NSFU_GRIP_FRONT+NSFU_GRIP_REAR))
+#else
+#define RIVAL_PRO_LATERAL 104000
+#endif
+
 /* AiDriver::corner_speed evaluates
  *   min(v_max², lateral_accel / curvature(x) + 2 * brake_decel * x).
- * An eight-metre bend of b milliradians gives v_corner² = 72000 / abs(b).
- * Work in Q4 squared speeds. At 41 m/s the largest candidate fits 15 bits. */
-static inline int drive_ai_plan(int speed, int sector, int pro) {
+ * An eight-metre bend of b milliradians gives v_corner² = lateral / abs(b).
+ * Work in Q4 squared speeds. At 41 m/s the largest candidate fits 15 bits.
+ * Pro rivals brake as hard as the player's car can. */
+static inline int drive_plan(int speed, int sector, int pro, int lateral) {
     int maximum=pro?60*256:41*256;
     int allowed = (maximum*maximum) >> 12;
-    int gain=pro?34:20;
-    int lateral=pro?160000:72000;
+    int gain=pro?RIVAL_PRO_BRAKE*2:20;
     int limit = (speed*speed >> 16) + 30*gain;
     for (int x = 0; x <= 216 && gain*x <= limit; x += 8) {
         int braking = (gain*16)*x;
@@ -38,6 +55,10 @@ static inline int drive_ai_plan(int speed, int sector, int pro) {
     return root;
 }
 
+static inline int drive_ai_plan(int speed, int sector, int pro) {
+    return drive_plan(speed,sector,pro,pro?RIVAL_PRO_LATERAL:RIVAL_CLUB_LATERAL);
+}
+
 static inline int drive_ai_target(int speed,int sector) {
     return drive_ai_plan(speed,sector,0);
 }
@@ -49,7 +70,7 @@ static inline int drive_ai_controller(int speed, int catch_up, int sector, int c
     int goal = drive_ai_plan(speed, sector, pro) + (catch_up - caution)*71;
     int diff = drive_clamp(goal,3*256,pro?61*256:42*256) - speed;
     if (diff > 0) return speed + drive_clamp((17*diff+256) >> 9,1,pro?34:17);
-    if (diff < -128) return speed - drive_clamp((13*(-diff)+128) >> 8,1,pro?73:43);
+    if (diff < -128) return speed - drive_clamp((13*(-diff)+128) >> 8,1,pro?RIVAL_PRO_STOP:43);
     return speed - (diff < 0);
 }
 static inline int drive_ai_speed(int speed, int catch_up, int sector, int caution) {

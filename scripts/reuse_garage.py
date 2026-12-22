@@ -10,7 +10,9 @@ import re
 import struct
 import tempfile
 
+import chassis
 import garage as g
+import powertrain
 from garage import digest, encoded, local, require
 
 LAYERS = {"night.rgb565", "surface.vram", "city.bin", "sky.vdp2"}
@@ -122,14 +124,34 @@ class Converted:
         return rows, meta, "\n".join(radar)+"\n", "\n".join(rear)+"\n"
 
 
-def prepare(old: Path, package: Path, boothush: Path, art):
-    """Recompile eight courses, retaining the converted cars, tunes and gears."""
+def tuning(image, record, level):
+    """Append the chassis to a 0.7 tune image, which has the engine only."""
+    require(len(image) == 4*(len(g.PARAMS)+sum(n for _,n in g.TABLES)), "unrecognized 0.7 tune image")
+    if record is None:
+        values = chassis.synthetic()
+        return image + struct.pack(f"<{len(chassis.FIELDS)}i", *(values[k] for k in chassis.FIELDS))
+    fresh = g.tune_image(powertrain.compile_record(record, level)[0])
+    require(fresh.startswith(image), "the game data does not match the cache")
+    return fresh
+
+
+def prepare(old: Path, package: Path, boothush: Path, art, data=None):
+    """Recompile eight courses, retaining the converted cars, tunes and gears.
+
+    Without the game data every car keeps its own engine on the synthetic chassis.
+    """
     old, package, boothush = (Path(p).resolve(strict=True) for p in (old, package, boothush))
     require(not package.is_relative_to(old) and not package.is_relative_to(g.ROOT)
             and not (package/g.MENU).exists() and not (package/"garage").exists(),
             "use a fresh private package")
     previous = g.audit(old)
     src = Converted(old)
+    engine = None
+    if data:
+        name = "Global/GLOBALB.BUN"
+        engine = local(Path(data).resolve(strict=True), name).read_bytes()
+        require(digest(engine) == previous["inputs"][name], "the game data does not match the cache")
+        engine = g.convert.unpack(engine)
     cars, tracks, tunes = (previous[key] for key in ("cars","tracks","tunes"))
     require(len(cars) == 20 and len(tracks) == 8 and len(tunes) == 4, "need a full 0.7 garage")
     base = local(package,"nsfu.images.json").read_bytes()
@@ -154,7 +176,8 @@ def prepare(old: Path, package: Path, boothush: Path, art):
                  inputs=previous["inputs"], art_sources=previous["art_sources"],
                  converted_from=digest(local(old,"garage/index.json").read_bytes()),
                  source={p.relative_to(g.ROOT).as_posix(): digest(p.read_bytes()) for p in
-                         [Path(__file__).resolve(),Path(g.__file__).resolve(),g.SRC/"race.c",
+                         [Path(__file__).resolve(),Path(g.__file__).resolve(),
+                          Path(powertrain.__file__).resolve(),Path(chassis.__file__).resolve(),g.SRC/"race.c",
                           g.SRC/"guest.ld",*sorted(g.SRC.glob("*.h"))]})
     with tempfile.TemporaryDirectory(dir=package) as scratch:
         tmp = Path(scratch)
@@ -176,14 +199,15 @@ def prepare(old: Path, package: Path, boothush: Path, art):
         for car in cars:
             mesh = store.put(src.read(previous["views"][car]))
             index["views"][car] = mesh
+            record = engine and powertrain.find_record(engine,car)
             for tune in tunes:
                 old_images = src.profile(car,1001,tune)
-                body, tuning, gear = [store.put(src.read(old_images[i]))
-                                      for i in (-2,-1,src.slots.index("gear.bin"))]
+                body, gear = [store.put(src.read(old_images[i])) for i in (-2,src.slots.index("gear.bin"))]
+                power = store.put(tuning(src.read(old_images[-1]),record,tune))
                 for track in tracks:
                     name = f"{car}-{track}-{tune}.json"
                     layers = dict(index["courses"][str(track)], **{"mesh.pvr":mesh})
-                    raw = encoded(g.selection(manifest,programs[track],body,tuning,gear,art=layers))
+                    raw = encoded(g.selection(manifest,programs[track],body,power,gear,art=layers))
                     (folder/name).write_bytes(raw)
                     index["profiles"][name] = digest(raw)
         index["images"] = store.entries

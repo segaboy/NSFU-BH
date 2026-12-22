@@ -7,6 +7,7 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
+import line
 import nsfu_machine as machine
 from replay import FIELDS, NO_WINDOW, dump, require
 
@@ -45,9 +46,9 @@ def test(package):
                     "guest error, missed frame or lost battery write")
             return state, result, struct.unpack("<22I",data)
 
-        state, finish, old = boot(64.5)
+        state, finish, old = boot(line.ATTACK_S)
         require(state["phase"]==4 and finish["active"]==1 and finish["ticks"]==3600 and
-                finish["chain"]==0 and finish["score"]>=500 and finish["medal"]>=1 and
+                finish["chain"]==0 and finish["medal"]>=1 and
                 finish["score"]==finish["personal"]==old[14] and finish["new_record"]==1,
                 f"timed result or record failed {finish}")
         require(old[:14]==(0x0142484e,0,1)+(0,)*11 and not any(old[15:]), "Circuit or other records changed")
@@ -57,18 +58,20 @@ def test(package):
             require(e["personal"]==expected and e["active"]==0 and b==old, "cross-course save leak")
         print("PASS Skyline reload and per-course isolation",flush=True)
 
-        start = [(122,64),(255,0),(389,512),(522,0),(655,256),(722,1),(6522,10)]
-        a, wall, b = boot(9.4, start+[(7750,9)])
+        # Five seconds of throttle, then brake and steer for 0.4 s and hold the slide.
+        start = [(122,64),(255,0),(389,512),(522,0),(655,256),(722,1),(8522,10),(8922,9)]
+        # The held slide meets the wall 10.9 s after boot on Market Street.
+        a, wall, b = boot(11.4, start)
         require(a["hits"]>0 and wall["lost"]>0 and wall["score"]==0 and b==old, f"wall {wall}")
-        _, recovery, b = boot(7.5, start+[(6722,512),(6855,1)])
+        _, recovery, b = boot(9.9, start+[(9222,512),(9355,1)])
         require(recovery["lost"]>0 and recovery["chain"]==0 and b==old, "recovery kept the chain")
         print("PASS lost", wall["lost"], "on wall and", recovery["lost"], "on recovery", flush=True)
 
-        pause = start+[(6722,64),(6855,0)]
-        a, held, _ = boot(7.2, pause)
-        c, later, _ = boot(8.3, pause)
+        pause = start+[(9222,64),(9355,0)]
+        a, held, _ = boot(9.7, pause)
+        c, later, _ = boot(10.8, pause)
         require(a["phase"]==c["phase"]==3 and held==later and held["chain"]>0, "pause advanced the event")
-        a, reset, b = boot(8.3, pause+[(7022,512),(7155,0),(7288,512),(7422,0),(7555,256),(7688,1)])
+        a, reset, b = boot(10.8, pause+[(9522,512),(9655,0),(9788,512),(9922,0),(10055,256),(10188,1)])
         require(a["phase"]==1 and reset["ticks"]==reset["active"]==reset["selected"]==0 and b==old,
                 "Circuit restart failed")
         print("PASS pause, switch back to Circuit, saved score retained", flush=True)

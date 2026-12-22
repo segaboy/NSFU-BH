@@ -33,6 +33,9 @@ class Pack(unittest.TestCase):
     def test_apex_defense_passing_and_pursuit(self):
         self.check_case("plan")
 
+    def test_rivals_match_the_players_car(self):
+        self.check_case("rivals")
+
     def test_pair_impulses_and_debounce(self):
         self.check_case("contact")
 

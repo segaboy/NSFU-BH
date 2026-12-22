@@ -27,9 +27,14 @@ def synthetic_car():
     def write(offset, *values):
         struct.pack_into(f"<{len(values)}f", record, 0x110+offset, *values)
 
-    write(0x20, .35)
-    write(0x80, .35)
-    write(0x110, 1.0)
+    # Wheels 1.1 m ahead of and 1.4 m behind the centre of mass, with their radius.
+    write(0x10, 1.1, .7, 0, 0, .35)
+    write(0x70, -1.4, .7, 0, 0, .35)
+    write(0xd0, 12, 1, 1, 1.7, 1.4)
+    write(0xf0, 12, 1, 1, 1.9, 1.4)
+    write(0x110, 1.0, 4.2, 1.7, 1.2)
+    write(0x160, 2.2)
+    write(0x274, .45, .5, .5)
     write(0x1b8, 3.5, 3.5, .5)
     struct.pack_into("<i", record, 0x110+0x1c8, 2)
     write(0x1d0, -3, 0, 3, 1.4)

@@ -98,7 +98,8 @@ static void spray_draw(void) {
     int rear=JOB->camera_x-((steer*7)>>2);
     int floor=JOB->horizon+198-(JOB->camera_z>>5);
     int slip=JOB->slip_angle;
-    int haze=bound((JOB->drift+(mag(slip)>>4)-16)>>2,0,112);
+    // Cornering without a slide takes up to 4 degrees and leaves no haze.
+    int haze=bound((JOB->drift+(mag(slip)>>4)-80)>>2,0,112);
     int speed=bound(JOB->speed,0,300);
     if(speed<35 || driver.cooldown>=117) haze=0;
     int jet=bound((speed-105)>>2,0,24)+(haze>>1);

@@ -27,7 +27,9 @@ static void camera_step(void) {
     JOB->pitch=driver.pitch;
     JOB->heave=driver.heave;
     JOB->slip_angle=driver.slip_angle;
-    int yaw=((JOB->steer*(512-driver.drift))>>9)+JOB->slip_angle;
+    // The body turns with the chassis. A trace of the steering wheel shows a
+    // tap at once, before the nose has had time to move.
+    int yaw=driver.heading+(JOB->steer>>3);
     JOB->body_yaw=bound(yaw,-6144,6144);
     if(JOB->phase==2) {
         int corner=bound(course[section(JOB->distance+4096)].bend,-100,100);

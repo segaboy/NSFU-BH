@@ -26,8 +26,35 @@ typedef struct Drive {
      * Suspension travel is Q10 metres up. Rates are per 60 Hz step. */
     int roll, pitch, slip_angle, heave, drift;
     int roll_rate, pitch_rate, heave_rate, grade;
+    /* Heading is the nose relative to the road in Q8 degrees. Spin and path
+     * are the yaw rates of the nose and of the way it travels, in Q8 degrees
+     * per second. All are positive to the right. */
+    int heading, spin, spin_rem, path, force_rem;
+    /* Rear grip lost to a held brake and steering key in Q8, and the steps
+     * for which the last touch of a rail still counts. */
+    int loose, scrape;
+    int drifting; /* Set in the drift events. Slides reach farther and last. */
 #endif
 } Drive;
+
+/* Chassis of the synthetic car. scripts/chassis.py works out the values of the
+ * selected car. A push is sideways and per unit of mass, in Q12 m/s per 60 Hz
+ * step. The front axle sits 1.0 m ahead of the centre of mass, the rear axle
+ * 1.5 m behind it. */
+#if defined NSFU_PACK && !defined NSFU_GRIP_FRONT
+#define NSFU_GRIP_FRONT 640    /* The most an axle can push at its resting load. */
+#define NSFU_GRIP_REAR 432
+#define NSFU_ARM_FRONT 286     /* Q14, from yaw rate to the axle's speed across. */
+#define NSFU_ARM_REAR 429
+#define NSFU_LEVER 458         /* Q4, from a push one metre off centre to yaw rate. */
+#define NSFU_LEVER_FRONT 458   /* The same for a push on either axle. */
+#define NSFU_LEVER_REAR 688
+#define NSFU_HOLD_FRONT 143    /* 65536 over each lever. */
+#define NSFU_HOLD_REAR 95
+#define NSFU_SHARE_FRONT 154   /* Q8 of the weight on the front axle. */
+#define NSFU_DRIVE_REAR 256    /* Q8 of the engine's force on the rear axle. */
+#define NSFU_BRAKE 3072        /* Q8 m/s per second with the pedal held. */
+#endif
 
 static inline int drive_mag(int n) { return n < 0 ? -n : n; }
 static inline int drive_clamp(int n, int lo, int hi) { return n < lo ? lo : n > hi ? hi : n; }
@@ -40,6 +67,8 @@ static inline int drive_kmh(const Drive *d) {
 static inline void drive_settle(Drive *d) {
     d->roll = d->pitch = d->slip_angle = d->heave = d->drift = 0;
     d->roll_rate = d->pitch_rate = d->heave_rate = d->grade = 0;
+    d->heading = d->spin = d->spin_rem = d->path = d->force_rem = 0;
+    d->loose = d->scrape = 0;
 }
 #endif
 
@@ -53,6 +82,7 @@ static inline void drive_init(Drive *d) {
     d->contact = d->missed = 0;
 #ifdef NSFU_PACK
     drive_settle(d);
+    d->drifting = 0;
 #endif
     d->place = 1;
     d->countdown = 3*54; /* RaceConfig::countdown_step = 0.9 s */
@@ -144,6 +174,15 @@ static inline int drive_force(const Drive *d, int gas, int boost) {
 #endif
 }
 
+/* Resistance of the air in Q8 m/s per second. */
+static inline int drive_air(int v) {
+#ifdef NSFU_GEARS
+    return (((v*v) >> 12) * NSFU_DRAG_Q20) >> 16;
+#else
+    return (((v*v) >> 12) * 700) >> 16;
+#endif
+}
+
 /* Vehicle::step, automatic pedal / reverse latch, reduced longitudinal model. */
 static inline void drive_pedals(Drive *d, int gas, int brake, int turn, int boost) {
     int v = d->speed, reverse = 0, braking = brake;
@@ -170,16 +209,10 @@ static inline void drive_pedals(Drive *d, int gas, int brake, int turn, int boos
     }
     d->steer = drive_steering(d, turn, gas || reverse, braking);
     int force = reverse ? -4*256 : drive_force(d, gas, boost && v >= 0);
-#ifdef NSFU_GEARS
-    int drag_k = NSFU_DRAG_Q20;
-#else
-    int drag_k = 700;
-#endif
-    int resist = (((v*v) >> 12) * drag_k) >> 16;
+    int resist = drive_air(v);
 #ifdef NSFU_PACK
-    /* Sliding tyres scrub speed. Braking and cornering share grip. */
-    resist += (d->drift * drive_mag(d->slip_angle)) >> 11;
-    if (braking) resist += 12*256 - d->drift*3;
+    /* Braking and cornering share grip. */
+    if (braking) resist += NSFU_BRAKE - d->drift*3;
     else if (!force) resist += 256;
 #else
     if (braking) resist += 12*256;
@@ -240,61 +273,216 @@ static inline int drive_spring(int x, int target, int *rate, int limit) {
     return next;
 }
 
-/* Reduced route-frame analogue of Vehicle::step. A loaded front axle
- * initiates oversteer. Lateral velocity retains inertia while the rear
- * slips. Countersteering damps yaw faster than power or coasting alone. */
+enum {
+    DRIVE_NOSE = 24*256,       /* Largest angle to the road that is drawn. */
+    DRIVE_CORNER = 538,        /* 2.1 m from the centre of mass to a bumper corner. */
+    DRIVE_POWER_SLIP = 4*256,  /* Slip that power and steering may build up. */
+    DRIVE_SLIDE_SLIP = 10*256, /* Added while the rear axle is fully loose. */
+    DRIVE_EVENT_SLIP = 18*256, /* The same in a drift event. */
+    DRIVE_CAUGHT = 5*256,      /* Below this the opposite key steers again. */
+    DRIVE_SCRAPE = 20          /* Steps in which nose and tail count as one hit. */
+};
+
+/* Seconds per metre in Q16 over 5 m/s bands. The first entry is capped so
+ * that stiff tyres stay stable near a standstill. */
+static const int drive_pace_q16[] = {16384,13107,6554,4369,3277,2621,2185,1872,1638,1456,
+                                     1311,1192,1092,1008,936,874,819,771,728,690};
+
+/* Shift with rounding away from zero. Mirrored inputs give mirrored cars. */
+static inline int drive_scale(int n, int shift) {
+    int half = 1 << (shift-1);
+    return n < 0 ? -((half-n) >> shift) : (n+half) >> shift;
+}
+
+/* Share of its grip in Q10 that a tyre uses against a slip tangent in Q14.
+ * It rises smoothly to the limit at seven degrees and stays there. */
+static inline int drive_bite(int slip) {
+    int x = drive_clamp(drive_scale(slip*131,8),-1024,1024);
+    return -drive_scale(x*((3*1024*1024 - x*x) >> 2),19);
+}
+
+/* Grip that is left for cornering while an axle drives or brakes. A straight
+ * line through the friction circle of Wheel::ForceClampAndWorld, where the
+ * driving force counts one and a half times. */
+static inline int drive_share(int grip, int push, int least) {
+    return drive_clamp((grip*289 - push*95) >> 8,(grip*least) >> 8,grip);
+}
+
+/* Yaw rate that keeps the nose on the path a push bends. */
+static inline int drive_follow(int push, int pace) {
+    return drive_scale(drive_scale(push*pace,6)*215,10);
+}
+
+/* The car against a rail. The corner nearest to it touches first, so the
+ * nose or the tail is turned along the rail. Restitution and friction follow
+ * contact_impulse as in drive_wall. Turning is the yaw rate over the road. */
+static inline void drive_rail(Drive *d, int width, int sine, int turning) {
+    int side = d->lateral < 0 ? -1 : 1;
+    int edge = width - ((drive_mag(sine)*DRIVE_CORNER) >> 14);
+    if (edge < 0) edge = 0;
+    /* Rubbing along a rail takes over a third of the speed in a second. That
+     * is harsher than friction alone, or a rail would replace the brakes. */
+    if (d->scrape > DRIVE_SCRAPE-8 && d->speed > 256) d->speed -= d->speed >> 7;
+    if (d->scrape) --d->scrape;
+    if (drive_mag(d->lateral) <= edge) {
+        /* The tail follows the nose into the rail. Count that once. */
+        if (!d->scrape && drive_mag(d->lateral) + 64 < edge) d->contact = 0;
+        return;
+    }
+    d->lateral = side*edge;
+    d->side_rem = 0;
+    d->scrape = DRIVE_SCRAPE;
+    if (d->contact != side) ++d->hits;
+    d->contact = side;
+    /* The flat side of the car takes the hit without turning it. */
+    int arm = drive_clamp(drive_scale(sine*side*DRIVE_CORNER,9),-DRIVE_CORNER,DRIVE_CORNER);
+    int vn = d->side_speed*side + drive_scale(drive_scale(turning*286,8)*side*arm,14);
+    if (vn <= 0) return;
+    int impulse = ((vn*282 >> 8)*(256 - (drive_mag(arm) >> 1))) >> 8;
+    if (impulse < 24) impulse = 24;
+    d->side_speed -= impulse*side;
+    d->spin -= drive_clamp(drive_scale(drive_scale(impulse*arm,8)*side*NSFU_LEVER,4),-120*256,120*256);
+    int loss = (77*impulse + 128) >> 8;
+    int vt = drive_mag(d->speed);
+    if (vt < 256) loss = (loss*vt) >> 8;
+    d->speed += d->speed < 0 ? loss : -loss;
+}
+
+/* Reduced Vehicle::step on two axles in the road frame. Speed runs along the
+ * road and side_speed across it. The body has its own heading and yaw rate,
+ * and each axle resists sliding up to its grip. The driver model turns three
+ * keys into the push of the front wheels and balances a slide on the rear. */
 static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend,
                                 int width, int previous_speed) {
-    int v = d->speed;
-    int counter = turn*d->slip_angle < 0;
-    int enter = brake && turn && v >= 12*256 && !counter;
-#ifdef NSFU_DRIFT_COURSE
-    // A slower return to grip and a wider yaw range allow a sustained
-    // power slide through the tight corners of the dedicated course.
-    int fade = counter ? 30 : gas ? 6 : 8;
-#else
-    int fade = counter ? 36 : gas ? 15 : 8;
-#endif
-    d->drift = v < 8*256 ? 0 : drive_clamp(d->drift+(enter ? 24 : -fade),0,256);
-    int sign = enter ? turn : (d->slip_angle>0)-(d->slip_angle<0);
-#ifdef NSFU_DRIFT_COURSE
-    int yaw = sign*d->drift*23;
-#else
-    int yaw = sign*d->drift*14;
-#endif
-    int rate = counter ? 560 : enter ? 384 : 256;
-    d->slip_angle += drive_clamp(yaw-d->slip_angle,-rate,rate);
+    int v = d->speed, push = v - previous_speed;
+    bend = drive_clamp(bend,-220,220);
+    int angle = drive_scale(d->heading*286,8);
+    int square = (angle*angle) >> 14;
+    int sine = angle - drive_scale(drive_scale(square*angle,14)*2731,14);
+    int cosine = 16384 - (square >> 1);
+    int ahead = drive_scale(v*cosine + d->side_speed*sine,14);
+    int across = drive_scale(d->side_speed*cosine - v*sine,14);
+    int pace = drive_lookup(drive_pace_q16,19,(drive_mag(ahead)*205) >> 10);
+    /* What the bend asks for: 8000/bend metres of radius. */
+    int road_spin = drive_scale(bend*v*117,14);
+    int load = drive_scale(((v*v) >> 12)*bend*35,16);
 
-    /* The nose turns farther than the velocity vector in a slide.
-     * Limit tyre force in addition to the desired lateral speed. */
-    int wheel = (d->steer*(512-d->drift)) >> 9;
-    int wanted = (v*(wheel+(d->slip_angle>>2))) >> 14;
-    int load = (drive_clamp(bend,-127,127)*((v*v)>>16)) >> 9;
-    /* Let the tyres run wide above 144 km/h. The route assist tapers
-     * smoothly to a 75 percent stronger bend load at 230 km/h. Steering
-     * into the bend balances the extra pull. Hitting the outside rail
-     * scrubs speed through drive_wall. */
-    int fast = drive_clamp(v-40*256,0,24*256);
-    load += (load*fast)>>13;
-    int target = drive_clamp(wanted-load,-9*256,9*256);
-    int grip = 69 - (d->drift>>3) - (brake ? 10 : 0) - (d->pitch>>6);
-    int force = ((target-d->side_speed)*(32-(d->drift>>4))+128) >> 8;
-    force = drive_clamp(force,-grip,grip);
-    d->side_speed += force;
-    if (drive_mag(d->side_speed)<5 && !target) d->side_speed=0;
+    /* Braking loads the nose, power the tail. Both use up grip, at most three
+     * tenths of the front axle's because a key cannot ease the throttle. The
+     * rear axle grips harder the farther it slides, as in RearGripAssist. */
+    int slid = drive_mag(d->slip_angle);
+    int shift = drive_clamp(push,-52,52)*5;
+    int pull = push > 0 ? push*24 : 0, stop = push < 0 ? -push : 0;
+    int front_grip = drive_share(NSFU_GRIP_FRONT - shift,
+                                 ((pull*(256-NSFU_DRIVE_REAR)) >> 8) + stop*10,180);
+    int assist = drive_clamp(((((slid >> 4)*(drive_clamp(v,0,64*256) >> 4)) >> 8)*133) >> 8,0,150);
+    int rear_grip = NSFU_GRIP_REAR + ((NSFU_GRIP_REAR*assist) >> 8);
+    int least_grip = drive_share(rear_grip + shift,((pull*NSFU_DRIVE_REAR) >> 8) + stop*6,115);
+    if (shift > 0) rear_grip += shift;
+
+    /* A key asks for more than the tyres have. The wheel eases as soon as the
+     * nose keeps up with that. The opposite key first gives up the push that
+     * holds a bend. Without a key the wheel lines the car up with the road,
+     * a help that fades with the load of the bend. */
+    int grip = NSFU_GRIP_FRONT + NSFU_GRIP_REAR, wheel = 0, want, gain, reach = front_grip;
+    if (turn) {
+        want = turn*((grip*(300 + ((300*d->loose) >> 8))) >> 8);
+        if (turn*load < 0) want += drive_scale(load*3,1);
+        gain = 12;
+    } else {
+        int help = drive_clamp(704 - ((drive_mag(load)*90) >> 8),128,704);
+        want = drive_clamp(load - drive_scale(d->side_speed*3,2),-help,help);
+        gain = 6;
+        if (v < 6*256) reach = v < 0 ? 0 : (front_grip*((v*43) >> 8)) >> 8;
+    }
+    int front = drive_clamp(drive_scale(want*NSFU_SHARE_FRONT,8),-front_grip,front_grip);
+    front += drive_scale(drive_clamp(drive_follow(want,pace)-d->spin,-60000,60000)*gain,6);
+    front = drive_clamp(front,-reach,reach);
+    if (turn || v < 0) {
+        /* No more than the tyres give at the present steering angle. */
+        int lock = drive_scale(drive_clamp(d->steer,-45*256,45*256)*286,8);
+        wheel = lock - drive_scale(drive_scale(drive_scale(lock*lock,14)*lock,14)*2731,14);
+        int slip = across + drive_scale(d->spin*NSFU_ARM_FRONT,14) - drive_scale(ahead*wheel,14);
+        int most = drive_scale(drive_bite(drive_scale(slip*pace,10))*front_grip,10);
+        if (v < 0 || (turn > 0 ? most < front : most > front)) front = most;
+    }
+
+    /* Aim for a slip angle and damp the yaw rate against the path. The rear
+     * axle gives any push between its grip under power or brakes and its full
+     * grip. A held brake and key work it loose, down to no push at all. */
+    int caught = turn*d->slip_angle >= -DRIVE_CAUGHT;
+    int reachable = d->drifting ? DRIVE_EVENT_SLIP : DRIVE_SLIDE_SLIP;
+    int aim = caught ? turn*(DRIVE_POWER_SLIP + ((reachable*d->loose) >> 8)) : 0;
+    int twist = aim - d->slip_angle - drive_scale((d->spin-d->path)*3,4);
+    int bite = drive_bite(drive_scale((across - drive_scale(d->spin*NSFU_ARM_REAR,14))*pace,10));
+    int full = drive_scale(bite*rear_grip,10);
+    int least = drive_scale(bite*((least_grip*(256-d->loose)) >> 8),10);
+    int rear = drive_scale((drive_scale(front*NSFU_LEVER_FRONT,8)-twist)*NSFU_HOLD_REAR,8);
+    rear = full < 0 ? drive_clamp(rear,full,least) : drive_clamp(rear,least,full);
+    if (turn && (d->loose || slid > DRIVE_POWER_SLIP)) {
+        /* The front wheels ease when the rear axle alone cannot hold the angle. */
+        int held = drive_scale((drive_scale(rear*NSFU_LEVER_REAR,8)+twist)*NSFU_HOLD_FRONT,8);
+        held = drive_clamp(held,-front_grip,front_grip);
+        if (!caught || (turn > 0 ? held < front : held > front)) front = held;
+    }
+    /* With the nose at its largest angle neither axle can turn it farther. */
+    int still = drive_scale(drive_scale(rear*NSFU_LEVER_REAR,8)*NSFU_HOLD_FRONT,8);
+    if (d->heading >= DRIVE_NOSE ? front > still : d->heading <= -DRIVE_NOSE && front < still)
+        front = still;
+
+    d->spin += drive_scale(front*NSFU_LEVER_FRONT - rear*NSFU_LEVER_REAR,8);
+    d->spin = drive_clamp(d->spin,-200*256,200*256);
+    int turning = d->spin - road_spin;
+    if ((turning > 0) == (d->heading > 0) && drive_mag(d->heading) > 18*256)
+        turning -= drive_scale(turning,3);
+    d->heading += drive_integral(turning,&d->spin_rem);
+    if (drive_mag(d->heading) >= DRIVE_NOSE) {
+        d->heading = d->heading < 0 ? -DRIVE_NOSE : DRIVE_NOSE;
+        turning = 0;
+    }
+    d->spin = turning + road_spin;
+
+    /* Carry the part of the push below one Q8 step. */
+    int force = front + rear;
+    d->path += drive_scale(drive_follow(force,pace) - d->path,3);
+    int gain_q12 = drive_scale(force*cosine + push*16*sine,14) - load + d->force_rem;
+    int gained = drive_scale(gain_q12,4);
+    d->force_rem = gain_q12 - gained*16;
+    d->side_speed = drive_clamp(d->side_speed + gained,-22*256,22*256);
+    /* Tyres that push across the road at an angle also hold the car back. */
+    int scrub = drive_scale(force*sine,18) + ((drive_mag(front)*drive_mag(wheel)) >> 19);
+    if (v > 256 && scrub > 0) d->speed -= scrub;
+    if (!turn && !load && drive_mag(d->side_speed) < 12 && drive_mag(d->heading) < 48 &&
+        drive_mag(d->spin) < 128)
+        d->side_speed = d->heading = d->spin = d->path = d->force_rem = 0;
     d->lateral += drive_integral(d->side_speed,&d->side_rem);
+
+    /* Slip is the angle from the path to the nose. Drift tells the smoke, the
+     * sound and the scores that the rear tyres have let go. */
+    d->slip_angle = v < 4*256 ? 0 :
+        drive_clamp(drive_scale(drive_scale(-across*pace,10)*917,10),-DRIVE_NOSE,DRIVE_NOSE);
+    int working = brake && turn && caught && v >= 12*256;
+    int against = turn*d->slip_angle < 0;
+    /* Power and the key keep a slide going. In a drift event it holds until
+     * the key is released, and the opposite key can swing it over. */
+    int change = d->drifting ? (working ? 20 : against ? -6 : gas && turn ? 0 : -4) :
+                               (working ? 12 : against ? -24 : gas && turn ? -2 : -12);
+    d->loose = drive_clamp(d->loose + change,0,v < 8*256 ? 0 : 256);
+    int sliding = drive_mag(d->slip_angle) > 6*256 && (d->loose || drive_mag(bite) > 920);
+    d->drift = v < 8*256 ? 0 : drive_clamp(d->drift + (sliding ? 24 : gas ? -15 : -8),0,256);
+
     int hits = d->hits;
-    drive_wall(d,width);
-    if (d->hits!=hits) {
+    drive_rail(d,width,sine,turning);
+    if (d->hits != hits) {
         d->roll_rate += d->contact*96;
         d->heave_rate += 8;
         d->drift >>= 1;
+        d->loose >>= 1;
     }
 
-    /* Combine transient acceleration with the sustained turn implied by
-     * the road. The chase camera follows much of the underlying grade. */
-    int roll = drive_clamp(-force*8-load,-640,640);
-    int pitch = drive_clamp((d->speed-previous_speed)*9 + d->grade*6,-640,640);
+    /* The chase camera follows much of the underlying grade. */
+    int roll = drive_clamp(-drive_scale(force,1),-640,640);
+    int pitch = drive_clamp(push*9 + d->grade*6,-640,640);
     d->roll = drive_spring(d->roll,roll,&d->roll_rate,3*256);
     d->pitch = drive_spring(d->pitch,pitch,&d->pitch_rate,3*256);
     d->heave = drive_spring(d->heave,0,&d->heave_rate,48);

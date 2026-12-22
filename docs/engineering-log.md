@@ -1,5 +1,86 @@
 # NSFU-BH engineering log
 
+## 2026-12-22 / 0.15.0
+
+This version joins two pieces of work: a driving model with tyres, below, and
+the street depth in the next section.
+
+### Handling
+
+`src/driving.h` now moves two axles with a tyre limit, a heading and a yaw
+rate. [Handling](handling.md) describes the model, the measurements against
+0.14.0 and the limits.
+
+In 0.14.0 a key set the speed across the road, so the car cornered at 22 to
+121 m/s² and never ran out of grip. The brake set the slip angle, 14 degrees
+within 0.2 seconds, and it ended just as fast. A rail stopped the sideways
+speed but could not turn the car. `scripts/handling_trace.py` records both
+models under the same keys.
+
+| Expectation | 0.14.0 | 0.15.0 | Cause |
+| --- | --- | --- | --- |
+| Slide reference | 14 degrees after 12 steps, gone after 8 more | 8.2 degrees after 27 steps on a bend, 12.7 at most, caught in 0.15 s | The rear axle has to lose its grip first |
+| Cornering | No limit | 14 to 15 m/s² | Tyres |
+| Leaning on a rail with the throttle held | Hardly any loss, except against Pro rivals | Over a third of the speed in a second | It was the fastest way round a circuit |
+| Pro rivals | 20 m/s² in bends, extra pull and target speed | Two thirds of the player's grip and the player's pull | The old field left every tyre behind |
+| Club rivals | 9 m/s² in bends | 6.75 m/s² | A careful driver should stay with them |
+| Nitrous that wins Pro in `tests/pack.c` | 540 steps | 60 steps | Rivals pull like the player's car |
+| Drift Attack medals | Gold at 3,000 points | 3,000, 8,000 and 16,000 | Slides last longer, so nearly every drive earned gold |
+| Tune image | 80 words | 92 words | Twelve chassis constants follow the tables |
+| Test driver in `src/line.h` | Steers at once towards its line | Judges where the car will be in 0.8 s and brakes for bends | The car has inertia |
+| `drift.json` and `drift-track.json` | A fixed list of presses | The test driver's own drive, recorded by each build | A fixed list misses the bends after a handling change |
+
+`scripts/race_lab.py` races made-up drivers on the host with the guest's own
+driving, rival and contact code. The drivers press keys like a person. They
+see the road 200 ms late, the strong one 150 ms, and brake for the cornering
+speed they trust. One lap on twelve made-up roads:
+
+| 12 races | Club wins | Mean place | Pro wins | Mean place | Seconds behind the first Pro rival | Seconds on an empty road |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Throttle alone | 0 | 3.9 | 0 | 4.0 | 31.8 | 102.4 |
+| Careful, 8 m/s² | 8 | 1.6 | 0 | 3.9 | 9.4 | 102.7 |
+| Average, 11 m/s² | 12 | 1.0 | 4 | 2.4 | 2.0 | 93.0 |
+| Good, 13 m/s² | 12 | 1.0 | 9 | 1.3 | -0.3 | 88.5 |
+| Strong, 14 m/s² | 11 | 1.2 | 11 | 1.1 | -0.6 | 84.8 |
+| Test driver | 11 | 1.2 | 11 | 1.2 | -0.1 | 82.4 |
+
+In the same kind of test the Pro field of 0.14.0 finished 18 to 34 seconds
+ahead of the four drivers.
+
+The eight circuits of the game are harder than these roads. Four settings of
+the rivals ran there with the stock RX7, and with five cars as delivered and
+fully tuned:
+
+| Pro / Club cornering | Strong wins Pro, RX7 | Strong wins Pro, 80 races | Careful in Club, mean place | Average wins Club |
+| --- | ---: | ---: | ---: | ---: |
+| 13.1 / 9 m/s² | 0 of 8 | 2 | 3.5 | 4 of 8 |
+| 12.0 / 8.25 m/s² | 1 of 8 | 9 | 3.1 | 6 of 8 |
+| 11.1 / 7.5 m/s² | 3 of 8 | 12 | 3.3 | 6 of 8 |
+| 10.2 / 6.75 m/s² | 5 of 8 | 18 | 2.1 | 6 of 8 |
+
+The last row became the default. Holding the throttle without steering still
+wins Club in 3 of the 8 races with the RX7 and in 36 of the 80. Club rivals
+never plan for more than 41 m/s, and the player's car is faster on a straight.
+Their top speed should follow the player's class next.
+
+The same tool scores a minute of Drift Attack in traffic, on twelve
+made-up city roads:
+
+| 12 runs | Lowest | Median | Highest | Gold, silver, bronze |
+| --- | ---: | ---: | ---: | ---: |
+| Beginner | 696 | 4,764 | 10,957 | 0, 1, 6 |
+| Average | 939 | 10,147 | 22,467 | 1, 5, 5 |
+| Strong | 1,732 | 12,723 | 21,922 | 3, 7, 1 |
+| Test driver | 10,463 | 19,888 | 31,443 | 8, 4, 0 |
+
+The cars of the game corner at 13 to 18 m/s² from stock to fully tuned and
+stop from 100 km/h in 21 to 33 m.
+
+A physics step takes 189 µs on the ARM60, against 82 µs, so a frame of two
+steps costs 0.2 ms more. In 45 s of Market Street the frame work took 21.1 ms
+in the median, 25.7 ms at the 95th percentile and 26.6 ms at worst. No frame
+was late. The Drag results did not change.
+
 ## 2026-12-21 / World depth
 
 Sixteen views of 0.14.0 on 1001, the drag strip and the drift course showed

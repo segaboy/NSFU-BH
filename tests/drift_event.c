@@ -76,6 +76,30 @@ static void drive(Drive *car,DriftEvent *e,int brake,int direction,int ticks) {
     }
 }
 
+/* Six short slides in turn, each with a fifth of a second on the brakes.
+ * They earn bronze. */
+static int link(int sign,int drifting) {
+    Drive car;
+    DriftEvent e;
+    drive_init(&car);
+    car.countdown=0;
+    car.drifting=drifting;
+    drift_reset(&e);
+    drive(&car,&e,0,0,300);
+    assert(car.speed>24*256 && !e.score && !e.chain);
+    for (int i=0;i<6;i++) {
+        int turn=(i&1)?-sign:sign;
+        drive(&car,&e,1,turn,12);
+        drive(&car,&e,0,turn,12);
+        drive(&car,&e,0,-turn,8);
+        drive(&car,&e,0,0,48);
+        if (drifting) assert(!car.hits && e.chain && !e.score && e.multiplier==(i<5 ? i+1 : 5));
+    }
+    drive(&car,&e,0,0,72);
+    assert(!e.chain && e.score);
+    return e.score;
+}
+
 static void brake_slide(void) {
     for (int sign=-1;sign<=1;sign+=2) {
         Drive car;
@@ -83,30 +107,21 @@ static void brake_slide(void) {
         drive_init(&car);
         car.countdown=0;
         car.speed=28*256;
+        car.drifting=1;
         drift_reset(&e);
-        drive(&car,&e,1,sign,12);
-        assert(car.drift==256 && e.chain>0 && !e.score);
-        drive(&car,&e,0,-sign,8);
-        assert(!car.drift && !car.slip_angle);
-        drive(&car,&e,0,0,72);
-        assert(!car.hits && e.score>0 && e.best_chain==e.score);
+        drive(&car,&e,1,sign,24);
+        assert(car.drift>=64 && e.chain>0 && !e.score);
+        drive(&car,&e,0,sign,24);
+        assert(car.drift==256 && car.slip_angle*sign>8*256);
+        drive(&car,&e,0,-sign,18);
+        assert(car.slip_angle*sign<3*256);
+        drive(&car,&e,0,0,84);
+        assert(!car.drift && !car.hits && e.score>0 && e.best_chain==e.score);
         printf("Countersteer %d points\n",e.score);
 
-        /* A 15 Hz controller can alternate 3 brake and 12 throttle samples. */
-        drive_init(&car);
-        car.countdown=0;
-        drift_reset(&e);
-        drive(&car,&e,0,0,300);
-        assert(car.speed>24*256 && !e.score && !e.chain);
-        for (int i=0;i<6;i++) {
-            drive(&car,&e,1,(i&1)?-sign:sign,12);
-            drive(&car,&e,0,0,48);
-            assert(!car.hits && e.chain && !e.score);
-            assert(e.multiplier==(i<5 ? i+1 : 5));
-        }
-        drive(&car,&e,0,0,72);
-        assert(!e.chain && drift_medal(e.score)==3 && e.best_chain==e.score);
-        printf("Six linked slides %d points\n",e.score);
+        int event=link(sign,1), street=link(sign,0);
+        printf("Six linked slides %d points, %d on street tyres\n",event,street);
+        assert(drift_medal(event)>=1 && street*2<event);
     }
 }
 

@@ -149,9 +149,10 @@ static unsigned workers_submit(Workers *out, const uint8_t commands[16], unsigne
 }
 
 /* A fault requires a board reboot. The caller must stop submitting when a
- * request times out since there is no cancellation lane in these latches. */
+ * request times out since there is no cancellation lane in these latches.
+ * Tyres are 0 at rest, 1 when cornering hard and 2 in a slide. */
 static inline unsigned workers_tick(Workers *out, unsigned speed_kmh,
-    int throttle, int braking, int steering, int nitrous, int crash,
+    int throttle, int braking, int tyres, int nitrous, int crash,
     int ahead, int reset)
 {
     uint8_t cmd[16] = {0};
@@ -181,8 +182,8 @@ static inline unsigned workers_tick(Workers *out, unsigned speed_kmh,
         cmd[3] = (uint8_t)(1 + !!crash);
         cmd[4] = (uint8_t)(1 + !!ahead);
         cmd[5] = (uint8_t)(1 + !!braking);
-        /* 4-bit wheel speed with steering and braking flags. */
-        cmd[6] = (uint8_t)((braking ? 32 : 0) | (steering ? 16 : 0)
+        /* 4-bit wheel speed. A slide sounds like heavy braking. */
+        cmd[6] = (uint8_t)((braking || tyres > 1 ? 32 : 0) | (tyres ? 16 : 0)
                     | (speed >= 224 ? 14 : speed >> 4));
         cmd[10] = (uint8_t)(1 + (nitrous && throttle && out->boost > 1));
         cmd[11] = sensors[0];

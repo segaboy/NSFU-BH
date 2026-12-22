@@ -95,6 +95,9 @@ static void restart(void) {
     JOB->laps=JOB->selection;
 #ifdef NSFU_DRIFT
     mode=queued;
+#ifdef NSFU_PACK
+    driver.drifting=attack || solo;
+#endif
     if(elimination) JOB->laps=3;
     ko_reset(&knockout);
     new_record=0;
@@ -174,7 +177,15 @@ static void worker_batch(int nitro,int gas,int brake,int turn) {
 #ifdef NSFU_DRAG_COURSE
     manual_rpm=drag.rpm;
 #endif
-    unsigned err=workers_tick(&w,mag(drive_kmh(&driver)),gas,brake,turn,nitro,crash,
+    int tyres=!!turn;
+#ifdef NSFU_PACK
+    // The tyre voice follows the chassis. A quick tap of a key stays quiet.
+#ifdef NSFU_DRAG_COURSE
+    if(mode!=DRAG)
+#endif
+    tyres=driver.drift>64?2:mag(driver.slip_angle)>640;
+#endif
+    unsigned err=workers_tick(&w,mag(drive_kmh(&driver)),gas,brake,tyres,nitro,crash,
                               driver.distance>JOB->opponent,0);
     if(err) fault(err);
     crash=tapped=0;
@@ -301,7 +312,6 @@ static void update(int keys) {
         if(!driver.countdown && !driver.finish) {
 #ifdef NSFU_PACK
             pack_step();
-            if(JOB->pro && driver.contact && driver.speed>256) driver.speed-=24;
             if(gas && w.slip && driver.speed<16000) driver.speed+=(int)w.slip;
 #else
 #ifdef NSFU_MIRROR
