@@ -17,7 +17,12 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.13.0
+## Play 0.14.0
+
+The game now reads the controls on every displayed frame. Quick steering
+taps, lane changes and shifts that 0.13.0 could miss take effect, and held
+steering shows up sooner. Speeds, rivals, nitrous use and scoring rules are
+unchanged. See the [measurements](docs/engineering-log.md).
 
 Open **Drag-NSFU-BH.cmd** for the stock RX7 on **14th and Vine Construction**.
 Build revs with **W** in the final countdown second. Aim for the green band
@@ -94,7 +99,7 @@ The records build keeps paint, selected lap count, wins and a best lap for each 
 
 ## What runs
 
-The ARM60 runs 60 Hz fixed-point simulation in groups of four steps, polls controls at 15 Hz and requests a frame every 1/30 second. The SNES ST018 projects the road, scenery, three racing rivals and traffic. It fills six additional PowerVR2 lists while the ARM60 prepares the player. The ARM60 transforms and lights the player mesh, submits textured triangle strips to the Dreamcast tile accelerator and places Saturn VDP1 lights and exhaust at the projected mounts. The PS1 GPU draws the city, road, shadows, light streaks and HUD. PVR2 combines a scrolling RGB565 sky with a separate Saturn city plane, the keyed PS1 foreground, a depth-tested car layer and the VDP1 effects at **640x480**. The v17 renderer implements a limited polygon path and custom board compositing. See [the render pipeline](docs/ta.md). The ARM60 renders a second view while the ST018 projects the forward road. The Sega 32X VDP reads one of two 128 KiB framebuffer banks each racing frame. A board-specific keyed crop doubles the 128×28 mirror to 256×56 native pixels. It occupies the game image without changing the projection. Other graphics processors compute data consumed by the scene and HUD. The [RSP and TOM](docs/road-jobs.md) evaluate grades and bends to control headlight intensity and building visibility. They also provide closing warnings and traffic adjustments. COP2 processes bend lighting. BootHush schedules instructions, models devices and presents guest output. No host game engine computes live race results.
+The ARM60 runs 60 Hz fixed-point simulation. Every 1/30 second it polls the controls, takes two steps and requests a frame. The board workers and rival plans run on every second live frame. The SNES ST018 projects the road, scenery, three racing rivals and traffic. It fills six additional PowerVR2 lists while the ARM60 prepares the player. The ARM60 transforms and lights the player mesh, submits textured triangle strips to the Dreamcast tile accelerator and places Saturn VDP1 lights and exhaust at the projected mounts. The PS1 GPU draws the city, road, shadows, light streaks and HUD. PVR2 combines a scrolling RGB565 sky with a separate Saturn city plane, the keyed PS1 foreground, a depth-tested car layer and the VDP1 effects at **640x480**. The v17 renderer implements a limited polygon path and custom board compositing. See [the render pipeline](docs/ta.md). The ARM60 renders a second view while the ST018 projects the forward road. The Sega 32X VDP reads one of two 128 KiB framebuffer banks each racing frame. A board-specific keyed crop doubles the 128×28 mirror to 256×56 native pixels. It occupies the game image without changing the projection. Other graphics processors compute data consumed by the scene and HUD. The [RSP and TOM](docs/road-jobs.md) evaluate grades and bends to control headlight intensity and building visibility. They also provide closing warnings and traffic adjustments. COP2 processes bend lighting. BootHush schedules instructions, models devices and presents guest output. No host game engine computes live race results.
 
 The default client and capture are **16:9**. The game occupies the left 75% at **4:3**. At 1920×1080 it uses 1440×1080 while the panel uses 480×1080. The overview pins the race CPU, scene CPU and Genesis bridge, ranks the remaining slots by measured recent activity, and reports active processors outside the visible page. CHG counts sampled changes, CMD counts commands. Memory bars measure distinct bytes loaded or written since boot. These are neither heap statistics nor CPU utilization. Host rates are unavailable in offline frames. Use the other pages for jobs, traffic and individual device information.
 
@@ -106,7 +111,7 @@ Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firm
 
 ### Local v19 dependency
 
-The 0.13.0 build uses the local BootHush branch `ports/nsfu-machine` at `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`. That branch has not been published. Its board generator and runtime must match. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
+The 0.14.0 build uses the local BootHush branch `ports/nsfu-machine` at `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`. That branch has not been published. Its board generator and runtime must match. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
 
 ```powershell
 $workspace = (Get-Item ..)
@@ -131,6 +136,7 @@ python -B scripts/garage.py --reuse $old --package $pkg --boothush $bh
 python -B scripts/drift_course.py --package $pkg --data $data --boothush $bh
 python -B scripts/drag_course.py --package $pkg --data $data --boothush $bh
 python -B scripts/check_track.py $pkg
+python -B scripts/check_input.py $pkg
 python -B scripts/check_drag.py $pkg
 python -B scripts/check_drag.py $pkg --case heat
 python -B scripts/check_drag.py $pkg --case barrier

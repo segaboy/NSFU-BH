@@ -21,7 +21,7 @@ reports nonzero PCM samples in evidence mode.
 ### Race histories
 
 The ARM60 stores a normalized byte for each channel in a 256-sample
-ring at `0x19000000 + 4096 * channel` every active 15 Hz input update.
+ring at `0x19000000 + 4096 * channel` every active 15 Hz worker batch.
 The two strips flanking the wheel use half of the current sample, one
 quarter from two updates ago and one quarter from six updates ago.
 The first valid sample extends to the left of the time origin. Restart resets
