@@ -27,7 +27,12 @@ static Ground line[24];
 static int center,horizon,front;
 static const int *inv;
 
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+// One shared copy. Inlined clamps took a kilobyte of the 16 KiB program RAM.
+__attribute__((noinline)) static unsigned pt(int x,int y) {
+#else
 static inline unsigned pt(int x,int y) {
+#endif
     return rawxy(bound(x,-185,830),bound(y,-12,498));
 }
 static inline int scale(int z) {
@@ -125,6 +130,9 @@ static void city(const Ground *g,int budget) {
 }
 
 #endif
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+#include "roadside.h"
+#endif
 static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,int street) {
     int ax=a.x+side*a.w,bx=b.x+side*b.w;
     if((a.x<0 && b.x<0 && ax<0 && bx<0)||(a.x>=640 && b.x>=640 && ax>=640 && bx>=640)) return;
@@ -177,11 +185,18 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,in
          pt(ax+side*aw,a.y-ah),pt(bx+side*bw,b.y-bh),
          UV(0,192),UV(127,192),UV(0,255),UV(127,255));
     quad(pt(ax,a.y-ah),pt(bx,b.y-bh),pt(ax,a.y),pt(bx,b.y),0x4b5160);
+#ifdef NSFU_AUX19
+    int wall=street&4;
+    street&=3;
+#endif
     if(street==2) {
         int far=bx+side*bw,near=ax+side*aw;
         face(0x2c988c83,0x9a,504,pt(near,a.y-ah*6),pt(far,b.y-bh*6),
              pt(near,a.y-ah),pt(far,b.y-bh),UV(0,128),UV(127,128),UV(0,191),UV(127,191));
     }
+#ifdef NSFU_AUX19
+    if(wall) barrier_strip(ax,bx,a.y-ah,b.y-bh,a.s,b.s,side,v0,v1);
+#endif
     ++JOB->sidewalks;
 #else
     (void)street;
@@ -285,7 +300,8 @@ static void vehicle(int gap,int lane,int traffic) {
 
 #endif
 
-#ifdef NSFU_TA
+#if defined(NSFU_TA) && !(defined(NSFU_PACK) && defined(NSFU_AUX19))
+// The ARM60 draws these on v19, see foreground.h.
 // Both edges are in screen space. The lamp beam moves with the nose while
 // a reflection trails the rear axle. The shadow uses a broad crop of the
 // falloff mask to avoid isolated points under the tires.
@@ -361,6 +377,9 @@ static void project(void) {
         dir=next; z+=800; h+=bound(r.slope,-55,55);
         if(++j==n) j=0;
     }
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+    ground_pass();
+#endif
     // Let PVR2 show through the gaps in the distant shoreline.
     Projected b=point(line[16].x,line[16].z,line[16].h,line[16].w);
 #ifdef NSFU_TA
@@ -421,7 +440,12 @@ static void project(void) {
                 int street=0;
 #endif
 #endif
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+                for(int side=-1;side<=1;side+=2)
+                    road(a,b,v,u,side,tint,street|(street!=1 && barrier(g->id,side)?4:0));
+#else
                 road(a,b,v,u,-1,tint,street); road(a,b,v,u,1,tint,street);
+#endif
 #ifdef NSFU_PACK
                 if(street==1 && !(g->id&1) && i<6 && f==0) {
                     Projected back=point(g->x+((next->x-g->x)>>2),g->z+200,g->h,g->w);
@@ -433,6 +457,9 @@ static void project(void) {
         }
 #ifdef NSFU_TA
         if(i<0 || b.y>=480) break;
+#endif
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+        roadside(g,street);
 #endif
         lamp(b,-1,g->flags,g->id); lamp(b,1,g->flags,g->id);
     }
@@ -459,6 +486,7 @@ static void project(void) {
     vehicle(rival,JOB->rival_lane,0);
     if(traffic<=rival) vehicle(traffic,lane,1);
 #endif
+#if !defined(NSFU_PACK) || !defined(NSFU_AUX19)
 #ifdef NSFU_TA
     int rear=center-((steer*7)>>2);
 #ifdef NSFU_PACK
@@ -497,6 +525,7 @@ static void project(void) {
             tri(pt(xx,yy),pt(xx+dx,yy+6),pt(xx+dx+1,yy+6),0x586571);
         }
     }
+#endif
     GP0=0xe1000000;
     JOB->horizon=horizon;
 }

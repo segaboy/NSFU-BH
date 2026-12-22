@@ -93,6 +93,24 @@ class Street(unittest.TestCase):
                     self.fail("a wide lane bends its dash across two triangles")
         self.assertGreater(checked, 1000)
 
+    def test_barriers_stand_on_the_kerb(self):
+        seen = 0
+        for scene in self.scenes:
+            for i, p in enumerate(scene):
+                if p[0] & 0xffffff != BARRIER:
+                    continue
+                kerb = next(q for q in reversed(scene[:i]) if q[0] & 0xffffff == KERB)
+                self.assertEqual((p[5], p[7]), (kerb[1], kerb[3]))
+                self.assertLessEqual(xy(p[1])[1], xy(p[5])[1])
+                seen += 1
+        self.assertGreater(seen, 40)
+
+    def test_ground_stays_below_the_distant_skyline(self):
+        for scene in self.scenes:
+            ground = [p for p in scene if p[0] & 0xffffff == GROUND]
+            self.assertTrue(0 < len(ground) <= 10)
+            self.assertTrue(all(xy(v)[1] > 207 for p in ground for v in p[1::2]))
+
     def test_packet_budget(self):
         self.assertLess(max(sum(map(len, scene)) for scene in self.scenes), 6000)
 
