@@ -431,6 +431,9 @@ static uint32_t publish_at, display_wait;
 #ifdef NSFU_LINE
 #include "line.h"
 #endif
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+#include "foreground.h"
+#endif
 static void render(void) {
     int seq=JOB->frame+1;
     uint32_t start=TIME;
@@ -450,6 +453,9 @@ static void render(void) {
     pvr_field();
 #endif
     JOB->render_us=TIME-start;
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+    foreground_draw();
+#endif
     draw_car();
 #ifdef NSFU_DRIFT
     spray_draw();
