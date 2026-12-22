@@ -20,6 +20,11 @@ def middle(x):
     return 24*t*t*(3-2*t)
 
 
+def ramp(x, first, last):
+    """From 0 to 1 between two places."""
+    return min(1, max(0, (x-first)/(last-first)))
+
+
 def quad(corners, heights, flags):
     base = int(min(heights)//1)
     return struct.pack("<3xBh2x12h", flags, base, *(round(8*x) for x, _ in corners), *(round(8*y) for _, y in corners),
@@ -32,8 +37,11 @@ def wall(start, left, end, right, low=0, high=1.5):
     return quad((a, b, b, a), (low, low, high, high), 18)
 
 
-def street(*walls, lanes=lambda x: (-5.25, -1.75, 1.75, 5.25), route=2., level=0., places=4):
-    """A flat strip of 1,000 m to the east with its route some metres to the left of the four lanes."""
+def street(*walls, lanes=lambda x: (-5.25, -1.75, 1.75, 5.25), more=lambda x: (), route=2., level=0., places=4):
+    """A flat strip of 1,000 m to the east with its route some metres to the left of the four lanes.
+
+    more has the places of up to two other lanes to the east. One that is not there lies 100 m away.
+    """
     ends = range(-160, 1161, 20)
     path = struct.pack("<xBhh6xf24x", 0, 0, len(ends), 1320)
     nodes = b"".join(struct.pack("<ff8xf", x, middle(x)+route, x+160) for x in ends)
@@ -45,7 +53,7 @@ def street(*walls, lanes=lambda x: (-5.25, -1.75, 1.75, 5.25), route=2., level=0
     head = bytearray(0x27c)
     spots = range(-150, 1151, 13)
     struct.pack_into("<h", head, 0x10, len(spots))
-    head[0x270:0x276] = 1, 1, 0, 0, 0, 0  # Two lanes to the east, and two to the west.
+    head[0x270:0x276] = 1, 1, 1, 1, 0, 0  # Two lanes to the east with the others, and two to the west.
     head[0x276:0x27c] = 1, 1, 0, 0, 0, 0
     net = b""
     for x in spots:
@@ -54,8 +62,8 @@ def street(*walls, lanes=lambda x: (-5.25, -1.75, 1.75, 5.25), route=2., level=0
         way = complex(1, (middle(x+1)-middle(x-1))/2)
         way /= abs(way)
         struct.pack_into("<4f", node, 0xc, way.real, way.imag, -way.real, -way.imag)
-        a, b, c, d = lanes(x)
-        struct.pack_into("<12h", node, 0x52, round(256*c), round(256*d), 0, 0, 0, 0, round(-256*b), round(-256*a), 0, 0, 0, 0)
+        a, b, c, d, e, f = [*lanes(x), *more(x), 100, 100][:6]
+        struct.pack_into("<12h", node, 0x52, *(round(256*side) for side in (c, d, e, f, 0, 0, -b, -a, 0, 0, 0, 0)))
         net += node
     ground = b"".join(quad(((x, -60), (x+100, -60), (x+100, 100), (x, 100)), [level]*4, 16) for x in range(-300, 1300, 100))
     # The rows of the markers start at a multiple of 16 bytes in the file.
@@ -103,6 +111,47 @@ class Strip(unittest.TestCase):
         self.near(meta["walls"], [[470, 531, 2]])
         self.assertAlmostEqual(meta["lanes"][62][3]/256, 7.5, delta=.4)
         self.assertEqual(self.widths[62], max(self.widths))
+
+    def test_a_lane_that_ends_in_another(self):
+        """The second lane ends. The first one takes its place, and a lane further left that of the first."""
+        def lanes(x):
+            move = 3.5*ramp(x, 400, 460)
+            return (-5.25, -1.75, 1.75, 5.25) if x < 400 else (-8.75+move, -5.25+move, 1.75, 5.25)
+        meta = self.survey(lanes=lanes, more=lambda x: (-8.75,) if x < 400 else ())
+        for sector in (40, 70, 110):
+            for x, place in zip(meta["lanes"][sector], (-5.25, -1.75, 1.75, 5.25)):
+                self.assertAlmostEqual(x/256, place, delta=.2)
+        self.assertGreater(min(b-a for row in meta["lanes"] for a, b in zip(row, row[1:]))/256, 2.4)
+
+    def test_other_streets_behind_the_start(self):
+        """Lanes that run together there are no reason to refuse the strip."""
+        meta = self.survey(lanes=lambda x: (-5.25, -1.75, 1.75, 5.25-1.9*ramp(-x, 40, 80)))
+        self.assertGreater(min(b-a for row in meta["lanes"] for a, b in zip(row, row[1:]))/256, 2.4)
+
+    def test_a_way_around_a_closed_street(self):
+        """A fence stands across all four lanes, from one end of a building site to the other."""
+        site = [wall(a, 0, b, side) for side in (-8, 8) for a, b in ((480, 505), (720, 695))]
+        site += [wall(505, side, 695, side) for side in (-8, 8)]
+
+        def aside(x):
+            return 5.25+6.75*ramp(x, 440, 480)*(1-ramp(x, 720, 760))
+        for left, right in ((True, True), (True, False), (False, True)):
+            for backward in (False, True):
+                with self.subTest(left=left, right=right, backward=backward):
+                    meta = self.survey(*site, more=lambda x: [aside(x)*way for way, there in ((-1, left), (1, right)) if there],
+                                       backward=backward)
+                    first, last = (270, 510) if backward else (480, 720)
+                    closed = 0
+                    for start, end, mask, _ in meta["closures"]:
+                        self.assertTrue(first-strip.CELL <= start < end <= last+strip.CELL)
+                        closed |= mask
+                    # Only the outer lanes that have a street beside them stay open.
+                    sides = (right, left) if backward else (left, right)
+                    self.assertEqual(closed, 6+(not sides[0])+8*(not sides[1]))
+                    row = meta["lanes"][(first+last)//16]
+                    self.assertAlmostEqual((row[3]-row[0])/256, 10.5+6.75*(left+right), delta=.3)
+        with self.assertRaisesRegex(ValueError, "no way through"):
+            self.survey(*site)
 
     def test_closed_lanes(self):
         """A box of concrete on the right lane, and a barrier from the kerb across the left one."""
