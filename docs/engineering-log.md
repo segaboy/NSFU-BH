@@ -2,7 +2,34 @@
 
 ## 2026-12-22 / After 0.15.0
 
-### Holding the throttle no longer wins Club
+### Sprints and reversed tracks
+
+The game has eight sprints and lets every circuit and sprint run in both
+directions. Those are 24 courses more than the port had. `scripts/courses.py`
+converts them and the menu of board v20 offers them.
+
+Every part of the guest treats a course as a loop: the road samples, the
+rivals' view of the bends, the distances between cars, the mirror. A sprint
+is not one. There were two ways out.
+
+| Design | Why it was or was not chosen |
+| --- | --- |
+| A check for the end of the street wherever the course is read | Many places on two processors, one of them the ST018, whose street program has little room left |
+| A loop that nobody can close | The street behind the finish leads to the street before the start. The seam lies out of sight of both lines. Only the race length, the split gates and the cars behind the finish know about it |
+
+The second one changed no line of the street renderer. `src/street.h` now
+keeps two lengths apart: `LOOP` for places on the course and `LENGTH` for the
+race. On a circuit they are equal, so nothing changes there.
+
+A chequered line crosses the road where a lap ends. The PS1 GPU paints it with
+the sector samples and the camera of the street renderer, and hides it behind
+the crest of a hill or a bend.
+
+`check_hub.py` drives a sprint to its finish line with the test driver's keys.
+Holding only the throttle does not get there: the three rivals finish first and
+end the race.
+
+### Holding the throttle seldom wins Club
 
 A driver who only held the throttle won 134 of 320 Club races on the eight
 circuits, with all 20 cars stock and fully tuned. Without a key the car lines

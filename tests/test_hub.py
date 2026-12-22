@@ -16,7 +16,6 @@ import check_hub
 import hub
 import line
 import replay
-import tour
 
 LLVM = os.environ.get("BOOTHUSH_ARM_LLVM_BIN")
 ARM = shutil.which("clang", path=LLVM or os.environ.get("PATH"))
@@ -52,7 +51,8 @@ CIRCLE = [(100, 100+i) for i in range(40)]+[(101+i, 139) for i in range(40)]+[(1
 
 
 class Fake:
-    """What hub.fill() needs of a v19 package: two circuits, a drift track, a drag strip and two cars."""
+    """What hub.fill() needs of a v19 package: two circuits, a drift track, a drag strip, a sprint, a reversed
+    circuit and two cars."""
     def __init__(self, root, tracks=(1001, 1002)):
         self.root, self.images = root, {}
         self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"})
@@ -65,6 +65,9 @@ class Fake:
             (root/f"{folder}.images.json").write_text("{}")
             (root/folder).mkdir()
             (root/folder/"course.json").write_text(json.dumps(dict(title=f"{folder[:5].upper()} PLACE")))
+        self.more = dict(titles={"1102": "RIVER RUN", "2001": "SOUTH LOOP"})
+        for name, event in (("1102", hub.SPRINT), ("2001", hub.CIRCUIT)):
+            self.add(f"{hub.COURSES}/{name}.json", name.encode(), event, name.encode(), "COUPE", 0)
 
     def add(self, name, course, event, look, car, tune):
         images = {"race.arm": program(course, event, CIRCLE), "night.rgb565": b"sky", "surface.vram": b"road"+look,
@@ -110,19 +113,20 @@ class Layout(unittest.TestCase):
             first, have = hub.fill(disc, package)
         raw = bytes(disc.data)
         magic, sectors, courses, cars = struct.unpack_from("<4s3I", raw)
-        self.assertEqual((magic, sectors*2048, courses, cars), (b"NHB1", len(raw), 4, 2))
+        self.assertEqual((magic, sectors*2048, courses, cars), (b"NHB1", len(raw), 6, 2))
 
         def sector(load):
             lba, count, target, offset = struct.unpack("<4I", load)
             self.assertTrue(hub.INDEX <= lba*2048 and count and (lba+count)*2048 <= len(raw))
             return raw[lba*2048:(lba+count)*2048], self.targets[target], offset
 
-        names = ["garage/COUPE-1001-0.json", "garage/COUPE-1002-0.json", "DriftCourse.images.json", "DragCourse.images.json"]
-        titles = [b"SOUTH LOOP", b"CIRCUIT 1002", b"DRIFT PLACE", b"DRAGC PLACE"]
+        names = ["garage/COUPE-1001-0.json", "garage/COUPE-1002-0.json", "DriftCourse.images.json",
+                 "DragCourse.images.json", "courses/1102.json", "courses/2001.json"]
+        titles = [b"SOUTH LOOP", b"CIRCUIT 1002", b"DRIFT PLACE", b"DRAGC PLACE", b"RIVER RUN", b"SOUTH LOOP"]
         for i, (name, title) in enumerate(zip(names, titles)):
             row = hub.COURSE.unpack_from(raw, 16+i*hub.COURSE.size)
             self.assertEqual((row[1].rstrip(b"\0"), row[2], row[3], row[4], row[5]),
-                             (title, (0, 0, 3, 4)[i], 0 if i == 3 else 255, 8*len(CIRCLE), hub.MOST["POINTS"]))
+                             (title, (0, 0, 3, 4, 5, 0)[i], 0 if i == 3 else 255, 8*len(CIRCLE), hub.MOST["POINTS"]))
             for k, part in enumerate(hub.PARTS):
                 image = package.images[name][part]
                 blob, target, offset = sector(row[6][16*k:16*k+16])
@@ -155,12 +159,16 @@ class Layout(unittest.TestCase):
         def other_event(package):
             package.images["DragCourse.images.json"]["race.arm"] = package.images["DriftCourse.images.json"]["race.arm"]
 
+        def other_sprint(package):
+            package.images["courses/1102.json"]["race.arm"] = package.images["courses/2001.json"]["race.arm"]
+
         def other_car(package):
             package.images["DragCourse.images.json"]["body.bin"] = package.images["garage/HATCH-1001-0.json"]["body.bin"]
 
         refused("another event", other_event)
         refused("another car", other_car)
-        refused("too many courses", lambda package: None, tracks=range(1001, 1012))
+        refused("another event", other_sprint)
+        refused("too many courses", lambda package: None, tracks=range(1001, 1001+hub.MOST["COURSES"]-3))
         refused("cannot hold", lambda package: package.index.update(tunes=[0, 2]))
         refused("unsupported name", lambda package: package.index.update(titles={"1001": "lower case"}))
 
@@ -181,14 +189,14 @@ class Layout(unittest.TestCase):
         self.assertEqual((strip[0][1], strip[-1][1]), (0, 255))
 
 
-class Tour(unittest.TestCase):
+class Drives(unittest.TestCase):
     def test_a_drive_keeps_its_line_at_another_time(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp)/"race.json"
             replay.dump(path, line.replay([(89, 1), (2955.5, 129), (9000, 0)]))
             # A program that starts at 0 shows its first frame after 100 ms at boot.
-            self.assertEqual(tour.drive(path, check_hub.FIRST, 5), [(89000, 1), (2955500, 129)])
-            moved = tour.drive(path, 7_250_000, 5)
+            self.assertEqual(check_hub.recorded(path, check_hub.FIRST, 5), [(89000, 1), (2955500, 129)])
+            moved = check_hub.recorded(path, 7_250_000, 5)
         self.assertEqual(moved, [(7_239_000, 1), (10_105_500, 129)])
 
     def test_steps_follow_each_other(self):
@@ -218,13 +226,15 @@ class Menu(unittest.TestCase):
         cls.game = check_hub.Game(cls.root/"v20", cls.root/"v19")
 
     def test_menu(self):
-        names = ["back again", "another car", "drag", "save file", "damaged disc"]
+        names = ["back again", "another car", "drag", "sprint", "reverse", "save file", "damaged disc"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
         self.assertEqual({name: result for name, result in results.items() if isinstance(result, Exception)}, {})
         self.assertEqual(results["back again"]["title"], "SOUTH LOOP")
         self.assertEqual(results["drag"]["title"], "TEST MILE")
+        self.assertEqual(results["sprint"]["title"], "RIVER RUN")
+        self.assertEqual(results["reverse"]["title"], "SOUTH LOOP")
         self.assertEqual(results["save file"], dict(car="HATCH", tune=1))
 
     def test_replay_counts_the_frames_of_every_program(self):

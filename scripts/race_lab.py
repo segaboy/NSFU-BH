@@ -70,9 +70,10 @@ def drift_course(seed, count=51):
     return rows[:count]
 
 
-def course_header(rows, first=5536481, second=11072963):
+def course_header(rows, first=5536481, second=11072963, ends=()):
+    """ends is what convert.open_street() writes for a sprint."""
     return "\n".join([f"#define COURSE_COUNT {len(rows)}", f"#define COURSE_SPLIT1_Q24 {first}",
-                      f"#define COURSE_SPLIT2_Q24 {second}",
+                      f"#define COURSE_SPLIT2_Q24 {second}", *ends,
                       "static const struct Road { short bend,slope,width; unsigned short scenery; } course[] = {",
                       *("{%d,%d,%d,%d}," % row for row in rows), "};", ""])
 
@@ -112,8 +113,8 @@ def private(data, tracks, cars, tunes):
     stream, engine = read("Tracks/STREAML1RA.BUN"), read("Global/GLOBALB.BUN")
     for track in tracks:
         meta = {}
-        rows = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), stream, meta)
-        course = course_header(rows, meta["split1_q24"], meta["split2_q24"])
+        rows = convert.road_geometry(read(f"Tracks/TRACKB{convert.source(track)[0]}.lzc"), stream, meta, track)
+        course = course_header(rows, meta["split1_q24"], meta["split2_q24"], convert.open_street(meta))
         for car in cars:
             record = powertrain.find_record(engine, car)
             for tune in tunes:
@@ -158,7 +159,8 @@ if __name__ == "__main__":
     ap.add_argument("output", type=Path, help="new JSON file with every race")
     ap.add_argument("--data", type=Path, help="private game data. Without it roads and car are synthetic")
     ap.add_argument("--event", choices=("race", "attack"), default="race", help="attack is a minute of Drift Attack")
-    ap.add_argument("--tracks", nargs="+", type=int, choices=convert.TRACKS, default=convert.TRACKS)
+    ap.add_argument("--tracks", nargs="+", type=int, choices=convert.COURSES, default=convert.TRACKS, metavar="NUMBER",
+                    help="1001 to 1008 are circuits, 1102 to 1109 sprints, and 1000 more is the same in reverse")
     ap.add_argument("--cars", nargs="+", choices=convert.CARS, default=["RX7"])
     ap.add_argument("--tunes", nargs="+", type=int, choices=range(4), default=[0])
     ap.add_argument("--laps", type=int, choices=(1, 2, 3), default=1)

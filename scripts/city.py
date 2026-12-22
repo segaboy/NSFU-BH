@@ -12,10 +12,12 @@ import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
 if __package__:
-    from .convert import MAX_BYTES, TRACKS, aligned, centreline, drag_centreline, chunks, ground_and_walls, require, unpack
+    from .convert import (COURSES, MAX_BYTES, SPRINTS, aligned, along, centreline, chunks, course_line, drag_centreline,
+                          ground_and_walls, require, source, tangents, unpack)
     from .textures import TextureIndex
 else:
-    from convert import MAX_BYTES, TRACKS, aligned, centreline, drag_centreline, chunks, ground_and_walls, require, unpack
+    from convert import (COURSES, MAX_BYTES, SPRINTS, aligned, along, centreline, chunks, course_line, drag_centreline,
+                         ground_and_walls, require, source, tangents, unpack)
     from textures import TextureIndex
 
 
@@ -586,19 +588,23 @@ def _pack(sectors, locations):
 
 def bake(data, track=1001, *, ta=False, urban=False):
     """Return three 8bpp pages, three 256-color CLUTs and sector records."""
-    require(type(track) is int and track in TRACKS + (1201, 1302), "unknown circuit")
+    require(type(track) is int and track in COURSES + (1201, 1302), "unknown course")
     root = Path(data).resolve(strict=True)
-    path = (root / f"Tracks/TRACKB{track}.lzc").resolve(strict=True)
+    path = (root / f"Tracks/TRACKB{source(track)[0]}.lzc").resolve(strict=True)
     require(path.is_relative_to(root) and path.is_file(), "invalid route path")
     with path.open("rb") as stream:
         raw = unpack(stream.read(MAX_BYTES + 1))
     meta = {}
-    route = np.array(drag_centreline(raw, meta) if track == 1201 else centreline(raw, meta))
+    route = np.array(drag_centreline(raw, meta) if track == 1201 else centreline(raw, meta) if track == 1302 else
+                     course_line(raw, track, meta))
     require(len(route) * STRIDE <= 1024 * 1024, "city exceeds Saturn low work RAM")
-    forward = np.gradient(route) if track == 1201 else np.roll(route, -1) - np.roll(route, 1)
-    require(np.all(np.abs(forward) > .001), "degenerate route tangent")
-    forward /= np.abs(forward)
-    heights, widths = ground_and_walls(raw, route, forward, meta)
+    if source(track)[0] in SPRINTS:
+        forward = np.array(tangents(route, meta["seam"]))
+    else:
+        forward = np.gradient(route) if track == 1201 else np.roll(route, -1) - np.roll(route, 1)
+        require(np.all(np.abs(forward) > .001), "degenerate route tangent")
+        forward /= np.abs(forward)
+    heights, widths = along(lambda p, d: ground_and_walls(raw, p, d, meta), route, forward, meta.get("seam"))
     if track == 1201:
         widths = [700] * len(route)  # Four 3.5 m lanes. Barriers are separate hazards.
     # Scenery instances live in RB, with additional materials in its satellite.

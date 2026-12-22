@@ -14,14 +14,18 @@ from bisect import bisect_right
 from collections import defaultdict
 
 if __package__:
-    from .markers import race_gates
+    from .markers import race_gates, sprint_gates
 else:
-    from markers import race_gates
+    from markers import race_gates, sprint_gates
 
 MAX_BYTES = 128 * 1024 * 1024
 CARS = ("240SX 350Z CELICA CIVIC ECLIPSE FOCUS GOLF IMPREZA INTEGRA LANCER MIATA "
         "NEON PEUGOT RSX RX7 S2000 SENTRA SKYLINE SUPRA TIBURON").split()
 TRACKS = tuple(range(1001, 1009))
+SPRINTS = tuple(range(1102, 1110))
+BACKWARD = 1000  # Course 2001 is track 1001 in the other direction.
+COURSES = tuple(track+way for way in (0, BACKWARD) for track in TRACKS+SPRINTS)
+VIEW = 18  # Sectors that a driver sees beyond a line: 17 ahead, 16 in the mirror.
 
 
 def require(valid, message):
@@ -97,7 +101,16 @@ def aligned(start, alignment):
     return (start + alignment - 1) & -alignment
 
 
-def centreline(raw, meta):
+def source(course):
+    """The number of a course in the game's files, and whether it runs backward."""
+    return (course - BACKWARD, True) if course >= 1000 + BACKWARD else (course, False)
+
+
+def route(raw, closed):
+    """The nodes of a track's route, with their distances from its beginning.
+
+    A closed one has one more distance, for the way back to its first node.
+    """
     containers = [(p, q) for t, p, q in chunks(raw) if t == 0x80034147]
     require(len(containers) == 1, "expected one race path container")
     fields = {t: (p, q) for t, p, q in chunks(raw, *containers[0])}
@@ -105,8 +118,9 @@ def centreline(raw, meta):
     nodes, stop = fields.get(0x34149, (0, 0))
     require(end > start and (end - start) % 40 == 0, "invalid path descriptors")
     require(stop > nodes and (stop - nodes) % 20 == 0, "invalid route nodes")
-    closed, first, last, length = struct.unpack_from("<xBhh6xf", raw, start)
-    require(closed and 128 <= length <= 32_768, "expected a closed circuit, 128 to 32768 m")
+    loop, first, last, length = struct.unpack_from("<xBhh6xf", raw, start)
+    require(bool(loop) == closed and 128 <= length <= 32_768,
+            f"expected {'a closed circuit' if closed else 'an open street'}, 128 to 32768 m")
     require(0 <= first <= last - 3 and last <= (stop - nodes) // 20, "invalid path node indices")
     points, distances = [], []
     for index in range(first, last):
@@ -114,24 +128,46 @@ def centreline(raw, meta):
         require(abs(x) <= 4096 and abs(y) <= 4096, "route outside collision grid")
         points.append(complex(x, y))
         distances.append(distance)
-    if abs(points[-1] - points[0]) < .01:
+    if closed and abs(points[-1] - points[0]) < .01:
         points.pop()
         distances.pop()
     n = len(points)
     require(n >= 3, "degenerate route")
     if not (abs(distances[0]) < 1 and all(a < b <= length + 1 for a, b in zip(distances, distances[1:]))):
         distances = [0]
-        for i in range(n):
+        for i in range(n if closed else n - 1):
             distances.append(distances[-1] + abs(points[i] - points[(i + 1) % n]))
         require(distances[-1] > 0, "zero length route")
-        distances = [d * length / distances[-1] for d in distances[:-1]]
-    distances.append(length)
-    start_m = race_gates(raw, chunks, solid_key, points, distances, meta)
+        distances = [d * length / distances[-1] for d in distances[:n]]
+    if closed:
+        distances.append(length)
+    return points, distances
+
+
+def turned(points, distances):
+    """The same route in the other direction."""
+    length = distances[-1]
+    if len(distances) > len(points):
+        points = points[:1] + points[:0:-1]
+    else:
+        points = points[::-1]
+    return points, [length - d for d in reversed(distances)]
+
+
+def curve(points, distances):
+    """Return a function that gives the position at a distance along a route."""
+    n, closed = len(points), len(distances) > len(points)
+
+    def node(i):
+        return points[i % n if closed else max(0, min(i, n - 1))]
+
     # Match Route::smooth_at. Evaluate each segment's Catmull-Rom curve at
     # constant arc distance using 16 samples, then quantize for the board.
     def sample(d):
         i = max(0, bisect_right(distances, d) - 1)
-        p0, p1, p2, p3 = (points[j % n] for j in range(i - 1, i + 3))
+        if not closed:
+            i = min(i, n - 2)
+        p0, p1, p2, p3 = (node(j) for j in range(i - 1, i + 3))
 
         def spline(t):
             u = (p2 - p0) * .5
@@ -148,9 +184,71 @@ def centreline(raw, meta):
         k = min(15, bisect_right(arc, target) - 1)
         return spline((k + (target - arc[k]) / max(.000001, arc[k + 1] - arc[k])) / 16)
 
+    return sample
+
+
+def centreline(raw, meta, backward=False):
+    """A circuit every 8 m from its start line."""
+    points, distances = route(raw, True)
+    if backward:
+        points, distances = turned(points, distances)
+    start = race_gates(raw, chunks, solid_key, points, distances, meta, backward)
+    length, sample = distances[-1], curve(points, distances)
     count = round(length / 8)
-    meta.update(source_length_m=length, source_nodes=n)
-    return [sample((i * length / count + start_m) % length) for i in range(count)]
+    meta.update(source_length_m=length, source_nodes=len(points))
+    return [sample((i * length / count + start) % length) for i in range(count)]
+
+
+def sprint_line(raw, meta, backward=False):
+    """An open street every 8 m from its start line, then what lies beyond both lines.
+
+    The guest treats every course as a loop. Behind the finish line follow the
+    run-out and, from meta["seam"] on, the street that leads to the start line.
+    """
+    points, distances = route(raw, False)
+    if backward:
+        points, distances = turned(points, distances)
+    start, finish = sprint_gates(raw, chunks, solid_key, points, distances, meta, backward)
+    length, sample = distances[-1], curve(points, distances)
+    count = round((finish - start) / 8)
+    step = (finish - start) / count
+    # Where the route ends within sight, it goes on straight.
+    first, last = sample(0), sample(length)
+    into, out = sample(step) - first, last - sample(length - step)
+
+    def place(d):
+        return first + into * (d / step) if d < 0 else last + out * ((d - length) / step) if d > length else sample(d)
+
+    ahead = max(VIEW, min(40, int((length - finish) / step)))
+    behind = max(VIEW, min(24, int(start / step)))
+    meta.update(source_length_m=finish - start, source_nodes=len(points), finish=count, seam=count + ahead)
+    return ([place(start + i * step) for i in range(count + ahead)] +
+            [place(start - i * step) for i in range(behind, 0, -1)])
+
+
+def course_line(raw, course, meta):
+    """The centre of a circuit or a sprint, in either direction."""
+    track, backward = source(course)
+    return (sprint_line if track in SPRINTS else centreline)(raw, meta, backward)
+
+
+def tangents(points, seam=None):
+    """Unit vectors along a course. An open street jumps at its seam."""
+    n, result = len(points), []
+    for i, p in enumerate(points):
+        after = p if seam is not None and (i + 1) % n == seam % n else points[(i + 1) % n]
+        before = p if seam is not None and i == seam % n else points[i - 1]
+        require(abs(after - before) > .001, "degenerate tangent")
+        result.append((after - before) / abs(after - before))
+    return result
+
+
+def along(function, points, directions, seam=None):
+    """Call function(points, directions), which walks a street, from the seam on. Return its lists in course order."""
+    if not seam:
+        return function(points, directions)
+    return [[*row[-seam:], *row[:-seam]] for row in
+            function([*points[seam:], *points[:seam]], [*directions[seam:], *directions[:seam]])]
 
 
 def drag_centreline(raw, meta):
@@ -350,12 +448,11 @@ def scenery_flags(raw, points, directions, heights, meta):
     return result
 
 
-def road_geometry(raw, stream, meta):
-    pts = centreline(raw, meta)
-    direction = [pts[(i + 1) % len(pts)] - pts[i - 1] for i in range(len(pts))]
-    require(all(abs(v) > .001 for v in direction), "degenerate tangent")
-    direction = [v / abs(v) for v in direction]
-    heights, widths = ground_and_walls(raw, pts, direction, meta)
+def road_geometry(raw, stream, meta, course=1001):
+    pts = course_line(raw, course, meta)
+    seam = meta.get("seam")
+    direction = tangents(pts, seam)
+    heights, widths = along(lambda p, d: ground_and_walls(raw, p, d, meta), pts, direction, seam)
     scenery = scenery_flags(stream, pts, direction, heights, meta)
     road = []
     for i in range(len(pts)):
@@ -363,6 +460,8 @@ def road_geometry(raw, stream, meta):
         turn = direction[i] * direction[k].conjugate()
         bend = round(1000 * math.atan2(turn.imag, turn.real))
         rise = round(100 * heights[k]) - round(100 * heights[i])
+        if k == seam:
+            bend = rise = 0
         require(abs(rise) <= 32767, "vertical discontinuity too large")
         road.append((bend, rise, widths[i], scenery[i]))
     return road
@@ -468,7 +567,7 @@ def car_shell(raw, meta, car="RX7"):
 
 
 def from_game(data, track=1001, car="RX7"):
-    require(track in TRACKS and type(track) is int and car in CARS, "unknown car or circuit")
+    require(track in COURSES and type(track) is int and car in CARS, "unknown car or course")
     root = Path(data).resolve(strict=True)
     meta = {"fixture": False, "course": str(track), "car": car, "sha256": {}}
 
@@ -486,7 +585,7 @@ def from_game(data, track=1001, car="RX7"):
         return unpack(raw)
 
     faces = car_shell(read(f"Cars/{car}/GEOMETRY.BIN"), meta, car)
-    road = road_geometry(read(f"Tracks/TRACKB{track}.lzc"), read("Tracks/STREAML1RA.BUN"), meta)
+    road = road_geometry(read(f"Tracks/TRACKB{source(track)[0]}.lzc"), read("Tracks/STREAML1RA.BUN"), meta, track)
     return road, faces, meta
 
 
@@ -704,12 +803,18 @@ def fixture():
     return road, shell(rows), {"fixture": True, "course": "TRAINING", "car": "TEST GT"}
 
 
+def open_street(meta):
+    """Where a course that is not a loop ends, and where the street to its start line begins."""
+    return [f"#define COURSE_{key.upper()} {meta[key]}" for key in ("finish", "seam") if key in meta]
+
+
 def header(road, faces, meta, disc=False):
     """Write the car and the road, or with disc only the road's type."""
     lines = ["/* Generated locally by scripts/convert.py. Keep private. */",
              "#pragma once"]
     if not disc:
         lines.append(f"#define COURSE_COUNT {len(road)}")
+        lines.extend(open_street(meta))
     lines.append("#define SEGMENT_M 8")
     if not disc:
         lines.append(f"#define COURSE_NAME \"{meta['course']}\"")
@@ -763,7 +868,8 @@ def main():
     source.add_argument("--fixture", action="store_true")
     source.add_argument("--data", type=Path)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--track", type=int, default=1001, choices=TRACKS)
+    parser.add_argument("--track", type=int, default=1001, choices=COURSES, metavar="NUMBER",
+                        help="1001 to 1008 for a circuit, 1102 to 1109 for a sprint, 1000 more for the other direction")
     parser.add_argument("--car", default="RX7", choices=CARS)
     args = parser.parse_args()
     try:

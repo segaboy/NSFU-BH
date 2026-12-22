@@ -7,6 +7,11 @@
 #error The indexed instrument page requires native 640x480 output.
 #endif
 
+#ifdef COURSE_FINISH
+#define H_BEST "BEST TIME"
+#else
+#define H_BEST "BEST LAP"
+#endif
 /* Blue-gray, white and amber modulation. PS1 texture unity is 128. */
 enum { H_COOL=0x4e7180, H_WHITE=0x808080, H_GOLD=0x806729, H_HOT=0x802b1f,
        H_TEX=0x009e, H_CLUT=(511u*64u)<<16 };
@@ -184,7 +189,7 @@ static void h_markers(void) {
 #endif
     int x=16+p->x, y=356+p->y, dx=p->dx, dy=p->dy;
     int gx=bound(JOB->marker,1,3);
-    int dst=gx==3?0:drive_fraction(LENGTH,gx==1?COURSE_SPLIT1_Q24:COURSE_SPLIT2_Q24);
+    int dst=gx==3?LENGTH:drive_fraction(LENGTH,gx==1?COURSE_SPLIT1_Q24:COURSE_SPLIT2_Q24);
     const struct RadarPoint *g=h_point(dst);
     if(JOB->marker) h_line(14+g->x,354+g->y,5,5,0xa0ef5d);
 #ifdef NSFU_PACK
@@ -338,10 +343,17 @@ static void h_stats(void) {
 #else
     h_text(75,21,"/2",H_WHITE);
 #endif
+#ifdef COURSE_FINISH
+    // A flag and the metres to it.
+    for(int i=0;i<12;i++) h_line(106+4*(i&3),22+4*(i>>2),4,4,(i^(i>>2))&1?0x14222e:0xe8fdff);
+    h_number(167,21,bound((LENGTH-JOB->distance+255)>>8,0,9999),4,H_WHITE);
+    h_char(168,21,'M',H_COOL);
+#else
     h_sprite(100,19,92,188,34,16,H_COOL);
     h_big(136,16,bound(JOB->lap+1,1,JOB->laps),H_WHITE);
     h_char(153,21,'/',H_WHITE);
     h_char(163,21,'0'+JOB->laps,H_WHITE);
+#endif
     h_line(21,41,149,1,0x739eb8);
 
     h_corner(477,148,1);
@@ -438,6 +450,11 @@ static void h_start(void) {
         h_text(190,250+dy,"STRAIGHTEN TO BANK POINTS",H_COOL);
         return;
     }
+    if(mode==SPRINT) {
+        h_text(290,210+dy,"SPRINT",H_GOLD);
+        h_text(203,230+dy,"FIRST TO THE FINISH LINE",H_WHITE);
+        return;
+    }
 #endif
     h_text(214,210+dy,"W  THROTTLE     E  RACE MENU",H_WHITE);
 }
@@ -479,13 +496,13 @@ static void h_menu(void) {
     } else {
         h_text(192,93,"TIME",H_WHITE);
         h_clock(372,93,JOB->elapsed,H_WHITE);
-        h_text(192,116,"BEST LAP",H_COOL);
+        h_text(192,116,H_BEST,H_COOL);
         if(JOB->best) h_clock(372,116,JOB->best,H_COOL);
         else h_text(372,116,"--:--.--",H_COOL);
         h_text(192,148,"R  RACE AGAIN",H_GOLD);
     }
 #ifdef NSFU_RECORDS
-    if(circuit>=0) {
+    if((unsigned)circuit<RECORD_CIRCUITS) {
         h_line(190,172,260,1,0x43617c);
         h_text(192,178,"CIRCUIT",H_COOL);
         h_char(267,178,'0'+trophies(RECORDS->beaten),H_GOLD);

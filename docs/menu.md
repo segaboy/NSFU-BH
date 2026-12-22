@@ -12,9 +12,9 @@ in memory behind it.
 
 | Page | Choices |
 | --- | --- |
-| Race | Circuit, Drift Attack, Lap Knockout, Drift Track or Drag, then the track, the laps and Club or Pro rivals. It shows the course map, its length and its record |
+| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold |
 | Garage | Car, tune and paint, with the measured power, grip and stopping distance of that choice |
-| Records | Best laps, drift scores and drag times of every course |
+| Records | Best laps and times, drift scores and drag times. **A** and **D** turn from the circuits to the circuits in reverse, the sprints and the sprints in reverse |
 | Controls | The keys |
 
 **W** and **S** pick a row, **A** and **D** change it, **Space** confirms and
@@ -29,10 +29,17 @@ its records along.
 ## Build
 
 The menu package is made from a finished v19 package with its garage. Add the
-drift and drag courses first if they should be in the menu. This step copies
-converted images. It reads no game data.
+drift and drag courses first if they should be in the menu.
+
+`courses.py` adds the eight sprints and the other direction of all 16 tracks.
+It reads the game data and draws the scenery of 24 courses, so it takes a
+while. `--courses 1102 2001` picks some of them. It also records a drive of
+the shortest sprint, `sprint.json`.
+
+`hub.py` copies converted images. It reads no game data.
 
 ```powershell
+python -B scripts/courses.py --package $pkg --data $data --boothush $bh
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```
@@ -96,7 +103,8 @@ the memories with the disc.
 | another circuit, back again | All images of the chosen course are in memory, the field races, no picture is missing and none is late |
 | another car | Mesh, body, tune and shift points belong to the car |
 | drift attack, knockout, drift track, drag | The right event runs on the right course |
-| a lap | A finish changes the best lap of its own course only, and the save file has it |
+| sprint, reverse | The same for an open street and for a circuit in the other direction |
+| a lap, finish line | A finish changes the best time of its own course only, and the save file has it. The sprint is the recorded drive of `courses.py` |
 | save file | The next boot brings back the car and its tune |
 | damaged disc | An unreadable track or car leads back to the menu with the old one |
 
@@ -104,5 +112,5 @@ With `--original` the same drive also runs in the dedicated v19 build. Every
 value of the race must be equal, except clock readings and the wind streaks,
 whose generator runs freely from power on.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs five of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs seven of
 these cases on the [made-up garage](demo.md).

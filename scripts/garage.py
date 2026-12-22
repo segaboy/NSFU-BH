@@ -82,7 +82,7 @@ def guest_header(road, meta):
     lines = ["#pragma once", "#define SEGMENT_M 8", "#define COURSE_FIXTURE 0",
              f'#define COURSE_NAME "{meta["course"]}"', f"#define COURSE_COUNT {len(road)}",
              f"#define COURSE_SPLIT1_Q24 {meta['split1_q24']}",
-             f"#define COURSE_SPLIT2_Q24 {meta['split2_q24']}",
+             f"#define COURSE_SPLIT2_Q24 {meta['split2_q24']}", *convert.open_street(meta),
              "static const struct Road { short bend,slope,width; unsigned short scenery; } course[] = {"]
     lines.extend("{%d,%d,%d,%d}," % row for row in road)
     lines.extend(["};", "struct Face { short xyz[9]; unsigned short color; };",

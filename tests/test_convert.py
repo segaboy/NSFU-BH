@@ -32,6 +32,22 @@ def square(last=4, x=-16):
             + chunk(0x34132, plane))
 
 
+def street(*marks, nodes=26, kink=0, closed=0):
+    """An open street of 1 km to the east with 40 m between its nodes, on ground that climbs 1 m in 50 m."""
+    path = struct.pack("<xBhh6xf24x", closed, 0, nodes, 40 * (nodes - 1))
+    route = b"".join(struct.pack("<ff8xf", 40 * i - 500, kink * (i % 2), 40 * i) for i in range(nodes))
+    rows = b"".join(struct.pack("<8xI4xff24x", cv.solid_key(name), x - 500, 0) for name, x in marks)
+    planes = b""
+    for i in range(13):
+        west, east = 100 * i - 600, 100 * i - 500
+        base = 2 * i
+        planes += struct.pack("<3xBh2x12h", 16, base, 8 * west, 8 * east, 8 * east, 8 * west,
+                              -160, -160, 160, 160, 0, 512, 512, 0)
+    # The rows of the markers start at a multiple of 16 bytes in the file.
+    return (chunk(0x34146, bytes(8) + rows) +
+            chunk(0x80034147, chunk(0x34148, path) + chunk(0x34149, route)) + chunk(0x34132, planes))
+
+
 def boxes(bad_index=False):
     """A boxy synthetic body with independent, file-aligned stock component chunks."""
     output = bytearray()
@@ -121,6 +137,63 @@ class Conversion(unittest.TestCase):
         for data in (square(last=6), square(x=float("nan")), square(last=2), b""):
             with self.assertRaises(ValueError):
                 cv.centreline(data, {})
+
+    def test_circuit_backward(self):
+        forward, backward = cv.centreline(square(), {}), cv.centreline(square(), {}, True)
+        self.assertEqual(len(forward), len(backward))
+        for a, b in zip(forward, backward[:1] + backward[:0:-1]):
+            self.assertAlmostEqual(a, b, 9)
+
+    def test_sprint(self):
+        marks = ((b"ForwardStartLine", 104), (b"SplitTimeBoundary1", 350), (b"SplitTimeBoundary2", 600),
+                 (b"ForwardFinishLine", 904), (b"BackwardStartLine", 880), (b"BackwardFinishLine", 160))
+        meta = {}
+        road = cv.road_geometry(street(*marks), lamps(), meta, 1102)
+        # 800 m of race, 96 m behind it to the end of the route, 104 m before it from the beginning.
+        # The view needs 18 sectors at both ends.
+        self.assertEqual((meta["finish"], meta["seam"], len(road)), (100, 118, 136))
+        self.assertEqual(meta["source_length_m"], 800)
+        self.assertEqual([round(meta[f"split{i}_q24"] / (1 << 24) * 800) for i in (1, 2)], [246, 496])
+        line = cv.sprint_line(street(*marks), {})
+        self.assertEqual([round(p.real + 500) for p in (line[0], line[100], line[117], line[118], line[135])],
+                         [104, 904, 1040, -40, 96])
+        # The street climbs 16 cm in a sector, except where the end of the array meets the street before the start.
+        self.assertEqual({s[1] for i, s in enumerate(road) if 0 < i < 110}, {16})
+        self.assertEqual(road[117][:2], (0, 0))
+        self.assertEqual(sum(s[0] for s in road), 0)
+
+        meta = {}
+        road = cv.road_geometry(street(*marks), lamps(), meta, 2102)
+        self.assertEqual((meta["finish"], meta["source_length_m"]), (90, 720))
+        self.assertEqual({s[1] for i, s in enumerate(road) if 0 < i < 90}, {-16})
+        self.assertEqual([round(meta[f"split{i}_q24"] / (1 << 24) * 720) for i in (1, 2)], [280, 530])
+
+    def test_sprint_gates(self):
+        for marks in ((), ((b"ForwardStartLine", 700), (b"ForwardFinishLine", 300)),
+                      ((b"ForwardStartLine", 700), (b"ForwardFinishLine", 900))):
+            with self.subTest(marks=marks):
+                if marks:
+                    with self.assertRaisesRegex(ValueError, "finish line"):
+                        cv.sprint_line(street(*marks), {})
+                    continue
+                # Without markers a race starts after a twentieth of the street and ends with it.
+                meta = {}
+                line = cv.sprint_line(street(), meta)
+                self.assertEqual((meta["start_m"], meta["finish_m"]), (50, 1000))
+                self.assertEqual(len(line), meta["finish"] + 2 * cv.VIEW)
+        # Splits in the wrong order are replaced by thirds.
+        meta = {}
+        cv.sprint_line(street((b"SplitTimeBoundary1", 800), (b"SplitTimeBoundary2", 200)), meta)
+        self.assertEqual((meta["split1_q24"], meta["split2_q24"]), (round((1 << 24) / 3), round((1 << 25) / 3)))
+
+    def test_open_and_closed(self):
+        with self.assertRaisesRegex(ValueError, "open street"):
+            cv.sprint_line(square(), {})
+        with self.assertRaisesRegex(ValueError, "closed circuit"):
+            cv.centreline(street(), {})
+        self.assertEqual(cv.source(1003), (1003, False))
+        self.assertEqual(cv.source(2109), (1109, True))
+        self.assertEqual(len(set(cv.COURSES)), 32)
 
     def test_car_index_bounds(self):
         with self.assertRaisesRegex(ValueError, "vertex index"):

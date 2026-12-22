@@ -95,8 +95,9 @@ static void h_event_menu(void) {
     if(pause) {
         h_line(164,95,312,23,0x194256);
         h_line(164,95,3,23,stripe);
-        h_text(172,98,solo?"DRIFT":"SPACE  EVENT",H_WHITE);
-        h_text(330,98,solo?"TRACK 2":queued==ATTACK?"DRIFT ATTACK":queued==KNOCKOUT?"LAP KNOCKOUT":"CIRCUIT",H_GOLD);
+        h_text(172,98,solo?"DRIFT":queued==SPRINT?"EVENT":"SPACE  EVENT",H_WHITE);
+        h_text(330,98,solo?"TRACK 2":queued==ATTACK?"DRIFT ATTACK":queued==KNOCKOUT?"LAP KNOCKOUT":
+               queued==SPRINT?"SPRINT":"CIRCUIT",H_GOLD);
         h_text(172,122,"F  RIVALS",H_COOL);
         h_text(316,122,JOB->next_pro?"PRO":"CLUB",H_WHITE);
         h_text(172,141,"A/D  PAINT",H_COOL);
@@ -105,7 +106,7 @@ static void h_event_menu(void) {
         h_char(329,141,'/',H_COOL);
         h_char(340,141,'0'+paint_count(RECORDS->beaten),H_WHITE);
 #endif
-        h_text(172,160,queued==ATTACK?"LIMIT":queued==KNOCKOUT?"LAPS":"W/S  LAPS",H_COOL);
+        h_text(172,160,queued==ATTACK?"LIMIT":queued==KNOCKOUT || queued==SPRINT?"LAPS":"W/S  LAPS",H_COOL);
         if(queued==ATTACK) h_text(316,160,"60 SEC",H_WHITE);
         else if(queued==KNOCKOUT) h_text(316,160,"3",H_WHITE);
         else h_char(316,160,'0'+JOB->selection,H_WHITE);
@@ -122,7 +123,7 @@ static void h_event_menu(void) {
             h_text(381,186,"BEST",H_GOLD);
             h_number(457,202,personal,6,H_WHITE);
         } else {
-            h_text(172,186,"BEST LAP",H_COOL);
+            h_text(172,186,H_BEST,H_COOL);
             if(JOB->best) h_clock(172,202,JOB->best,H_WHITE);
             else h_text(172,202,"--:--.--",H_WHITE);
 #ifdef NSFU_RECORDS

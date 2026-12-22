@@ -32,7 +32,7 @@ The anvil utilities used by upstream are unnecessary for these readers.
 | Upstream source under `engine/` | NSFU-BH implementation | Limits |
 | --- | --- | --- |
 | `assets/chunk.cpp`, `assets/jdlz.cpp` | `convert.unpack`, `convert.chunks` | 128 MiB per file and decoded stream. At most 500,000 chunks and 20 levels per walk. |
-| `assets/track_data.cpp`, `game/route.cpp` | `convert.centreline`, `markers.race_gates` | First closed forward route. Alternate branches and zone logic omitted. |
+| `assets/track_data.cpp`, `game/route.cpp` | `convert.centreline`, `convert.sprint_line`, `markers.race_gates`, `markers.sprint_gates` | First forward route of a track, driven either way. Alternate branches and zone logic omitted. |
 | `assets/collision.cpp`, `physics/track_collision.cpp` | `convert.ground_and_walls` | Sampled road strip and a symmetric barrier distance. The full polygon soup, obstacle meshes and jump physics are omitted. |
 | `assets/scenery.cpp`, `assets/solid.cpp`, `core/hash.h` | `convert.scenery_flags`, `convert.car_shell` | Per-side lamp and building proxies. The stock shell is reduced to ten sections for a rear chase camera. |
 | `assets/texture_pack.cpp`, `scene/city.cpp` | `surfaces.bake` | One native 64 × 64 road mip. Shared across these circuits, independent of original per-face UVs. |
@@ -99,6 +99,31 @@ pack key, name hash, GPU entry and full mip range. It reads mip index 3 of the
 The 8,192-byte little-endian tile uses red in the low five bits and preserves
 opaque black with the PS1 mask bit. The returned metadata includes the source
 and output digests. Only a fixture build uses generated asphalt.
+
+## Sprints and the other direction
+
+`scripts/courses.py` converts more than the eight circuits. Tracks 1102 to 1109
+are sprints. A course number from 2000 on is a track in the other direction:
+2001 is 1001 backwards.
+
+A sprint starts at its own start line and ends at its finish line. The guest
+treats every course as a loop of sectors, so a sprint is stored in three
+pieces.
+
+| Sectors | Street |
+| --- | --- |
+| 0 to `COURSE_FINISH` | The race |
+| `COURSE_FINISH` to `COURSE_SEAM` | What lies behind the finish line, 18 to 40 sectors. Finished rivals stop there |
+| `COURSE_SEAM` to the end | What lies before the start line, 18 to 24 sectors. The mirror shows it |
+
+The renderer looks 17 sectors ahead and the mirror 16 back, so the player never
+sees the seam. Where a route ends within that distance, it goes on straight.
+The road does not bend or rise from one side of the seam to the other.
+
+A reversed circuit starts at the track's `BackwardStartLine` marker and passes
+its splits in the opposite order. A track without markers starts at 5% of its
+route, as upstream. Its splits lie at 33% and 66%. A sprint without a finish
+marker ends 95% behind its start.
 
 ## Conversion checks on the supplied edition
 

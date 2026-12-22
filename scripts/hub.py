@@ -16,15 +16,16 @@ import tempfile
 
 import build
 import garage as g
-from garage import digest, local, machine, require
+from garage import convert, digest, local, machine, require
 
 SECTOR = 2048
 DISC = "NSFU-BH.disc"
 # The order of HubCourse.part.
 PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2")
 SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=1024)
-CIRCUIT, DRIFT, DRAG = 0, 3, 4  # The events of src/race.c.
+CIRCUIT, DRIFT, DRAG, SPRINT = 0, 3, 4, 5  # The events of src/race.c.
 SIDES = (("DriftCourse", DRIFT), ("DragCourse", DRAG))
+COURSES = "courses"  # The folder of courses.py.
 HEADER = (g.SRC/"hub.h").read_text("utf-8")
 AT = {name: int(value, 16) for name, value in re.findall(r"#define HUB_(\w+) (0x[0-9a-f]+)u", HEADER)}
 MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADER)}
@@ -45,6 +46,10 @@ class Package:
         self.index = machine.read(local(self.root, "garage/index.json"))
         require(self.index["board"] == machine.BOARD19 and self.index["base_sha256"] == digest(base),
                 "the garage belongs to another package")
+        self.more = dict(titles={}, profiles={})
+        if (self.root/COURSES).is_dir():
+            self.more = machine.read(local(self.root, COURSES+"/index.json"))
+            require(self.more["base_sha256"] == digest(base), "the other courses belong to another package")
         self.slots = [row["path"] for row in self.manifest["images"]]
         self.fixed = {row["path"]: row["sha256"] for row in self.manifest["images"]
                       if row["path"] not in (*PARTS, "gear.bin", "mesh.pvr")}
@@ -53,8 +58,8 @@ class Package:
         """The images of a profile by their name in the package."""
         path = local(self.root, name)
         raw = path.read_bytes()
-        require(path.parent.name != "garage" or digest(raw) == self.index["profiles"].get(path.name),
-                f"altered profile {name}")
+        index = {"garage": self.index, COURSES: self.more}.get(path.parent.name)
+        require(index is None or digest(raw) == index["profiles"].get(path.name), f"altered profile {name}")
         rows = json.loads(raw)["images"]
         require(len(rows) == len(self.slots)+2, f"unexpected image map in {name}")
         images = {slot: dict(row, path=(path.parent/row["path"]).resolve(strict=True))
@@ -136,13 +141,16 @@ def fill(disc, package):
             title = machine.read(local(package.root, folder+"/course.json")).get("title", folder[:-6].upper())
             # The shift targets of the drag strip fit one car only.
             courses.append((images, title, event, 0 if event == DRAG else MOST["ANY"]))
+    for number, title in package.more["titles"].items():
+        event = SPRINT if convert.source(int(number))[0] in convert.SPRINTS else CIRCUIT
+        courses.append((package.profile(f"{COURSES}/{number}.json"), title, event, MOST["ANY"]))
     require(len(courses) <= MOST["COURSES"], "too many courses for the menu")
 
     rows = b""
     for images, title, event, car in courses:
         name, kind, nodes = about(read(images["race.arm"]))
         require(kind == event, f"{title} carries another event")
-        points = route(nodes, event != DRAG)
+        points = route(nodes, event not in (DRAG, SPRINT))
         parts = b"".join(disc.load(read(images[part]), images[part]["target_id"], images[part].get("offset", 0))
                          for part in PARTS)
         rows += COURSE.pack(text(name, 8), text(title, 24), event, car, 8*len(nodes), len(points), parts,
@@ -207,7 +215,8 @@ def prepare(package, out, boothush, exe=None, shortcut=None):
         with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
             seconds = tour.write(out, package.root, Path(tmp))
         build.checksums(out)
-    return dict(courses=len(package.index["tracks"])+sum((package.root/f"{f}.images.json").is_file() for f, _ in SIDES),
+    sides = sum((package.root/f"{folder}.images.json").is_file() for folder, _ in SIDES)
+    return dict(courses=len(package.index["tracks"])+sides+len(package.more["titles"]),
                 cars=len(package.index["cars"]), disc_bytes=len(disc.data), tour_seconds=seconds,
                 manifest=str(out/"nsfu.images.json"))
 

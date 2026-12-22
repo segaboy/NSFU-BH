@@ -17,7 +17,23 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.15.0
+## Play 0.16.0
+
+**One menu for the whole garage.** The package for board v20 starts in a menu.
+It changes the track, the event, the car, its tune and its paint while the game
+runs. A new track loads in under a second. See [the menu](docs/menu.md). The
+v19 package with its launchers stays the regular game.
+
+**Eight sprints, and every road track in both directions.** A sprint runs from
+line to line across the city. Circuits, Drift Attack, Lap Knockout and sprints
+can also run backwards. That makes 34 courses. They are in the menu.
+
+**A barrier no longer steers for you.** A car that leans on it outside a bend
+stays there and loses speed until you steer off. Holding the throttle all the
+way now seldom wins a Club race.
+
+**Nitrous has a flame.** It is short and bright, with a blue light on the wet
+road below it.
 
 **The car has weight and tyres.** Its own weight, tyres, driveline and brakes
 decide how it corners, slides and stops. Brake before a bend, turn in early
@@ -35,7 +51,7 @@ straight in the distance.
 **Slides last as long as you hold them in the drift events.** Medals in Drift
 Attack now take 3,000, 8,000 and 16,000 points.
 
-The game still reads the controls on every displayed frame. The
+The game reads the controls on every displayed frame. The
 [engineering log](docs/engineering-log.md) has the measurements.
 
 Open **Drag-NSFU-BH.cmd** for the stock RX7 on **14th and Vine Construction**.
@@ -126,7 +142,7 @@ Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firm
 
 ### The v19 board
 
-The port uses the v19 board in the main BootHush repository, checked out beside this one. It needs a revision that contains `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`, and the board generator and runtime must come from the same checkout. The 0.13.0 to 0.15.0 packages were built from that revision itself. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
+The port uses the v19 board in the main BootHush repository, checked out beside this one. It needs a revision that contains `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`, and the board generator and runtime must come from the same checkout. The 0.13.0 to 0.15.0 packages were built from that revision itself, and 0.16.0 from `c7f60d4`, which also has the media drive of board v20. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
 
 ```powershell
 $workspace = (Get-Item ..)
@@ -166,9 +182,10 @@ A fresh build can replace `--reuse $old --chassis $data` with `--data $data` in 
 
 ### The v20 board
 
-Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. The v19 package stays the regular game. The drive needs BootHush revision `ce9dcd9` or newer.
+Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the eight sprints and the other direction of every circuit and sprint. The v19 package stays the regular game. The drive needs BootHush revision `ce9dcd9` or newer.
 
 ```powershell
+python -B scripts/courses.py --package $pkg --data $data --boothush $bh
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```
