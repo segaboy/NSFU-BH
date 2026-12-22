@@ -70,11 +70,22 @@ beside a lamp are brighter and warmer, and upper tiers stay dark. A first try
 added the halo texture to the walls. Its light fell off too fast to read, and
 few walls had a lamp, so it was dropped.
 
-On the eight-second drive p95 stayed at 24.94 ms, with a 17.80 ms median and
-no late frames. Host speed with collection was 38.9 frames per second. The
-ST018 has 336 bytes left. The PS1 draws 1,053 triangles per frame over 45 s.
+The ST018 has 336 bytes left. The PS1 draws 1,053 triangles per frame over
+45 s. The finished private package against 0.14.0, eight seconds of 1001:
 
-Still open: the building textures are coarse up close, the pieces of wall at
+| | 0.14.0 | World depth |
+| --- | ---: | ---: |
+| Frame work, median / p95 | 15.53 / 25.08 ms | 19.02 / 25.37 ms |
+| Guest frames per second / late | 30.0001 / 0 | 30.0000 / 0 |
+| Host frames per second with collection | 42.0 | 38.8 |
+
+The drag, drift and brake-slide checks gave the 0.14.0 results. In 599
+matching film frames, pixels that changed for one frame and came back
+averaged 556, against 574 in 0.14.0. A 40 s film had no late frames.
+Not tested: a live window, a controller, live audio or the other circuits.
+
+Still open: a black strip shows at the bottom corner of a wide pavement, as
+before. The building textures are coarse up close, the pieces of wall at
 narrowings end abruptly, and reflections ignore what stands in front of them.
 There are no parked cars. PS1 VRAM is full, so finer walls need a new atlas.
 
