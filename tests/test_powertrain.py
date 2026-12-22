@@ -1,7 +1,9 @@
 """No retail data required. Construct a small original circuit and a two-speed test car."""
 import hashlib
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -11,6 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import chassis
 from convert import chunks, solid_key
 from markers import race_gates
 from powertrain import bake, compile_record, find_record, uniform
@@ -101,6 +104,36 @@ class TestPowertrain(unittest.TestCase):
                 bake(data, data/"forbidden.h", "FOAM")
             with self.assertRaises(ValueError):
                 bake(data, Path(tmp)/"wrong.txt", "FOAM")
+
+    def test_an_old_package_keeps_its_car(self):
+        """A build from an old package converts its car again. What was not there yet has to follow the old lines."""
+        try:
+            import converted
+        except ImportError:
+            self.skipTest("needs NumPy and Pillow")
+        with tempfile.TemporaryDirectory() as tmp:
+            data, root, out = (Path(tmp)/name for name in ("data", "package", "out"))
+            for folder in (data/"Global", root/"garage", root/"diagnostics", out):
+                folder.mkdir(parents=True)
+            (data/"Global/GLOBALB.BUN").write_bytes(block(0x34600, synthetic_car()))
+            (root/"checksums.json").write_text("{}")
+            (root/"garage/index.json").write_text(json.dumps(dict(board="idea0002-full-v16")))
+            for name in ("course.h", "course.manifest.json", "radar.h", "rear_art.h", "art.json"):
+                (root/"diagnostics"/name).write_text("{}")
+            path = root/"diagnostics/car.h"
+            (root/"diagnostics/powertrain.json").write_text(json.dumps(bake(data, path, "FOAM")))
+            lines = path.read_text().splitlines(True)
+            names = "|".join(("DRAG_CLASS", *chassis.FIELDS))
+            new = [line for line in lines if re.match(f"#define NSFU_({names}) |static const int drive_target_rpm", line)]
+            self.assertEqual(len(new), 2+len(chassis.FIELDS))
+            old = [line for line in lines if line not in new]
+            path.write_text("".join(old))
+            package = converted.Previous(root)
+            package.headers(out, data)
+            self.assertEqual((out/"car.h").read_text(), "".join(old+new))
+            path.write_text("".join(old).replace("NSFU_IDLE 500", "NSFU_IDLE 501"))
+            with self.assertRaisesRegex(ValueError, "does not match the cache"):
+                package.headers(out, data)
 
     def test_markers_wrap(self):
         start, meta = gates((b"ForwardStartLine", -2, 50), (b"SplitTimeBoundary1", 50, -2),

@@ -186,8 +186,7 @@ def compile_record(record, tune=0):
     values = dict(GEARS=len(car.ratios), IDLE=round(car.idle), REDLINE=round(car.redline),
                   RPM_SCALE=round(2**24/(car.maximum-car.idle)),
                   NITRO_SCALE=round(2**24/(car.redline-car.idle)),
-                  STEER_Q8=round(256*car.steering), DRAG_Q20=round(car.drag/car.mass * 2**20),
-                  DRAG_CLASS=performance_class(car, limits))
+                  STEER_Q8=round(256*car.steering), DRAG_Q20=round(car.drag/car.mass * 2**20))
     lines = ["/* Private generated data. Rebuild from the owner's game. */"]
     lines.extend(f"#define NSFU_{name} {value}" for name, value in values.items())
 
@@ -200,6 +199,8 @@ def compile_record(record, tune=0):
     table("force_q8", [pwr*x*256 for pwr in power for x in car.torque])
     table("nitro_q8", [pwr*car.nitro*256 for pwr in power])
     table("target_rpm", [launch_rpm(car), *limits])
+    # What an old package does not have comes last. converted.py compares the beginning with its header.
+    lines.append(f"#define NSFU_DRAG_CLASS {performance_class(car, limits)}")
     lines.extend(defines(compile_chassis(record, tune)))
     return "\n".join(lines) + "\n", shifts
 
