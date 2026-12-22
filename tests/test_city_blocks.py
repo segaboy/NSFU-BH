@@ -94,6 +94,7 @@ static int bound(int x,int l,int r) {return x<l?l:x>r?r:x;}
 static int mag(int x) {return x<0?-x:x;}
 static int scale(int z) {return 400*25600/z;}
 static int px(int cm,int s) {return cm*s/25600;}
+static int row(int cm,int s) {return horizon+px(cm,s);}
 #define RGB(x) (x)
 #define pt(x,y) (x)
 #define face(...) (++faces)

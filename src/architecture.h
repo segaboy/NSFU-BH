@@ -53,9 +53,9 @@ static void urban_city(const Ground *g,int budget) {
         CityRay a=city_ray(g,v[0].x,v[0].z), b=city_ray(g,v[1].x,v[1].z);
         if((a.x<0 && b.x<0)||(a.x>=640 && b.x>=640)) continue;
         int above=260-g->h;
-        int floor0=horizon+px(above-v[2].y,a.s),floor1=horizon+px(above-v[3].y,b.s);
+        int floor0=row(above-v[2].y,a.s),floor1=row(above-v[3].y,b.s);
         if(floor0<0 && floor1<0) continue;
-        int t=horizon+px(above-v[0].y,a.s),r=horizon+px(above-v[1].y,b.s);
+        int t=row(above-v[0].y,a.s),r=row(above-v[1].y,b.s);
         unsigned tex=page==2?0x9c:0x8c+2*page,clut=501+page;
         unsigned tint=g->z<4700?0x908d92:g->z<8400?0x81848f:0x71788a;
         int style=v[2].z+30000;
@@ -72,8 +72,8 @@ static void urban_city(const Ground *g,int budget) {
             int height=v[0].y-v[2].y;
             l=fascia_uv(v[0].uv,l,height);
             u=fascia_uv(v[1].uv,u,height);
-            base0=horizon+px(above-360,a.s);
-            base1=horizon+px(above-360,b.s);
+            base0=row(above-360,a.s);
+            base1=row(above-360,b.s);
         }
 #ifdef NSFU_AUX19
         // Signs whose texture is turned on its side keep the single quad.
@@ -91,8 +91,8 @@ static void urban_city(const Ground *g,int budget) {
         int back=old?v[0].x+side*480:v[3].z;
         if(back!=v[0].x && g->z<9800) {
             CityRay end=city_ray(g,back,v[0].z);
-            int top=horizon+px(above-v[0].y,end.s);
-            int base=horizon+px(above-v[2].y,end.s);
+            int top=row(above-v[0].y,end.s);
+            int base=row(above-v[2].y,end.s);
             // Only the approaching corner faces the camera.
             if((v[0].x>0?end.x>a.x:end.x<a.x) && a.x>=0 && a.x<640) {
                 ++JOB->returns;
@@ -108,8 +108,8 @@ static void urban_city(const Ground *g,int budget) {
         if(!shop || mag(b.x-a.x)<4) continue;
         int offset=old?side*95:0;
         CityRay c=city_ray(g,v[2].x+offset,v[0].z),d=city_ray(g,v[3].x+offset,v[1].z);
-        int cy=horizon+px(above-360,c.s),dy=horizon+px(above-360,d.s);
-        int cf=horizon+px(above-v[2].y,c.s),df=horizon+px(above-v[3].y,d.s);
+        int cy=row(above-360,c.s),dy=row(above-360,d.s);
+        int cf=row(above-v[2].y,c.s),df=row(above-v[3].y,d.s);
         // Glass runs behind the street wall. A side pier, underside and
         // luminous lip close the gap. Identical materials share a finish.
         face(0x2cb89b94,tex,clut,pt(c.x,cy),pt(d.x,dy),pt(c.x,cf),pt(d.x,df),
@@ -121,6 +121,9 @@ static void urban_city(const Ground *g,int budget) {
                                        0x89c6f8,0xf5c57d,0x707f96,0x53d7cf};
         int h0=1+(a.s>>11),h1=1+(b.s>>11);
         quad(pt(a.x,base0-h0),pt(b.x,base1-h1),pt(a.x,base0),pt(b.x,base1),trim[style]);
-        store_light((a.x+b.x)/2,(floor0+floor1)/2,(a.s+b.s)>>9,style);
+        // The light lands on the wet road, in front of any rail. The streak
+        // starts nearer than the shop, where the road looks wider.
+        CityRay wet=city_ray(g,side*(g->w*5>>2),0);
+        store_light(wet.x,(floor0+floor1)/2,wet.s>>8,style);
     }
 }

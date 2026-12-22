@@ -141,7 +141,10 @@ possible. The layout does not reconstruct the complete PC building mesh.
 [roadside.h](../src/roadside.h) adds barriers, posts and cabinets behind the
 kerb on v19. The sector number picks them, so they never move. A barrier is
 drawn with each strip of road and shares its kerb vertices. The game's wall
-is unchanged. [foreground.h](../src/foreground.h) holds the effects around
+is unchanged. A rail behind the pavement is chosen from the course alone and
+slopes down over 8 m where it starts or ends. The light of a shop falls on
+the road at a distance set by the road's width, in front of any rail.
+[foreground.h](../src/foreground.h) holds the effects around
 the player's car, which the ARM60 draws. `tests/test_street.py` runs the
 complete street pass on a synthetic road and reads the GPU packets.
 

@@ -3,7 +3,7 @@
 ## 2026-12-22 / 0.15.0
 
 This version joins two pieces of work: a driving model with tyres, below, and
-the street depth in the next section.
+the street depth in the next section, with some faults of that street fixed.
 
 ### Handling
 
@@ -80,6 +80,60 @@ A physics step takes 189 µs on the ARM60, against 82 µs, so a frame of two
 steps costs 0.2 ms more. In 45 s of Market Street the frame work took 21.1 ms
 in the median, 25.7 ms at the 95th percentile and 26.6 ms at worst. No frame
 was late. The Drag results did not change.
+
+### Street
+
+The first 24 s of all eight circuits, the drag strip and the drift course,
+filmed on the real board, showed these faults. Each now has a check in
+`tests/test_street.py`.
+
+| Fault | Cause | Now |
+| --- | --- | --- |
+| A black strip beside the pavement in the bottom corners | The packet clamp moved one corner of the ground by itself | The guest cuts the ground at the edge of the picture |
+| Barriers vanished beside the car | The sector behind the lens had the wrong number | It uses its own |
+| Rails stopped at full height, or came and went | The view angle decided where they stood | The course decides, and a rail slopes to the pavement over 8 m at its ends |
+| Light of far shops hung in front of the rail | It followed the shop | It lies on the wet road |
+| Warm lamps cast a blue streak and no pool | They carried the mark of a shop sign | Every lamp lights the road in its own colour |
+
+The black strip shrank from 937 to 16 pixels per frame on the drag strip and
+from 218 to 13 on 1002. All ten courses kept their distance and hits, with
+no late frame. Frame work p95 stayed within 0.1 ms, at 25.4 ms or less. The
+slowest frame was 28.3 ms, on 1008, where it was 27.3 ms before.
+
+The fixes need about 400 bytes more in the ST018. Its program may now grow to
+15,360 bytes instead of 14,336. The stack above it holds at most 512 bytes by
+the compiler's count, and 488 were touched in 40 s of driving. That leaves
+1,008.
+
+Still open: the ground beyond the pavement ends after 40 m and turns black.
+Drawing it to 64 m removed only about 5% of the black pixels on four circuits
+and made the slowest frames slower, so it was dropped. The top edge of a
+barrier close to the camera can stop short of the bottom of the picture.
+
+### The finished build
+
+The build with the game data passed every check on the v19 board.
+
+| Check | Result |
+| --- | --- |
+| Full Club race on Market Street, test driver | 1st in 114.6 s with 6 hits |
+| Full Pro race, test driver | 1st in 113.2 s with 3 hits |
+| Full Pro race, throttle alone | 4th in 125.6 s |
+| Drag, win / blown engine / barrier | 1,685 / 369 / 986 steps, as before |
+| Drift Track 2, test driver | 1,373 points |
+| Drift Attack, test driver | 14,903 points, silver |
+| First picture change after a steering key | 50.5 ms on average, 61.7 ms at worst |
+| Frame work on the eight circuits, p95 | 25.4 to 26.0 ms, 27.2 ms at worst, no late frame |
+| Host speed without / with the dashboard | 41.5 / 38.5 frames per second |
+| ST018 street program with its data | 14,320 of 15,360 bytes |
+
+Sixteen frames of each of the two recorded drives showed what to fix next:
+
+- The nitrous flame hangs straight down from the exhaust like a cone.
+- A barrier on the left still ends in a blunt vertical face.
+- Zebra crossings are flat grey and reflect nothing.
+- The test driver lost a chain of 7,571 drift points in traffic, although it
+  should bank from 6,000.
 
 ## 2026-12-21 / World depth
 
