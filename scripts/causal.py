@@ -731,6 +731,7 @@ def main():
     revision.add_argument("--v17", action="store_true")
     revision.add_argument("--v18", action="store_true")
     revision.add_argument("--v19", action="store_true")
+    revision.add_argument("--v20", action="store_true")
     ap.add_argument("--music", action="store_true", help="include the three board music players")
     ap.add_argument("--ensemble", action="store_true", help="include music players and additional accents")
     ap.add_argument("--crew", action="store_true", help="include the secondary race workers")
@@ -739,27 +740,27 @@ def main():
     ap.add_argument("--exe", type=Path, help="use one specific emulator build for all runs")
     ap.add_argument("--parallel", type=int, choices=(1, 2, 3), default=1)
     ap.add_argument("--seconds", type=int, choices=range(5, 60), default=15, metavar="5..59",
-                    help="guest time plus 220 ms to settle (230 ms for v16 through v19 game data)")
+                    help="guest time plus 220 ms to settle (230 ms for v16 through v20 game data)")
     ap.add_argument("--only", nargs="+", choices=tuple(TARGETS))
     ap.add_argument("--analyze", action="store_true", help="inspect an existing, unreported capture")
     opts = ap.parse_args()
     # Observe the same frame at +30 ms with TA data. +20 ms can land
     # between the ST018 reply and the ARM60 publishing the HUD and car.
-    STOP_US = opts.seconds * 1_000_000 + (230_000 if (opts.v16 or opts.v17 or opts.v18 or opts.v19) and opts.data else 220_000)
-    vector = opts.v13 or opts.v14 or opts.v15 or opts.v16 or opts.v17 or opts.v18 or opts.v19
-    require(not vector or opts.crew, "v13 through v19 require --crew for Jaguar control")
-    require(not opts.records or (vector and opts.data), "--records requires --data with v13 through v19")
+    STOP_US = opts.seconds * 1_000_000 + (230_000 if (opts.v16 or opts.v17 or opts.v18 or opts.v19 or opts.v20) and opts.data else 220_000)
+    vector = opts.v13 or opts.v14 or opts.v15 or opts.v16 or opts.v17 or opts.v18 or opts.v19 or opts.v20
+    require(not vector or opts.crew, "v13 through v20 require --crew for Jaguar control")
+    require(not opts.records or (vector and opts.data), "--records requires --data with v13 through v20")
     enabled = [*CORE, *(MUSIC if opts.music or opts.ensemble else ()), *(CREW if opts.crew else ()),
                *(ADDED if opts.v12 or vector else ()), *(LOCAL if vector else ())]
     out, jobs = opts.out.resolve(), opts.only or enabled
-    if (opts.v16 or opts.v17 or opts.v18 or opts.v19) and opts.data:
+    if (opts.v16 or opts.v17 or opts.v18 or opts.v19 or opts.v20) and opts.data:
         enabled = [*enabled, *ROAD]
     require(set(jobs) <= set(enabled), "missing optional worker group")
     require(len({TARGETS[j] for j in jobs}) == len(jobs), "use a single intervention per processor")
     require(len(set(jobs)) == len(jobs), "duplicate intervention")
     if opts.analyze:
         package = out / "base"
-        version = next((v for v in (10, 12, 13, 14, 15, 16, 17, 18, 19) if getattr(opts, f"v{v}")), 11)
+        version = next((v for v in (10, 12, 13, 14, 15, 16, 17, 18, 19, 20) if getattr(opts, f"v{v}")), 11)
         require(read(package / "processors.json")["board_id"] == f"idea0002-full-v{version}",
                 "capture uses a different board revision")
         require(opts.records == (package / "diagnostics" / "records.json").is_file(),

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare a packaged v17 through v19 machine and lock, optionally against an earlier package."""
+"""Compare a packaged v17 through v20 machine and lock, optionally against an earlier package."""
 import argparse
 from hashlib import sha256
 import json
@@ -61,7 +61,7 @@ def probe(root, package, board, replay, evidence, board_id):
             offset = strip + i * 24
             require(pixels[offset:offset+3] != pixels[offset+9:offset+12], f"blank lamp {i}")
 
-    if board_id == machine.BOARD19:
+    if board_id in machine.AUX_BOARDS:
         devices = report["devices"]
         require(devices["board.display_compositor"]["frames"] == frames
                 and devices["atari2600.riot_6532"]["io_reads"] >= frames

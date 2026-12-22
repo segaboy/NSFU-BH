@@ -76,7 +76,7 @@ def launcher(out, shortcut, manifest, records=False):
 
 
 def build(args):
-    version = next((n for n in range(10, 20) if getattr(args, f"v{n}", False)), None)
+    version = next((n for n in range(10, 21) if getattr(args, f"v{n}", False)), None)
     if version is None:
         version = 17
         args.crew = args.ensemble = True
@@ -89,7 +89,7 @@ def build(args):
     if (abi != lock["guest_abi"] or abi["version"] != version
             or contract["board_lock_sha256"] != lock["lock_sha256"]
             or lock["lock_sha256"] != getattr(roster, f"V{version}_HASH")):
-        raise ValueError("Use the matching BootHush v10 through v19 contract and lock")
+        raise ValueError("Use the matching BootHush v10 through v20 contract and lock")
     exe = machine.executable(bh, args.exe)
     if not exe.is_file():
         raise FileNotFoundError(exe)
@@ -102,7 +102,7 @@ def build(args):
     reuse=getattr(args,"reuse",None)
     if reuse:
         if board not in machine.PINS or (args.track,args.car,args.tune)!=(1001,"RX7",0):
-            raise ValueError("--reuse requires a v17 through v19 stock RX7 base")
+            raise ValueError("--reuse requires a v17 through v20 stock RX7 base")
         import converted
         source=converted.Previous(reuse)
         source.headers(tmp)
@@ -126,7 +126,7 @@ def build(args):
         raise FileNotFoundError("Set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory")
     manifest = dict(schema_version="boothush.guest_images.v1", board_id=board,
                     board_lock_sha256=lock["lock_sha256"], images=[])
-    if version == 19:
+    if version >= 19:
         import cart19
         defines.extend(machine.aux_flags(abi))
         cart19.add_images(out, manifest)
@@ -212,7 +212,7 @@ def build(args):
                    "saturn.cpu_sh2_slave":512, "sega32x.cpu_sh2_slave":512,
                    "saturn.cpu_sh2_master":1024, "sega32x.cpu_sh2_master":1024,
                    "ps1.cpu_r3000a":2048, "n64.cpu_vr4300":4096}
-        if version == 19:
+        if version >= 19:
             periods.update({"saturn.cpu_sh2_slave":2048, "sega32x.cpu_sh2_slave":2048,
                             "dreamcast.aica_arm7":1024})
         for image in manifest["images"]:
@@ -222,13 +222,13 @@ def build(args):
                 image["standby_cycles"]=4096
     if not args.v10 and not args.no_poll_wait:
         poll_hz = 40000
-        if version == 19:
+        if version >= 19:
             poll_hz = max(500, min(40000, int(os.environ.get("NSFU_POLL_HZ", "4000"))))
         clocks = {row["instance_id"]:row["clock_hz"] for row in lock["instances"] if "clock_hz" in row}
         sampled = {j.cpu for j in (*workers.JOBS,*crew.JOBS)
                    if j.name in ("rpm","boost","shake","rival","lights","skid","tires","impact","flame",
                                  "slip","damage","street","wake","backup","rescue","marker","heat")}
-        if version == 19:
+        if version >= 19:
             sampled.update({"jaguar.cpu_m68000", "saturn.cpu_m68ec000",
                             "segacd.cpu_m68000_sub", "neogeo.cpu_m68000"})
         for image in manifest["images"]:
@@ -288,7 +288,7 @@ def build(args):
                                         (1,24),(2,9),(1,100)]))
     else:
         dump(out/"drive.json",schedule([(1,76),(129,21),(5,4),(9,3),(1,27),(2,9),(1,100)]))
-    if version==19 and args.data:
+    if version>=19 and args.data:
         dump(tmp/"drift.json",dict(event="Drift Attack",duration_ticks=3600,rate_hz=60,
              status_offset=0x187000,fields="active selected ticks score chain multiplier best_chain grace banked lost medal personal new_record".split()))
         dump(tmp/"events.json",dict(version=1,status_offset=0x187000,
@@ -366,6 +366,7 @@ if __name__ == "__main__":
     versions.add_argument("--v17",action="store_true")
     versions.add_argument("--v18",action="store_true",help="full raster board, requires --crew")
     versions.add_argument("--v19",action="store_true",help="full auxiliary board, requires --crew")
+    versions.add_argument("--v20",action="store_true",help="full board with the media drive, requires --crew")
     versions.add_argument("--v15",action="store_true")
     versions.add_argument("--v14",action="store_true")
     versions.add_argument("--v13",action="store_true")

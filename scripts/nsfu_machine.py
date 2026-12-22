@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Bind NSFU's v17 through v19 guest ABIs to BootHush machine SDK v1."""
+"""Bind NSFU's v17 through v20 guest ABIs to BootHush machine SDK v1."""
 from hashlib import sha256
 import importlib.util
 import json
@@ -22,14 +22,19 @@ CLI = "boothush.exe" if os.name == "nt" else "boothush"
 PIN = roster.V17_HASH
 BOARD18 = "idea0002-full-v18"
 BOARD19 = "idea0002-full-v19"
-PINS = {BOARD: PIN, BOARD18: roster.V18_HASH, BOARD19: roster.V19_HASH}
+BOARD20 = "idea0002-full-v20"
+# V20 keeps every v19 device and window, and adds the media drive.
+AUX_BOARDS = (BOARD19, BOARD20)
+PINS = {BOARD: PIN, BOARD18: roster.V18_HASH, BOARD19: roster.V19_HASH,
+        BOARD20: roster.V20_HASH}
 TEMPLATES = {BOARD: (MACHINE, "../../boothush/boards"),
              BOARD18: ("nsfu-v18.bhm", "../../boothush/boards/raster-v18"),
-             BOARD19: ("nsfu-v19.bhm", "../../boothush/boards")}
+             BOARD19: ("nsfu-v19.bhm", "../../boothush/boards"),
+             BOARD20: ("nsfu-v20.bhm", "../../boothush/boards")}
 
 
 def strict_args(board):
-    return ["--strict-full"] if board in (BOARD18, BOARD19) else []
+    return ["--strict-full"] if board in (BOARD18, *AUX_BOARDS) else []
 
 
 def aux_flags(abi):
@@ -38,7 +43,15 @@ def aux_flags(abi):
     if (abi.get("aux_base"), abi.get("history_base"), abi.get("history_stride")) != (
             0x18000000, 0x19000000, 4096):
         raise ValueError("unexpected auxiliary register layout")
-    return ["-DNSFU_AUX19"]
+    return ["-DNSFU_AUX19", *media_flags(abi)]
+
+
+def media_flags(abi):
+    if abi["version"] < 20:
+        return []
+    if (abi.get("media_base"), abi.get("media_sector_bytes")) != (0x1a000000, 2048):
+        raise ValueError("unexpected media drive layout")
+    return [f"-DNSFU_MEDIA_BASE=0x{abi['media_base']:08x}"]
 
 
 def raster_flags(abi):

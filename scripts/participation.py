@@ -48,7 +48,7 @@ def classify(chip, data):
             return "display", (f"{v['ta_renders']:,} renders, {v['ta_triangles']:,} triangles, "
                                f"{v['ta_visible_pixels']:,} visible pixels")
         return "display", f"{v['frames']:,} frames"
-    if data.get("board_id")=="idea0002-full-v19":
+    if data.get("board_id") in ("idea0002-full-v19","idea0002-full-v20"):
         # Report only transfers that completed. Configuration alone cannot
         # demonstrate that the mapped cartridge data reached the program.
         observed={
@@ -112,7 +112,7 @@ def audit(pkg,film):
     for chip in sorted(lock["instances"],key=lambda x:x["instance_id"]):
         state,detail=classify(chip,data)
         rows.append(dict(id=chip["instance_id"],role=chip["role"],observation=state,detail=detail))
-    require(len({r["id"] for r in rows})==len(rows)==254,"incomplete or duplicate census")
+    require(len({r["id"] for r in rows})==len(rows)==(255 if data.get("board_id")=="idea0002-full-v20" else 254),"incomplete or duplicate census")
     totals=Counter(r["observation"] for r in rows)
     observed=len(rows)-totals["unproven"]-totals["unsupported"]
     dump(film/"participation.json",dict(board=data["board_id"],lock=data["lock_sha256"],

@@ -138,7 +138,7 @@ def audit(bh, board_id):
         "| --- | --- | --- | --- | ---: |",
     ]
     for route in lock["routes"]:
-        if (route["route_id"].startswith(("route.v19.", "route.v18.", "route.v17_", "route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
+        if (route["route_id"].startswith(("route.v20.", "route.v19.", "route.v18.", "route.v17_", "route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
                 route["protocol"] in {"arm60_shared_vram", "st018_vram", "arm60_publish", "mips_cop2"}):
             lines.append(f"| `{route['route_id']}` | `{route['from_id']}` | `{route['to_id']}` | "
                          f"`{route['protocol']}` | {route['width_bits']} |")
@@ -156,9 +156,10 @@ def main():
     versions = ap.add_mutually_exclusive_group()
     versions.add_argument("--v18", action="store_true")
     versions.add_argument("--v19", action="store_true")
+    versions.add_argument("--v20", action="store_true")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
-    version = 19 if args.v19 else 18 if args.v18 else 17
+    version = 20 if args.v20 else 19 if args.v19 else 18 if args.v18 else 17
     target = ROOT / "docs" / (f"board-v{version}.md" if version >= 18 else "board-gaps.md")
     content = audit(args.boothush, f"idea0002-full-v{version}")
     if args.check:
