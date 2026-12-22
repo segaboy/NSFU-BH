@@ -8,7 +8,8 @@ becomes a closed lane or a wall between two lanes. src/lanes.h explains the
 tables that convert.extras() writes from this.
 """
 from collections import defaultdict
-from math import copysign
+from itertools import product
+from math import copysign, inf
 import struct
 
 if __package__:
@@ -27,6 +28,8 @@ LEVEL = 4        # m up or down to another street.
 CELL = 2         # m of a lane that are open or closed together.
 SWING = 16       # m that a car needs beside an open lane to get into it.
 BRIEF = 40       # m of an open lane between two barriers that nobody would use.
+SHIFT = 2.6      # m to the side that a lane goes in one sector at most. No two lanes come closer than that.
+JAM = 100        # What a sector that is closed costs a lane that looks for a way around. A metre to the side costs 1.
 # Half the width that a car needs, in metres. A strip with no way through between its
 # walls gets the next one: the walls of the game are coarser than what they stand for.
 NEEDS = (.9, .5, .2)
@@ -115,24 +118,63 @@ def _lanes(rows, distance, level):
     return [(sum(side for side, _ in group)/len(group), sum(z for _, z in group)/len(group)) for group in groups]
 
 
+def _step(found, sides):
+    """The sides of the four lanes one sector on, and the lanes of the network that they come from.
+
+    A lane that the network leaves out goes on beside its neighbour. Where one lane ends in
+    another, the lanes on that side move over.
+    """
+    best = inf, sides, []
+    for picks in product(*([None, *(lane for lane in found if abs(lane[0]-side) <= SHIFT)] for side in sides)):
+        known = [k for k, pick in enumerate(picks) if pick]
+        if not known:
+            continue
+        moves = {k: picks[k][0]-sides[k] for k in known}
+        places = [side+moves[min(known, key=lambda j: abs(j-k))] for k, side in enumerate(sides)]
+        cost = sum(map(abs, moves.values()))+SPACE*(LANES-len(known))
+        if cost < best[0] and all(b-a >= SHIFT for a, b in zip(places, places[1:])):
+            best = cost, places, [picks[k] for k in known]
+    return best[1:]
+
+
 def follow(rows, sides, level, distances):
     """The four lanes from the start on, each time the ones that go on from the last."""
     result = []
     for distance in distances:
-        found = _lanes(rows, distance, level)
-        picks = [min(found, key=lambda lane: abs(lane[0]-side), default=(1e9, 0)) for side in sides]
-        for k, (side, pick) in enumerate(zip(sides, picks)):
-            rivals = [abs(pick[0]-other) for other in sides]
-            if abs(pick[0]-side) > SPACE or min(rivals) < rivals[k]:
-                picks[k] = None
-        known = [k for k, pick in enumerate(picks) if pick]
+        sides, known = _step(_lanes(rows, distance, level), sides)
         if known:
-            level = sum(picks[k][1] for k in known)/len(known)
-            moves = {k: picks[k][0]-sides[k] for k in known}
-            # A lane that the network leaves out goes on beside its neighbour.
-            sides = [side+moves[min(known, key=lambda j: abs(j-k))] for k, side in enumerate(sides)]
+            level = sum(z for _, z in known)/len(known)
         result.append((sides, level))
     return result
+
+
+def around(rows, found, start, covered):
+    """The lanes of follow(), but the outer ones leave a closed street for one that goes on beside it.
+
+    Each takes the way with the fewest closed sectors, and of these the one that stays closest to
+    its place. covered has the spans of the walls, as plan() gets them.
+    """
+    def shut(i, side):
+        first = ((i-start)*SECTOR-SECTOR//2)//CELL
+        return any(a < side+NEEDS[0] and b > side-NEEDS[0] for cell in range(first, first+SECTOR//CELL)
+                   if 0 <= cell < len(covered) for a, b in covered[cell])
+
+    lanes = [list(sides) for sides, _ in found]
+    for lane, out in ((0, -1), (LANES-1, 1)):
+        ways = [(0, [found[0][0][lane]])]
+        for i, (sides, level) in enumerate(found):
+            home, steps = sides[lane], []
+            # Single nodes. The mean of a lane and of one that branches off lies on neither of them.
+            beside = {round(side, 1) for at, side, z in rows if abs(at-SECTOR*(i-start)) <= WINDOW/2 and
+                      abs(z-level) <= LEVEL and out*(side-home) > 0}
+            for side in (home, *beside):
+                last = min(((cost+abs(side-way[-1]), way) for cost, way in ways if abs(side-way[-1]) <= SHIFT), default=None)
+                if last:
+                    steps.append((last[0]+abs(side-home)/SECTOR+JAM*shut(i, side), [*last[1], side]))
+            ways = steps
+        for row, side in zip(lanes, min(ways)[1][1:], strict=True):
+            row[lane] = side
+    return [(row, level) for row, (_, level) in zip(lanes, found)]
 
 
 def smooth(values, reach):
@@ -250,37 +292,43 @@ def survey(raw, meta, backward=False):
 
     meta gets its lanes, its closures and its walls.
     """
-    points = convert.sprint_line(raw, meta, backward)
-    seam, count = meta["seam"], len(points)
-    rail = Rail(points, seam)
-    rows = network(raw, rail)
-    sides, level = grid(raw, rail, backward)
+    route = convert.sprint_line(raw, meta, backward)
+    seam, count, cells = meta["seam"], len(route), meta["finish"]*SECTOR//CELL
+    line = Rail(route, seam)
+    rows = network(raw, line)
+    sides, level = grid(raw, line, backward)
     # The start places can lie below the road, but they are in its lanes.
     level = min((z for at, side, z in rows if abs(at) <= WINDOW and min(abs(side-x) for x in sides) < 1),
                 key=lambda z: abs(z-level), default=level)
-    before = follow(rows, sides, level, [-SECTOR*i for i in range(1, rail.start+1)])
+    before = follow(rows, sides, level, [-SECTOR*i for i in range(1, line.start+1)])
     behind = follow(rows, sides, level, [SECTOR*i for i in range(seam)])
     found = [*before[::-1], *behind]
-    lanes = [smooth([row[k] for row, _ in found], 2) for k in range(LANES)]
-    middle = smooth([sum(row)/LANES for row in zip(*lanes)], 6)
-    levels = smooth([z for _, z in found], 2)
 
     def course(values):
         """From the order of driving to that of a course."""
-        return [*values[rail.start:], *values[:rail.start]]
+        return [*values[line.start:], *values[:line.start]]
 
-    ways = convert.tangents(points, seam)
-    points = [p-1j*way*x for p, way, x in zip(points, ways, course(middle), strict=True)]
-    ways = convert.tangents(points, seam)
-    rail = Rail(points, seam)
-    heights, _ = convert.ground_and_walls(raw, rail.points, [*ways[seam:], *ways[:seam]], meta, levels)
-    lanes = course([[lane[i]-middle[i] for lane in lanes] for i in range(count)])
-    require(all(1.2*SPACE < b-a for row in lanes for a, b in zip(row, row[1:])), "the lanes of the strip run together")
+    def lay(found):
+        """The course in the middle of these lanes: its points, directions, heights and lanes, and what plan() finds."""
+        lanes = [smooth([row[k] for row, _ in found], 2) for k in range(LANES)]
+        middle = smooth([sum(row)/LANES for row in zip(*lanes)], 6)
+        levels = smooth([z for _, z in found], 2)
+        points = [p-1j*way*x for p, way, x in zip(route, convert.tangents(route, seam), course(middle), strict=True)]
+        ways = convert.tangents(points, seam)
+        rail = Rail(points, seam)
+        heights, _ = convert.ground_and_walls(raw, rail.points, [*ways[seam:], *ways[:seam]], meta, levels)
+        lanes = course([[lane[i]-middle[i] for lane in lanes] for i in range(count)])
+        require(all(1.2*SPACE < b-a for row in lanes for a, b in zip(row, row[1:])), "the lanes of the strip run together")
+        covered = spans(walls(raw, rail, heights), cells)
+        # In the middle of each cell, as drag_center() in src/lanes.h has them.
+        spots = [divmod((cell+.5)*CELL/SECTOR, 1) for cell in range(cells)]
+        places = [[a+(b-a)*t for a, b in zip(lanes[int(i)], lanes[(int(i)+1) % count])] for i, t in spots]
+        return points, ways, heights, lanes, next(filter(None, (plan(covered, places, need) for need in NEEDS)), None)
 
-    cells = meta["finish"]*SECTOR//CELL
-    covered = spans(walls(raw, rail, heights), cells)
-    places = [lanes[cell*CELL//SECTOR] for cell in range(cells)]
-    found = next(filter(None, (plan(covered, places, need) for need in NEEDS)), None)
-    require(found, "no way through the walls of the strip")
-    meta.update(lanes=[[round(256*x) for x in row] for row in lanes], closures=found[0], walls=found[1])
+    points, ways, heights, lanes, way = lay(found)
+    if not way:
+        covered = spans(walls(raw, line, [z for _, z in found]), cells)
+        points, ways, heights, lanes, way = lay(around(rows, found, line.start, covered))
+    require(way, "no way through the walls of the strip")
+    meta.update(lanes=[[round(256*x) for x in row] for row in lanes], closures=way[0], walls=way[1])
     return points, ways, course(heights), [round(100*(max(-row[0], row[-1])+SPACE)) for row in lanes]

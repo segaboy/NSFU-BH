@@ -59,8 +59,9 @@ A strip is an open street with other streets beside it, above it and below it.
 
 1. The four start places give the four lanes. From there on the converter
    follows the lanes of the road network, each time the ones that go on from the
-   last. A lane that the network leaves out runs on beside its neighbour. Extra
-   lanes that begin and end along the street stay unused.
+   last. A lane that the network leaves out runs on beside its neighbour. Where
+   one lane ends in another, the lanes on that side move over. Extra lanes that
+   begin and end along the street stay unused.
 2. The walls of the game's collision data that stand on this road become spans
    across the lanes, one for every 2 m.
 3. A lane is closed where a wall leaves too little of it, and wherever a car
@@ -68,7 +69,9 @@ A strip is an open street with other streets beside it, above it and below it.
    them. A car needs 16 m of open road beside a lane to change into it.
 4. The walls are coarser than what they stand for. If they leave no way through
    for half a car's width of 0.9 m, the converter tries 0.5 m and then 0.2 m.
-   It refuses a strip that stays blocked.
+5. Where the street is closed from side to side, the outer lanes go around on the
+   streets beside it, and the inner ones end at the fence. The converter refuses a
+   strip that stays blocked.
 
 The guest projects barricades across closed lanes and concrete between parted
 ones, and uses the same ranges for contact. The course images, generated
@@ -164,8 +167,8 @@ Run the synthetic checks without game media from the game source directory.
 python -B -m unittest tests.test_strip tests.test_drag tests.test_drag_tuning -v
 ~~~
 
-The strip cases convert a made-up street with bends, an extra lane, an island
-and closed lanes. The C harness exercises shift edges, heat, nitrous, rivals,
+The strip cases convert a made-up street with bends, a lane that ends, an island,
+closed lanes and a way around a closed street. The C harness exercises shift edges, heat, nitrous, rivals,
 traffic, lane repeat, impacts and finish records on a synthetic strip.
 It needs a host C compiler. Check the test output for skips.
 
