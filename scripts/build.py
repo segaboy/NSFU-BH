@@ -328,8 +328,9 @@ def finish(bh, exe, out, manifest, records, shortcut=None):
         # The test driver slides through a minute of Drift Attack on this very build.
         import line
         with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
-            presses, _ = line.record(out, bh, Path(scratch)/"attack", line.ATTACK_S, start=line.ATTACK)
+            presses, state = line.record(out, bh, Path(scratch)/"attack", line.ATTACK_S, start=line.ATTACK)
         dump(out/"drift.json", line.replay(presses))
+        print("Drift Attack test drive:", state["event"]["score"], "points")
     checksums(out)
     print(out/("Play-NSFU-BH.cmd" if os.name == "nt" else machine.CLI))
 

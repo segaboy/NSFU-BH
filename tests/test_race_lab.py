@@ -67,7 +67,8 @@ class Slides(unittest.TestCase):
         self.assertLess(median([row["score"] for row in runs["Beginner"]]),
                         median([row["score"] for row in runs["Strong"]])*2/3)
         # Every build records this one, so it has to earn a medal anywhere.
-        self.assertGreaterEqual(min(row["medal"] for row in runs["Test driver"]), 1)
+        # Banking its points in time keeps it well clear of the limit.
+        self.assertGreaterEqual(min(row["medal"] for row in runs["Test driver"]), 2)
 
     def test_a_lap_of_a_drift_track(self):
         for row in self.scores("track", race_lab.drift_course, 9)["Test driver"]:

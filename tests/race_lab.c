@@ -25,6 +25,7 @@ static volatile RaceBus bus;
 static Knockout knockout;
 enum { DRAG = 4 };
 static int mode, attack, solo, elimination;
+static DriftEvent event;
 static Drive driver;
 static struct { unsigned lane,turn,pace,rival,avoidance; } w;
 static int section(int distance) {
@@ -193,7 +194,6 @@ static void race(double trust, int late, int pro, int laps) {
 /* A minute of Drift Attack in traffic, or a lap alone for the scorer of Drift
  * Track 2. A negative hold is the test driver. */
 static void slides(int track, double hold, double rest, int late) {
-    DriftEvent event;
     DriftScore score;
     int keys = 0, sliding = 0;
     attack = !track; solo = track;

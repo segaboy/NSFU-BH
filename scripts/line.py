@@ -84,17 +84,20 @@ def play(package, manifest, sources, start, seconds, out):
               for image in manifest["images"]]
     dump(out/"images.json", dict(manifest, images=images))
     dump(out/"start.json", replay(start))
+    names = machine.read(package/"diagnostics"/"events.json")["fields"]
     result = subprocess.run([
         package/machine.CLI, "--machine", "custom", "--board", package/"nsfu.bhm", "--strict-full",
         "--images", out/"images.json", "--input", out/"start.json", "--check-stream",
         "--ticks", str(ceil(seconds*80_000_000)), "--until-us", str(round(seconds*1e6)),
         "--timeout-ms", str(ceil(seconds*10_000)),
         "--inspect-bank", f"3do.dram_2m:0x180000:{4*len(FIELDS)}",
+        "--inspect-bank", f"3do.dram_2m:0x187000:{4*len(names)}",
         *[x for i in range(4) for x in ("--inspect-bank", f"3do.dram_2m:0x{LOG+4096*i:x}:4096")]],
         cwd=package, capture_output=True, timeout=seconds*10+10, creationflags=NO_WINDOW)
     require(result.returncode == 0, (result.stderr or result.stdout)[:300])
-    bus, *pages = [bytes.fromhex(x["bytes"]) for x in json.loads(result.stdout)["inspections"]]
-    state = dict(zip(FIELDS, struct.unpack_from(f"<{len(FIELDS)}i", bus), strict=True))
+    bus, event, *pages = [bytes.fromhex(x["bytes"]) for x in json.loads(result.stdout)["inspections"]]
+    state = dict(zip(FIELDS, struct.unpack(f"<{len(FIELDS)}i", bus), strict=True))
+    state["event"] = dict(zip(names, struct.unpack(f"<{len(names)}i", event), strict=True))
     frames = state["frame"]
     require(frames < FRAMES and not state["fault"], "test driver fault or log overflow")
     keys = struct.unpack(f"<{FRAMES}H", b"".join(pages))[:frames]
@@ -129,4 +132,4 @@ if __name__ == "__main__":
                            args.margin, args.lead, dict(club=CLUB, pro=PRO, attack=ATTACK)[args.event])
     dump(args.output/"presses.json", events)
     print({k: state[k] for k in ("phase", "place", "lap", "checkpoint", "hits", "collisions", "elapsed", "late", "distance", "speed")},
-          len(events), "presses")
+          len(events), "presses", state["event"]["score"], "points")

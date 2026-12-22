@@ -54,12 +54,15 @@ static int line_race(int over) {
     return keys==1 && mag(course[section(driver.distance+32*256)].bend)<60?129:keys;
 }
 // In the drift events, brake and steer into every bend, then hold the slide
-// with power and the key while the car stays outside the rivals' line.
+// with power and the key while the car stays outside the rivals' line. In
+// Drift Attack, drive with grip for a moment to bank a chain before a hit
+// takes it.
 #ifndef LINE_SWING
 #define LINE_SWING 24  /* Look-ahead in 1/64 s while the car slides. */
 #define LINE_BAND 280  /* Q8 metres off the line before the key changes. */
 #define LINE_LOOSE 200 /* Brake again below this much looseness. */
 #define LINE_BEND 10   /* Milliradians per 8 m that are worth a slide. */
+#define LINE_BANK 6000 /* Points worth banking. */
 #endif
 static int line_slide(int over) {
     static int turn, brake;
@@ -74,10 +77,16 @@ static int line_slide(int over) {
     return turn?keys|(turn>0?8:4):keys;
 }
 static int line_keys(int pressed) {
-    int keys=1;
+    int keys=1, slide=driver.drifting;
+#ifdef NSFU_DRIFT
+    static int banking;
+    if(attack) banking=event.chain && (banking || event.chain>=LINE_BANK);
+    else banking=0;
+    slide=slide && !banking;
+#endif
     if(JOB->phase==2) {
         int over=driver.speed-drive_ai_plan(driver.speed,section(driver.distance),1)-LINE_MARGIN*64;
-        keys=driver.drifting?line_slide(over):line_race(over);
+        keys=slide?line_slide(over):line_race(over);
     }
     keys|=pressed&~1;
     if((unsigned)JOB->frame<LINE_FRAMES) LINE_LOG[JOB->frame]=keys;
