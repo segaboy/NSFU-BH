@@ -4,6 +4,7 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -126,6 +127,26 @@ class LiveSDK(unittest.TestCase):
             (prev/"test.bin").write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "modified"):
                 upgrade.upgrade(prev, root/"bad", self.root, self.exe)
+
+    def test_sdk_ignores_our_cartridge_script(self):
+        # build.py runs with scripts/ first on sys.path, where cartridge.py is
+        # the game's own packer. The SDK must still find its sibling module.
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import nsfu_machine as m; "
+                "from pathlib import Path; api = m.sdk(Path(sys.argv[2]), sys.argv[3]); "
+                "print(api.catalog(sys.argv[4])['lock_sha256'])")
+        lock = self.root/"boards"/machine.LOCK
+        run = subprocess.run([sys.executable, "-B", "-c", code, str(machine.ROOT/"scripts"), str(self.root),
+                              str(self.exe), str(lock)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), machine.PIN)
+
+    def test_pinned_boards_in_checkout(self):
+        for board in machine.PINS:
+            path = machine.board_dir(self.root, board)/(board+".lock.json")
+            with self.subTest(board=board):
+                if not path.is_file():
+                    self.skipTest("this BootHush release predates the board")
+                machine.lock_data(path, board)
 
     def test_developer_kit_without_generator(self):
         with TemporaryDirectory() as tmp:

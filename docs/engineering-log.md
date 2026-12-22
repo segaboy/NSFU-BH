@@ -1,5 +1,19 @@
 # NSFU-BH engineering log
 
+## 2026-12-22 / BootHush main
+
+The v19 board now builds from one BootHush checkout that also carries the
+cartridge, project and Desktop SDK. BootHush keeps two boards named v18. The
+raster board that v19 extends lives in `boards/raster-v18`, so the machine
+files and `nsfu_machine.board_dir` look there first. The SDK loads as a
+package, because `scripts/cartridge.py` hid its module of the same name.
+
+On Linux with synthetic inputs, a 12 second drive ended at 63,780,475 ticks
+on both the 0.13.0 engine revision and the merged one. Reports, trace, video
+frames and audio matched byte for byte. The Windows binary hashes in
+`project.lock.json` still describe the 0.13.0 engine. A Windows build and a
+run with the owner's data are still needed before the next release.
+
 ## 2026-12-21 / 0.13.0
 
 Open **Drag-NSFU-BH.cmd** in the new native Windows package. The [Drag

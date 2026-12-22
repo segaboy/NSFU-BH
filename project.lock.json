@@ -4,7 +4,7 @@
   "minimum_boothush_revision": "9a9e5f70499e228ff438e6c9b896f7dcd221ed47",
   "boothush_revision": "9a9e5f70499e228ff438e6c9b896f7dcd221ed47",
   "boothush_branch": "ports/nsfu-machine",
-  "boothush_availability": "local-only",
+  "boothush_availability": "public",
   "board_id": "idea0002-full-v19",
   "base_sha256": "cede2a10eb89029444576d3810c07b36f9e513cb8bd707bdae4d1ea8fed1a7cc",
   "board_lock_sha256": "cede2a10eb89029444576d3810c07b36f9e513cb8bd707bdae4d1ea8fed1a7cc",

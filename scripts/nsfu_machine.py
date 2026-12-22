@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 
 if __package__:
@@ -22,9 +23,9 @@ PIN = roster.V17_HASH
 BOARD18 = "idea0002-full-v18"
 BOARD19 = "idea0002-full-v19"
 PINS = {BOARD: PIN, BOARD18: roster.V18_HASH, BOARD19: roster.V19_HASH}
-TEMPLATES = {BOARD: (MACHINE, "boothush"),
-             BOARD18: ("nsfu-v18.bhm", "boothush-nsfu-platform"),
-             BOARD19: ("nsfu-v19.bhm", "boothush-nsfu-platform")}
+TEMPLATES = {BOARD: (MACHINE, "../../boothush/boards"),
+             BOARD18: ("nsfu-v18.bhm", "../../boothush/boards/raster-v18"),
+             BOARD19: ("nsfu-v19.bhm", "../../boothush/boards")}
 
 
 def strict_args(board):
@@ -74,10 +75,22 @@ def sdk_path(root):
 
 
 def sdk(root, exe):
-    # Import from the chosen local release, independent of site-packages.
-    spec = importlib.util.spec_from_file_location("boothush_sdk", sdk_path(root))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # Import from the chosen local release, independent of site-packages. Load
+    # it as a package so that its cartridge.py cannot resolve to ours. The
+    # name depends on the path, which keeps two releases apart in one process.
+    path = sdk_path(root).resolve()
+    name = "_nsfu_boothush_sdk_" + sha256(str(path).encode()).hexdigest()[:16]
+    module = sys.modules.get(name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(
+            name, path, submodule_search_locations=[str(path.parent)])
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            del sys.modules[name]
+            raise
     return module.BootHush(exe)
 
 
@@ -94,12 +107,19 @@ def lock_data(path, board=BOARD):
     return lock
 
 
+def board_dir(root, board):
+    """BootHush has two boards named v18. The raster one has its own folder."""
+    raster = root/"boards"/"raster-v18"
+    return raster if board == BOARD18 and raster.is_dir() else root/"boards"
+
+
 def contract(root, board):
-    gen = root/"boards"/(board + ".generated.json")
+    boards = board_dir(root, board)
+    gen = boards/(board + ".generated.json")
     if board not in PINS or gen.is_file():
         return read(gen)
     # The binary SDK ships the complete lock without the generator's sidecars.
-    lock = lock_data(root/"boards"/(board+".lock.json"), board)
+    lock = lock_data(boards/(board+".lock.json"), board)
     return dict(lock, board_lock_sha256=PINS[board])
 
 
@@ -153,11 +173,12 @@ def stage(root, exe, out, manifest):
         raise ValueError("wrong board for the selected firmware")
     pin = PINS[board]
     filename = board+".lock.json"
-    src = root/"boards"/filename
+    boards = board_dir(root, board)
+    src = boards/filename
     lock = lock_data(src, board)
-    template_name, sibling = TEMPLATES[board]
+    template_name, source = TEMPLATES[board]
     template = read(ROOT/"boards"/template_name)
-    if template != descriptor(f"../../{sibling}/boards/{filename}", board):
+    if template != descriptor(f"{source}/{filename}", board):
         raise ValueError(f"NSFU requires all hardware on the pinned {board} board")
     shutil.copy2(src, out/filename)
     shutil.copy2(exe, out/CLI)
@@ -189,8 +210,8 @@ def stage(root, exe, out, manifest):
                    sdk_sha256=sha256(sdk_path(root).read_bytes()).hexdigest(),
                    cli_sha256=sha256((out/CLI).read_bytes()).hexdigest())
     (out/"diagnostics"/"platform.json").write_text(json.dumps(details, indent=2)+"\n", encoding="utf-8")
-    if (root/"boards"/(board+".generated.json")).exists():
-        return roster.load_boards(root/"boards", board)
+    if (boards/(board+".generated.json")).exists():
+        return roster.load_boards(boards, board)
     # The SDK has no donor-replacement history. The live catalog above still
     # checks each processor and peripheral against the whole pinned lock.
     return lock, cpus, {}

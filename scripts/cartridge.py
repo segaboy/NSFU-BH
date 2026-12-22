@@ -2,13 +2,11 @@
 """Pack and boot a single private v19 race with BootHush's cartridge SDK."""
 import argparse
 from hashlib import sha256
-import importlib.util
 import json
 import os
 from pathlib import Path
 import struct
 import subprocess
-import sys
 import tempfile
 
 if __package__:
@@ -23,8 +21,6 @@ def require(valid, message):
 
 
 def cartridge_sdk(root, exe, pins):
-    # Load the selected SDK as a package. Its sibling cartridge.py must
-    # resolve relative to that SDK, independently of this script's name.
     path = machine.sdk_path(root)
     require((path.parent / "cartridge.py").is_file(), "choose the cartridge-capable SDK")
     if os.name == "nt":
@@ -32,12 +28,7 @@ def cartridge_sdk(root, exe, pins):
         for file, key in ((exe, "cli_sha256"), (library, "board_library_sha256")):
             require(sha256(file.read_bytes()).hexdigest() == pins["windows_x64"][key],
                     f"expected the pinned v19 build for {file.name}")
-    spec = importlib.util.spec_from_file_location(
-        "_nsfu_cartridge_sdk", path, submodule_search_locations=[str(path.parent)])
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module.BootHush(exe)
+    return machine.sdk(root, exe)
 
 
 def check_cart(sdk, archive, stage, game, pin):

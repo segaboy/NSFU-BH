@@ -6,10 +6,10 @@ from pathlib import Path
 import re
 
 if __package__:
-    from .nsfu_machine import default_root
+    from .nsfu_machine import board_dir, default_root
     from .roster import load_boards, require, unique
 else:
-    from nsfu_machine import default_root
+    from nsfu_machine import board_dir, default_root
     from roster import load_boards, require, unique
 
 
@@ -32,8 +32,9 @@ def local_banks(source):
 
 
 def audit(bh, board_id):
-    lock, cpus, _ = load_boards(bh / "boards", board_id)
-    ledger = json.loads((bh / "boards" / (board_id + ".ledger.json")).read_bytes())
+    boards = board_dir(bh, board_id)
+    lock, cpus, _ = load_boards(boards, board_id)
+    ledger = json.loads((boards / (board_id + ".ledger.json")).read_bytes())
     parts = unique(lock["instances"])
     registered = {i["instance_id"] for i in ledger["rows"] if i["evidence_status"] == "registered"}
     require(registered == {name for name, i in parts.items() if i["backend_kind"] != "unimplemented"},
