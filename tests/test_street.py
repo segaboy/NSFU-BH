@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SIZES = {0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1}
 # Packet words hold blue, green and red.
 ROAD, KERB, BARRIER, SIDE_STREET, GROUND = 0x8a, 0x817977, 0xffffff, 0x615d60, 0x3c3d42
+RAIL = 0x988c83
 
 HARNESS = r"""
 #include <stdint.h>
@@ -138,6 +139,27 @@ class Street(unittest.TestCase):
                 self.assertEqual(found, ((sector >> 2)*5+(3 if side > 0 else 0)) & 7 < 2, (step, sector, side))
                 checked += 1
         self.assertGreater(checked, 50)
+
+    def test_rails_rise_and_fall_to_the_pavement(self):
+        """A rail used to stop dead at full height where the street widens."""
+        ends = 0
+        for scene in self.scenes:
+            for side in (-1, 1):
+                last = None
+                for p in scene:
+                    if p[0] & 0xffffff == KERB:
+                        kerb = 1 if xy(p[5])[0] > xy(p[1])[0] else -1
+                    if p[0] & 0xffffff != RAIL or kerb != side:
+                        continue
+                    near, far = (p[1], p[5]), (p[3], p[7])
+                    # A crest hides the pieces between two others.
+                    if last and last != far and xy(far[1])[1] > xy(last[1])[1]:
+                        for top, base in (last, far):
+                            if 0 <= xy(base)[0] < 640:
+                                self.assertEqual(top, base)
+                                ends += 1
+                    last = near
+        self.assertGreater(ends, 40)
 
     def test_ground_stays_below_the_distant_skyline(self):
         for scene in self.scenes:

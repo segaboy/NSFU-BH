@@ -39,6 +39,8 @@ static inline int scale(int z) {
     return (inv[bound((z*41+256)>>9,NEAREST,2047)]*400)>>5;
 }
 static inline int px(int cm,int s) { return ((cm*s)>>10)*41>>10; }
+// Screen row of a height below the eye. Shared to save program memory.
+__attribute__((noinline)) static int row(int cm,int s) { return horizon+px(cm,s); }
 static inline Projected point(int x,int z,int h,int w) {
     int s=scale(z);
 #ifdef NSFU_TA
@@ -60,6 +62,12 @@ __attribute__((noinline)) static int lower_edge(Projected *a,const Projected *b)
     a->y=480;
     return mix;
 }
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+__attribute__((noinline)) static void shared_quad(unsigned a,unsigned b,unsigned c,unsigned d,unsigned rgb) {
+    quad(a,b,c,d,rgb);
+}
+#define quad shared_quad
+#endif
 #define UV(u,v) ((unsigned)(u)|((unsigned)(v)<<8))
 #define CLUT(n) ((unsigned)(n)<<22)
 static inline void face(unsigned code,unsigned page,unsigned clut,
@@ -142,6 +150,25 @@ static void city(const Ground *g,int budget) {
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 #include "roadside.h"
 #endif
+#ifdef NSFU_PACK
+// 1 is the mouth of a side street, 2 has a rail behind the pavement. Decide
+// from the course alone. A choice by view angle made rails come and go.
+// Wide sections can accept a side street for two eight metre samples.
+static int street_at(const struct Route *path,int id) {
+    if(id<0) id+=JOB->count;
+#ifdef NSFU_AUX19
+    if(JOB->mode==2) return 2;
+#endif
+    int group=id & ~1;
+    if(group && (group & 31)==8 && path[group].width>=930 && mag(path[group].bend)<95) return 1;
+    return path[id].width<1020?2:0;
+}
+#endif
+#ifdef NSFU_PACK
+// Bit 0 when the rail continues toward the driver, bit 1 when it does ahead.
+static int ramp(int full,int f) { return full==3?8:full==2?f:full?8-f:0; }
+#endif
+// The street word also holds the rail height at both ends, in eighths.
 static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,int street) {
     int ax=a.x+side*a.w,bx=b.x+side*b.w;
     if((a.x<0 && b.x<0 && ax<0 && bx<0)||(a.x>=640 && b.x>=640 && ax>=640 && bx>=640)) return;
@@ -180,6 +207,8 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,in
     }
     if((ax<-100 && bx<-100) || (ax>740 && bx>740)) return;
 #ifdef NSFU_PACK
+    int rail=street>>4;
+    street&=15;
     // At openings in the curb, widen the asphalt and stop the sidewalk.
     // Normal sidewalk depth is 2.2 m with a 16 cm raised curb.
     int aw=(a.s*9)>>10,bw=(b.s*9)>>10;
@@ -196,11 +225,10 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,in
     quad(pt(ax,a.y-ah),pt(bx,b.y-bh),pt(ax,a.y),pt(bx,b.y),0x4b5160);
 #ifdef NSFU_AUX19
     int wall=street&4;
-    street&=3;
 #endif
-    if(street==2) {
+    if(rail) {
         int far=bx+side*bw,near=ax+side*aw;
-        face(0x2c988c83,0x9a,504,pt(near,a.y-ah*6),pt(far,b.y-bh*6),
+        face(0x2c988c83,0x9a,504,pt(near,a.y-ah-((ah*(rail&15)*5)>>3)),pt(far,b.y-bh-((bh*(rail>>4)*5)>>3)),
              pt(near,a.y-ah),pt(far,b.y-bh),UV(0,128),UV(127,128),UV(0,191),UV(127,191));
     }
 #ifdef NSFU_AUX19
@@ -397,21 +425,20 @@ static void project(void) {
     // Let PVR2 show through the gaps in the distant shoreline.
     Projected b=point(line[16].x,line[16].z,line[16].h,line[16].w);
 #ifdef NSFU_TA
+#ifdef NSFU_PACK
+    int ahead=street_at(path,line[16].id),here=street_at(path,line[15].id);
+#endif
     for(int i=15;i>=-1;i--) {
         const Ground *g=i<0?&prior:line+i;
         const Ground *next=line+(i+1);
         int street=0;
 #ifdef NSFU_PACK
         if(i>=0 && i<=15-(JOB->skyline_cut>>1)) city(g,i<6?10:i<10?6:3);
-        // Wide, nearly straight sections can accept a side street. Keep the
-        // same junction open for two adjacent eight metre samples.
-        int group=g->id & ~1;
-        if(group && (group & 31)==8 && path[group].width>=930 && mag(path[group].bend)<95)
-            street=1;
-        else if(g->w<1020 || mag(g->dir)>285) street=2;
-#ifdef NSFU_AUX19
-        if(JOB->mode==2) street=2;
-#endif
+        // Lower the rail to the pavement where it starts and ends.
+        int to=ahead,from=street_at(path,g->id-1);
+        street=ahead=here; here=from;
+        int full=(from==2?1:0)|(to==2?2:0);
+        if(street!=2) full=0;
 #else
         if(i>=0) city(g,i<6?10:i<10?6:3);
 #endif
@@ -451,6 +478,9 @@ static void project(void) {
                 int street=0;
 #endif
 #endif
+#ifdef NSFU_PACK
+                street=(street&3)|(ramp(full,f)|ramp(full,f+step)<<4)<<4;
+#endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
                 for(int side=-1;side<=1;side+=2)
                     road(a,b,v,u,side,tint,street|(street!=1 && barrier(g->id,side)?4:0));
@@ -458,7 +488,7 @@ static void project(void) {
                 road(a,b,v,u,-1,tint,street); road(a,b,v,u,1,tint,street);
 #endif
 #ifdef NSFU_PACK
-                if(street==1 && !(g->id&1) && i<6 && f==0) {
+                if((street&3)==1 && !(g->id&1) && i<6 && f==0) {
                     Projected back=point(g->x+((next->x-g->x)>>2),g->z+200,g->h,g->w);
                     crossing(a,back);
                 }
