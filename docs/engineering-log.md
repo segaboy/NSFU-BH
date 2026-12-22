@@ -83,20 +83,32 @@ was late. The Drag results did not change.
 
 ### Street
 
-The new street showed these faults on the eight circuits.
+The first 24 s of all eight circuits, the drag strip and the drift course,
+filmed on the real board, showed these faults. Each now has a check in
+`tests/test_street.py`.
 
 | Fault | Cause | Now |
 | --- | --- | --- |
 | A black strip beside the pavement in the bottom corners | The packet clamp moved one corner of the ground by itself | The guest cuts the ground at the edge of the picture |
-| Barriers ended at the camera | The sector behind the lens had no number | It has its own |
-| Rails stopped at full height, or came and went | The view angle decided where they stood | The course decides, and a rail slopes down to the pavement at its ends |
-| Light of shop signs hung in front of the rail | It was placed by the distance of the shop | It lies on the wet road |
+| Barriers vanished beside the car | The sector behind the lens had the wrong number | It uses its own |
+| Rails stopped at full height, or came and went | The view angle decided where they stood | The course decides, and a rail slopes to the pavement over 8 m at its ends |
+| Light of far shops hung in front of the rail | It followed the shop | It lies on the wet road |
 | Warm lamps cast a blue streak and no pool | They carried the mark of a shop sign | Every lamp lights the road in its own colour |
 
-These need about 400 bytes more in the ST018. Its program may now grow to
+The black strip shrank from 937 to 16 pixels per frame on the drag strip and
+from 218 to 13 on 1002. All ten courses kept their distance and hits, with
+no late frame. Frame work p95 stayed within 0.1 ms, at 25.4 ms or less. The
+slowest frame was 28.3 ms, on 1008, where it was 27.3 ms before.
+
+The fixes need about 400 bytes more in the ST018. Its program may now grow to
 15,360 bytes instead of 14,336. The stack above it holds at most 512 bytes by
 the compiler's count, and 488 were touched in 40 s of driving. That leaves
 1,008.
+
+Still open: the ground beyond the pavement ends after 40 m and turns black.
+Drawing it to 64 m removed only about 5% of the black pixels on four circuits
+and made the slowest frames slower, so it was dropped. The top edge of a
+barrier close to the camera can stop short of the bottom of the picture.
 
 ## 2026-12-21 / World depth
 
