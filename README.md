@@ -29,6 +29,10 @@ sprints, six [drag strips](docs/drag.md) and eight [drift tracks](docs/events.md
 All but the drift tracks also run in the other direction. That makes 52 courses,
 each with its own records, and every car and tune can race on each of them.
 
+**Fit every part on its own.** The garage has a level for each of nine parts, from
+the engine to the brakes, and shows at once what it does for the car. The
+suspension now counts too.
+
 **A barrier no longer steers for you.** A car that leans on it outside a bend
 stays there and loses speed until you steer off. Holding the throttle all the
 way now seldom wins a Club race.

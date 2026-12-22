@@ -14,10 +14,10 @@ import tempfile
 from typing import NamedTuple
 
 if __package__:
-    from .chassis import compile_chassis, defines
+    from .chassis import compile_chassis, defines, levels
     from .convert import chunks, unpack, require
 else:
-    from chassis import compile_chassis, defines
+    from chassis import compile_chassis, defines, levels
     from convert import chunks, unpack, require
 
 
@@ -73,8 +73,9 @@ class Driveline(NamedTuple):
 
 def driveline(record, tune=0):
     """physics/car_info.cpp parse_record and upgraded."""
-    require(len(record) == 0xc90 and tune in range(4), "bad record or tuning level")
+    require(len(record) == 0xc90, "bad record")
     require(struct.unpack_from("<I", record, 0xc54)[0] == 0, "traffic car cannot be tuned")
+    fitted = levels(tune)
     p = memoryview(record)[0x110:]
 
     def val(index):
@@ -84,19 +85,19 @@ def driveline(record, tune=0):
 
     def engine(offset):
         value = val(0x1f0 + offset)
-        if tune:
-            for base in (0x360, 0x420):  # engine and ECU
-                value += val(base + tune * 0x40 + offset)
+        for base, level in ((0x360, fitted.engine), (0x420, fitted.ecu)):
+            if level:
+                value += val(base + level * 0x40 + offset)
         return value
 
-    mass = val(0x110) * (val((tune + 0x2a) * 16) if tune else 1)
+    mass = val(0x110) * (val((fitted.weight + 0x2a) * 16) if fitted.weight else 1)
     steering = val(0x270)
-    trans = 0x2a0 + tune * 0x40 if tune else 0x1b0
+    trans = 0x2a0 + fitted.gearbox * 0x40 if fitted.gearbox else 0x1b0
     launch, split = val(trans), val(trans + 0x10)
     radius = (1 - split)*val(0x20) + split*val(0x80)
     final = (1 - split)*val(trans + 8) + split*val(trans + 12)
     ratios = [val(trans + 0x28 + 4*i) for i in range(6)]
-    if tune:
+    if fitted.gearbox:
         count = ratios.index(0) if 0 in ratios else 6
     else:
         count = struct.unpack_from("<i", p, 0x1c8)[0]
@@ -106,12 +107,13 @@ def driveline(record, tune=0):
     idle, redline, maximum = (engine(i) for i in (0, 4, 8))
     require(100 <= idle < redline <= maximum < 30000 and redline - idle >= 1000,
             "invalid engine rpm range")
-    torque = [engine(16 + 4*i) + val((0x4f0 + 0x30*tune if tune else 0x224) + 4*i) for i in range(9)]
+    turbo = 0x4f0 + 0x30*fitted.turbo if fitted.turbo else 0x224
+    torque = [engine(16 + 4*i) + val(turbo + 4*i) for i in range(9)]
     require(all(0 <= x <= 10 for x in torque) and any(torque), "invalid torque")
     drag = val(0x260)
     require(0 <= drag/mass <= .005, "invalid drag")
     # This quick race includes one nitrous kit even at stock power.
-    nitro = val((0x66 + max(tune, 1))*16 + 12)
+    nitro = val((0x66 + max(fitted.nitrous, 1))*16 + 12)
     require(0 <= nitro <= 5, "invalid nitrous strength")
     return Driveline(mass, drag, steering, split, final/radius, tuple(ratios[:count]), idle, redline, maximum,
                      torque, nitro, launch)

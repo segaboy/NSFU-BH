@@ -54,6 +54,7 @@ typedef struct Drive {
 #define NSFU_SHARE_FRONT 154   /* Q8 of the weight on the front axle. */
 #define NSFU_DRIVE_REAR 256    /* Q8 of the engine's force on the rear axle. */
 #define NSFU_BRAKE 3072        /* Q8 m/s per second with the pedal held. */
+#define NSFU_LEAN 256          /* Q8 of the roll that a car has as delivered. */
 #endif
 
 static inline int drive_mag(int n) { return n < 0 ? -n : n; }
@@ -495,7 +496,7 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     }
 
     /* The chase camera follows much of the underlying grade. */
-    int roll = drive_clamp(-drive_scale(force,1),-640,640);
+    int roll = drive_clamp(-drive_scale(force*NSFU_LEAN,9),-640,640);
     int pitch = drive_clamp(push*9 + d->grade*6,-640,640);
     d->roll = drive_spring(d->roll,roll,&d->roll_rate,3*256);
     d->pitch = drive_spring(d->pitch,pitch,&d->pitch_rate,3*256);

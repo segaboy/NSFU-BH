@@ -15,7 +15,7 @@ typedef struct {
     unsigned drift_best[8];
     unsigned track_1302[3];
     unsigned drag_best[2];
-    unsigned menu_car, menu_tune, menu_pro; // Of front.h. The car counts from one.
+    unsigned menu_car, menu_tune, menu_pro; // Of front.h. The car counts from one. Tune 4 is the mix.
     // The courses behind the first eight.
     unsigned more_best[RECORD_COURSES-RECORD_CIRCUITS];
     unsigned more_drift[RECORD_DRIFTS-RECORD_CIRCUITS];
@@ -23,6 +23,8 @@ typedef struct {
     // The strips behind 1201 and the drift tracks beside 1302.
     unsigned more_drag[RECORD_STRIPS-1][2];
     unsigned more_track[RECORD_YARDS-1][3];
+    // The player's own mix of parts for every car of the menu, two bits for each part.
+    unsigned mix[24];
 } Records;
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
@@ -85,6 +87,7 @@ static inline void record_open(volatile Records *p) {
         }
         for (int i=0;i<2*RECORD_STRIPS;i++) *record_run(p,i>>1,i&1)=0;
         for (int i=0;i<RECORD_YARDS;i++) for (int laps=1;laps<4;laps++) *record_points(p,i,laps)=0;
+        for (int i=0;i<24;i++) p->mix[i]=0;
         p->magic=RECORD_MAGIC;
     }
     for (int i=0;i<2*RECORD_STRIPS;i++)
@@ -93,7 +96,8 @@ static inline void record_open(volatile Records *p) {
         if (*record_points(p,i,laps)>RECORD_MOST) *record_points(p,i,laps)=0;
     p->beaten &= 255;
     p->more_beaten &= (1u<<(RECORD_COURSES-RECORD_CIRCUITS))-1;
-    p->menu_tune &= 3;
+    if (p->menu_tune>4) p->menu_tune=0;
+    for (int i=0;i<24;i++) p->mix[i] &= 0x3ffff;
     p->menu_pro &= 1;
     if (!p->laps || p->laps>3) p->laps=1;
     if (p->paint>=paint_count(p->beaten)) p->paint=0;

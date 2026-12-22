@@ -30,8 +30,8 @@ LAYOUT = r'''
 int main(void) {
     printf("{\"course\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubCourse), offsetof(HubCourse, title),
            offsetof(HubCourse, event), offsetof(HubCourse, part), offsetof(HubCourse, map));
-    printf("\"car\":[%zu,%zu,%zu,%zu],", sizeof(HubCar), offsetof(HubCar, tunes), offsetof(HubCar, mesh),
-           offsetof(HubCar, kit));
+    printf("\"car\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubCar), offsetof(HubCar, tunes), offsetof(HubCar, mesh),
+           offsetof(HubCar, kit), offsetof(HubCar, mixes));
     printf("\"disc\":[%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car));
     printf("\"session\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
            offsetof(HubSession, kit_car), offsetof(HubSession, error), offsetof(HubSession, have));
@@ -55,7 +55,8 @@ class Fake:
     circuit and two cars."""
     def __init__(self, root, tracks=(1001, 1002)):
         self.root, self.images = root, {}
-        self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"})
+        self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"},
+                          parts={})
         for car in self.index["cars"]:
             for i, track in enumerate(tracks):
                 for tune in (0, 1):
@@ -85,6 +86,9 @@ class Fake:
     def profile(self, name):
         return self.images[name]
 
+    def mixes(self, car):
+        return car[:1].encode()*hub.parts.BYTES
+
 
 class Layout(unittest.TestCase):
     targets = [hub.g.DRAM, "dreamcast.powervr2_vram_8m"]
@@ -101,7 +105,7 @@ class Layout(unittest.TestCase):
         at = {name: 4*i for i, name in enumerate(check_hub.SESSION)}
         self.assertEqual(seen, dict(
             course=[hub.COURSE.size, 8, 32, 44, 44+16*most["PARTS"]],
-            car=[hub.CAR.size, 12, 16, 32],
+            car=[hub.CAR.size, 12, 16, 32, 48],
             disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size],
             session=[session+4*most["PARTS"], at["mesh"], at["kit_car"], at["error"], session],
             program=[28, 16]))
@@ -134,7 +138,7 @@ class Layout(unittest.TestCase):
                 self.assertEqual((blob.rstrip(b"\0"), target, offset),
                                  (image["raw"].rstrip(b"\0"), image["target_id"], image["offset"]))
         for i, name in enumerate(("COUPE", "HATCH")):
-            car, tunes, mesh, kit = hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)
+            car, tunes, mesh, kit, mixes = hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)
             self.assertEqual((car.rstrip(b"\0").decode(), tunes), (name, 2))
             blob, target, offset = sector(mesh)
             self.assertEqual((blob.rstrip(b"\0"), target, offset), (b"mesh of "+name.encode(), self.targets[1], 0x100000))
@@ -144,10 +148,20 @@ class Layout(unittest.TestCase):
             for tune in range(2):
                 part = blob[hub.MOST["BODY_BYTES"]+tune*hub.MOST["TUNE_BYTES"]:][:hub.MOST["TUNE_BYTES"]]
                 self.assertEqual(part.rstrip(b"\0"), b"%s %d" % (name.encode(), tune))
+            blob, target, offset = sector(mixes)
+            self.assertEqual((blob, target, offset), (package.mixes(name), hub.g.DRAM, hub.AT["ROWS"]))
         # The session names the sectors of the first course. Equal images share theirs.
         self.assertEqual(have, [struct.unpack_from("<I", raw, 16+44+16*k)[0] for k in range(5)])
         self.assertEqual(have[1], struct.unpack_from("<I", raw, 16+hub.COURSE.size+44+16)[0])
         self.assertIs(first, package.images[names[0]])
+
+    def test_a_garage_without_parts_has_only_tunes(self):
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(self.targets)
+            del package.index["parts"]
+            hub.fill(disc, package)
+        mixes = hub.CAR.unpack_from(disc.data, 16+hub.MOST["COURSES"]*hub.COURSE.size)[4]
+        self.assertEqual(mixes, bytes(16))
 
     def test_unsuitable_packages_are_refused(self):
         def refused(message, change, **settings):
@@ -223,7 +237,7 @@ class Menu(unittest.TestCase):
         cls.game = check_hub.Game(cls.root/"v20", cls.root/"v19")
 
     def test_menu(self):
-        names = ["back again", "another car", "drag", "sprint", "reverse", "save file", "damaged disc"]
+        names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "damaged disc"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))

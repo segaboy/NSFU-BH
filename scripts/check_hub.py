@@ -21,6 +21,8 @@ from time import perf_counter
 import garage as g
 import hub
 import nsfu_machine as machine
+import parts
+from chassis import Levels
 from replay import FIELD_NAMES, FIELDS, METRO_FIELDS, METRO_NAMES, NO_WINDOW, dump, require
 
 GAS, BRAKE, LEFT, RIGHT, PAUSE, NITRO, SPACE = 1, 2, 4, 8, 64, 128, 512
@@ -29,7 +31,7 @@ CIRCUIT, ATTACK, KNOCKOUT, DRIFT, DRAG, SPRINT = range(6)
 STATE = FIELDS+METRO_FIELDS
 SESSION = """magic boots frames late racing course wanted event pro car tune mesh mesh_car kit_car fitted
 error""".split()
-RECORDS = 128
+RECORDS = 256
 # What a dedicated build may show otherwise: times in microseconds, and the
 # wind streaks, whose generator runs freely from power on.
 CLOCKS = {"render_us", "max_us", "sim_us", "wind"}
@@ -68,7 +70,15 @@ def start(events=0, tracks=0, turn=0):
 
 def fit(cars, tunes):
     """From the garage page to the race page with another car, which takes a moment to load."""
-    return step(cars)+[(0, 30)]+tap(DOWN)+step(tunes)+tap(DOWN, 2)+tap(SPACE)
+    return step(cars)+[(0, 30)]+tap(DOWN)+step(tunes)+tap(DOWN, 3)+tap(SPACE)
+
+
+def assemble(levels):
+    """From the garage page to the race page with a mix of parts for a car that had stock ones."""
+    # The smallest bottle of nitrous is always on board.
+    counts = levels._replace(nitrous=max(0, levels.nitrous-1))
+    return (tap(DOWN, 2)+tap(SPACE)+[press for count in counts for press in tap(RIGHT, count)+tap(DOWN)] +
+            [(0, 10)]+tap(PAUSE)+tap(DOWN, 2)+tap(SPACE))
 
 
 class Game:
@@ -95,8 +105,9 @@ class Game:
                                      event=event, metres=metres, parts=loads(parts)))
         for i in range(cars):
             at = 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size
-            name, tunes, mesh, kit = hub.CAR.unpack_from(raw, at)
-            self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes, mesh=loads(mesh)[0], kit=loads(kit)[0]))
+            name, tunes, *blobs = hub.CAR.unpack_from(raw, at)
+            self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes,
+                                  **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes"), blobs)}))
 
     def read(self, lba, sectors):
         with self.disc.open("rb") as file:
@@ -230,8 +241,8 @@ def twin(game, run, manifest, folder):
     return other
 
 
-def on_course(game, run, course, mode, car=0, tune=0, phases=(RACING,)):
-    """The race belongs to the course, and all of its images are in memory."""
+def on_course(game, run, course, mode, car=0, tune=0, phases=(RACING,), mix=None):
+    """The race belongs to the course, and all of its images are in memory. A mix of parts takes the place of a tune."""
     entry, state = game.courses[course], run.state
     metres = 8*state["count"]
     require(run.missing == [], f"{entry['title']} is not in memory: {run.missing[:4]}")
@@ -240,8 +251,9 @@ def on_course(game, run, course, mode, car=0, tune=0, phases=(RACING,)):
             f"{metres} m of street for {entry['title']}")
     require(run.session["course"] == course and state["phase"] in phases and run.event[13] == mode,
             f"not racing on {entry['title']}: {run.session} mode {run.event[13]}")
-    require(run.session["fitted"] == car*hub.MOST["TUNES"]+tune and run.session["mesh_car"] == car and
-            run.session["error"] == 0, f"wrong car: {run.session}")
+    fitted = car*hub.MOST["TUNES"]+tune if mix is None else 1 << 31 | car << 18 | mix
+    require(run.session["fitted"] == fitted and run.session["mesh_car"] == car and run.session["error"] == 0,
+            f"wrong car: {run.session}")
     # The drift tracks have no rivals.
     require(state["distance"] > 10*256 and (mode == DRIFT or all(state[f"{name}_frames"] for name in FIELD_NAMES[:3])),
             f"nobody races on {entry['title']}")
@@ -312,6 +324,20 @@ def fitted(game, folder, seconds, car=1, tune=2):
     if game.original:
         twin(game, run, game.dedicated(0, car, tune), folder/"twin")
     return dict(result, car=entry["name"], gear=run.state["gear"])
+
+
+def own_parts(game, folder, seconds):
+    """A mix of parts, and one that equals a tune of the garage."""
+    raw = game.read(game.cars[0]["mixes"]["lba"], game.cars[0]["mixes"]["sectors"])
+    results = {}
+    for name, levels in (("mix", Levels(1, 0, 3, 2, 3, 1, 2, 3, 0)), ("tune", Levels(*[2]*9))):
+        expected = [(g.DRAM, g.TUNE, parts.fit(raw, levels))]
+        run = play(game, BOOT+OPEN_GARAGE+assemble(levels)+start()+[(GAS, 30*seconds+120)], folder/name, expected)
+        mix = sum(level << 2*i for i, level in enumerate(levels))
+        results[name] = on_course(game, run, 0, CIRCUIT, mix=mix)
+    if game.original:
+        twin(game, run, game.dedicated(0, 0, 2), folder/"twin")
+    return results
 
 
 def event(game, folder, seconds, mode, tracks=0, turn=0):
@@ -429,6 +455,8 @@ def cases(game, other=1):
     found = {"another circuit": partial(there, other=other, tracks=other), "back again": partial(back, other=other),
              "another car": fitted, "drift attack": partial(event, mode=ATTACK), "knockout": partial(event, mode=KNOCKOUT),
              "save file": kept, "damaged disc": damaged}
+    if game.cars[0]["mixes"]["sectors"]:
+        found["own parts"] = own_parts
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
         if game.forward(mode):
             found[name] = partial(event, mode=mode)

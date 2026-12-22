@@ -38,6 +38,25 @@ The finish gate, the barriers and the walls are painted by the ARM60 on the
 finished street. All three now ask one table, `src/ahead.h`, where the next 16
 sectors of the road lie on the screen.
 
+### A garage page with nine parts
+
+The PC game sells nine kinds of parts in three levels each. The port knew only
+four tunes, which raise all of them together. Now each part has its own level.
+
+The parts are not independent of each other. The power of an engine depends on
+its turbo and its ECU, the push at the wheels on the gearbox, and the grip on
+the weight. The guest cannot work this out itself: the ARM60 has no hardware
+divider and no floating point. A table with all 262,144 mixes would be far too
+big. The nine parts fall into two groups, though, and only the weight belongs to
+both. One row for each mix inside a group makes 1,280 rows for a car. A test
+compares 304 mixes of each made-up car with the converter, word for word.
+
+The suspension did nothing before. In a corner the load moves to the outer
+wheels, and there a tyre gives less grip for each newton. The converter now
+compares springs, bars and ride height with those of the stock car and scales
+the grip of both axles. The driving model leans the body accordingly. Stock cars
+drive as before.
+
 ## 2026-12-22 / 0.16.0
 
 ### Sprints and reversed tracks

@@ -12,6 +12,7 @@ import tempfile
 
 import chassis
 import garage as g
+import parts
 import powertrain
 from garage import digest, encoded, local, require
 
@@ -184,11 +185,13 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
                  converted_from=digest(local(old,"garage/index.json").read_bytes()),
                  source={p.relative_to(g.ROOT).as_posix(): digest(p.read_bytes()) for p in
                          [Path(__file__).resolve(),Path(g.__file__).resolve(),
-                          Path(powertrain.__file__).resolve(),Path(chassis.__file__).resolve(),g.SRC/"race.c",
+                          Path(powertrain.__file__).resolve(),Path(chassis.__file__).resolve(),
+                          Path(parts.__file__).resolve(),g.SRC/"race.c",
                           g.SRC/"guest.ld",*sorted(g.SRC.glob("*.h"))]})
     if data:
         import instruments
         index["titles"] = {str(track): instruments.title(data, track) for track in tracks}
+        index["parts"] = {}
     with tempfile.TemporaryDirectory(dir=package) as scratch:
         tmp = Path(scratch)
         folder = tmp/"garage"
@@ -210,6 +213,8 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
             mesh = store.put(src.read(previous["views"][car]))
             index["views"][car] = mesh
             record = engine and powertrain.find_record(engine,car)
+            if record:
+                index["parts"][car] = store.put(parts.tables(record))
             for tune in tunes:
                 old_images = src.profile(car,1001,tune)
                 body, gear = [store.put(src.read(old_images[i])) for i in (-2,src.slots.index("gear.bin"))]

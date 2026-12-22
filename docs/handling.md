@@ -48,18 +48,25 @@ computed by the guest even when the monitor is hidden. A mirrored drive gives
 a mirrored result, step for step.
 
 The nose stays within 24 degrees of the road's direction. On a straight a
-slide ends early for that reason, and the car cannot spin round. Springs,
-camber, wheel spin and separate loads on the left and right wheels are not
-modelled.
+slide ends early for that reason, and the car cannot spin round. Camber, wheel
+spin and separate loads on the left and right wheels are not modelled. The
+converter works out what springs do to the grip in a corner, as described
+below.
 
 ## Weight, tyres and brakes of each car
 
 `scripts/chassis.py` reads a car's weight, centre of mass, yaw inertia,
-tyres, driveline and brakes at each tune level. It reduces them to twelve
+springs, tyres, driveline and brakes at each tune level. It reduces them to thirteen
 constants in the [tune image](garage.md). Without game data the guest uses the
 synthetic car in `src/driving.h`.
 
-The grip is the upstream tyre curve at the resting load of each axle. Two
+The grip is the upstream tyre curve at the resting load of each axle. In a
+corner the outer wheels take load from the inner ones, and a tyre does not
+carry twice as much with twice the load. The converter compares the fitted
+springs, anti-roll bars and ride height with those of the car as delivered, at
+9 m/s² sideways, and scales the grip of each axle by the difference. The same
+comparison sets how far the body leans. A car with its original suspension
+drives exactly as it did before this was added. Two
 axles without springs answer the wheel more slowly than four sprung wheels.
 Scaling the yaw inertia by 0.56 brings them in line with the upstream code.
 Tyre grip and braking agree within 1% with the benchmark that upstream

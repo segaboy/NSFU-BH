@@ -4,17 +4,20 @@
  * and S pick a row, A and D change it, Space confirms and E goes back.
  * Another course needs the loader. Another car loads while this one drives. */
 #pragma once
+#include "parts.h"
 
-enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_CONTROLS };
+enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_CONTROLS, PAGE_PARTS };
 enum { RACE_EVENT, RACE_TRACK, RACE_DIRECTION, RACE_LAPS, RACE_RIVALS, RACE_START, RACE_ROWS };
-enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PAINT, GARAGE_DONE, GARAGE_ROWS };
-enum { READ_NOTHING, READ_KIT, READ_MESH };
+enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PARTS, GARAGE_PAINT, GARAGE_DONE, GARAGE_ROWS };
+enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW };
 enum { LAUNCH_NOT, LAUNCH_FITTING, LAUNCH_LOADING };
 
 static int front_page, front_row, front_launch;
 static int front_last[SPRINT+1]; /* The course that the player picked last for each kind of event. */
 static int front_group;          /* Of the records page. */
 static unsigned front_pick, front_reading, front_want, front_tries;
+static unsigned front_rows[2];   /* The sectors of the disc at HUB_ROWS, with an engine row and a chassis row. */
+static struct { unsigned slot, lba; } front_coming; /* The sector that the drive writes there. */
 /* Full throttle from a standstill without nitrous, and the grip of the car. */
 static struct { int top_kmh, sprint_ms, grip_cg, stop_m; } facts;
 
@@ -43,16 +46,45 @@ static void front_measure(void) {
     facts.grip_cg=((NSFU_GRIP_FRONT+NSFU_GRIP_REAR)*9797)>>16;
     facts.stop_m=(24691*inverse[bound(NSFU_BRAKE>>2,64,2047)])>>16;
 }
-/* Copy the car's parts from its kit to where every race program reads them. */
-static void front_fit(unsigned car,unsigned tune) {
+/* How many tunes a car has to choose from. Its own mix needs the table of parts. */
+static unsigned front_tunes(unsigned car) {
+    const HubCar *entry=HUB_DISC->car+car;
+    return entry->mixes.sectors?HUB_OWN+1:entry->tunes;
+}
+/* What the race has to read for the car on display: one of its tunes, or a mix of two bits for each part. */
+static unsigned front_choice(void) {
+    unsigned car=HUB->car, tune=HUB->tune;
+    return tune==HUB_OWN?1u<<31|car<<18|RECORDS->mix[car]:car*HUB_TUNES+tune;
+}
+/* Copy the car from its kit to where every race program reads it. */
+static void front_fit(void) {
     const volatile uint32_t *kit=(const volatile uint32_t *)HUB_KIT;
+    const volatile uint32_t *rows=(const volatile uint32_t *)HUB_ROWS;
     for(unsigned i=0;i<HUB_BODY_BYTES/4;i++) PORT(CAR_BODY+4*i)=kit[i];
-    kit+=(HUB_BODY_BYTES+tune*HUB_TUNE_BYTES)/4;
-    for(unsigned i=0;i<HUB_TUNE_BYTES/4;i++) PORT(CAR_TUNE+4*i)=kit[i];
+    kit+=(HUB_BODY_BYTES+HUB->tune*HUB_TUNE_BYTES)/4;
+    if(HUB->tune==HUB_OWN) part_fit(RECORDS->mix[HUB->car],rows,rows+PART_SECTOR/4);
+    else for(unsigned i=0;i<HUB_TUNE_BYTES/4;i++) PORT(CAR_TUNE+4*i)=kit[i];
     FENCE();
-    HUB->fitted=car*HUB_TUNES+tune;
+    HUB->fitted=front_choice();
     front_gears();
     front_measure();
+}
+/* Start to read a sector that the player's mix still lacks. */
+static int front_mix_lacks(const HubCar *entry) {
+    unsigned mix=RECORDS->mix[HUB->car];
+    unsigned need[]={entry->mixes.lba+part_engine_sector(mix),entry->mixes.lba+part_chassis_sector(mix)};
+    if(HUB->tune!=HUB_OWN) return 0;
+    for(int i=0;i<2;i++) {
+        if(front_rows[i]==need[i]) continue;
+        HubLoad row={need[i],1,entry->mixes.target,entry->mixes.offset+i*PART_SECTOR};
+        front_rows[i]=0;
+        front_coming.slot=i;
+        front_coming.lba=need[i];
+        front_reading=READ_ROW;
+        hub_start(&row,row.target,row.offset);
+        return 1;
+    }
+    return 0;
 }
 
 /* The drive writes the save page to its file while the game goes on. */
@@ -66,7 +98,7 @@ static void front_save(void) {
 }
 
 static int front_ready(void) {
-    return !front_reading && HUB->mesh_car==HUB->car && HUB->fitted==HUB->car*HUB_TUNES+HUB->tune;
+    return !front_reading && HUB->mesh_car==HUB->car && HUB->fitted==front_choice();
 }
 /* Keeps the drive busy with whatever the car on display still lacks. */
 static void front_fetch(void) {
@@ -81,6 +113,7 @@ static void front_fetch(void) {
         if(!result) {
             front_tries=0;
             if(front_reading==READ_KIT) HUB->kit_car=front_want;
+            else if(front_reading==READ_ROW) front_rows[front_coming.slot]=front_coming.lba;
             else {
                 pvr_mesh=pvr_mesh==PVR_MESH?PVR_SPARE:PVR_MESH;
                 HUB->mesh=pvr_mesh;
@@ -92,6 +125,7 @@ static void front_fetch(void) {
             front_launch=LAUNCH_NOT;
             HUB->error=result;
             HUB->car=car=HUB->mesh_car;
+            if(front_reading==READ_ROW) HUB->tune=0; /* The kit in memory has the tunes. */
         }
         front_reading=READ_NOTHING;
     }
@@ -99,8 +133,11 @@ static void front_fetch(void) {
     if(hub_result()==HUB_PENDING) return;
     front_want=car;
     const HubCar *entry=HUB_DISC->car+car;
-    if(HUB->kit_car==car && HUB->fitted!=car*HUB_TUNES+HUB->tune) front_fit(car,HUB->tune);
-    if(HUB->fitted!=car*HUB_TUNES+HUB->tune) {
+    if(HUB->fitted!=front_choice() && HUB->kit_car==car) {
+        if(front_mix_lacks(entry)) return;
+        front_fit();
+    }
+    if(HUB->fitted!=front_choice()) {
         HUB->kit_car=HUB_ANY; /* Its sectors arrive one by one. */
         hub_start(&entry->kit,entry->kit.target,entry->kit.offset);
         front_reading=READ_KIT;
@@ -126,7 +163,7 @@ static void front_boot(void) {
         }
         if(RECORDS->menu_car && RECORDS->menu_car<=disc->cars) {
             HUB->car=RECORDS->menu_car-1;
-            HUB->tune=RECORDS->menu_tune;
+            HUB->tune=RECORDS->menu_tune<front_tunes(HUB->car)?RECORDS->menu_tune:0;
             HUB->pro=RECORDS->menu_pro;
         }
     }
@@ -199,7 +236,7 @@ static void front_open(int page,int row) {
  * the menu, and nearer in the garage. */
 static void front_cruise(void) {
     static int rem, sway;
-    int garage=front_page==PAGE_GARAGE;
+    int garage=front_page==PAGE_GARAGE || front_page==PAGE_PARTS;
     const struct Road *r=&course[section(driver.distance)];
     driver.speed+=bound((garage?1422:3556)-driver.speed,-47,24);
     for(int i=0;i<FRAME_STEPS;i++) driver.distance+=drive_integral(driver.speed,&rem);
@@ -249,12 +286,36 @@ static void front_garage(int down) {
         unsaved=1;
         return;
     }
+    if((down&512) && front_row==GARAGE_PARTS && front_tunes(HUB->car)>HUB_OWN) {
+        /* The first mix of a car starts from the tune on display. */
+        if(!RECORDS->mix[HUB->car] && HUB->tune<HUB_OWN) RECORDS->mix[HUB->car]=part_tune(HUB->tune);
+        HUB->tune=HUB_OWN;
+        front_page=PAGE_PARTS;
+        front_row=0;
+        return;
+    }
     if(down&512) step=1;
     if(!step) return;
     HUB->error=0;
-    if(front_row==GARAGE_CAR) HUB->car=front_wrap(HUB->car+step,HUB_DISC->cars);
-    if(front_row==GARAGE_TUNE) HUB->tune=front_wrap(HUB->tune+step,HUB_DISC->car[HUB->car].tunes);
+    if(front_row==GARAGE_CAR) {
+        HUB->car=front_wrap(HUB->car+step,HUB_DISC->cars);
+        if(HUB->tune>=front_tunes(HUB->car)) HUB->tune=0;
+    }
+    if(front_row==GARAGE_TUNE) HUB->tune=front_wrap(HUB->tune+step,front_tunes(HUB->car));
     if(front_row==GARAGE_PAINT) repaint(step);
+}
+/* Every race has at least the smallest bottle of nitrous. */
+static unsigned front_level(int part) {
+    unsigned level=part_level(RECORDS->mix[HUB->car],part);
+    return part==PART_NITROUS && !level?1:level;
+}
+static void front_fit_parts(int down) {
+    int step=front_change(down), least=front_row==PART_NITROUS;
+    if(down&512) step=1;
+    if(!step) return;
+    HUB->error=0;
+    RECORDS->mix[HUB->car]=part_set(RECORDS->mix[HUB->car],front_row,
+                                    least+front_wrap(front_level(front_row)-least+step,4-least));
 }
 /* The records come in groups: circuits, sprints and drag strips, each of them
  * with a page for the other direction, and the drift tracks. */
@@ -274,7 +335,7 @@ static void front_records(int down) {
     if(step) do front_group=front_wrap(front_group+step,GROUPS); while(!front_group_size(front_group));
 }
 static void front_update(int down) {
-    static const uint8_t rows[]={4,RACE_ROWS,GARAGE_ROWS,1,1};
+    static const uint8_t rows[]={4,RACE_ROWS,GARAGE_ROWS,1,1,PARTS};
     front_cruise();
     front_fetch();
     if(front_launch==LAUNCH_FITTING && front_ready()) {
@@ -289,7 +350,11 @@ static void front_update(int down) {
     }
     if(front_launch) return;
     if(down&3) front_row=front_wrap(front_row+((down&2)?1:-1),rows[front_page]);
-    else if((down&64) && front_page!=PAGE_MAIN) {
+    else if((down&64) && front_page==PAGE_PARTS) {
+        front_page=PAGE_GARAGE;
+        front_row=GARAGE_PARTS;
+        unsaved=1;
+    } else if((down&64) && front_page!=PAGE_MAIN) {
         front_row=front_page-PAGE_RACE;
         front_page=PAGE_MAIN;
         unsaved=1;
@@ -297,6 +362,7 @@ static void front_update(int down) {
     else if(front_page==PAGE_RACE) front_race(down);
     else if(front_page==PAGE_GARAGE) front_garage(down);
     else if(front_page==PAGE_RECORDS) front_records(down);
+    else if(front_page==PAGE_PARTS) front_fit_parts(down);
 }
 /* The car would cover the records, and must not stand below another one's name. */
 static void front_hide(void) {
@@ -398,7 +464,7 @@ static void front_time(int x,int y,unsigned ticks) {
 }
 
 static const char *const front_events[]={"CIRCUIT","DRIFT ATTACK","LAP KNOCKOUT","DRIFT TRACK","DRAG","SPRINT"};
-static const char *const front_tunes[]={"STOCK","LEVEL 1","LEVEL 2","LEVEL 3"};
+static const char *const front_levels[]={"STOCK","LEVEL 1","LEVEL 2","LEVEL 3","MY PARTS"};
 
 static void front_draw_race(void) {
     static const char *const goal[]={"BEAT THREE CARS TO THE LINE","LINK SLIDES FOR A MINUTE",
@@ -431,20 +497,29 @@ static void front_draw_race(void) {
     else front_time(532,250,index<0?0:*record_best(RECORDS,index));
     if((kind==CIRCUIT || kind==SPRINT) && index>=0 && record_won(RECORDS,index)) h_text(494,250,"WON",H_GOLD);
 }
-static void front_draw_garage(void) {
-    static const char *const paints[]={"1","2","3","4"};
-    front_line(GARAGE_CAR,"CAR",HUB_DISC->car[HUB->car].name,0);
-    front_line(GARAGE_TUNE,"TUNE",front_tunes[HUB->tune],0);
-    front_line(GARAGE_PAINT,"PAINT",paints[JOB->style&3],0);
-    front_line(GARAGE_DONE,"GO RACING",0,0);
-    h_text(46,252,!NSFU_DRIVE_REAR?"FRONT WHEEL DRIVE":NSFU_DRIVE_REAR==256?"REAR WHEEL DRIVE":
-           "ALL WHEEL DRIVE",H_COOL);
-
+static void front_draw_facts(void) {
     h_shade(392,32,224,152);
     front_bar(42,"TOP SPEED",((facts.top_kmh-120)*237)>>8,facts.top_kmh,0,"KM/H");
     front_bar(78,"0 TO 100",((11000-facts.sprint_ms)*6)>>8,facts.sprint_ms/100,1,"S");
     front_bar(114,"GRIP",(facts.grip_cg-60)*2,facts.grip_cg,2,"G");
     front_bar(150,"100 TO 0",(75-facts.stop_m)*4,facts.stop_m,0,"M");
+}
+static void front_draw_garage(void) {
+    static const char *const paints[]={"1","2","3","4"};
+    front_line(GARAGE_CAR,"CAR",HUB_DISC->car[HUB->car].name,0);
+    front_line(GARAGE_TUNE,"TUNE",front_levels[HUB->tune],0);
+    front_line(GARAGE_PARTS,"PARTS",front_tunes(HUB->car)>HUB_OWN?0:"NOT ON THIS DISC",1);
+    front_line(GARAGE_PAINT,"PAINT",paints[JOB->style&3],0);
+    front_line(GARAGE_DONE,"GO RACING",0,0);
+    h_text(46,282,!NSFU_DRIVE_REAR?"FRONT WHEEL DRIVE":NSFU_DRIVE_REAR==256?"REAR WHEEL DRIVE":
+           "ALL WHEEL DRIVE",H_COOL);
+    front_draw_facts();
+}
+static void front_draw_parts(void) {
+    static const char *const part[PARTS]={"WEIGHT","SUSPENSION","ENGINE","TURBO","NITROUS","ECU","GEARBOX",
+        "TIRES","BRAKES"};
+    for(int i=0;i<PARTS;i++) front_line(i,part[i],front_levels[front_level(i)],0);
+    front_draw_facts();
 }
 static void front_draw_records(void) {
     static const char *const groups[]={"CIRCUITS","CIRCUITS IN REVERSE","SPRINTS","SPRINTS IN REVERSE",
@@ -492,13 +567,14 @@ static void front_draw_controls(void) {
     }
 }
 static void front_draw(void) {
-    static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","CONTROLS"};
+    static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","CONTROLS","PARTS"};
+    static const short high[]={200,230,206,0,0,284};
     const HubCar *car=HUB_DISC->car+HUB->car;
     int wide=front_page==PAGE_RECORDS || front_page==PAGE_CONTROLS;
     h_slash(20,34,8,34,0x55eafa);
     front_title(44,36,heading[front_page],H_WHITE);
     h_slash(36,76,wide?560:262,3,0x2d7f9c);
-    if(!wide) h_shade(20,104,290,front_page==PAGE_RACE?230:front_page==PAGE_GARAGE?176:200);
+    if(!wide) h_shade(20,104,290,high[front_page]);
     if(front_page==PAGE_MAIN) {
         front_line(0,"RACE",0,0);
         front_line(1,"GARAGE",0,0);
@@ -507,11 +583,12 @@ static void front_draw(void) {
         h_text(46,252,HUB_DISC->course[HUB->course].title,H_COOL);
     } else if(front_page==PAGE_RACE) front_draw_race();
     else if(front_page==PAGE_GARAGE) front_draw_garage();
+    else if(front_page==PAGE_PARTS) front_draw_parts();
     else if(front_page==PAGE_RECORDS) front_draw_records();
     else front_draw_controls();
     if(front_page<PAGE_GARAGE) {
         h_text(596-front_width(car->name),418,car->name,H_WHITE);
-        h_text(596-front_width(front_tunes[HUB->tune]),436,front_tunes[HUB->tune],H_COOL);
+        h_text(596-front_width(front_levels[HUB->tune]),436,front_levels[HUB->tune],H_COOL);
     }
     h_text(46,436,front_page==PAGE_MAIN?"W/S PICK   SPACE OPEN":!wide?"W/S PICK   A/D CHANGE   E BACK":
            front_page==PAGE_RECORDS && front_more_groups()?"A/D CHANGE   E BACK":"E BACK",H_COOL);

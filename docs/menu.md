@@ -13,7 +13,8 @@ in memory behind it.
 | Page | Choices |
 | --- | --- |
 | Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold. Sprints and drag strips have no laps, so their row reads ONE WAY, and Drift Attack lasts 60 seconds |
-| Garage | Car, tune and paint, with the measured power, grip and stopping distance of that choice |
+| Garage | Car, tune and paint, with the measured top speed, acceleration, grip and stopping distance of that choice |
+| Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
 | Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks |
 | Controls | The keys |
 
@@ -22,7 +23,7 @@ in memory behind it.
 again or return to the menu. Every car and tune races on every track. The drift
 tracks have no other direction, because the game has no start line for it.
 
-Records, paint, laps and the last car are kept in **Circuit.sav** beside the
+Records, paint, laps, the last car and the parts of each car are kept in **Circuit.sav** beside the
 launcher. It has the format of the v19 package, so a copy of that file brings
 its records along.
 
@@ -76,6 +77,7 @@ share.
 | `0x1b1000` | Session: the player's choices and what is in memory |
 | `0x1b2000` | Catalogue of the disc |
 | `0x1c0000` | Body and tunes of the car being fitted |
+| `0x1c3000` | Two sectors of the car's table of parts |
 
 `NSFU-BH.disc` starts with the catalogue. Behind it lie whole sectors of 2 KiB
 for each image. Equal images share their sectors.
@@ -93,6 +95,16 @@ two pictures. Body and tune are copied to the addresses that every race
 program reads. The gearbox job on the NES reads the shift points of the car
 from its mapper RAM, so its ROM is the same for all cars.
 
+**Parts.** Nine parts with four levels each make 262,144 tunes for one car, too
+many for the disc. But a tune is a table of words, and the parts change it in
+two groups that share only the weight. `scripts/parts.py` stores one row for
+each of the 1,024 mixes of weight, engine, turbo, ECU and gearbox, and one for
+each of the 256 mixes of weight, suspension, tires and brakes. That is 528 KiB
+for each car. `src/parts.h` reads the two sectors with the rows it needs and puts
+the tune together. With all parts at one level it equals the garage's tune of
+that level, word for word. The smallest bottle of nitrous is always on board, as
+in the PC game's quick race.
+
 A disc without a valid catalogue leaves the first race playable, without a
 menu.
 
@@ -109,6 +121,7 @@ the memories with the disc.
 | last drift track, last drag | The same at the other end of the list, and for a strip in reverse |
 | sprint, reverse | The same for an open street and for a circuit in the other direction |
 | a lap, finish line | A finish changes the best time of its own course only, and the save file has it. These are the recorded drives of `courses.py`, so they need `--original` |
+| own parts | A mix set by hand arrives in the car. All parts at level 2 drive the same race as tune 2 of the v19 package |
 | save file | The next boot brings back the car and its tune |
 | damaged disc | An unreadable track or car leads back to the menu with the old one |
 

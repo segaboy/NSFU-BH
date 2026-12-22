@@ -7,6 +7,7 @@ import unittest
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]/"scripts"), str(Path(__file__).resolve().parent)]
 import chassis
+import demo
 from powertrain import compile_record
 from test_powertrain import synthetic_car
 
@@ -67,6 +68,46 @@ class Chassis(unittest.TestCase):
         self.assertEqual(tuned["GRIP_FRONT"], round(.85*2.1*9.8*1.5/2.5/60*4096))
         self.assertEqual(tuned["DRIVE_REAR"], 64)
         self.assertEqual(tuned["BRAKE"], round(256*.95*.85*1.7*9.8))
+
+    def test_suspension(self):
+        # A tyre that carries less than twice as much when its load doubles.
+        plain = change(synthetic_car(), *((tyre+i, x) for tyre in (0xd0, 0xf0) for i, x in ((4, .5), (8, .4))))
+        level = 2
+        springs, row = ((0x170, 0x190), 0x6e0+0x50*level)
+        fields = [(0x18, -.15), (0x78, -.15), (row+0x40, .02), (row+0x44, .01), (row+0x48, .01)]
+        for i, spring in enumerate(springs):
+            fields.extend(((spring+4, 22), (spring+16, 5), (row+0x20*i+4, 34), (row+0x20*i+16, 9)))
+        car, fitted = change(plain, *fields), chassis.Levels(suspension=level)
+        # The springs of a car as delivered are part of its tyre values.
+        stock = chassis.compile_chassis(car)
+        self.assertEqual(stock, chassis.compile_chassis(plain))
+        self.assertEqual(stock["LEAN"], 256)
+        tuned = chassis.compile_chassis(car, fitted)
+        # Roll stiffness 0.5*track²*(spring + 2*bar) and the height of the centre of mass.
+        self.assertEqual(tuned["LEAN"], round(256*(.47/.5)*(22+2*5)/(34+2*9)))
+        for axle in ("GRIP_FRONT", "GRIP_REAR"):
+            self.assertGreater(tuned[axle], stock[axle])
+            self.assertLess(tuned[axle], 1.1*stock[axle])
+        self.assertEqual({k for k in stock if stock[k] != tuned[k]}, {"GRIP_FRONT", "GRIP_REAR", "LEAN"})
+        # A stiff bar at one axle takes grip from it and gives some to the other one.
+        front = chassis.compile_chassis(change(car, (row+16, 40)), fitted)
+        self.assertLess(front["GRIP_FRONT"], tuned["GRIP_FRONT"])
+        self.assertGreater(front["GRIP_REAR"], tuned["GRIP_REAR"])
+        # Without springs in its record a car keeps its grip and its roll.
+        self.assertEqual(chassis.compile_chassis(plain, fitted), stock)
+        with self.assertRaises(ValueError):
+            chassis.compile_chassis(change(car, (row+0x40, 1.5)), fitted)
+
+    def test_every_part_changes_its_own_constants(self):
+        car = demo.record("COUPE")
+        stock = chassis.compile_chassis(car)
+        tyres = {"GRIP_FRONT", "GRIP_REAR"}
+        expected = dict(suspension=tyres|{"LEAN"}, tyres=tyres|{"BRAKE"}, brakes=set(), engine=set(), turbo=set(),
+                        nitrous=set(), ecu=set(), gearbox=set())
+        for part, changed in expected.items():
+            with self.subTest(part=part):
+                tuned = chassis.compile_chassis(car, chassis.Levels(**{part: 3}))
+                self.assertEqual({k for k in stock if stock[k] != tuned[k]}, changed)
 
     def test_unlikely_data(self):
         car = synthetic_car()

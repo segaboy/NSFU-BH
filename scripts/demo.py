@@ -322,12 +322,15 @@ def record(car=CAR):
     mass, drive, final = (1.25, 1., 3.9) if coupe else (1.02, 0., 4.2)
     ratios = (3.2, 1.95, 1.35, 1.02, .8) if coupe else (3.4, 2.1, 1.5, 1.15, .93)
     torque = [x*(1 if coupe else .74) for x in (.13, .17, .2, .22, .235, .24, .235, .22, .19)]
-    write(0x10, 1.15 if coupe else 1.05, .72, 0, 0, .32)  # Axles from the reference point, with their radius.
-    write(0x70, -1.35, .72, 0, 0, .32)
-    write(0xd0, 12, 1, 1, *front)    # Tyres: scale, side force, holding and sliding grip.
-    write(0xf0, 12, 1, 1, *rear)
+    write(0x10, 1.15 if coupe else 1.05, .72, -.16, 0, .32)  # Wheels from the centre of mass, with their radius.
+    write(0x70, -1.35, .72, -.16, 0, .32)
+    write(0xd0, 12, .5, .42, *front)  # Tyres: scale, side force, holding and sliding grip.
+    write(0xf0, 12, .5, .42, *rear)
     write(0x110, mass, 4.3 if coupe else 4., 1.75, 1.3)   # Mass in tonnes, then size.
     write(0x160, 1.9)
+    for spring in (0x170, 0x190):
+        write(spring+4, 24)          # kN per metre of travel.
+        write(spring+16, 6 if spring == 0x170 else 5)  # The bar between both wheels.
     write(0x1b0, .6)  # A launch at this part of the engine's range.
     write(0x1b8, final, final, drive)
     struct.pack_into("<i", raw, 0x110+0x1c8, 5)
@@ -341,6 +344,10 @@ def record(car=CAR):
     # The three upgrades of every part. The best gearbox has six gears.
     for level in (1, 2, 3):
         write(0x2a0+16*level, 1-.05*level, 0, 1.9)
+        for axle in (0, 0x20):       # A lower car on stiffer springs.
+            write(0x6e0+80*level+axle+4, 24+5*level)
+            write(0x6e0+80*level+axle+16, 6+2*level)
+        write(0x720+80*level, .01*level, .006*level, .006*level)
         write(0x2a0+64*level, .6)
         write(0x2a8+64*level, final, final, drive)
         write(0x2c8+64*level, *ratios, *([.86*ratios[-1]] if level == 3 else []))
@@ -348,7 +355,7 @@ def record(car=CAR):
         write(0x420+64*level, 0, 100*level, 100*level, 0, *([.008*level]*9))    # Its control unit.
         write(0x4f0+48*level, *([.03+.015*level]*9))                            # Turbo.
         for tyre, (hold, slide) in ((0x570, front), (0x590, rear)):
-            write(tyre+64*level, 12, 1, 1, hold+.07*level, slide+.06*level)
+            write(tyre+64*level, 12, .5, .42+.02*level, hold+.07*level, slide+.06*level)
         write(0x66c+16*level, .2+.04*(level-1))                                 # Nitrous.
         write(0x6f0+16*level, .5+.08*level)                                     # Brakes.
     return bytes(raw)
@@ -505,6 +512,7 @@ def garage(package, boothush):
     import courses
     import drift_course
     import line
+    import parts
     package = Path(package).resolve(strict=True)
     base = g.local(package, "nsfu.images.json").read_bytes()
     manifest = json.loads(base)
@@ -529,7 +537,8 @@ def garage(package, boothush):
         views = {car: store.put(player(car)[0]) for car in CARS}
         index = dict(version=2, board=manifest["board_id"], base_sha256=g.digest(base), cars=list(CARS),
                      tracks=list(CIRCUITS), tunes=list(g.TUNES), courses={}, views=views, profiles={},
-                     titles={str(number): streets[number].street.name for number in CIRCUITS})
+                     titles={str(number): streets[number].street.name for number in CIRCUITS},
+                     parts={car: store.put(parts.tables(record(car))) for car in CARS})
         for number in CIRCUITS:
             race = store.put(programs[number].result())
             layers = {name: store.put(raw) for name, raw in streets[number].scenery().items()}

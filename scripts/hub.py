@@ -16,6 +16,7 @@ import tempfile
 
 import build
 import garage as g
+import parts
 from garage import convert, digest, local, machine, require
 
 SECTOR = 2048
@@ -30,7 +31,7 @@ HEADER = (g.SRC/"hub.h").read_text("utf-8")
 AT = {name: int(value, 16) for name, value in re.findall(r"#define HUB_(\w+) (0x[0-9a-f]+)u", HEADER)}
 MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADER)}
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
-CAR = struct.Struct("<12sI16s16s")
+CAR = struct.Struct("<12sI16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
 INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]
 
@@ -70,6 +71,15 @@ class Package:
         require(all(images[slot]["sha256"] == key for slot, key in self.fixed.items()),
                 f"{name} differs from the package in an image that stays in memory")
         return images
+
+    def mixes(self, car):
+        """The table of scripts/parts.py with every mix of the car's parts."""
+        item = self.index["parts"][car]
+        path = (self.root/"garage"/item["path"]).resolve(strict=True)
+        require(path.is_relative_to(self.root), "unsafe path")
+        raw = read(dict(item, path=path))
+        require(len(raw) == parts.BYTES, f"the parts of {car} have another layout")
+        return raw
 
 
 def read(image):
@@ -155,9 +165,9 @@ def fill(disc, package):
         name, event, nodes = about(read(images["race.arm"]))
         require(name == str(number) and event == event_of(number), f"{title} carries another event")
         points = route(nodes, event not in (DRAG, SPRINT))
-        parts = b"".join(disc.load(read(images[part]), images[part]["target_id"], images[part].get("offset", 0))
+        loads = b"".join(disc.load(read(images[part]), images[part]["target_id"], images[part].get("offset", 0))
                          for part in PARTS)
-        rows += COURSE.pack(text(name, 8), text(title, 24), event, 8*len(nodes), len(points), parts,
+        rows += COURSE.pack(text(name, 8), text(title, 24), event, 8*len(nodes), len(points), loads,
                             bytes(v for point in points for v in point))
     rows = rows.ljust(COURSE.size*MOST["COURSES"], b"\0")
     for car in cars:
@@ -168,7 +178,8 @@ def fill(disc, package):
         kit = body.ljust(MOST["BODY_BYTES"], b"\0")+b"".join(tune.ljust(MOST["TUNE_BYTES"], b"\0") for tune in kit)
         mesh = fitted[0]["mesh.pvr"]
         rows += CAR.pack(text(car, 12), len(tunes), disc.load(read(mesh), mesh["target_id"], mesh["offset"]),
-                         disc.load(kit, g.DRAM, AT["KIT"]))
+                         disc.load(kit, g.DRAM, AT["KIT"]),
+                         disc.load(package.mixes(car), g.DRAM, AT["ROWS"]) if "parts" in index else bytes(16))
     head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
     disc.data[:len(head)] = head
     return first, [disc.places[first[part]["sha256"]] for part in PARTS]

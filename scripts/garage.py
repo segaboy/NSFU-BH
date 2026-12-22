@@ -108,6 +108,9 @@ def guest_header(road, meta):
     lines.append(f"#define drive_target_rpm ((const int *){address})")
     address += TARGETS * 4
     require(address < 0x180000, "garage tables overlap guest state")
+    # For parts.h, which puts a tune together.
+    lines.append(f"#define CAR_TUNE_WORDS {(address-TUNE)//4}")
+    lines.append(f"#define CAR_CHASSIS_WORDS {len(chassis.FIELDS)}")
     return "\n".join(lines) + "\n"
 
 
@@ -336,11 +339,15 @@ def audit(package):
         refs = [dict(path=images[i]["path"], sha256=images[i]["sha256"])
                 for i in (program, -2, -1, shifts)]
         require(manifest == selection(base, *refs, art=art), f"wrong image map or timing in {name}")
+    mixes = index.get("parts", {})
+    require(not mixes or set(mixes) == set(index["cars"]) and
+            all(index["images"].get(item["sha256"]) == item["path"] for item in mixes.values()), "bad table of parts")
     print(f"{len(expected)} choices, {len(index['images'])} unique images including base files")
     return index
 
 
 def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
+    import parts  # It needs this module.
     package, data, boothush = (Path(p).resolve(strict=True) for p in (package, data, boothush))
     require(not package.is_relative_to(data) and (not package.is_relative_to(ROOT)
             or package.is_relative_to(ROOT / "out")), "choose a separate private build")
@@ -375,7 +382,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         file.relative_to(ROOT).as_posix(): digest(file.read_bytes())
         for file in [Path(__file__).resolve(), Path(convert.__file__).resolve(),
                      Path(powertrain.__file__).resolve(), Path(chassis.__file__).resolve(),
-                     Path(workers.__file__).resolve(),
+                     Path(parts.__file__).resolve(), Path(workers.__file__).resolve(),
                      Path(convert.__file__).with_name("markers.py").resolve(),
                      SRC / "guest.ld", SRC / "race.c", *sorted(SRC.glob("*.h"))]
     }
@@ -411,6 +418,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
             meta = {"course": str(track)}
             road = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), stream, meta)
             programs[track] = store.put(course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records))
+        index["parts"] = {car: store.put(parts.tables(powertrain.find_record(engine, car))) for car in cars}
         for car in cars:
             mesh = convert.car_shell(read(f"Cars/{car}/GEOMETRY.BIN"), {}, car)
             body = store.put(body_image(car, mesh))
