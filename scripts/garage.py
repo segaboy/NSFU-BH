@@ -145,7 +145,8 @@ def compile_guest(tmp, name, flags, end, origin=0):
          "-Wall", "-Wextra", "-Werror", "-I", tmp, *flags, "-c", SRC / f"{name}.c", "-o", f"{name}.o"],
         [linker, "-m", "armelf", "-T", SRC / "guest.ld", f"--defsym=origin={origin}", f"--defsym=budget={end}",
          "--oformat=binary", "-o", f"{name}.arm", f"{name}.o"]):
-        subprocess.run(command, check=True, cwd=tmp, timeout=60, creationflags=NO_WINDOW)
+        done = subprocess.run(command, cwd=tmp, capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW)
+        require(not done.returncode, f"{name}.c does not build: {done.stderr.strip()[:2000]}")
     raw = (tmp / f"{name}.arm").read_bytes()
     require(0 < len(raw) < end-origin, f"{name}.arm does not fit its memory")
     return raw

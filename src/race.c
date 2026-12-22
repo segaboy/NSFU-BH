@@ -533,7 +533,7 @@ static void render(void) {
 #ifdef NSFU_HUB
 // scripts/hub.py reads this in the finished program.
 __attribute__((used))
-static const HubProgram about={"NFBH-PRG",COURSE_NAME,
+static const HubProgram about={{'N','F','B','H','-','P','R','G'},COURSE_NAME,
 #ifdef NSFU_DRIFT_COURSE
     DRIFT_COURSE,
 #elif defined(NSFU_DRAG_COURSE)
