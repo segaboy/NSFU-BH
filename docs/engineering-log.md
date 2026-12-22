@@ -53,6 +53,20 @@ counts frames from the menu, and some counters change while a picture is drawn.
 On board v19 the menu sleeps. A 12 second drive with it equals one without it
 in every value except addresses and clock readings.
 
+With the real garage of 20 cars and 10 courses all ten checks pass and no frame
+is late. The film of its tour showed faults that no check can see:
+
+| Fault | Now |
+| --- | --- |
+| The car covered part of the records | It leaves the picture on that page |
+| A new car's name stood above the old car for 0.4 seconds | The old car leaves at once |
+| Start titles and the best score of a drift stood on bright signs and the moon | They have a dark backing, on board v19 too |
+| Records and controls named keys that do nothing there | They name only the way back |
+| A length of 408 m read 0408 | It has as many digits as it needs |
+
+The TA of the PowerVR2 takes no empty list. A hidden car is therefore drawn far
+outside the picture, where all its triangles are flat.
+
 ### Exhaust flame and lamps
 
 The recorded drives of 0.15.0 showed a blue cone hanging from the exhaust and

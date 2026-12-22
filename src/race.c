@@ -264,7 +264,7 @@ static void update(int keys) {
     JOB->keys=keys;
     batch=0;
 #ifdef NSFU_HUB
-    if(!JOB->phase) { front_update(down); return; }
+    if(!JOB->phase) { front_update(down); front_hide(); return; }
     if(driver.finish && hub_live() && (down&(64|512))) { front_open(PAGE_RACE,RACE_START); return; }
 #endif
 #ifdef NSFU_DISC

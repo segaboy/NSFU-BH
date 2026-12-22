@@ -279,6 +279,10 @@ static void front_update(int down) {
     else if(front_page==PAGE_RACE) front_race(down);
     else if(front_page==PAGE_GARAGE) front_garage(down);
 }
+/* The car would cover the records, and must not stand below another one's name. */
+static void front_hide(void) {
+    car_hidden=!JOB->phase && (front_page==PAGE_RECORDS || HUB->mesh_car!=front_car());
+}
 /* Called behind the last picture. The loader never returns. */
 static void front_leave(void) {
     HUB->wanted=front_pick;
@@ -314,11 +318,6 @@ static void front_title(int x,int y,const char *p,unsigned ink) {
         }
         x+=c==' '?10:c=='I'?14:20;
     }
-}
-/* Darkens the street behind text. Coordinates in pixels of the 640 x 480. */
-static void front_shade(int x,int y,int w,int h) {
-    glow(x>>1,y>>1,w>>1,h>>1,0x02091a);
-    glow(x>>1,y>>1,w>>1,h>>1,0x02091a);
 }
 static void front_arrow(int x,int y,int side,unsigned rgb) {
     tri(rawxy(x+side*7,y+6),rawxy(x,y),rawxy(x,y+12),rgb);
@@ -391,10 +390,10 @@ static void front_draw_race(void) {
     front_line(RACE_START,"START",0,0);
     h_text(46,282,goal[kind],H_COOL);
 
-    front_shade(392,32,224,238);
+    h_shade(392,32,224,238);
     front_map(c,408,40);
     h_text(404,232,"LENGTH",H_COOL);
-    h_number(576,232,c->metres,4,H_WHITE);
+    h_number(576,232,c->metres,c->metres>999?4:3,H_WHITE);
     h_text(581,232,"M",H_COOL);
     h_text(404,250,kind==ATTACK || kind==DRIFT_COURSE?"BEST POINTS":kind==DRAG?"BEST RUN":"BEST LAP",H_COOL);
     if(kind==ATTACK) h_number(606,250,index<0?0:RECORDS->drift_best[index],6,H_WHITE);
@@ -411,14 +410,14 @@ static void front_draw_garage(void) {
     h_text(46,252,!NSFU_DRIVE_REAR?"FRONT WHEEL DRIVE":NSFU_DRIVE_REAR==256?"REAR WHEEL DRIVE":
            "ALL WHEEL DRIVE",H_COOL);
 
-    front_shade(392,32,224,152);
+    h_shade(392,32,224,152);
     front_bar(42,"TOP SPEED",((facts.top_kmh-120)*237)>>8,facts.top_kmh,0,"KM/H");
     front_bar(78,"0 TO 100",((11000-facts.sprint_ms)*6)>>8,facts.sprint_ms/100,1,"S");
     front_bar(114,"GRIP",(facts.grip_cg-60)*2,facts.grip_cg,2,"G");
     front_bar(150,"100 TO 0",(75-facts.stop_m)*4,facts.stop_m,0,"M");
 }
 static void front_draw_records(void) {
-    front_shade(24,104,592,60+18*(int)HUB_DISC->courses);
+    h_shade(24,104,592,60+18*(int)HUB_DISC->courses);
     h_text(40,110,"TRACK",H_COOL);
     h_text(300,110,"BEST LAP",H_COOL);
     h_text(430,110,"DRIFT ATTACK",H_COOL);
@@ -448,7 +447,7 @@ static void front_draw_controls(void) {
     static const char *const keys[][2]={{"W","THROTTLE"},{"S","BRAKE AND REVERSE"},{"A D","STEER"},
         {"F","NITROUS"},{"E","PAUSE"},{"R","START AGAIN"},{"SPACE","BACK TO THE ROAD"},
         {"DRAG","SPACE SHIFTS UP  S AND SPACE DOWN"}};
-    front_shade(24,104,420,176);
+    h_shade(24,104,420,176);
     for(int i=0;i<8;i++) {
         h_text(40,112+20*i,keys[i][0],H_GOLD);
         h_text(110,112+20*i,keys[i][1],H_WHITE);
@@ -461,7 +460,7 @@ static void front_draw(void) {
     h_slash(20,34,8,34,0x55eafa);
     front_title(44,36,heading[front_page],H_WHITE);
     h_slash(36,76,wide?560:262,3,0x2d7f9c);
-    if(!wide) front_shade(20,104,290,front_page==PAGE_GARAGE?176:200);
+    if(!wide) h_shade(20,104,290,front_page==PAGE_GARAGE?176:200);
     if(front_page==PAGE_MAIN) {
         front_line(0,"RACE",0,0);
         front_line(1,"GARAGE",0,0);
@@ -476,7 +475,8 @@ static void front_draw(void) {
         h_text(596-front_width(car->name),418,car->name,H_WHITE);
         h_text(596-front_width(front_tunes[front_tune()]),436,front_tunes[front_tune()],H_COOL);
     }
-    h_text(46,436,front_page==PAGE_MAIN?"W/S PICK   SPACE OPEN":"W/S PICK   A/D CHANGE   E BACK",H_COOL);
+    h_text(46,436,front_page==PAGE_MAIN?"W/S PICK   SPACE OPEN":wide?"E BACK":
+           "W/S PICK   A/D CHANGE   E BACK",H_COOL);
     if(HUB->error) {
         h_text(46,410,"DISC ERROR",H_HOT);
         h_char(160,410,'0'+HUB->error%10,H_HOT);

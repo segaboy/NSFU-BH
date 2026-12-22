@@ -16,7 +16,7 @@ static void bridge19_draw(void) {
     // Follow each rear lamp as the car yaws. Stop above the lower instruments.
     int y=bound(JOB->horizon+196-(JOB->camera_z>>5),364,400);
     int middle=(mount_x[0]+mount_x[1])>>1;
-    for(int j=0;j<2;j++) {
+    for(int j=0;j<2 && !car_hidden;j++) {
         int x=bound(mount_x[j]+((mount_x[j]-middle)>>2),220,420);
         GP0=0x2e000000|RGB(color);
         GP0=rawxy(x-15,y-20); GP0=(504u<<22)|128;

@@ -142,8 +142,7 @@ static void h_drag(void) {
     h_corner(467,158,1);
     h_sprite(477,19,128,188,44,16,H_COOL);
     h_clock(540,19,JOB->elapsed,H_WHITE);
-    glow(238,22,73,38,0x02091a);
-    glow(238,22,73,38,0x02091a);
+    h_shade(476,44,146,76);
     h_text(481,45,"TO GO",H_COOL);
     h_number(598,45,bound((LENGTH-JOB->distance+255)>>8,0,9999),4,H_WHITE);
     h_char(599,45,'M',H_WHITE);

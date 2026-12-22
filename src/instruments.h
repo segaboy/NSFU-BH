@@ -50,6 +50,12 @@ static void h_line(int x,int y,int w,int h,unsigned rgb) {
     GP0=0x60000000|RGB(rgb); GP0=rawxy(x,y); GP0=rawxy(w,h);
 }
 
+/* Darkens the street behind text. */
+static void h_shade(int x,int y,int w,int h) {
+    glow(x>>1,y>>1,w>>1,h>>1,0x02091a);
+    glow(x>>1,y>>1,w>>1,h>>1,0x02091a);
+}
+
 static void h_big(int x,int y,int digit,unsigned ink) {
     h_sprite(x,y,56+20*bound(digit,0,9),164,20,23,ink);
 }
@@ -131,8 +137,7 @@ static void h_standings(void) {
         }
         order[j]=id;
     }
-    glow(8,22,77,34,0x02091a);
-    glow(8,22,77,34,0x02091a);
+    h_shade(16,44,154,68);
     int player=driver.distance;
     for(int i=0;i<4;i++) {
         int id=i==slot?3:order[i-(i>slot)];
@@ -406,6 +411,7 @@ static void h_start(void) {
     for(int i=0;i<3;i++)
         h_sprite(292+20*i,185+dy,188,188,16,16,i<JOB->launch?H_HOT:0x292d32);
 #ifdef NSFU_DRIFT
+    if(mode!=CIRCUIT) h_shade(160,152,320,76);
 #ifdef NSFU_DRAG_COURSE
     if(mode==DRAG) {
         h_text(225,157,"W THROTTLE    F NITROUS",H_WHITE);

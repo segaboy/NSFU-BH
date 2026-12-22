@@ -22,12 +22,11 @@ static void near_patch(int x,int drift,int y,int w,int h,unsigned color,int kind
     GP0=rawxy(x+drift-w,bottom);   GP0=((unsigned)(127-v)<<8)|(unsigned)u;
     GP0=rawxy(x+drift+w,bottom);   GP0=((unsigned)(127-v)<<8)|(unsigned)r;
 }
-static void foreground_draw(void) {
+static void near_car(void) {
     int center=JOB->camera_x, horizon=JOB->horizon, steer=JOB->body_yaw>>8;
     int rear=center-((steer*7)>>2);
     int floor=horizon+30-(JOB->camera_z>>5);
     int brightness=0x353337+JOB->beam*0x030306;
-    GP0=0xe1000200; // Dither these like the rest of the street.
     near_patch(rear+steer,-steer,floor+165,81,23,0x464344,0);
     for(int sign=-1;sign<=1;sign+=2) {
         int wheel=rear+sign*48, tilt=(sign*steer)>>2;
@@ -48,6 +47,10 @@ static void foreground_draw(void) {
         near_patch(mount_x[j],-steer,mount_y[j]+14,44,26,blue,1);
         near_patch(mount_x[j],-steer*2,floor+208,18,54,blue,2);
     }
+}
+static void foreground_draw(void) {
+    GP0=0xe1000200; // Dither these like the rest of the street.
+    if(!car_hidden) near_car();
     if(JOB->wind) {
         int dx=JOB->wind-4;
         for(int k=0;k<21;k++) {

@@ -198,6 +198,9 @@ def twin(game, run, manifest, folder):
     # Behind a load the pictures may change half a frame later, so the run ends while one is drawn.
     if run.until-run.stamps[-1] < max(run.costs):
         free = free | DRAWN | TOTALS
+    # A hit shakes the camera up on even frames of the program and down on odd ones.
+    if before % 2 and run.state["shake"]:
+        free = free | {"horizon", "camera_y"}
     wrong = {k: (run.state[k], other.state[k]) for k in STATE if k not in free and run.state[k] != other.state[k]}
     require(not wrong, f"the race differs from {manifest}: {wrong}")
     require(run.event == other.event, f"the event differs from {manifest}")
