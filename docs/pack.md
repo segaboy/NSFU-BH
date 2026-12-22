@@ -12,8 +12,8 @@ The simulation adapts Michael Malura's re-nfsu AI driver, pairwise vehicle
 contact and race ranking at the [pinned revision](upstream.md). The guest
 uses signed Q8 metres and Q8 metres per second. A 15 Hz controller plans
 from the previous completed motion state and the current worker replies.
-The ARM60 advances the field in four 60 Hz substeps, then posts the final
-positions to shared DRAM. The display interpolates the field at 30 Hz.
+The ARM60 advances the field two 60 Hz steps per displayed frame, then
+posts the positions to shared DRAM. Each plan covers two frames.
 
 | Producer | Result used by the race |
 | --- | --- |

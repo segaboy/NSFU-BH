@@ -13,7 +13,7 @@ counts once in the board inventory irrespective of voice count.
 
 ## How the players stay together
 
-The 68000 advances one pulse per live 15 Hz gameplay update, six per
+The 68000 advances one pulse per live 15 Hz worker batch, six per
 quarter note at 150 BPM. It sends clock commands even while the start
 lights count down. Mute sends zero, releasing the music. Pause preserves
 the pulse cursor while a race reset rewinds it. The three dedicated

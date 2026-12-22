@@ -73,7 +73,7 @@ The guest calculates the race outcome.
 
 ## Timing and limits
 
-Each 15 Hz input poll feeds four 60 Hz simulation steps. Only a new press
+Each 30 Hz input poll feeds two 60 Hz simulation steps. Only a new press
 can shift. The 30 Hz display target is independent of host throughput.
 Club triples the class and gear window. Pro uses 1.5 times that window.
 The green band starts 47.5% of a window before the target and ends 5%

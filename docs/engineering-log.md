@@ -14,6 +14,78 @@ frames and audio matched byte for byte. The Windows binary hashes in
 `project.lock.json` still describe the 0.13.0 engine. A Windows build and a
 run with the owner's data are still needed before the next release.
 
+## 2026-12-21 / 0.14.0
+
+The race reads the controls on every 30 Hz frame and takes two 60 Hz steps
+before drawing it. Version 0.13.0 read them on every second frame, took four
+steps and drew a halfway pose in between. The worker batch, rival plans,
+nitrous charge, music pulse and history graphs still run on every second
+live frame. The engine pin and executables are unchanged from 0.13.0.
+
+### Input measurements
+
+`scripts/check_input.py` replays a 45 ms tap that falls wholly between two
+of the old reads, at four phases. It also taps pause, a Drag lane and a Drag
+shift, and times the first changed picture for a held wheel at six phases.
+
+| Private package, headless guest time | 0.13.0 | 0.14.0 |
+| --- | ---: | ---: |
+| Steering taps acted on | 0 of 4 | 4 of 4 |
+| Pause, lane and shift taps | none | each once |
+| Held lane control / held shift, actions | 3 / 1 | 3 / 1 |
+| Mean time to a changed picture | 67.2 ms | 50.5 ms |
+| Worst time to a changed picture | 94.7 ms | 61.7 ms |
+
+These are guest times for scheduled switches. They exclude the controller,
+host queue and monitor.
+
+### Changed reference results
+
+The replay files keep their timestamps. Each edge comes 22 ms after one of
+the old reads, so the car now responds one frame, or two steps, sooner.
+Delaying the same edges by one frame restored the 0.13.0 position, speed,
+clock and score at each aligned sample of Market Street, 1302 and 1201,
+including 1,681 steps with five Perfect upshifts and 1,176 drift points.
+A restart also begins on the next frame rather than the next even one. With
+that frame allowed for, Drift Attack and Knockout matched as well. The rain
+direction varies because its 6507 runs freely between requests. Draw
+counters and peak body angles vary because halfway poses are gone.
+
+| Check | 0.13.0 | 0.14.0 | Cause |
+| --- | ---: | ---: | --- |
+| 1201 finish | 1,681 steps | 1,685 steps | Shift into third comes two steps before its Perfect band, grades Good and earns less thrust |
+| 1201 Perfect upshifts, with launch | 5 | 4 | Same shift |
+| 1201 without lane changes | step 984 | step 986 | Same shift |
+| 1201 held in first | step 369 | step 369 | No edges after the start |
+| 1302 score | 1,176 | 1,168 | Slides start and end two steps sooner |
+| Proximity sample | 6.659 s | 6.592 s | Earlier braking slows the approach. The old sample time falls outside the red warning |
+
+### Verification
+
+- Two eight-second Market Street runs with collection on and two with it off
+  agreed on state, PCM, ticks and 237 frames. The guest presented 30.0001
+  frames per second with zero late frames, a 33.371 ms longest interval and
+  25.076 ms p95 work. The 0.13.0 package measured 26.118 ms p95 work.
+- Headless host throughput was 43.0 frames per second with collection and
+  45.8 without. The 0.13.0 package reached 41.8 with collection.
+- A 20-second film held 30.0000 frames per second with zero late frames and
+  activity on all 254 entries.
+- Launchers, machine checks, the three Drag cases, Drift Track 2, the brake
+  slide, pause, recovery, reverse and restart checks passed. So did the unit
+  modules, apart from the tile accelerator count below.
+- Four existing checks fail identically on 0.13.0 source. `qualify.py --race`
+  and `--duel` expect results from before the current field. `causal.py` and
+  `test_ta_drive.py` expect every requested frame to be published when the
+  replay stops, but v19 holds each frame for 30 ms.
+- Not tested: a live window, a physical controller, live audio.
+
+The controls were then joined with the BootHush main and v20 menu work. On
+Linux with the synthetic course, the joined source compiles to the same v19
+race program, byte for byte, as the source measured above. The v20 menu
+build passed the same tap check with the same picture times. The unit suite
+passed there. Its 18 skipped tests need the owner's data or a Windows
+package.
+
 ## 2026-12-21 / 0.13.0
 
 Open **Drag-NSFU-BH.cmd** in the new native Windows package. The [Drag

@@ -12,7 +12,7 @@ With a controller, use the brake trigger and steer into the bend.
 ## Guest model
 
 The four-car build enables `NSFU_PACK` in `src/driving.h`. The ARM60
-integrates four 60 Hz steps per 15 Hz controls sample. The player car
+integrates two 60 Hz steps per 30 Hz controls sample. The player car
 retains its converted gearing, torque tables, drag and steering limit. These
 additions approximate body motion and tyre loading in route coordinates.
 The upstream `Vehicle::step` uses wheel contacts and a rigid body. This
@@ -32,7 +32,7 @@ Body pitch and roll are signed Q8 degrees, clamped to three degrees
 either way. Positive roll lowers the right side. Positive pitch raises
 the nose. Vertical motion is signed Q10 metres, limited to 48 units
 (about 4.7 cm) either side of the resting position. The camera and
-body projection use interpolated states. Suspension motion is computed
+body projection use the states of the current frame. Suspension motion is computed
 by the guest even when the monitor is hidden.
 
 ## Verification
