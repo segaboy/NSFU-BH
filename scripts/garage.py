@@ -347,7 +347,8 @@ def audit(package):
 
 
 def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
-    import parts  # It needs this module.
+    import line  # They need this module.
+    import parts
     package, data, boothush = (Path(p).resolve(strict=True) for p in (package, data, boothush))
     require(not package.is_relative_to(data) and (not package.is_relative_to(ROOT)
             or package.is_relative_to(ROOT / "out")), "choose a separate private build")
@@ -402,7 +403,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         garage = tmp / "garage"
         garage.mkdir()
         store = Store(garage, package, manifest)
-        programs = {}
+        programs, drivers = {}, {}
         if BOARDS[board] >= 15:
             import visuals
             ta = BOARDS[board] >= 16
@@ -418,6 +419,8 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
             meta = {"course": str(track)}
             road = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), stream, meta)
             programs[track] = store.put(course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records))
+            if records:
+                drivers[track] = course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records, line.driver_flags())
         index["parts"] = {car: store.put(parts.tables(powertrain.find_record(engine, car))) for car in cars}
         for car in cars:
             mesh = convert.car_shell(read(f"Cars/{car}/GEOMETRY.BIN"), {}, car)
@@ -446,6 +449,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         (tmp / MENU).write_bytes(menu)
         garage.rename(package / "garage")
         (tmp / MENU).rename(package / MENU)
+        line.keep(package, drivers)
     return audit(package)
 
 

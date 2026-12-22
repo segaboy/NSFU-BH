@@ -197,7 +197,7 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
         folder = tmp/"garage"
         folder.mkdir()
         store = g.Store(folder, package, manifest)
-        programs = {}
+        programs, drivers = {}, {}
         inv = local(package,"diagnostics/inverse.h").read_bytes()
         (tmp/"optics.h").write_bytes(local(package,"diagnostics/optics.h").read_bytes())
         for track in tracks:
@@ -205,6 +205,8 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
             (tmp/"radar.h").write_text(radar,encoding="ascii")
             (tmp/"rear_art.h").write_text(rear,encoding="ascii")
             programs[track] = store.put(g.course_image(tmp,abi,rows,meta,inv,True,records))
+            if records:
+                drivers[track] = g.course_image(tmp,abi,rows,meta,inv,True,records,line.driver_flags())
             layers = art(track)
             require(set(layers)==LAYERS and len(layers["city.bin"])==580*len(rows),
                     "course art and geometry disagree")
@@ -230,4 +232,5 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
         (tmp/g.MENU).write_bytes(menu)
         folder.rename(package/"garage")
         (tmp/g.MENU).rename(package/g.MENU)
+        line.keep(package, drivers)
     return g.audit(package)

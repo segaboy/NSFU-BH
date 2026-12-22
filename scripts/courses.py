@@ -4,8 +4,9 @@
 The launchers of the v19 package keep their eight circuits, one drift track and
 one strip. scripts/hub.py puts these courses on the disc of its v20 package as
 well. Each one is a manifest with the first car of the garage, so v19 can run
-it on its own. sprint.json is a recorded drive along the shortest sprint and
-lap.json one lap of the shortest circuit in reverse.
+it on its own. sprint.json is a recorded drive along the shortest sprint,
+lap.json one lap of the shortest circuit in reverse, strip.json a mile between
+the most obstacles and slides.json a lap of the shortest drift track.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -65,18 +66,25 @@ def length(race):
     return 8*len(hub.about(race)[2])
 
 
-def record(package, name, number, driver):
-    """Let the test driver race a stored course to its finish line. driver is its race program with src/line.h."""
-    source, manifest, drives = hub.Package(package), f"{hub.COURSES}/{number}.json", Path(package)/DRIVES
+def drive(package, number, out):
+    """Let the test driver race a course to its finish line. Returns its presses and the state of the results."""
+    source, program = hub.Package(package), Path(package)/line.DRIVERS/f"{number}.arm"
+    manifest = source.course(number)
     profile, race = machine.read(source.root/manifest), source.profile(manifest)["race.arm"]["path"]
+    files = {row["path"]: ((source.root/manifest).parent/row["path"]).resolve(strict=True) for row in profile["images"]}
+    # At this many metres per second it arrives in time.
+    pace = {hub.DRAG: 45, hub.DRIFT: 8}.get(hub.event_of(number), 30)
+    presses, state = line.play(source.root, profile, {at: program if file == race else file for at, file in files.items()},
+                               line.CLUB, length(race.read_bytes())/pace+8, out)
+    require(state["phase"] in (4, 5) and state["lap"], f"the test driver did not reach the finish line of {number}")
+    return presses, state
+
+
+def record(package, name, number):
+    """Keep a drive along a stored course as name.json."""
+    source, drives = hub.Package(package), Path(package)/DRIVES
     with tempfile.TemporaryDirectory(dir=source.root) as scratch:
-        out, program = Path(scratch)/"drive", Path(scratch)/"driver.arm"
-        out.mkdir()
-        program.write_bytes(driver)
-        files = {row["path"]: (source.root/hub.COURSES/row["path"]).resolve(strict=True) for row in profile["images"]}
-        presses, state = line.play(source.root, profile, {at: program if file == race else file for at, file in files.items()},
-                                   line.CLUB, length(race.read_bytes())/25+8, out)
-    require(state["phase"] in (4, 5) and state["lap"], "the test driver did not reach the finish line")
+        presses, state = drive(source.root, number, Path(scratch))
     seconds = round(4+state["elapsed"]/60, 1)  # With the countdown and a look at the results.
     (source.root/f"{name}.json").write_bytes(encoded(line.replay([row for row in presses if row[0] < 1000*seconds])))
     known = machine.read(drives) if drives.is_file() else {}
@@ -97,10 +105,7 @@ def convert_course(number, data, cache, abi, inverse, scratch, records=True):
     meta = dict(course=str(number), title=instruments.title(data, number))
     road = convert.road_geometry(route, stream, meta, number)
     visuals.headers(data, number, tmp, ta=True)
-    race = g.course_image(tmp, abi, road, meta, inverse, True, records)
-    # The test driver knows no gears.
-    driver = track not in convert.DRAGS and g.course_image(tmp, abi, road, meta, inverse, True, records,
-                                                           extra=line.driver_flags())
+    race, driver = (g.course_image(tmp, abi, road, meta, inverse, True, records, extra) for extra in ((), line.driver_flags()))
     library = visuals.Library(data, cache, ta=True, vdp2=True)
     art = library.course(number)
     require(len(art["city.bin"]) == 580*len(road), f"the scenery of {number} does not fit its road")
@@ -124,13 +129,22 @@ def prepare(package, data, boothush, numbers=COURSES, jobs=None):
                                     contract["guest_abi"], inverse, scratch) for number in numbers}
         made = {number: course.result() for number, course in made.items()}
     write(source.root, {number: (meta["title"], images) for number, (meta, images, _) in made.items()})
-    result = dict(courses=len(numbers), folder=str(source.root/hub.COURSES))
-    for name, group in (("sprint", convert.SPRINTS), ("lap", [convert.BACKWARD+track for track in convert.TRACKS])):
+    line.keep(source.root, {number: driver for number, (_, _, driver) in made.items()})
+    result = dict(courses=len(numbers), folder=str(source.root/hub.COURSES),
+                  career=career.write(source.root, data, source.index["cars"]))
+
+    def obstacles(number):
+        return -len(made[number][0]["closures"])
+
+    def metres(number):
+        return length(made[number][1]["race.arm"])
+
+    for name, group, order in (("sprint", convert.SPRINTS, metres), ("strip", convert.DRAGS, obstacles),
+                               ("lap", [convert.BACKWARD+track for track in convert.TRACKS], metres),
+                               ("slides", convert.DRIFTS, metres)):
         found = [number for number in numbers if number in group]
         if found:
-            shortest = min(found, key=lambda number: length(made[number][1]["race.arm"]))
-            result[name] = record(source.root, name, shortest, made[shortest][2])
-    result["career"] = career.write(source.root, data, source.index["cars"])
+            result[name] = record(source.root, name, min(found, key=order))
     return result
 
 
@@ -188,6 +202,7 @@ def stock(package, data, boothush, number, launcher, replay, drive, inspect, con
             for name in names:
                 if (tmp/name).exists():
                     (tmp/name).rename(root/name)
+            line.keep(root, {number: driver})
             build.checksums(root)
     keep = "sectors", "panels", "closures", "walls", "zones"
     return dict(course=number, **{key: meta[key] for key in keep if key in meta},

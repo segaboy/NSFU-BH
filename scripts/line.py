@@ -3,7 +3,8 @@
 
 The race program is rebuilt from the package's own headers with a test driver
 (src/line.h). Its buttons then replay on the untouched package. A fixed list
-of presses would stop matching the track after every handling change.
+of presses would stop matching the track after every handling change. The
+builders keep such a program of every course in the folder drivers.
 """
 import argparse
 from hashlib import sha256
@@ -31,6 +32,7 @@ CLUB = [(100, 1)]
 PRO, ATTACK = ([(135, 64), (270, 0), (385, key), (520, 0), (670, 256), (790, 1)] for key in (128, 512))
 ATTACK_S, TRACK_S = 64.5, 40  # From boot to the results of Drift Attack and of a lap of Drift Track 2.
 DRIVES = dict(race=(CLUB, 62), drift=(ATTACK, ATTACK_S))  # What each build records of itself.
+DRIVERS = "drivers"  # A race program with the test driver for every course, by its number.
 
 
 def compile_race(package, root, out, extra=()):
@@ -57,6 +59,14 @@ def compile_race(package, root, out, extra=()):
 
 def driver_flags(margin=MARGIN, lead=LEAD):
     return ["-DNSFU_LINE", f"-DLINE_MARGIN={margin}", f"-DLINE_LEAD={lead}"]
+
+
+def keep(package, programs):
+    """Store race programs with the test driver. programs maps the number of a course to its program."""
+    folder = Path(package)/DRIVERS
+    folder.mkdir(exist_ok=True)
+    for number, raw in programs.items():
+        (folder/f"{number}.arm").write_bytes(raw)
 
 
 def presses(keys):

@@ -404,7 +404,9 @@ static void front_update(int down) {
 /* The car would cover the wide pages, and must not stand below another one's name. */
 static void front_hide(void) {
     int page=front_page;
-    car_hidden=!JOB->phase && (page==PAGE_RECORDS || page==PAGE_CAREER || page==PAGE_EVENT || HUB->mesh_car!=HUB->car);
+    /* A short list of events ends above the car. */
+    car_hidden=!JOB->phase && (page==PAGE_RECORDS || (page==PAGE_CAREER && career_rows()>8) || page==PAGE_EVENT ||
+                               HUB->mesh_car!=HUB->car);
 }
 /* Called behind the last picture. The loader never returns. */
 static void front_leave(void) {

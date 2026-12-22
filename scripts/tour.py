@@ -1,16 +1,32 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Write menu.json, a tour of the in-game menu: the garage, a race and the drift track.
+"""Write the recorded tours of the in-game menu, for replay.py --film.
 
-Both drives are the ones that the v19 package recorded of itself. The tour
-only moves them to the time at which the menu starts the race, so the car
-takes the same line. The board's own clock says when that is.
+menu.json         the garage, a race and the drift track. Both drives are the ones that the v19 package recorded
+                  of itself. The tour only moves them to the time at which the menu starts the race, so the
+                  car takes the same line. The board's own clock says when that is
+new-career.json   a new career: its first car, its events, and the beginning of a race
+career-race.json  a drag race of a career that is under way, its purse and the parts shop. career-race.sav is
+                  the save file that it begins with
+
+In the career the test driver races in a copy of the package first. The tour repeats its buttons.
 """
-from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, PAUSE, RIGHT, SPACE, UP, Game, Run, dump,
-                       moment, recorded, require, schedule, started)
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+import shutil
+import subprocess
+
+import career as story
+from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, PAUSE, RESULTS, RIGHT, SPACE, UP, Game, Run,
+                       car_and_cash, chauffeur, dump, moment, recorded, require, save_career, schedule, started)
 import line
+import nsfu_machine as machine
 
 DRIVES = ("race.json", "drift-track.json")
 RACE_S, DRIFT_S = 13, 20  # Countdown and drive.
+LOAD_S = 2.5              # More than a course takes to load.
+FIRST_S = 34              # Countdown and drive of the first race of a career.
+MILE_S = 48               # A slow car has reached the end of a strip by then.
+LONGEST_S = 60            # The limit of replay.py for a film.
 
 
 def press(key, times=1, rest=11):
@@ -31,9 +47,8 @@ def again(tracks):
             press(RIGHT, tracks, 15)+press(DOWN, 4, 6)+[(SPACE, 3), (0, 1)])
 
 
-def write(package, original, folder):
-    """Returns the length of the tour in seconds."""
-    game = Game(package, original)
+def write(game, folder):
+    """Write menu.json. Returns the length of the tour in seconds."""
     yards = [game.courses[i]["name"] for i in game.forward(DRIFT)]
     require(TRACK in yards, "the tour needs the drift track")
 
@@ -56,5 +71,149 @@ def write(package, original, folder):
     require(result.session["boots"] == 1 and result.state["phase"] == 1, "the drift track did not load")
     began = result.stamps[0]-LEAD
     keys += recorded(game.original/DRIVES[1], began, DRIFT_S)
-    dump(game.root/"menu.json", line.replay([(us/1000, value) for us, value in keys]))
-    return round(began/1e6+DRIFT_S, 1)
+    return keep(game, "menu", keys, began+1e6*DRIFT_S)
+
+
+def keep(game, name, keys, until):
+    seconds = round(until/1e6, 1)
+    require(seconds <= LONGEST_S, f"the tour takes {seconds} s")
+    dump(game.root/f"{name}.json", line.replay([(us/1000, value) for us, value in keys]))
+    return seconds
+
+
+def run(game, folder, name, keys, until, save=None, package=None, log=False):
+    """Boot the board for a part of a tour, with a copy of its save file."""
+    (folder/name).mkdir()
+    kept = save and shutil.copyfile(save, folder/name/"Test.sav")
+    result = Run(package or game.root, "nsfu.images.json", keys, until, folder/name, save=kept, log=log)
+    require(not result.state["fault"] and result.session["magic"] and not result.session["error"], f"the tour stops at its {name}")
+    require(result.state["late"] == result.session["late"] == 0, "a frame came late")
+    return result
+
+
+def race(game, folder, steps, number, seconds, save=None):
+    """Lead the test driver to a race on the course with this number.
+
+    Returns the keys of the steps and of the drive, the time at which the race began, and the end of the drive.
+    """
+    # The test driver adds its own buttons to the ones that are held.
+    keys, frame = schedule([*steps, (0, 1)])
+    before, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN)+1e6*LOAD_S, save))
+    drive = run(game, folder, "rehearsal", keys, began+1e6*seconds, save, chauffeur(game, folder, number), True)
+    return keys+[(began+1000*ms-FIRST, value) for ms, value in line.presses(drive.pressed[before:])], began, drive
+
+
+def beginning(game, folder):
+    """Write new-career.json. Returns its length in seconds."""
+    me = story.Career(machine.read(game.original/story.FILE))
+    me.won.add(0)
+    cash = round(me.events[0]["purse"][0])
+    # The third car that the player can have, or the last one before it.
+    cars = [car["name"] for car in game.cars if car["name"] in me.showroom()][:3]
+    choice = max(i for i, car in enumerate(cars) if me.worth[car] <= cash)
+    me.begin(cars[choice], 0)
+    number = me.opened()[0]
+    course = me.events[number]["stages"][0][0]
+    steps = (BOOT+[(0, 30)]+press(SPACE, rest=45)+press(RIGHT, choice, 45)+press(DOWN, rest=15)+press(SPACE, rest=60) +
+             press(SPACE, rest=110)+[(SPACE, 3)])
+    keys, began, drive = race(game, folder, steps, course, FIRST_S)
+    film = run(game, folder, "film", keys, began+1e6*FIRST_S)
+    # The program with the test driver is a bit longer, so its race began some milliseconds later.
+    require(film.career["event"] == number and film.state["phase"] == drive.state["phase"] and
+            abs(film.state["distance"]-drive.state["distance"]) < 5*256 and
+            abs(film.state["lateral"]-drive.state["lateral"]) < 128, "the film shows another race than the rehearsal")
+    return keep(game, "new-career", keys, film.until)
+
+
+def drag_night(me):
+    """Win events in their order and buy parts in between until a drag race is on the map. Returns its number."""
+    while me.opened():
+        ready = [number for number in me.opened() if not me.lock(number)]
+        for number in ready:
+            if me.events[number]["mode"] == "drag" and me.events[number]["kind"] != story.TOURNAMENT:
+                return number
+        for part, level in me.missing():
+            me.buy(part, level)
+        if ready:
+            me.finish(ready[0], 0, True)
+    raise ValueError("the career has no other drag race")
+
+
+def shopping(me, most=2):
+    """Fit up to so many new parts, the best that the cash pays for. Returns the presses from the first part's row."""
+    steps, row = [], 0
+    for part in range(len(me.fitted)):
+        levels = [level for other, level in me.missing() if other == part and me.prices[part][level-1] <= me.cash]
+        if levels and most:
+            steps += press(DOWN, part-row, 6)+[(0, 8)]+press(RIGHT, levels[-1]-me.fitted[part], 20)+press(SPACE, rest=40)
+            me.buy(part, levels[-1])
+            row, most = part, most-1
+    return steps
+
+
+def afterwards(me, seconds):
+    """From the results to the shop and up to two new parts, or fewer if there is no time for them.
+
+    Returns the career with its new parts, the keys and the number of frames.
+    """
+    way = [(0, 110)]+press(SPACE, rest=40)+press(DOWN, len(me.opened()), 8)+[(0, 10)]+press(SPACE, rest=20)
+    for most in (2, 1, 0):
+        buyer = deepcopy(me)
+        keys, frames = schedule(way+shopping(buyer, most)+[(0, 20)]+press(PAUSE, rest=30))
+        if frames <= 30*seconds:
+            break
+    return buyer, keys, frames
+
+
+def evening(game, folder, tries=3):
+    """Write career-race.json and career-race.sav. Returns the length of the tour in seconds."""
+    me, save = story.Career(machine.read(game.original/story.FILE)), folder/"career-race.sav"
+    cars = [car["name"] for car in game.cars]
+    me.won.add(0)
+    me.begin(next(car for car in cars if car in me.showroom() and me.worth[car] <= round(me.events[0]["purse"][0])), 0)
+    for attempt in range(tries):
+        number, races = drag_night(me), len(me.won)-1
+        save_career(game, save, me, races=races)
+        row = me.opened().index(number)
+        steps = BOOT+[(0, 30)]+press(SPACE, rest=40)+press(DOWN, row, 10)+press(SPACE, rest=80)+[(SPACE, 3)]
+        place = folder/str(attempt)
+        place.mkdir()
+        keys, began, drive = race(game, place, steps, me.events[number]["stages"][0][0], MILE_S, save)
+        me.finish(number, 0, True)
+        if drive.state["phase"] == RESULTS[0]:
+            break
+    else:
+        raise ValueError("the test driver won none of the drag races")
+    done = began+1e6*(COUNTDOWN/30+drive.state["elapsed"]/60)
+    me, more, frames = afterwards(me, LONGEST_S-done/1e6)
+    keys = [row for row in keys if row[0] < done]+[(done+us-FIRST+15000, value) for us, value in more]
+    until = done+frames*1e5/3
+    film = run(game, folder, "film", keys, until, save)
+    got = car_and_cash(film)
+    require((got["cash"], got["earned"], got["wins"], got["fitted"]) ==
+            (me.cash, me.earned, races+1, sum(level << 2*part for part, level in enumerate(me.fitted))),
+            f"the tour ends with {got}")
+    seconds = keep(game, "career-race", keys, until)
+    shutil.copyfile(save, game.root/save.name)
+    return seconds
+
+
+def record(package, original, folder):
+    """Write every tour that the package has the pages for. Returns the seconds of each, or why it has none."""
+    game = Game(package, original)
+    if not all((game.original/name).is_file() for name in DRIVES):
+        return {}  # It was built with --skip-drives.
+    jobs = dict(menu=write)
+    if game.career["sectors"] and (game.original/line.DRIVERS).is_dir():
+        jobs.update({"new-career": beginning, "career-race": evening})
+
+    def tour(name):
+        (folder/name).mkdir()
+        try:
+            return jobs[name](game, folder/name)
+        except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as error:
+            # The game works without its film.
+            return f"none: {error}"
+
+    with ThreadPoolExecutor(3) as pool:
+        return dict(zip(jobs, pool.map(tour, jobs)))

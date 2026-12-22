@@ -31,9 +31,9 @@ DRIVERS = {"Throttle alone": (0, 0), "Careful": (8, 12), "Average": (11, 12),
            "Good": (13, 12), "Strong": (14, 9), "Test driver": (-1, 0)}
 # The spread of a drag racer's key presses in seconds, the chance of a bigger
 # miss, and the bottle: 1 empties it once in some gear, 2 whenever it is half
-# full again.
+# full again. A negative spread is src/line.h.
 RACERS = {"Beginner": (.13, .2, 1), "Average": (.08, .08, 1), "Good": (.05, .02, 2), "Strong": (.03, 0, 2),
-          "Test driver": (0, 0, 2)}
+          "Test driver": (-1, 0, 0)}
 # How long a drifter holds each slide and rests after it, in seconds, and how
 # many steps late they see the road. A negative hold is src/line.h.
 DRIFTERS = {"Beginner": (.6, 5, 15), "Average": (1.5, 2, 12), "Strong": (2.5, .5, 9), "Test driver": (-1, 0, 0)}

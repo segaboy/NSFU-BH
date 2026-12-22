@@ -62,6 +62,18 @@ class Balance(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")
+class Drags(unittest.TestCase):
+    def test_the_test_driver_finds_its_way(self):
+        """It has to finish on every strip, or no film and no check could rely on it."""
+        def one(seed):
+            return race_lab.drags(race_lab.strip(seed), runs=1, racers=dict(test=race_lab.RACERS["Test driver"]))
+        with ThreadPoolExecutor(3) as pool:
+            for seed, races in enumerate(pool.map(one, range(24))):
+                for row in races:
+                    self.assertEqual((row["wins"], row["lost"], row["perfect"]), (1, 0, 1), (seed, row))
+
+
+@unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")
 class Slides(unittest.TestCase):
     def scores(self, event, road, count):
         with ThreadPoolExecutor(3) as pool:

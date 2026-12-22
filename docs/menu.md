@@ -37,10 +37,13 @@ own. Add them first if they should be in the menu.
 `courses.py` adds 42 more courses: the eight sprints, the other direction of the
 circuits and sprints, the other five drag strips, all six strips in reverse and
 the other seven drift tracks. It reads the game data and draws their scenery,
-so it takes a while. `--courses 1102 2001` picks some of them. It also records two drives,
-`sprint.json` along the shortest sprint and `lap.json`, a lap of the shortest
-circuit in reverse. `career.json` gets the events, prices and texts of the
-[career](career.md). It needs every course.
+so it takes a while. `--courses 1102 2001` picks some of them. `career.json` gets
+the events, prices and texts of the [career](career.md). It needs every course.
+
+It also records four drives of the test driver in `src/line.h`: `sprint.json` along
+the shortest sprint, `lap.json`, a lap of the shortest circuit in reverse,
+`strip.json`, the drag strip with the most closed lanes, and `slides.json`, a lap of
+the shortest drift track.
 
 `hub.py` copies converted images. It reads no game data.
 
@@ -53,14 +56,23 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with the media drive, `ce9dcd9` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records a tour, `menu.json`: the garage, 13 seconds of a race,
-the pause menu and 20 seconds of the drift track. It prints the length. The
-drives are the ones in `race.json` and `drift-track.json` of the v19 package,
-moved to the time at which the menu starts each race. This films it with the
-dashboard:
+`hub.py` also records three tours and prints how many seconds each one takes.
+
+| Tour | What it shows |
+| --- | --- |
+| `menu` | The garage, 13 seconds of a race, the pause menu and 20 seconds of the drift track |
+| `new-career` | The first car, the first event on the map and the beginning of its race |
+| `career-race` | A drag race of a career that is under way, its purse and new parts from the shop. `career-race.sav` is the saved game that it begins with |
+
+The drives of the first tour are the ones in `race.json` and `drift-track.json` of
+the v19 package, moved to the time at which the menu starts each race. In the career
+the test driver races in a copy of the package first, and the tour repeats its
+buttons. `hub.py` then plays the whole tour once more on the finished package. The
+last one has to end with the right cash and parts on the save page. A v19 package that
+was built with `--skip-drives` gets no tours. This films one with the dashboard:
 
 ```powershell
-python -B scripts/replay.py "$local\menu-01" "$local\menu-film" --input menu --film --seconds 48 --fps 30
+python -B scripts/replay.py "$local\menu-01" "$local\career-film" --input career-race --film --seconds 55 --fps 30
 ```
 
 ## How it works
@@ -112,6 +124,15 @@ menu.
 
 ## Checks
 
+`scripts/check_courses.py` lets the test driver race each course of the v19 package
+to its finish line. The builders keep a race program with the driver for every one in
+the folder `drivers`. No frame may come late. The place, the time and the hits show
+whether a course can be driven at all.
+
+```powershell
+python -B scripts/check_courses.py $pkg --jobs 4 --courses 1202 1206 1207 1303
+```
+
 `scripts/check_hub.py` boots the package headlessly, replays keys and compares
 the memories with the disc.
 
@@ -132,7 +153,8 @@ the memories with the disc.
 
 With `--original` the same drive also runs in the dedicated v19 build. Every
 value of the race must be equal, except clock readings and the wind streaks,
-whose generator runs freely from power on.
+whose generator runs freely from power on. Both runs end between two frames,
+because the memory holds parts of two while the board works on one.
 
 The cases of the career, but for the first event, put a small career of their own
 on a copy of the disc.

@@ -40,6 +40,7 @@ METRO_FIELDS = (PACK_FIELDS[:20]
     +[name+"_"+suffix for suffix in ("tri","frames") for name in METRO_NAMES]
     +PACK_FIELDS[73:]+["beam","skyline_cut","intersections","wet_lights","sidewalks","returns"])
 assert len(FIELDS+METRO_FIELDS)==164
+COURSE_DRIVES = "sprint","lap","strip","slides"  # Of courses.py.
 NO_WINDOW = getattr(subprocess,"CREATE_NO_WINDOW",0)
 
 
@@ -74,7 +75,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     fields=FIELDS+(METRO_FIELDS if metro else PACK_FIELDS) if pack else FIELDS
     manifest = ("DragCourse.images.json" if inputs=="drag" else
                 "DriftCourse.images.json" if inputs=="drift-track" else
-                f"courses/{machine.read(package/'courses/drives.json')[inputs]['course']}.json" if inputs in ("sprint","lap") else
+                f"courses/{machine.read(package/'courses/drives.json')[inputs]['course']}.json" if inputs in COURSE_DRIVES else
                 "nsfu.images.json")
     args = [exe,"--machine","custom","--board",lock,*machine.strict_args(board),"--images",package/manifest,
             "--input",source,"--ticks",str(ceil(80_000_000*seconds)),"--until-us",str(round(seconds*1e6)),
@@ -89,6 +90,9 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     has_menu="media" in machine.read(package/manifest) and (package/"hub.bin").is_file()
     if has_menu:
         args += ["--inspect-bank","3do.dram_2m:0x1b1000:16"]
+    if isinstance(inputs,str) and source.with_suffix(".sav").is_file():
+        # The recording goes on from a saved game. Leave its file as it is.
+        args += ["--save-file",shutil.copyfile(source.with_suffix(".sav"),output/"Test.sav")]
     has_event=(package/"diagnostics"/"drift.json").is_file()
     if has_event:
         meta=package/"diagnostics"/"events.json"
@@ -213,7 +217,7 @@ if __name__=="__main__":
     p.add_argument("package",type=Path)
     p.add_argument("output",type=Path)
     p.add_argument("--seconds",type=float,default=10)
-    p.add_argument("--input",choices=["gas","idle","drive","race","drift","knockout","drift-track","drag","sprint","lap","menu"],default="drive")
+    p.add_argument("--input",choices=["gas","idle","drive","race","drift","knockout","drift-track","drag",*COURSE_DRIVES,"menu","new-career","career-race"],default="drive")
     p.add_argument("--fps",type=int,choices=[10,15,30],default=15)
     comparison=p.add_mutually_exclusive_group()
     comparison.add_argument("--compare-exe",type=Path)

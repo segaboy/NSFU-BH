@@ -82,6 +82,45 @@ static int line_slide(int over) {
     int keys=brake || over>300?2:over>0 || mag(driver.lateral)>edge-200?0:1;
     return turn?keys|(turn>0?8:4):keys;
 }
+#ifdef NSFU_DRAG_COURSE
+// On a drag strip, launch and shift in the green band, use nitrous from third
+// gear on, and take the lane that is open the longest.
+static int line_drag(void) {
+    static int before, pressed, rest, spray;
+    int gear=driver.gear, rise=drag.rpm-before, keys=1;
+    int over=drive_target_rpm[gear]+drag_window(gear,JOB->pro)/20;
+    before=drag.rpm;
+    if(driver.countdown) { // A waiting engine gains 145 rpm per step.
+        pressed=rest=spray=0;
+        return driver.countdown*145<over-NSFU_IDLE;
+    }
+    if(!pressed && gear<NSFU_GEARS && (drag.rpm+rise>=over || drag_quality(drag.rpm,gear,JOB->pro)==100)) keys|=512;
+    pressed=keys&512;
+    if(JOB->boost<=0) spray=0;
+    else if(gear>=3 && JOB->boost>=15) spray=1;
+    if(spray) keys|=128;
+    int pace, other, room=drag_room(PACK_PLAYER,drag.lane,&pace), pick=0;
+    if(rest) --rest;
+    else if(room<3*driver.speed) {
+        // It also looks for a way through the next lane into the one behind it.
+        for(int lane=0;lane<4;lane++) {
+            int side=lane<drag.lane?-1:1, next=drag.lane+side, gap=drag_room(PACK_PLAYER,lane,&other);
+            if(gap<=room+8*256 || drag_wall(side<0?next:drag.lane,driver.distance,driver.speed)) continue;
+            if(mag(lane-drag.lane)>1 && (drag_room(PACK_PLAYER,next,&other)<driver.speed ||
+                                         drag_wall(side<0?next-1:next,driver.distance,2*driver.speed))) continue;
+            room=gap;
+            pick=side;
+        }
+        // A second before its lane ends, it pushes into an open one.
+        for(int side=-1;side<=1 && !pick;side+=2)
+            if((unsigned)(drag.lane+side)<4 && drag_open(drag.lane,driver.distance,1)<driver.speed &&
+               drag_open(drag.lane+side,driver.distance,1)>2*driver.speed) pick=side;
+        if(pick) { keys|=pick<0?4:8; rest=8; }
+        else if(room<driver.speed && pace<driver.speed) keys=2;
+    }
+    return keys;
+}
+#endif
 static int line_keys(int pressed) {
     int keys=1, slide=driver.drifting;
 #ifdef NSFU_DRIFT
@@ -90,11 +129,17 @@ static int line_keys(int pressed) {
     else banking=0;
     slide=slide && !banking;
 #endif
+#ifdef NSFU_DRAG_COURSE
+    (void)slide; (void)line_slide; (void)line_race; (void)line_speed;
+    if(JOB->phase==1 || JOB->phase==2) keys=line_drag();
+#else
     if(JOB->phase==2) {
         int over=driver.speed-line_speed(&driver)-LINE_MARGIN*64;
         keys=slide?line_slide(over):line_race(over);
     }
-    keys|=pressed&~1;
+#endif
+    // Somebody else has to find the way through the menu.
+    keys=JOB->phase?keys|(pressed&~1):pressed;
     if((unsigned)JOB->frame<LINE_FRAMES) LINE_LOG[JOB->frame]=keys;
     return keys;
 }

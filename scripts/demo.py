@@ -566,6 +566,8 @@ def garage(package, boothush):
     with TemporaryDirectory(dir=package) as scratch, ThreadPoolExecutor(4) as pool:
         tmp = Path(scratch)
         programs = {number: pool.submit(program, number, tmp/str(number)) for number in streets}
+        drivers = {number: pool.submit(program, number, tmp/f"{number}-driver", *line.driver_flags()) for number in streets}
+        line.keep(package, {number: driver.result() for number, driver in drivers.items()})
         folder = tmp/"garage"
         folder.mkdir()
         store = g.Store(folder, package, manifest)
@@ -593,8 +595,7 @@ def garage(package, boothush):
                                        g.tune_image(tunes[CAR, 0][0]), streets[number].scenery())
             (assets/"course.json").write_bytes(g.encoded(streets[number].meta))
             if number == ARENA and (package/"race.json").is_file():
-                driver = program(ARENA, tmp/str(ARENA), *line.driver_flags())
-                presses, _ = drift_course.record(package, profile, programs[number].result(), driver, tmp)
+                presses, _ = drift_course.record(package, profile, programs[number].result(), drivers[number].result(), tmp)
                 build.dump(package/"drift-track.json", presses)
             assets.rename(package/name)
             (package/f"{name}.images.json").write_bytes(g.encoded(profile))
@@ -604,4 +605,4 @@ def garage(package, boothush):
         (package/story.FILE).write_text(json.dumps(career(), indent=1)+"\n", encoding="utf-8")
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
-                courses.record(package, name, number, program(number, tmp/str(number), *line.driver_flags()))
+                courses.record(package, name, number)

@@ -44,10 +44,15 @@ enum { DRAG = 4 };
 static int mode = DRAG, attack, solo, elimination, new_record;
 #include "pack.h"
 #include "drag.h"
+static uint16_t presses[8192];
+#define LINE_LOG presses
+static struct { int chain; } event;
+#include "line.h"
 
-/* error is the spread of the key presses in seconds, lapse the chance of a
- * bigger miss. habit 0 never uses nitrous, 1 empties the bottle once in some
- * gear and 2 does so from third gear on whenever half of it is back. */
+/* error is the spread of the key presses in seconds, or -1 for src/line.h, and
+ * lapse the chance of a bigger miss. habit 0 never uses nitrous, 1 empties the
+ * bottle once in some gear and 2 does so from third gear on whenever half of it
+ * is back. */
 typedef struct { double error, lapse; int habit; } Person;
 static struct { double late; int gear, rpm, pressed, spray, first, hold; } mind;
 static struct { int level, clock, boost; } bottle;
@@ -77,7 +82,7 @@ static int person(const Person *who) {
         mind.pressed = 0;
         decide(who);
     }
-    if (who->error >= 0 && driver.gear < NSFU_GEARS && drag.flash < 30) {
+    if (driver.gear < NSFU_GEARS && drag.flash < 30) {
         double steps = (aim(driver.gear)-drag.rpm)/(rise > 0 ? rise/2.0 : 1);
         /* The red lamp of a waiting engine wakes everyone. */
         if (steps <= -mind.late || drag.heat > 300) press |= 512;
@@ -141,7 +146,9 @@ static void race(const Person *who, int pro, int runs) {
         for (int frame=0; frame<60*60 && !driver.finish; frame++) {
             PackCar *p = pack_cars+PACK_PLAYER;
             p->distance = driver.distance; p->lateral = driver.lateral; p->speed = driver.speed;
-            int now = person(who), down = now&~previous;
+            JOB->phase = driver.countdown ? 1 : 2;
+            JOB->boost = bottle.level;
+            int now = who->error < 0 ? line_keys(0) : person(who), down = now&~previous;
             previous = now;
             if (!(frame&1)) {
                 /* Two seconds of nitrous, and sixteen to fill the bottle. */

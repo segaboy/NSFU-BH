@@ -73,6 +73,12 @@ class Package:
                 f"{name} differs from the package in an image that stays in memory")
         return images
 
+    def course(self, number):
+        """The profile of a course, with the first car of the garage or the stock car of its launcher."""
+        if number in SIDES:
+            return SIDES[number]+".images.json"
+        return f"garage/{self.index['cars'][0]}-{number}-0.json" if number in self.index["tracks"] else f"{COURSES}/{number}.json"
+
     def mixes(self, car):
         """The table of scripts/parts.py with every mix of the car's parts."""
         item = self.index["parts"][car]
@@ -241,14 +247,12 @@ def prepare(package, out, boothush, exe=None, shortcut=None):
     shutil.copyfile(local(package.root, "dashboard.json"), out/"dashboard.json")
     build.finish(bh, machine.executable(bh, exe), out, manifest, True, shortcut, drives=False)
     import tour
-    seconds = None
-    if all((package.root/name).is_file() for name in tour.DRIVES):
-        with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
-            seconds = tour.write(out, package.root, Path(tmp))
-        build.checksums(out)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        tours = tour.record(out, package.root, Path(tmp))
+    build.checksums(out)
     sides = sum((package.root/f"{folder}.images.json").is_file() for folder in SIDES.values())
     return dict(courses=len(package.index["tracks"])+sides+len(package.more["titles"]),
-                cars=len(package.index["cars"]), disc_bytes=len(disc.data), tour_seconds=seconds,
+                cars=len(package.index["cars"]), disc_bytes=len(disc.data), tour_seconds=tours,
                 manifest=str(out/"nsfu.images.json"))
 
 

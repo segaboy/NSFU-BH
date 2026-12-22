@@ -197,6 +197,7 @@ Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with
 
 ```powershell
 python -B scripts/courses.py --package $pkg --data $data --boothush $bh
+python -B scripts/check_courses.py $pkg --jobs 4
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```

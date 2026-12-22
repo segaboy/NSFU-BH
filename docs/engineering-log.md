@@ -32,7 +32,12 @@ late or early as people of its kind do. On the strips of the made-up city:
 | Average | 74 % | 12 % | 13 % |
 | Good | 91 % | 57 % | 14 % |
 | Strong | 92 % | 73 % | 12 % |
-| Test driver | 92 % | 92 % | 8 % |
+| Test driver | 100 % | 100 % | 0 % |
+
+The last one is the driver in `src/line.h`. It could not use a gearbox before. The
+modelled people only look at the lanes beside their own. It also looks for a way
+through one of them into the lane behind it, which the others miss on one of the
+twelve strips.
 
 The finish gate, the barriers and the walls are painted by the ARM60 on the
 finished street. All three now ask one table, `src/ahead.h`, where the next 16
@@ -75,6 +80,28 @@ Four cases of `check_hub.py` play it on the board: a new career up to its first
 race, a win with its purse and the next boot, a blown engine, and the first two
 races of a tournament. A test driver also won a whole tournament on three made-up
 courses. The purse and the last event of the career followed.
+
+`hub.py` now records two tours of the career for its films. They hold a race that
+nobody could write down in advance, because its rivals and its car depend on the
+events before it. So the test driver races it in a copy of the package, and the
+tour repeats its buttons in the real one.
+
+### Checks
+
+`check_courses.py` is new. It lets the test driver race every course to its finish
+line. The builders keep the race programs for it in the folder `drivers`.
+
+`check_hub.py` once reported another approach warning than in the dedicated v19
+build. Both runs had stopped 3.3 ms into a frame. The replies of the other processors
+had arrived in one of them and not yet in the other. Runs that are compared now end
+between two frames.
+
+### Faults that the game's own data showed
+
+| Fault | Cause | Now |
+| --- | --- | --- |
+| The narrow walls between two shop fronts showed the sign mirrored | Their picture began at the corner, where the one of the street wall begins, and folded back there | It ends at the corner, on both sides of the street |
+| A build with `--reuse` and `--chassis` refused its own old package | The class of a car's drag shifts stood in front of the old lines of its header. Such a build compares the beginning | The new line follows the old ones |
 
 ## 2026-12-22 / 0.16.0
 

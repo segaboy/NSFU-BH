@@ -40,8 +40,7 @@ RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
 # wind streaks, whose generator runs freely from power on.
 CLOCKS = {"render_us", "max_us", "sim_us", "wind"}
-# These change while a frame is drawn. The totals also hold the last picture of a menu.
-DRAWN = {"visible", "reply", "alerts", *(f"{name}_tri" for name in METRO_NAMES)}
+# These also hold the last picture of a menu.
 TOTALS = {"four_frames", "intersections", "wet_lights", "sidewalks", "returns", *(f"{name}_frames" for name in METRO_NAMES)}
 # These count from the start of a program.
 STEPS = {"request", "reply", "frame", "tick"}
@@ -154,8 +153,8 @@ class Game:
 
 
 class Run:
-    """One boot of the board, stopped after its keys."""
-    def __init__(self, package, manifest, events, until, folder, expected=(), save=None):
+    """One boot of the board, stopped after its keys. With log, it also reads what the test driver pressed."""
+    def __init__(self, package, manifest, events, until, folder, expected=(), save=None, log=False):
         board_id = machine.read(package/manifest)["board_id"]
         dump(folder/"keys.json", dict(schema_version="boothush.input_replay.v1", events=[
             dict(device_id="board.play_controls", pin="buttons", time_ns=round(1000*us), value=value)
@@ -163,7 +162,8 @@ class Run:
         inspect = [("3do.dram_2m", 0x180000, 4*len(STATE)), ("3do.dram_2m", 0x18a000, 4096),
                    ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*RECORDS),
                    ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS))), ("3do.dram_2m", hub.AT["RUN"], 52),
-                   *((bank, at, len(raw)) for bank, at, raw in expected)]
+                   *((bank, at, len(raw)) for bank, at, raw in expected),
+                   *(("3do.dram_2m", line.LOG+4096*i, 4096) for i in range(line.FRAMES//2048 if log else 0))]
         cmd = [package/machine.CLI, "--machine", "custom", "--board", machine.board_file(package, board_id+".lock.json"),
                *machine.strict_args(board_id), "--images", package/manifest, "--input", folder/"keys.json",
                "--ticks", str(round(80*until)+10**7), "--until-us", str(round(until)), "--timeout-ms", "900000",
@@ -188,6 +188,7 @@ class Run:
         live, number, stage, status, *rows = struct.unpack("<13I", career)
         self.career = dict(live=live, event=number, stage=stage, state=status, places=rows[:4], points=rows[4:8], paid=rows[8])
         self.missing = [(bank, hex(at)) for (bank, at, raw), seen in zip(expected, found) if raw != seen]
+        self.pressed = [keys for keys, in struct.iter_unpack("<H", b"".join(found[len(expected):]))][:self.state["frame"]]
         self.drive = self.report["devices"].get("board.media_drive")
         self.events, self.until = events, until
 
@@ -206,11 +207,25 @@ def schedule(steps, frame=0):
     return events, frame
 
 
+def busy(run):
+    """Whether the board was still at work on a frame when the run ended. Its memory then holds parts of two frames."""
+    # A frame begins 33 ms after the one before, and that one waited LEAD for its place on the screen.
+    return 0 < run.until-(run.stamps[-1]-LEAD+1e5/3) < max(run.costs)
+
+
 def play(game, steps, folder, expected=(), save=None, package=None):
     """Replay steps from power on and stop at the end of the last one, when the frame's work is done."""
     events, frame = schedule(steps)
     folder.mkdir()
+    kept = save and save.is_file() and save.read_bytes()
     run = Run(package or game.root, "nsfu.images.json", events, moment(frame)+30000, folder, expected, save)
+    if run.stamps and busy(run):
+        # Behind a load the frames begin at other times. Go on until the next one is on the screen.
+        if kept:
+            save.write_bytes(kept)
+        elif save:
+            save.unlink(missing_ok=True)
+        run = Run(package or game.root, "nsfu.images.json", events, run.stamps[-1]+1e5/3+1000, folder, expected, save)
     state, session = run.state, run.session
     require(not state["fault"], f"guest fault {state['fault']}")
     if session["magic"]:
@@ -240,10 +255,6 @@ def twin(game, run, manifest, folder):
     folder.mkdir()
     other = Run(game.original, manifest, events, run.until-began+FIRST, folder)
     free = CLOCKS | (TOTALS | STEPS if before else set())
-    # Behind a load the frames begin at other times, so the run may end while one is drawn. A frame begins 33 ms
-    # after the one before, and that one waited LEAD for its place on the screen.
-    if run.until-run.stamps[-1] < 1e5/3-LEAD+max(run.costs):
-        free = free | DRAWN | TOTALS
     # A hit shakes the camera up on even frames of the program and down on odd ones.
     if before % 2 and run.state["shake"]:
         free = free | {"horizon", "camera_y"}
@@ -294,6 +305,29 @@ def copy(game, folder, change):
     (out/game.disc.name).write_bytes(raw)
     dump(out/"nsfu.images.json", dict(game.manifest, media=dict(game.manifest["media"], sha256=sha256(raw).hexdigest())))
     return out
+
+
+def chauffeur(game, folder, number):
+    """A copy of the package in which the test driver of src/line.h races one course. In the menu it leaves the keys alone."""
+    course = [row["name"] for row in game.courses].index(str(number))
+    program = (game.original/line.DRIVERS/f"{number}.arm").read_bytes()
+    if not course:
+        # The first circuit starts with the board. The loader never reads it.
+        out = copy(game, folder, lambda raw: None)
+        manifest = machine.read(out/"nsfu.images.json")
+        row = next(row for row in manifest["images"] if row["path"] == "race.arm")
+        row["path"], row["sha256"] = "driver.arm", sha256(program).hexdigest()
+        (out/"driver.arm").write_bytes(program)
+        dump(out/"nsfu.images.json", manifest)
+        return out
+
+    def change(raw):
+        # It is longer than the program in its place, so it goes to the end.
+        struct.pack_into("<2I", raw, 16+course*hub.COURSE.size+44, len(raw)//hub.SECTOR, -(-len(program)//hub.SECTOR))
+        raw += program+bytes(-len(program) % hub.SECTOR)
+        struct.pack_into("<I", raw, 4, len(raw)//hub.SECTOR)
+
+    return copy(game, folder, change)
 
 
 # ------------------------------------------------------------------------ cases
@@ -390,6 +424,26 @@ def car_and_cash(run):
                 wins=run.records[CAREER+12])
 
 
+def bits(numbers, words=1):
+    """Numbers as set bits of 32-bit words."""
+    whole = sum(1 << number for number in set(numbers))
+    return tuple(whole >> 32*i & 0xffffffff for i in range(words))
+
+
+def save_career(game, path, me, level=0, races=0):
+    """Write a save file for a career that has come as far as me, a career.Career."""
+    page, at = [0]*RECORDS, game.manifest["save"]
+    safety = [number for number, event in sorted(me.events.items()) if event["kind"] == story.SAFETY]
+    page[0], page[2] = 0x0142484e, 1
+    page[CAREER:CAREER+CAREER_WORDS] = (
+        1+[car["name"] for car in game.cars].index(me.car), level, me.cash, me.earned,
+        *bits(3*part+step-1 for part, step in me.bought), sum(step << 2*part for part, step in enumerate(me.fitted)),
+        *bits(me.won, 4), *bits(map(safety.index, me.used)), races, races)
+    raw = struct.pack(f"<{RECORDS}I", *page)
+    path.write_bytes("\n".join(("BHBAT01", at["target_id"], str(at["offset"]), str(at["length"]), sha256(raw).hexdigest(), ""))
+                     .encode("ascii")+raw)
+
+
 def debut(game, folder, seconds):
     """A new career: its first car, and the first event on the map."""
     me = story.Career(machine.read(game.original/story.FILE))
@@ -420,22 +474,20 @@ def retold(game, folder, mode, stages, purse):
     event = dict(id=1, kind=int(len(stages) > 1), mode=mode, title="A TEST", text="It pays, or it does not.", needs=[], any=False,
                  stages=stages, rivals=[dict(name=name, skill=[0]*3) for name in ("ONE", "TWO", "THREE")], traffic=3, band=1.,
                  limit=[0.]*3, purse=[purse]*3, factor=[1/256]*3, rewards=[])
-    table, briefings = story.pack(dict(events=[dict(event, id=0, kind=0, stages=stages[:1]), event], final=1,
-                                       cars=dict.fromkeys(cars, 1000), prices=[[100]*3]*9), courses, cars)
+    told = dict(events=[dict(event, id=0, kind=0, stages=stages[:1]), event], final=1,
+                cars=dict.fromkeys(cars, 1000), prices=[[100]*3]*9)
+    table, briefings = story.pack(told, courses, cars)
 
     def change(raw):
         for load, new in ((game.career, table), (game.briefings, briefings)):
             raw[load["lba"]*hub.SECTOR:load["lba"]*hub.SECTOR+len(new)] = new
 
-    page, at = [0]*RECORDS, game.manifest["save"]
-    page[0], page[2] = 0x0142484e, 1
-    nitrous = Levels._fields.index("nitrous")
-    page[CAREER:CAREER+7] = 1, 0, 50, 50, 2**27-1, 1 << 2*nitrous, 1
-    raw = struct.pack(f"<{RECORDS}I", *page)
-    save = folder/"Test.sav"
-    save.write_bytes("\n".join(("BHBAT01", at["target_id"], str(at["offset"]), str(at["length"]), sha256(raw).hexdigest(), ""))
-                     .encode("ascii")+raw)
-    return copy(game, folder, change), save
+    me = story.Career(told)
+    me.car, me.cash, me.earned, me.won = cars[0], 50, 50, {0}
+    me.bought = {(part, step) for part in range(9) for step in (1, 2, 3)}
+    me.fitted[Levels._fields.index("nitrous")] = 1
+    save_career(game, folder/"Test.sav", me)
+    return copy(game, folder, change), folder/"Test.sav"
 
 
 def one_record(run, name, save):
