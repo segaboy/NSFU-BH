@@ -556,4 +556,5 @@ def garage(package, boothush):
                                          {"race.arm": programs[number].result(), **streets[number].scenery()})
                                 for number in MORE})
         if (package/"race.json").is_file():
-            courses.record(package, MORE[0], program(MORE[0], tmp/str(MORE[0]), *line.driver_flags()))
+            for name, number in zip(("sprint", "lap"), MORE):
+                courses.record(package, name, number, program(number, tmp/str(number), *line.driver_flags()))

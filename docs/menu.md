@@ -33,8 +33,9 @@ drift and drag courses first if they should be in the menu.
 
 `courses.py` adds the eight sprints and the other direction of all 16 tracks.
 It reads the game data and draws the scenery of 24 courses, so it takes a
-while. `--courses 1102 2001` picks some of them. It also records a drive of
-the shortest sprint, `sprint.json`.
+while. `--courses 1102 2001` picks some of them. It also records two drives,
+`sprint.json` along the shortest sprint and `lap.json`, a lap of the shortest
+circuit in reverse.
 
 `hub.py` copies converted images. It reads no game data.
 
@@ -104,7 +105,7 @@ the memories with the disc.
 | another car | Mesh, body, tune and shift points belong to the car |
 | drift attack, knockout, drift track, drag | The right event runs on the right course |
 | sprint, reverse | The same for an open street and for a circuit in the other direction |
-| a lap, finish line | A finish changes the best time of its own course only, and the save file has it. The sprint is the recorded drive of `courses.py` |
+| a lap, finish line | A finish changes the best time of its own course only, and the save file has it. These are the recorded drives of `courses.py`, so they need `--original` |
 | save file | The next boot brings back the car and its tune |
 | damaged disc | An unreadable track or car leads back to the menu with the old one |
 

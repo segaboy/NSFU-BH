@@ -4,7 +4,8 @@
 The launchers of the v19 package keep their eight circuits. scripts/hub.py
 puts these courses on the disc of its v20 package as well. Each one is a
 manifest with the first car of the garage, so v19 can run it on its own.
-sprint.json is a recorded drive along the shortest sprint.
+sprint.json is a recorded drive along the shortest sprint and lap.json one lap
+of the shortest circuit in reverse.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -23,6 +24,7 @@ import line
 import visuals
 
 COURSES = tuple(number for number in convert.COURSES if number not in convert.TRACKS)
+DRIVES = hub.COURSES+"/drives.json"  # The course of each recorded drive and its length in seconds.
 
 
 def write(package, courses):
@@ -59,10 +61,10 @@ def length(race):
     return 8*len(hub.about(race)[2])
 
 
-def record(package, number, driver):
-    """Let the test driver race a stored sprint to its finish line. driver is its race program with src/line.h."""
-    source, name = hub.Package(package), f"{hub.COURSES}/{number}.json"
-    profile, race = machine.read(source.root/name), source.profile(name)["race.arm"]["path"]
+def record(package, name, number, driver):
+    """Let the test driver race a stored course to its finish line. driver is its race program with src/line.h."""
+    source, manifest, drives = hub.Package(package), f"{hub.COURSES}/{number}.json", Path(package)/DRIVES
+    profile, race = machine.read(source.root/manifest), source.profile(manifest)["race.arm"]["path"]
     with tempfile.TemporaryDirectory(dir=source.root) as scratch:
         out, program = Path(scratch)/"drive", Path(scratch)/"driver.arm"
         out.mkdir()
@@ -72,13 +74,14 @@ def record(package, number, driver):
                                    line.CLUB, length(race.read_bytes())/25+8, out)
     require(state["phase"] in (4, 5) and state["lap"], "the test driver did not reach the finish line")
     seconds = round(4+state["elapsed"]/60, 1)  # With the countdown and a look at the results.
-    (source.root/"sprint.json").write_bytes(encoded(line.replay([row for row in presses if row[0] < 1000*seconds])))
-    (source.root/hub.COURSES/"drive.json").write_bytes(encoded(dict(course=str(number), seconds=seconds)))
-    return dict(place=state["place"], hits=state["hits"], seconds=round(state["elapsed"]/60, 2))
+    (source.root/f"{name}.json").write_bytes(encoded(line.replay([row for row in presses if row[0] < 1000*seconds])))
+    known = machine.read(drives) if drives.is_file() else {}
+    drives.write_bytes(encoded({**known, name: dict(course=str(number), seconds=seconds)}))
+    return dict(course=number, place=state["place"], hits=state["hits"], seconds=round(state["elapsed"]/60, 2))
 
 
 def convert_course(number, data, cache, abi, inverse, scratch):
-    """The title and the images of one course, and for a sprint its program with the test driver.
+    """The title and the images of one course, and its program with the test driver.
 
     Its scenery takes a while, so each course has a process of its own.
     """
@@ -90,8 +93,7 @@ def convert_course(number, data, cache, abi, inverse, scratch):
     road = convert.road_geometry(route, stream, meta, number)
     visuals.headers(data, number, tmp, ta=True)
     race = g.course_image(tmp, abi, road, meta, inverse, True, True)
-    driver = number in convert.SPRINTS and g.course_image(tmp, abi, road, meta, inverse, True, True,
-                                                          extra=line.driver_flags())
+    driver = g.course_image(tmp, abi, road, meta, inverse, True, True, extra=line.driver_flags())
     art = visuals.Library(data, cache, ta=True, vdp2=True).course(number)
     require(len(art["city.bin"]) == 580*len(road), f"the scenery of {number} does not fit its road")
     return instruments.title(data, number), {"race.arm": race, **art}, driver
@@ -113,10 +115,11 @@ def prepare(package, data, boothush, numbers=COURSES, jobs=None):
         made = {number: course.result() for number, course in made.items()}
     write(source.root, {number: (title, images) for number, (title, images, _) in made.items()})
     result = dict(courses=len(numbers), folder=str(source.root/hub.COURSES))
-    sprints = [number for number in numbers if number in convert.SPRINTS]
-    if sprints:
-        shortest = min(sprints, key=lambda number: length(made[number][1]["race.arm"]))
-        result["drive"] = dict(course=shortest, **record(source.root, shortest, made[shortest][2]))
+    for name, group in (("sprint", convert.SPRINTS), ("lap", [convert.BACKWARD+track for track in convert.TRACKS])):
+        found = [number for number in numbers if number in group]
+        if found:
+            shortest = min(found, key=lambda number: length(made[number][1]["race.arm"]))
+            result[name] = record(source.root, name, shortest, made[shortest][2])
     return result
 
 
