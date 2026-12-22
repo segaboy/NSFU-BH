@@ -29,7 +29,7 @@ static void planes19_init(void) {
     // v19 inset descriptors in VRAM at 0xffe0. Both sources begin at
     // (0,0). Leave a two-pixel gap to the 200x5 central strip.
     PEDAL_CTRL=0x7fe00003;
-    PEDAL_DATA=0x494e5301;
+    PEDAL_DATA=0;
     PEDAL_DATA=0;
     PEDAL_DATA=(186u<<16)|462;
     PEDAL_DATA=(32u<<16)|5;
@@ -58,7 +58,15 @@ static void planes19_draw(void) {
     static const uint16_t brake_core[4]={0x0422,0x0226,0x042a,0x064e};
     static const uint8_t throttle_rim[4]={0x80,0x92,0x94,0x96};
     static const uint8_t throttle_core[4]={0x82,0x96,0x98,0x9a};
+    static int shown;
     if(!JOB->frame) planes19_init();
+    if(shown!=!!JOB->phase) {
+        // The board shows both insets while their mark is in place.
+        shown=!shown;
+        PEDAL_CTRL=0x7fe00003;
+        PEDAL_DATA=shown?0x494e5301:0;
+    }
+    if(!shown) return;
     unsigned pins=PEDAL_RIOT[0]; // SWCHA, active-low up and down.
     unsigned pressed=(JOB->phase==1 || JOB->phase==2) ? ~pins : 0;
     unsigned brake=planes19_level(0,pressed&0x20);

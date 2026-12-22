@@ -10,6 +10,7 @@ typedef struct {
     unsigned drift_best[8];
     unsigned track_1302[3];
     unsigned drag_best[2];
+    unsigned menu_car, menu_tune, menu_pro; // Of front.h. The car counts from one.
 } Records;
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
@@ -34,11 +35,14 @@ static inline void record_open(volatile Records *p) {
         for (int i=0;i<8;i++) p->best[i]=p->drift_best[i]=0;
         for(int i=0;i<3;i++) p->track_1302[i]=0;
         p->drag_best[0]=p->drag_best[1]=0;
+        p->menu_car=p->menu_tune=p->menu_pro=0;
         p->magic=RECORD_MAGIC;
     }
     for(int i=0;i<3;i++) if(p->track_1302[i]>999999) p->track_1302[i]=0;
     for(int i=0;i<2;i++) if(p->drag_best[i]>60*60*30) p->drag_best[i]=0;
     p->beaten &= 255;
+    p->menu_tune &= 3;
+    p->menu_pro &= 1;
     if (!p->laps || p->laps>3) p->laps=1;
     if (p->paint>=paint_count(p->beaten)) p->paint=0;
     for (int i=0;i<8;i++) {

@@ -179,6 +179,9 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
                          [Path(__file__).resolve(),Path(g.__file__).resolve(),
                           Path(powertrain.__file__).resolve(),Path(chassis.__file__).resolve(),g.SRC/"race.c",
                           g.SRC/"guest.ld",*sorted(g.SRC.glob("*.h"))]})
+    if data:
+        import instruments
+        index["titles"] = {str(track): instruments.title(data, track) for track in tracks}
     with tempfile.TemporaryDirectory(dir=package) as scratch:
         tmp = Path(scratch)
         folder = tmp/"garage"

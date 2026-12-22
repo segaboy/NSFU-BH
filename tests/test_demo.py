@@ -20,14 +20,16 @@ ARM = shutil.which("clang", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN") or os.e
 
 
 class Streets(unittest.TestCase):
-    def test_every_street_is_a_closed_circuit(self):
+    def test_every_street_is_closed_except_the_strip(self):
         for row in demo.STREETS:
             street = demo.Street(*row)
             with self.subTest(street=street.name):
-                steps = [abs(b-a) for a, b in zip(street.points, street.points[1:]+street.points[:1])]
+                ends = [] if street.strip else street.points[:1]
+                steps = [abs(b-a) for a, b in zip(street.points, street.points[1:]+ends)]
                 self.assertTrue(all(7.5 < step < 8.1 for step in steps), (min(steps), max(steps)))
-                self.assertAlmostEqual(abs(sum(bend for bend, _, _, _ in street.road)), 6283, delta=len(steps))
-                self.assertEqual(sum(slope for _, slope, _, _ in street.road), 0)
+                self.assertAlmostEqual(abs(sum(bend for bend, _, _, _ in street.road)), 0 if street.strip else 6283,
+                                       delta=len(steps))
+                self.assertAlmostEqual(sum(slope for _, slope, _, _ in street.road), 0, delta=100 if street.strip else 0)
                 self.assertTrue(all(abs(bend) < 230 and abs(slope) < 55 and 600 < width < 1200
                                     for bend, slope, width, _ in street.road))
 

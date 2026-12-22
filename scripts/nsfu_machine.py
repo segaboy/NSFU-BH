@@ -211,8 +211,12 @@ def stage(root, exe, out, manifest):
             raise ValueError("machine resolution changed the guest contract")
     images = [dict(row, path=out/row["path"]) for row in manifest["images"]]
     path = out/"nsfu.images.json"
-    bound = api.write_images(path, out/MACHINE, images, mix_q8=manifest.get("mix_q8"),
-                             **({"media": out/manifest["media"]["path"]} if "media" in manifest else {}))
+    drive = {}
+    if "media" in manifest:
+        drive["media"] = out/manifest["media"]["path"]
+    if "save" in manifest:
+        drive["save"] = tuple(manifest["save"][k] for k in ("target_id", "offset", "length"))
+    bound = api.write_images(path, out/MACHINE, images, mix_q8=manifest.get("mix_q8"), **drive)
     if dict(bound, board_id=board) != manifest:
         raise ValueError("SDK binding changed guest image descriptors")
     # Preserve board_id and the project's stable ordering for the profile index.

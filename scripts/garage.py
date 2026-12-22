@@ -54,7 +54,7 @@ def local(root, name):
 
 
 def body_image(car, faces):
-    require(car in convert.CARS and 0 < len(faces) <= 320, "unexpected garage car")
+    require(re.fullmatch("[A-Z0-9_]{1,11}", car) and 0 < len(faces) <= 320, "unexpected garage car")
     return struct.pack("<12sI", car.encode("ascii"), len(faces)) + b"".join(
         struct.pack("<9hH", *xyz, color) for xyz, color in faces)
 
@@ -88,7 +88,8 @@ def guest_header(road, meta):
     lines.extend(["};", "struct Face { short xyz[9]; unsigned short color; };",
                   '_Static_assert(sizeof(struct Face)==20,"unexpected car layout");',
                   f"#define CAR_FACES (*(const int *){BODY + 12})", f"#define CAR_NAME ((const char *){BODY})",
-                  f"#define car_faces ((const struct Face *){BODY + 16})"])
+                  f"#define car_faces ((const struct Face *){BODY + 16})",
+                  f"#define CAR_BODY {BODY}", f"#define CAR_TUNE {TUNE}"])
     address = TUNE
     for key in PARAMS:
         lines.append(f"#define NSFU_{key} (*(const int *){address})")
@@ -133,12 +134,26 @@ def board_flags(abi, crew):
     return flags
 
 
-def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False, drag=False, extra=()):
-    (tmp / "course.h").write_text(guest_header(road, meta), encoding="ascii")
-    (tmp / "inverse.h").write_bytes(inv)
+def compile_guest(tmp, name, flags, end, origin=0):
+    """Compile src/<name>.c for the ARM60 into an image that runs at origin."""
     search = os.environ.get("BOOTHUSH_ARM_LLVM_BIN") or os.environ["PATH"]
     clang, linker = (shutil.which(tool, path=search) for tool in ("clang", "ld.lld"))
     require(clang and linker, "set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory")
+    for command in (
+        [clang, "--target=arm-none-eabi", "-march=armv4", "-marm", "-O2", "-std=c11",
+         "-fomit-frame-pointer", "-ffreestanding", "-fno-builtin", "-fno-unwind-tables",
+         "-Wall", "-Wextra", "-Werror", "-I", tmp, *flags, "-c", SRC / f"{name}.c", "-o", f"{name}.o"],
+        [linker, "-m", "armelf", "-T", SRC / "guest.ld", f"--defsym=origin={origin}", f"--defsym=budget={end}",
+         "--oformat=binary", "-o", f"{name}.arm", f"{name}.o"]):
+        subprocess.run(command, check=True, cwd=tmp, timeout=60, creationflags=NO_WINDOW)
+    raw = (tmp / f"{name}.arm").read_bytes()
+    require(0 < len(raw) < end-origin, f"{name}.arm does not fit its memory")
+    return raw
+
+
+def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False, drag=False, extra=()):
+    (tmp / "course.h").write_text(guest_header(road, meta), encoding="ascii")
+    (tmp / "inverse.h").write_bytes(inv)
     flags = board_flags(abi, crew)
     if drift:
         require(abi["version"] == 19 and meta["course"] == "1302", "unsupported drift track")
@@ -150,19 +165,10 @@ def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False,
         flags.append("-DNSFU_PACK")
     if records:
         flags.append("-DNSFU_RECORDS=1")
-    flags.extend(extra)
+    if records and abi["version"] >= 19:
+        flags.append("-DNSFU_HUB")  # The menu of board v20. It sleeps on v19.
     # Dynamic constants change signedness diagnostics for nonnegative gear counts.
-    for command in (
-        [clang, "--target=arm-none-eabi", "-march=armv4", "-marm", "-O2", "-std=c11",
-         "-fomit-frame-pointer", "-ffreestanding", "-fno-builtin", "-fno-unwind-tables",
-         "-Wall", "-Wextra", "-Wno-sign-compare", "-Werror", "-I", tmp,
-         *flags, "-c", SRC / "race.c", "-o", "race.o"],
-        [linker, "-m", "armelf", "-T", SRC / "guest.ld", f"--defsym=budget={BODY}",
-         "--oformat=binary", "-o", "race.arm", "race.o"]):
-        subprocess.run(command, check=True, cwd=tmp, timeout=60, creationflags=NO_WINDOW)
-    raw = (tmp / "race.arm").read_bytes()
-    require(0 < len(raw) < BODY, "garage firmware overlaps vehicle")
-    return raw
+    return compile_guest(tmp, "race", ["-Wno-sign-compare", *flags, *extra], BODY)
 
 
 def picker(board, cars, tracks, tunes, *, machine_file=False, records=False):
@@ -252,6 +258,28 @@ def selection(manifest, program, body, tune, shifts, art=None):
         images.append(entry)
     images.extend([dict(target_id=DRAM, offset=BODY, **body), dict(target_id=DRAM, offset=TUNE, **tune)])
     return dict(manifest, images=images)
+
+
+def course_profile(assets, package, manifest, race, body, tune, art):
+    """Store a course that has its own manifest beside nsfu.images.json."""
+    store = Store(assets, package, manifest)
+    gear, = (row for row in manifest["images"] if row["path"] == "gear.bin")
+    profile = selection(manifest, store.put(race), store.put(body), store.put(tune),
+                        dict(path="../gear.bin", sha256=gear["sha256"]),
+                        {name: store.put(data) for name, data in art.items()})
+    # selection addresses files one level below the package.
+    for row in profile["images"]:
+        path = row["path"]
+        row["path"] = path[3:] if path.startswith("../") else f"{assets.name}/{path}"
+    return profile
+
+
+def gear_image(contract, thresholds):
+    """The 2A03's gearbox. Without thresholds it takes them from the menu."""
+    job = next(job for job in workers.JOBS if job.name == "gear")
+    link = next(m for m in contract["address_maps"] if m["master_id"] == job.cpu
+                and m["target_id"] == "board.bridge_m68k_to_nes")
+    return workers._mos(job, link["base"] + int(link.get("byte_lane") == "odd"), False, thresholds)
 
 
 def audit(package):
@@ -370,7 +398,9 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
             ta = BOARDS[board] >= 16
             slot = "mesh.pvr" if ta else "car.vram"
             library = visuals.Library(data,package.parent/"art-cache",ta=ta,vdp2=BOARDS[board]>=17)
-            index.update(courses={}, views={}, version=2)
+            import instruments
+            index.update(courses={}, views={}, version=2,
+                         titles={str(track): instruments.title(data, track) for track in tracks})
         for track in tracks:
             if BOARDS[board] >= 15:
                 visuals.headers(data,track,tmp,ta=ta)
@@ -378,10 +408,6 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
             meta = {"course": str(track)}
             road = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), stream, meta)
             programs[track] = store.put(course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records))
-        job = next(job for job in workers.JOBS if job.name == "gear")
-        link = next(m for m in contract["address_maps"] if m["master_id"] == job.cpu
-                    and m["target_id"] == "board.bridge_m68k_to_nes")
-        port = link["base"] + int(link.get("byte_lane") == "odd")
         for car in cars:
             mesh = convert.car_shell(read(f"Cars/{car}/GEOMETRY.BIN"), {}, car)
             body = store.put(body_image(car, mesh))
@@ -393,7 +419,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
                 require(all(6 <= x < 372 for x in thresholds) and
                         all(x // 6 < y // 6 for x, y in zip(thresholds, thresholds[1:])), "shift overflow")
                 tune = store.put(tune_image(header))
-                gear = store.put(workers._mos(job, port, False, thresholds))
+                gear = store.put(gear_image(contract, thresholds))
                 for track in tracks:
                     name = f"{car}-{track}-{level}.json"
                     art = None
@@ -419,6 +445,7 @@ def main():
     mode.add_argument("--data", type=Path)
     mode.add_argument("--reuse", type=Path, help="use an existing trusted 0.7 garage for v17 through v19")
     mode.add_argument("--audit", action="store_true", help="verify all stored profiles without rebuilding")
+    mode.add_argument("--demo", action="store_true", help="add made-up streets and cars to a --demo package")
     parser.add_argument("--chassis", type=Path,
                         help="game data to read each car's weight, tyres and brakes from, with --reuse")
     parser.add_argument("--crew", action="store_true", help="use with a --crew base package")
@@ -437,6 +464,10 @@ def main():
             return
         if args.audit:
             audit(args.package)
+            return
+        if args.demo:
+            import demo
+            demo.garage(args.package, args.boothush)
             return
         cars = list(dict.fromkeys(args.cars))
         if "RX7" in cars:

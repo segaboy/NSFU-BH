@@ -6,8 +6,12 @@
 #include "optics.h"
 
 #define PVR(reg) PORT(PVR2_BASE+(reg))
-#define PVR_MODEL ((const volatile int *)(PVR2_VRAM_BASE+0x300000))
-#define LIST_ADDR 0x340000u
+/* One image per car: a 1024 x 1024 atlas, the model, then its list. The menu
+ * of front.h loads the next car behind the color buffer and then switches. */
+enum { PVR_MESH=0x100000, PVR_SPARE=0x5a0000 };
+static unsigned pvr_mesh=PVR_MESH;
+#define PVR_MODEL ((const volatile int *)(PVR2_VRAM_BASE+pvr_mesh+0x200000))
+#define LIST_ADDR (pvr_mesh+0x240000)
 #define PVR_LIST ((volatile unsigned *)(PVR2_VRAM_BASE+LIST_ADDR))
 
 static int mount_x[4],mount_y[4],pipes;
@@ -16,7 +20,9 @@ static int mount_x[4],mount_y[4],pipes;
 static void pvr_transform(void) {
     static int last_cx,last_cy,last_camera,last_yaw;
     static const unsigned *last_light;
+    static unsigned last_mesh;
     const volatile int *model=PVR_MODEL;
+    volatile unsigned *const list=PVR_LIST;
     int vertices=model[0];
     pipes=model[2];
     model+=4;
@@ -47,6 +53,7 @@ static void pvr_transform(void) {
     int shine=(32+(yaw>>3)+((16-mag(phase))>>2))&31;
     const unsigned *light=finish_lut+((JOB->style&3)*96*64+shine)*2;
     if(cx==last_cx && cy==last_cy && camera==last_camera && yaw==last_yaw && light==last_light
+       && last_mesh==pvr_mesh
 #ifdef NSFU_PACK
        && last_pitch==tilt && last_roll==roll && last_bob==bob
 #endif
@@ -55,6 +62,7 @@ static void pvr_transform(void) {
     last_pitch=tilt; last_roll=roll; last_bob=bob;
 #endif
     last_cx=cx; last_cy=cy; last_camera=camera; last_yaw=yaw; last_light=light;
+    last_mesh=pvr_mesh;
     // The converter links a position to all its UV seams / hard edges.
     // Share a single transform, scatter to packed 32-byte vertex records.
     for(int i=0;i<vertices;++i) {
@@ -83,7 +91,7 @@ static void pvr_transform(void) {
         unsigned px=pixels[bound(sx,0,10239)],py=pixels[bound(sy,0,7679)],pz=d[1];
         for(int j=0;j<count;++j) {
             unsigned ref=*model++;
-            volatile unsigned *v=PVR_LIST+((ref&65535)*8);
+            volatile unsigned *v=list+((ref&65535)*8);
             const unsigned *tint=light+((ref>>16)*2);
             v[1]=px; v[2]=py; v[3]=pz;
             v[6]=tint[0]; v[7]=tint[1];
@@ -123,11 +131,11 @@ static void pvr_field(void) {
     int triangles=PVR_MODEL[1];
 #endif
     // Textured Gouraud punch-through. GEQUAL inverse depth, bilinear
-    // clamped, untwiddled 1024 x 1024 ARGB1555 at byte address 0x100000.
+    // clamped, untwiddled 1024 x 1024 ARGB1555 at the start of the mesh image.
     PORT(PVR2_FIFO_BASE)=0x8484000e;
     PORT(PVR2_FIFO_BASE+4)=0xc2000000;
     PORT(PVR2_FIFO_BASE+8)=0x2091a0ff;
-    PORT(PVR2_FIFO_BASE+12)=0x04020000;
+    PORT(PVR2_FIFO_BASE+12)=0x04000000|(pvr_mesh>>3);
     for(unsigned i=4;i<8;i++) PORT(PVR2_FIFO_BASE+4*i)=0;
     PVR(0x1000)=LIST_ADDR;
     PVR(0x1004)=triangles*96+32;  // includes the end-of-list record

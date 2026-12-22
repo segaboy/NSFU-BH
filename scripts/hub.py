@@ -1,0 +1,226 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Make the board v20 package with the in-game menu from a finished v19 package.
+
+Its disc holds a race program with its scenery for every course, and a mesh, a
+body and the tunes of every car. src/hub.h describes the layout. This step
+only copies converted images, so it needs no game data.
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+
+import build
+import garage as g
+from garage import digest, local, machine, require
+
+SECTOR = 2048
+DISC = "NSFU-BH.disc"
+# The order of HubCourse.part.
+PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2")
+SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=1024)
+CIRCUIT, DRIFT, DRAG = 0, 3, 4  # The events of src/race.c.
+SIDES = (("DriftCourse", DRIFT), ("DragCourse", DRAG))
+HEADER = (g.SRC/"hub.h").read_text("utf-8")
+AT = {name: int(value, 16) for name, value in re.findall(r"#define HUB_(\w+) (0x[0-9a-f]+)u", HEADER)}
+MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADER)}
+COURSE = struct.Struct(f"<8s24s4I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
+CAR = struct.Struct("<12sI16s16s")
+INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]
+
+
+class Package:
+    """The profiles of a v19 package. Every image is checked when it is read."""
+    def __init__(self, root):
+        self.root = Path(root).resolve(strict=True)
+        base = local(self.root, "nsfu.images.json").read_bytes()
+        self.manifest = json.loads(base)
+        lock = machine.lock_data(local(self.root, machine.BOARD19+".lock.json"), machine.BOARD19)
+        require(self.manifest["board_id"] == machine.BOARD19 and
+                self.manifest["board_lock_sha256"] == lock["lock_sha256"], "expected a v19 package")
+        self.index = machine.read(local(self.root, "garage/index.json"))
+        require(self.index["board"] == machine.BOARD19 and self.index["base_sha256"] == digest(base),
+                "the garage belongs to another package")
+        self.slots = [row["path"] for row in self.manifest["images"]]
+        self.fixed = {row["path"]: row["sha256"] for row in self.manifest["images"]
+                      if row["path"] not in (*PARTS, "gear.bin", "mesh.pvr")}
+
+    def profile(self, name):
+        """The images of a profile by their name in the package."""
+        path = local(self.root, name)
+        raw = path.read_bytes()
+        require(path.parent.name != "garage" or digest(raw) == self.index["profiles"].get(path.name),
+                f"altered profile {name}")
+        rows = json.loads(raw)["images"]
+        require(len(rows) == len(self.slots)+2, f"unexpected image map in {name}")
+        images = {slot: dict(row, path=(path.parent/row["path"]).resolve(strict=True))
+                  for slot, row in zip([*self.slots, "body.bin", "tune.bin"], rows)}
+        require(all(row["path"].is_relative_to(self.root) for row in images.values()), f"unsafe path in {name}")
+        # The loader and the menu swap nothing else.
+        require(all(images[slot]["sha256"] == key for slot, key in self.fixed.items()),
+                f"{name} differs from the package in an image that stays in memory")
+        return images
+
+
+def read(image):
+    raw = image["path"].read_bytes()
+    require(digest(raw) == image["sha256"], f"altered image {image['path'].name}")
+    return raw
+
+
+def about(raw):
+    """What a race program says about itself: its name, its event and its route."""
+    start = raw.find(b"NFBH-PRG")
+    require(start >= 0 and raw.find(b"NFBH-PRG", start+1) < 0, "build the v19 package again, its programs have no menu")
+    name, event, count, radar = struct.unpack_from("<8s3I", raw, start+8)
+    require(32 <= count <= 4096 and radar+4*count <= len(raw), "invalid route in a race program")
+    return name.rstrip(b"\0").decode("ascii"), event, [struct.unpack_from("<BB", raw, radar+4*i) for i in range(count)]
+
+
+def route(nodes, closed):
+    """The course as at most HUB_POINTS points of a 256 by 256 picture."""
+    count, points = len(nodes), min(len(nodes), MOST["POINTS"])
+
+    def around(i):
+        # The radar only has whole pixels. Average the neighbours.
+        near = [nodes[(i+k) % count if closed else min(max(i+k, 0), count-1)] for k in range(-3, 4)]
+        return [sum(axis)/7 for axis in zip(*near)]
+
+    places = [around(i*count//points if closed else i*(count-1)//(points-1)) for i in range(points)]
+    low, high = ([edge(axis) for axis in zip(*places)] for edge in (min, max))
+    scale = 255/max(b-a for a, b in zip(low, high))
+    return [tuple(round(127.5+scale*(v-(a+b)/2)) for v, a, b in zip(place, low, high)) for place in places]
+
+
+class Disc:
+    """Whole sectors behind the catalogue. Equal images share theirs."""
+    def __init__(self, targets):
+        self.targets = targets
+        self.data = bytearray(-(-INDEX//SECTOR)*SECTOR)
+        self.places = {}
+
+    def load(self, raw, target, offset):
+        """Store raw and return its HubLoad."""
+        key = digest(raw)
+        if key not in self.places:
+            self.places[key] = len(self.data)//SECTOR
+            self.data += raw+bytes(-len(raw) % SECTOR)
+        return struct.pack("<4I", self.places[key], -(-len(raw)//SECTOR), self.targets.index(target), offset)
+
+
+def text(name, size):
+    raw = name.encode("ascii")
+    require(0 < len(raw) < size and re.fullmatch(rb"[A-Z0-9 ./:_-]+", raw), f"unsupported name {name!r}")
+    return raw
+
+
+def fill(disc, package):
+    """Write every course and car to the disc. Returns the default images and where its parts lie."""
+    index = package.index
+    cars, tunes = index["cars"], index["tunes"]
+    require(len(cars) <= MOST["CARS"] and tunes == list(range(len(tunes))) and len(tunes) <= MOST["TUNES"],
+            "the menu cannot hold this garage")
+    first = package.profile(f"garage/{cars[0]}-{index['tracks'][0]}-0.json")
+    titles = index.get("titles", {})
+    courses = [(package.profile(f"garage/{cars[0]}-{track}-0.json"), titles.get(str(track), f"CIRCUIT {track}"),
+                CIRCUIT, MOST["ANY"]) for track in index["tracks"]]
+    for folder, event in SIDES:
+        if (package.root/f"{folder}.images.json").is_file():
+            images = package.profile(f"{folder}.images.json")
+            require(all(images[name]["sha256"] == first[name]["sha256"] for name in ("body.bin", "tune.bin")),
+                    f"{folder} was built for another car")
+            title = machine.read(local(package.root, folder+"/course.json")).get("title", folder[:-6].upper())
+            # The shift targets of the drag strip fit one car only.
+            courses.append((images, title, event, 0 if event == DRAG else MOST["ANY"]))
+    require(len(courses) <= MOST["COURSES"], "too many courses for the menu")
+
+    rows = b""
+    for images, title, event, car in courses:
+        name, kind, nodes = about(read(images["race.arm"]))
+        require(kind == event, f"{title} carries another event")
+        points = route(nodes, event != DRAG)
+        parts = b"".join(disc.load(read(images[part]), images[part]["target_id"], images[part].get("offset", 0))
+                         for part in PARTS)
+        rows += COURSE.pack(text(name, 8), text(title, 24), event, car, 8*len(nodes), len(points), parts,
+                            bytes(v for point in points for v in point))
+    rows = rows.ljust(COURSE.size*MOST["COURSES"], b"\0")
+    for car in cars:
+        fitted = [package.profile(f"garage/{car}-{index['tracks'][0]}-{tune}.json") for tune in tunes]
+        body, *kit = [read(fitted[0]["body.bin"]), *(read(images["tune.bin"]) for images in fitted)]
+        require(len(body) <= MOST["BODY_BYTES"] and all(len(tune) <= MOST["TUNE_BYTES"] for tune in kit),
+                f"{car} does not fit its kit")
+        kit = body.ljust(MOST["BODY_BYTES"], b"\0")+b"".join(tune.ljust(MOST["TUNE_BYTES"], b"\0") for tune in kit)
+        mesh = fitted[0]["mesh.pvr"]
+        rows += CAR.pack(text(car, 12), len(tunes), disc.load(read(mesh), mesh["target_id"], mesh["offset"]),
+                         disc.load(kit, g.DRAM, AT["KIT"]))
+    head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
+    disc.data[:len(head)] = head
+    return first, [disc.places[first[part]["sha256"]] for part in PARTS]
+
+
+def session(sectors):
+    """The first HubSession: the first course and car, which the images hold."""
+    mesh = 0x100000
+    return struct.pack("<4s20I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors)
+
+
+def prepare(package, out, boothush, exe=None, shortcut=None):
+    package, bh, out = Package(package), Path(boothush).resolve(strict=True), Path(out).resolve()
+    require(not out.is_relative_to(package.root) and
+            (not out.is_relative_to(g.ROOT) or out.is_relative_to(g.ROOT/"out")), "choose a separate private folder")
+    contract = machine.contract(bh, machine.BOARD20)
+    require(contract["board_lock_sha256"] == machine.PINS[machine.BOARD20], "BootHush has another v20 board")
+    out.mkdir(parents=True)
+    (out/"diagnostics").mkdir()
+    disc = Disc(contract["guest_abi"]["media_targets"])
+    images, sectors = fill(disc, package)
+    # Like the race programs, the loader is compiled for v19. V20 only adds the drive.
+    flags = g.board_flags(machine.contract(bh, machine.BOARD19)["guest_abi"], True)
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        loader = g.compile_guest(Path(tmp), "loader", flags, AT["SESSION"], AT["LOADER"])
+    manifest = dict(schema_version="boothush.guest_images.v1", board_id=machine.BOARD20,
+                    board_lock_sha256=machine.PINS[machine.BOARD20], images=[])
+    if "mix_q8" in package.manifest:
+        manifest["mix_q8"] = package.manifest["mix_q8"]
+    # The gearbox reads the shift points of the car on display.
+    fresh = {"gear.bin": g.gear_image(contract, None)}
+    for name, image in images.items():
+        raw = fresh.get(name) or read(image)
+        (out/name).write_bytes(raw)
+        manifest["images"].append(dict(image, path=name, sha256=digest(raw)))
+    raw = loader.ljust(AT["SESSION"]-AT["LOADER"], b"\0")+session(sectors)
+    (out/"hub.bin").write_bytes(raw)
+    manifest["images"].append(dict(target_id=g.DRAM, offset=AT["LOADER"], path="hub.bin", sha256=digest(raw)))
+    (out/DISC).write_bytes(disc.data)
+    manifest.update(media=dict(path=DISC, sha256=digest(disc.data)), save=SAVE)
+    for name in ("events.json", "drift.json", "metro.json", "records.json"):
+        shutil.copyfile(local(package.root, "diagnostics/"+name), out/"diagnostics"/name)
+    shutil.copyfile(local(package.root, "dashboard.json"), out/"dashboard.json")
+    build.finish(bh, machine.executable(bh, exe), out, manifest, True, shortcut, drives=False)
+    import tour
+    seconds = None
+    if all((package.root/name).is_file() for name in tour.DRIVES):
+        with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+            seconds = tour.write(out, package.root, Path(tmp))
+        build.checksums(out)
+    return dict(courses=len(package.index["tracks"])+sum((package.root/f"{f}.images.json").is_file() for f, _ in SIDES),
+                cars=len(package.index["cars"]), disc_bytes=len(disc.data), tour_seconds=seconds,
+                manifest=str(out/"nsfu.images.json"))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--package", required=True, type=Path, help="a v19 package with its garage")
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--boothush", type=Path, default=machine.default_root())
+    parser.add_argument("--exe", type=Path)
+    parser.add_argument("--shortcut", type=Path)
+    args = parser.parse_args()
+    try:
+        print(json.dumps(prepare(args.package, args.out, args.boothush, args.exe, args.shortcut), indent=2))
+    except (OSError, KeyError, ValueError, struct.error, subprocess.SubprocessError) as exc:
+        parser.error(str(exc))

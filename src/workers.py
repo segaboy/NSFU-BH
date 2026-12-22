@@ -49,6 +49,7 @@ RAM = "genesis.work_ram_64k"
 BRIDGE = "genesis.cpu_m68000"
 AUDIO_INPUTS = (1, 6, 3)
 RESULT, INPUT, CLOCK = 0xD0, 0xD1, 0xD2
+SHIFT_TABLE = 0x5CF0  # MMC5 memory on the NES bus. src/front.h writes it.
 
 
 def dashboard(crew=False, twins=False, vector=False):
@@ -121,7 +122,10 @@ class ByteCode:
 
 
 def _mos(job, port, hold, shifts):
-    """6502. A holds the command, X the result, bit 7:6 the phase."""
+    """6502. A holds the command, X the result, bit 7:6 the phase.
+
+    Without shifts, the gearbox compares with the five bytes at SHIFT_TABLE.
+    """
     a = ByteCode()
     addr = pack("<H", port)
     a.put(0xA2, job.reset, 0x86, RESULT)            # LDX / STX
@@ -134,8 +138,10 @@ def _mos(job, port, hold, shifts):
     a.rel(0xF0, "post")                             # freeze while paused
     if job.name == "gear":
         a.put(0xA2, 1)
-        for threshold in shifts:
-            a.put(0xC9, 1 + threshold // 6)
+        compares = ([(0xC9, 1 + threshold // 6) for threshold in shifts] if shifts is not None else
+                    [(0xCD, *pack("<H", SHIFT_TABLE + i)) for i in range(5)])
+        for compare in compares:
+            a.put(*compare)
             a.rel(0x90, "post")                     # BCC
             a.put(0xE8)                             # INX
         a.rel(0xD0, "post")

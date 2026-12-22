@@ -58,7 +58,7 @@ def closures(raw, points):
 
 def convert_course(root, tmp, package):
     """Convert and verify a private course without launching the compiler or emulator."""
-    meta = dict(course=str(TRACK), car="RX7", tune=0, sha256={})
+    meta = dict(course=str(TRACK), title=instruments.title(root,TRACK), car="RX7", tune=0, sha256={})
 
     def read(name):
         data = local(root,name).read_bytes()
@@ -139,18 +139,10 @@ def prepare(package,data,boothush,convert_only=False):
                                   records=(pkg/"diagnostics/records.json").is_file(),drag=True)
             assets = tmp/FOLDER
             assets.mkdir()
-            store = g.Store(assets,pkg,manifest)
-            sources = {row["path"]:row for row in manifest["images"]}
-            require(art.keys() <= sources.keys() and {"race.arm","gear.bin","damage.bin"} <= sources.keys(),
+            sources = {row["path"] for row in manifest["images"]}
+            require(art.keys() <= sources and {"race.arm","gear.bin","damage.bin"} <= sources,
                     "missing v19 game images")
-            profile = g.selection(manifest,store.put(race),store.put(body),store.put(tune),
-                                  dict(path="../gear.bin",sha256=sources["gear.bin"]["sha256"]),
-                                  {name:store.put(data) for name,data in art.items()})
-            # garage.selection addresses files one level below the package.
-            # Here the manifest lives beside the base images instead.
-            for row in profile["images"]:
-                path = row["path"]
-                row["path"] = path[3:] if path.startswith("../") else FOLDER+"/"+path
+            profile = g.course_profile(assets,pkg,manifest,race,body,tune,art)
             (assets/"course.json").write_bytes(g.encoded(meta))
             (tmp/MANIFEST).write_bytes(g.encoded(profile))
             if (pkg/"Play-NSFU-BH.cmd").is_file():
