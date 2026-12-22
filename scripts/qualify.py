@@ -119,16 +119,25 @@ def duel(pkg,out):
             "expected a complete win and an active loss after both splits")
 
 
-def race(pkg,out,fixture):
-    for mode, stop, phase in [("gas",33 if fixture else 110,4),("idle",40 if fixture else 157,5)]:
-        result=run(pkg,out/mode,stop,mode,"stats")
-        s=result["state"]
-        expected=4 if mode=="idle" and (pkg/"fleet.pvr").exists() else phase-3
-        require(s["phase"]==phase and s["place"]==expected and s["late"]==0, f"{mode}: {s}")
-        if mode=="gas":
-            require(s["lap"]==1 and s["hits"]>0,"no lap or contact evidence")
-        print(mode, "finish",s["elapsed"]/60, "seconds", flush=True)
+def race_result(mode,s,fixture,pack):
+    phase=5 if mode=="idle" else 4
+    expected=4 if mode=="idle" and pack else phase-3
+    require(s["phase"]==phase and s["place"]==expected and s["late"]==0, f"{mode}: {s}")
+    if mode=="gas":
+        require(s["lap"]==1,"no completed lap")
+        # Market Street needs steering, so throttle alone must find a rail.
+        # The training road is gentle enough to drive flat out.
+        require((s["hits"]==0) if fixture else (s["hits"]>0),f"unexpected contacts: {s['hits']}")
 
+
+def race(pkg,out,fixture):
+    # The rivals need more than 112 s on Market Street without a player to
+    # chase. That fills the engine's 524,288-row trace. This check reads the
+    # final race state and never the trace, so only that run may drop rows.
+    for mode, stop in [("gas",33 if fixture else 90),("idle",40 if fixture else 157)]:
+        s=run(pkg,out/mode,stop,mode,"stats",whole_trace=mode=="gas")["state"]
+        race_result(mode,s,fixture,(pkg/"fleet.pvr").exists())
+        print(mode, "finish",s["elapsed"]/60, "seconds", flush=True)
 
 if __name__=="__main__":
     ap=argparse.ArgumentParser(description=__doc__)
