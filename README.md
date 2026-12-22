@@ -104,7 +104,7 @@ Open **Play-NSFU-BH.cmd** for a stock RX7. **Garage-NSFU-BH.cmd** selects one of
 
 To try a [brake slide](docs/handling.md), turn into a right-hand bend at 100 km/h and hold **S + D** for about half a second. Change to **W + D** to hold the slide, then tap **A** to straighten out. Watch the chase camera and the slip bar. An amber arrow by the mirror indicates a car within 12 m. Red double arrows warn of very close or fast-closing traffic.
 
-Pro raises the rivals' cornering, braking and top speed limits. Riding a barrier in Pro scrubs off extra speed. The choice takes effect on restart and resets on exit. Once the start message clears, the mirror shows the road and any nearby cars behind you. Pause, results, a missed gate and a wrong-way warning suppress it.
+Pro raises the rivals' cornering, braking and top speed limits. A barrier on the outside of a bend holds the car and costs speed until you steer off it. The choice takes effect on restart and resets on exit. Once the start message clears, the mirror shows the road and any nearby cars behind you. Pause, results, a missed gate and a wrong-way warning suppress it.
 
 The controller uses digital thresholds. Release a button before pressing it again for a menu action. The game runs a bounded 30-minute guest session. Pause before leaving the window. Focus loss clears controls. The automated tests never poll a physical pad.
 

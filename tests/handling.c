@@ -197,6 +197,43 @@ static void rail(void) {
     }
 }
 
+/* Without a key a car follows an easy bend. Once it touches the rail outside
+ * it leans on it and slows down until the driver steers off, but no further
+ * than to a town speed. In a drift event the help goes on. */
+static void lean(void) {
+    for (int side=-1; side<=1; side+=2) {
+        Drive clear, d, event;
+        start(&clear,30);
+        d = clear;
+        d.lateral = side*WIDTH;
+        d.side_speed = side*256;
+        event = d;
+        event.drifting = 1;
+        for (int i=0; i<60; ++i) {
+            Drive *each[] = {&clear,&d,&event};
+            for (int j=0; j<3; ++j) {
+                drive_road(each[j],0);
+                drive_step(each[j],1,0,0,-side*40,0,WIDTH,5000*256,1,0,0);
+            }
+        }
+        CHECK(!clear.hits && drive_mag(clear.lateral) < METRE && clear.speed > 30*256);
+        CHECK(d.hits == 1 && d.contact == side && d.speed*3 < clear.speed*2);
+        CHECK(event.speed > d.speed);
+        Drive off = d;
+        for (int i=0; i<60; ++i) {
+            drive_road(&off,0);
+            drive_step(&off,1,0,i < 30 ? -side : 0,-side*40,0,WIDTH,5000*256,1,0,0);
+        }
+        CHECK(!off.contact && !off.scrape && off.speed > d.speed);
+        for (int i=0; i<240; ++i) {
+            drive_road(&d,0);
+            drive_step(&d,1,0,0,-side*40,0,WIDTH,5000*256,1,0,0);
+            CHECK(d.contact == side && d.speed > 13*256);
+        }
+        CHECK(d.speed < 17*256);
+    }
+}
+
 static void recovery(void) {
     Drive d;
     start(&d,35);
@@ -278,6 +315,7 @@ int main(void) {
     load_transfer();
     suspension();
     rail();
+    lean();
     recovery();
     stress(0);
     stress(1);

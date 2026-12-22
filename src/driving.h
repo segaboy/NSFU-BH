@@ -283,6 +283,16 @@ enum {
     DRIVE_SCRAPE = 20          /* Steps in which nose and tail count as one hit. */
 };
 
+/* A car that leans on the rail outside a bend stays there until its driver
+ * steers off or it has slowed to DRIVE_HOLD. Rubbing along the rail takes
+ * DRIVE_LEAN/4096 of its speed in a step, and 32/4096 from any other car. */
+#ifndef DRIVE_HOLD
+#define DRIVE_HOLD (15*256)
+#endif
+#ifndef DRIVE_LEAN
+#define DRIVE_LEAN 96
+#endif
+
 /* Seconds per metre in Q16 over 5 m/s bands. The first entry is capped so
  * that stiff tyres stay stable near a standstill. */
 static const int drive_pace_q16[] = {16384,13107,6554,4369,3277,2621,2185,1872,1638,1456,
@@ -316,13 +326,14 @@ static inline int drive_follow(int push, int pace) {
 /* The car against a rail. The corner nearest to it touches first, so the
  * nose or the tail is turned along the rail. Restitution and friction follow
  * contact_impulse as in drive_wall. Turning is the yaw rate over the road. */
-static inline void drive_rail(Drive *d, int width, int sine, int turning) {
+static inline void drive_rail(Drive *d, int width, int sine, int turning, int lean) {
     int side = d->lateral < 0 ? -1 : 1;
     int edge = width - ((drive_mag(sine)*DRIVE_CORNER) >> 14);
     if (edge < 0) edge = 0;
-    /* Rubbing along a rail takes over a third of the speed in a second. That
-     * is harsher than friction alone, or a rail would replace the brakes. */
-    if (d->scrape > DRIVE_SCRAPE-8 && d->speed > 256) d->speed -= d->speed >> 7;
+    /* Rubbing along a rail takes over a third of the speed in a second, and
+     * leaning on it three quarters. That is harsher than friction alone, or
+     * a rail would replace the brakes. */
+    if (d->scrape > DRIVE_SCRAPE-8 && d->speed > 256) d->speed -= (d->speed*(lean ? DRIVE_LEAN : 32)) >> 12;
     if (d->scrape) --d->scrape;
     if (drive_mag(d->lateral) <= edge) {
         /* The tail follows the nose into the rail. Count that once. */
@@ -383,7 +394,10 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     /* A key asks for more than the tyres have. The wheel eases as soon as the
      * nose keeps up with that. The opposite key first gives up the push that
      * holds a bend. Without a key the wheel lines the car up with the road,
-     * a help that fades with the load of the bend. */
+     * a help that fades with the load of the bend and does not take the car
+     * off a rail that it leans on. In a drift event the lost points are
+     * enough. */
+    int lean = d->contact*load < 0 && turn*d->contact >= 0 && v > DRIVE_HOLD && !d->drifting;
     int grip = NSFU_GRIP_FRONT + NSFU_GRIP_REAR, wheel = 0, want, gain, reach = front_grip;
     if (turn) {
         want = turn*((grip*(300 + ((300*d->loose) >> 8))) >> 8);
@@ -391,7 +405,7 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
         gain = 12;
     } else {
         int help = drive_clamp(704 - ((drive_mag(load)*90) >> 8),128,704);
-        want = drive_clamp(load - drive_scale(d->side_speed*3,2),-help,help);
+        want = drive_clamp((lean ? 0 : load) - drive_scale(d->side_speed*3,2),-help,help);
         gain = 6;
         if (v < 6*256) reach = v < 0 ? 0 : (front_grip*((v*43) >> 8)) >> 8;
     }
@@ -472,7 +486,7 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     d->drift = v < 8*256 ? 0 : drive_clamp(d->drift + (sliding ? 24 : gas ? -15 : -8),0,256);
 
     int hits = d->hits;
-    drive_rail(d,width,sine,turning);
+    drive_rail(d,width,sine,turning,lean);
     if (d->hits != hits) {
         d->roll_rate += d->contact*96;
         d->heave_rate += 8;

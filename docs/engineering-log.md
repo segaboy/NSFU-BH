@@ -2,6 +2,36 @@
 
 ## 2026-12-22 / After 0.15.0
 
+### Holding the throttle no longer wins Club
+
+A driver who only held the throttle won 134 of 320 Club races on the eight
+circuits, with all 20 cars stock and fully tuned. Without a key the car lines
+itself up with the road, and that help also took it off a barrier, so the
+barrier did the steering. Now a barrier on the outside of a bend carries the
+car until the driver steers off it or it has slowed to 54 km/h. It takes three
+quarters of the speed in a second, twice as much as from any other car that
+rubs along a rail. Drift events keep the help.
+
+`scripts/race_lab.py` raced its modelled drivers on the PC, before and after:
+
+| 20 cars on 8 circuits | Club wins of 160, stock | Club wins of 160, tuned | Seconds on an empty road, tuned |
+| --- | ---: | ---: | ---: |
+| Throttle alone | 26, 0 | 108, 16 | 82.1, 101.2 |
+| Careful, 8 m/s² | 41, 31 | 50, 45 | 95.3, 95.4 |
+| Average, 11 m/s² | 119, 110 | 138, 127 | 86.5, 86.6 |
+| Good, 13 m/s² | 133, 129 | 142, 140 | 82.9, 83.1 |
+| Strong, 14 m/s² | 141, 143 | 151, 145 | 79.9, 80.2 |
+| Test driver | 146, 147 | 151, 151 | 73.8, 73.9 |
+
+A barrier that takes less was tried too. With half and two thirds of this loss
+the throttle still won 47 and 41 races in tuned cars, as many as the careful
+driver. Club rivals who go faster in a tuned car were worse: they cost the
+careful driver 36 of 50 wins. On 1008 the throttle alone still wins in 12 of
+the 20 tuned cars.
+
+Five of 1,920 laps used to end at a standstill, because a modelled driver
+turned into a barrier and never pressed the throttle again. It now does.
+
 ### In-game menu on board v20
 
 The race programs of the garage now contain a [menu](menu.md). On board v20
@@ -22,6 +52,20 @@ counts frames from the menu, and some counters change while a picture is drawn.
 
 On board v19 the menu sleeps. A 12 second drive with it equals one without it
 in every value except addresses and clock readings.
+
+With the real garage of 20 cars and 10 courses all ten checks pass and no frame
+is late. The film of its tour showed faults that no check can see:
+
+| Fault | Now |
+| --- | --- |
+| The car covered part of the records | It leaves the picture on that page |
+| A new car's name stood above the old car for 0.4 seconds | The old car leaves at once |
+| Start titles and the best score of a drift stood on bright signs and the moon | They have a dark backing, on board v19 too |
+| Records and controls named keys that do nothing there | They name only the way back |
+| A length of 408 m read 0408 | It has as many digits as it needs |
+
+The TA of the PowerVR2 takes no empty list. A hidden car is therefore drawn far
+outside the picture, where all its triangles are flat.
 
 ### Exhaust flame and lamps
 

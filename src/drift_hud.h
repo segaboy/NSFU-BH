@@ -215,6 +215,7 @@ static void h_track(void) {
     h_big(553,16,bound(driver.lap+1,1,JOB->laps),H_WHITE);
     h_char(572,20,'/',H_WHITE);
     h_char(585,20,'0'+JOB->laps,H_WHITE);
+    h_shade(462,44,162,26);
     h_text(471,48,"BEST",H_COOL);
     h_number(611,48,personal,6,H_WHITE);
     h_sprite(220,18,56,240,200,16,H_WHITE);

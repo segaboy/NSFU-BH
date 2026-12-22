@@ -15,6 +15,7 @@ static unsigned pvr_mesh=PVR_MESH;
 #define PVR_LIST ((volatile unsigned *)(PVR2_VRAM_BASE+LIST_ADDR))
 
 static int mount_x[4],mount_y[4],pipes;
+static int car_hidden; /* front.h drives without the car for a while. */
 // Reuse the transformed list when the driver and illumination hold still.
 // The TA still receives and renders a full list into its target every frame.
 static void pvr_transform(void) {
@@ -37,7 +38,8 @@ static void pvr_transform(void) {
     static int last_pitch,last_roll,last_bob;
     // Match the level ST018 road and vehicle lens. 6.70 m trailing
     // distance, 2.60 m eye, Q10 metres and Q4 screen pixels.
-    int cx=JOB->camera_x*16,cy=JOB->camera_y*16;
+    // The TA takes no empty list. Out of view, every triangle ends up flat.
+    int cx=car_hidden?1<<20:JOB->camera_x*16,cy=JOB->camera_y*16;
     int camera=6861+JOB->camera_z;
     // Small-angle suspension about the chassis center. Q8 degree to
     // Q14 radian conversion, quantized at 1/8 degree to reject chatter.
@@ -145,12 +147,12 @@ static void pvr_field(void) {
 static void draw_car(void) {
     car_list=SATPTR(0);
     int light=bound(JOB->lights,0,5);
-    for(int j=0;j<2;j++) {
+    for(int j=0;j<2 && !car_hidden;j++) {
         int x=mount_x[j],y=mount_y[j];
         part(0x64000+(light>=3)*0x1000,48,24,x-24,y-8-light,0xa8,16+2*light);
         if(JOB->backup) part(0x66000,48,24,x-24,y,0xa8,11);
     }
-    if(JOB->flame)
+    if(JOB->flame && !car_hidden)
         for(int j=2;j<2+pipes;j++)
             part(0x67000,32,48,mount_x[j]-16,mount_y[j]-4,0xa8,10+JOB->flame*3+((JOB->frame*7)&7));
     *car_list=0x8000;

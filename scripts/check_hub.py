@@ -40,6 +40,7 @@ STEPS = {"request", "reply", "frame", "tick"}
 FIRST = 100000  # The first frame of a program that boots the board, in microseconds.
 LEAD = 30000  # From the start of a program to its first frame.
 COUNTDOWN = 81  # Frames from a restart to GO.
+GEARBOX = "nes.mmc5_exram_1k", 0xf0  # The five shift points that front_gears of src/front.h writes.
 
 
 def tap(key, times=1):
@@ -197,6 +198,9 @@ def twin(game, run, manifest, folder):
     # Behind a load the pictures may change half a frame later, so the run ends while one is drawn.
     if run.until-run.stamps[-1] < max(run.costs):
         free = free | DRAWN | TOTALS
+    # A hit shakes the camera up on even frames of the program and down on odd ones.
+    if before % 2 and run.state["shake"]:
+        free = free | {"horizon", "camera_y"}
     wrong = {k: (run.state[k], other.state[k]) for k in STATE if k not in free and run.state[k] != other.state[k]}
     require(not wrong, f"the race differs from {manifest}: {wrong}")
     require(run.event == other.event, f"the event differs from {manifest}")
@@ -270,9 +274,14 @@ def fitted(game, folder, seconds, car=1, tune=2):
     expected = [(g.DRAM, at, raw[:1024]) for at, raw in zip((g.BODY, g.TUNE), parts)]
     # The new mesh goes behind the colour buffer. The first one stays where it was.
     expected += game.windows(dict(entry["mesh"], offset=0x5a0000))+game.scenery(0)
-    run = play(game, BOOT+OPEN_GARAGE+fit(car, tune)+start()+[(GAS, 30*seconds+120)], folder/"run", expected)
+    gears, = struct.unpack_from("<i", parts[1])
+    shifts = struct.unpack_from(f"<{gears-1}i", parts[1], 4*len(g.PARAMS))
+    points = *GEARBOX, bytes(1+(kmh*10923 >> 16) for kmh in (*shifts, *[1524]*(6-gears)))
+    run = play(game, BOOT+OPEN_GARAGE+fit(car, tune)+start()+[(GAS, 30*seconds+120)], folder/"run",
+               [*expected, points])
+    require((GEARBOX[0], hex(GEARBOX[1])) not in run.missing, "the gearbox has the shift points of another car")
     result = on_course(game, run, 0, CIRCUIT, car, tune)
-    require(run.session["boots"] == 0 and run.state["gear"] >= 3, "the gearbox did not follow the car")
+    require(run.session["boots"] == 0 and run.state["gear"] >= 2, "the car did not shift up")
     if game.original:
         twin(game, run, f"garage/{entry['name']}-{game.courses[0]['name']}-{tune}.json", folder/"twin")
     return dict(result, car=entry["name"], gear=run.state["gear"])
@@ -310,8 +319,8 @@ def lap(game, folder, seconds):
     short = min(range(len(circuits)), key=lambda i: circuits[i]["metres"])
     elsewhere = 0 if short else 1
     save = folder/"Test.sav"
-    # Throttle alone needs 28 to 40 m/s for a lap. The results wait for a key.
-    racing = 30*(circuits[short]["metres"]//25+12)
+    # Throttle alone leans on the barriers and can be as slow as 15 m/s. The results wait for a key.
+    racing = 30*(circuits[short]["metres"]//14+12)
     steps = BOOT+OPEN_RACE+start(tracks=short)+[(GAS, racing), (0, 4)]+tap(SPACE)+[(0, 10)]
     run = play(game, steps+start(tracks=elsewhere-short)+[(GAS, 150)], folder/"run", game.scenery(elsewhere), save)
     result = on_course(game, run, elsewhere, CIRCUIT)

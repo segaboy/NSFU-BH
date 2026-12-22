@@ -66,7 +66,7 @@ static int person(int step, double trust, int late) {
     double edge = turn && turn*off < 0 ? .32 : .8;
     turn = off > edge ? -1 : off < -edge ? 1 : 0;
     int wide = fabs(metres(seen->lateral)) > metres(pack_edge(k))-1.2;
-    int keys = (v < allowed-.4 && !wide) | (v > allowed+1.2 ? 2 : 0) | (turn > 0 ? 8 : turn < 0 ? 4 : 0);
+    int keys = (v < allowed-.4 && (!wide || v < 5)) | (v > allowed+1.2 ? 2 : 0) | (turn > 0 ? 8 : turn < 0 ? 4 : 0);
     if (keys == 1 && mag(course[section(seen->distance+32*256)].bend) < 60) keys |= 128;
     return keys;
 }
