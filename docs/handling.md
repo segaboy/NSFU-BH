@@ -97,8 +97,8 @@ plays the same keys on both models.
 | 0.5 s after it, degrees | 0.00 | -1.92 |
 | Off the rail 1.5 s after it, m | 0.05 | 0.63 |
 | Key held into the rail for 1 s on power, km/h lost | 17.0 | 61.5 |
-| Club rival, 100 m bend, m/s² | 9.00 | 9.00 |
-| Pro rival, 100 m bend, m/s² | 20.0 | 13.1 |
+| Club rival, 100 m bend, m/s² | 9.00 | 6.75 |
+| Pro rival, 100 m bend, m/s² | 20.0 | 10.2 |
 
 In the cornering rows the throttle only holds the speed. 0.14.0 took every one
 of these bends at its top speed of 245 km/h.

@@ -40,16 +40,19 @@ move. A contact risk overrides the defensive hold.
 All three rivals drive cars of the player's class. At the start of a race
 the guest samples the player's own pull at full throttle, less the air, for
 every 8 m/s. A tuned car meets tuned rivals. Club drives these cars gently.
-Pro takes them close to the limit of the player's tyres.
+Pro brakes as late as the player can and corners below the limit of the
+player's tyres, so clean fast bends win the race.
 
 | Limit | Club | Pro |
 | --- | --- | --- |
-| Cornering | 9 m/s² | Five sixths of the player's tyre grip, about 13 m/s² |
+| Cornering | 6.75 m/s² | Two thirds of the player's tyre grip, about 10 m/s² |
 | Braking | 10 m/s² | 12 m/s² |
 | Planned top speed | 41 m/s | 60 m/s |
 
-Up to 0.14.0 Pro cornered at 20 m/s² in every car. That is more than the new
-tyres hold.
+A player can use about five sixths of the tyre grip round a long bend. Up to
+0.14.0 Pro cornered at 20 m/s² in every car, more than the new tyres hold, and
+Club at the upstream default of 9 m/s². Both values come from races of model
+drivers on the eight circuits with `scripts/race_lab.py`.
 
 Club and Pro both allow pursuit when the SMS has authorized a response and
 the rival is behind its gap target. A rival can request up to twice its normal

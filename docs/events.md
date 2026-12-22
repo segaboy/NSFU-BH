@@ -57,9 +57,9 @@ briefly regaining grip. The countdown and pause consume no time. Straighten for
 1.2 seconds to bank, or finish the event with the chain intact. Touching
 a barrier, colliding with traffic or recovering costs the pending chain.
 Bronze, silver and gold require 3,000, 8,000 and 16,000 banked points. Up to
-0.14.0 gold took 3,000, which nearly every drive reached. A modelled beginner
-now earns bronze or silver on made-up city roads and a strong driver silver
-or gold.
+0.14.0 gold took 3,000, which nearly every drive reached. On made-up city
+roads a modelled beginner now earns bronze on every second run, an average
+driver bronze or silver and a strong one silver or gold.
 
 ## Engineering notes
 
