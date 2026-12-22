@@ -280,14 +280,23 @@ def _pack(sheet):
     return bytes(page), bytes(clut)
 
 
-def bake(data, track=1001):
-    """Return PS1 8-bit indices (256x256) and the little-endian 256-word CLUT."""
-    root = Path(data).resolve(strict=True)
+def _language(root):
     raw = (root / "Languages/English.bin").resolve(strict=True)
     require(raw.is_relative_to(root) and raw.is_file() and raw.stat().st_size <= 8*1024*1024,
             "invalid language pack")
+    return unpack(raw.read_bytes())
+
+
+def title(data, track):
+    """The name of a circuit in the game's own language file."""
+    return _track_name(_language(Path(data).resolve(strict=True)), track)
+
+
+def bake(data, track=1001):
+    """Return PS1 8-bit indices (256x256) and the little-endian 256-word CLUT."""
+    root = Path(data).resolve(strict=True)
+    language = _language(root)
     nodes, span = _projection(root, track)
     idx = TextureIndex(root, (*SOURCES, f"Tracks/TEX{track}TRACK.BIN"))
-    language = unpack(raw.read_bytes())
     face, lcd = (_font(language, name, idx.require(name)) for name in (LARGE, LCD))
     return _pack(atlas(idx, face, lcd, _track_name(language, track), nodes, span, track))

@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The disc behind the in-game menu, and the menu itself on made-up streets."""
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/"scripts"))
+import check_hub
+import hub
+import line
+import replay
+import tour
+
+LLVM = os.environ.get("BOOTHUSH_ARM_LLVM_BIN")
+ARM = shutil.which("clang", path=LLVM or os.environ.get("PATH"))
+LAYOUT = r'''
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#define PORT(at) (*(volatile uint32_t *)(uintptr_t)(at))
+#define FENCE()
+#define IDLE()
+#include "hub.h"
+int main(void) {
+    printf("{\"course\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubCourse), offsetof(HubCourse, title),
+           offsetof(HubCourse, event), offsetof(HubCourse, part), offsetof(HubCourse, map));
+    printf("\"car\":[%zu,%zu,%zu,%zu],", sizeof(HubCar), offsetof(HubCar, tunes), offsetof(HubCar, mesh),
+           offsetof(HubCar, kit));
+    printf("\"disc\":[%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car));
+    printf("\"session\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
+           offsetof(HubSession, kit_car), offsetof(HubSession, error), offsetof(HubSession, have));
+    printf("\"program\":[%zu,%zu]}", sizeof(HubProgram), offsetof(HubProgram, event));
+}
+'''
+
+
+def program(name, event, nodes, load=0):
+    """A stand-in for a race program: its description and its radar points."""
+    head = 64
+    return (bytes(16)+b"NFBH-PRG"+struct.pack("<8s3I", name, event, len(nodes), head)).ljust(head, b"\0") + \
+        b"".join(struct.pack("<BBxx", *node) for node in nodes)+bytes(load)
+
+
+CIRCLE = [(100, 100+i) for i in range(40)]+[(101+i, 139) for i in range(40)]+[(140, 138-i) for i in range(39)]
+
+
+class Fake:
+    """What hub.fill() needs of a v19 package: two circuits, a drift track, a drag strip and two cars."""
+    def __init__(self, root, tracks=(1001, 1002)):
+        self.root, self.images = root, {}
+        self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"})
+        for car in self.index["cars"]:
+            for i, track in enumerate(tracks):
+                for tune in (0, 1):
+                    self.add(f"garage/{car}-{track}-{tune}.json", b"%d" % track, 0, bytes([i]), car, tune)
+        for folder, event in hub.SIDES:
+            self.add(f"{folder}.images.json", b"1302" if event == hub.DRIFT else b"1201", event, folder.encode(), "COUPE", 0)
+            (root/f"{folder}.images.json").write_text("{}")
+            (root/folder).mkdir()
+            (root/folder/"course.json").write_text(json.dumps(dict(title=f"{folder[:5].upper()} PLACE")))
+
+    def add(self, name, course, event, look, car, tune):
+        images = {"race.arm": program(course, event, CIRCLE), "night.rgb565": b"sky", "surface.vram": b"road"+look,
+                  "city.bin": b"city"+look*3000, "sky.vdp2": b"clouds", "body.bin": car.encode()*9,
+                  "tune.bin": b"%s %d" % (car.encode(), tune), "mesh.pvr": b"mesh of "+car.encode()}
+        rows = {}
+        for part, raw in images.items():
+            path = self.root/hub.digest(raw)
+            path.write_bytes(raw)
+            target = "dreamcast.powervr2_vram_8m" if part == "mesh.pvr" else hub.g.DRAM
+            rows[part] = dict(path=path, sha256=hub.digest(raw), target_id=target, raw=raw,
+                              offset=0x100000 if part == "mesh.pvr" else 0)
+        self.images[name] = rows
+
+    def profile(self, name):
+        return self.images[name]
+
+
+class Layout(unittest.TestCase):
+    targets = [hub.g.DRAM, "dreamcast.powervr2_vram_8m"]
+
+    @unittest.skipUnless(shutil.which("clang", path=LLVM) or shutil.which("cc"), "requires a C compiler")
+    def test_the_builder_and_the_guest_agree(self):
+        cc = shutil.which("clang", path=LLVM) or shutil.which("cc")
+        with TemporaryDirectory() as tmp:
+            source, exe = Path(tmp)/"layout.c", Path(tmp)/"layout.exe"
+            source.write_text(LAYOUT)
+            subprocess.run([cc, "-std=c11", "-I", ROOT/"src", source, "-o", exe], check=True, capture_output=True)
+            seen = json.loads(subprocess.run([exe], check=True, capture_output=True).stdout)
+        most, session = hub.MOST, 4*len(check_hub.SESSION)
+        at = {name: 4*i for i, name in enumerate(check_hub.SESSION)}
+        self.assertEqual(seen, dict(
+            course=[hub.COURSE.size, 8, 32, 48, 48+16*most["PARTS"]],
+            car=[hub.CAR.size, 12, 16, 32],
+            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size],
+            session=[session+4*most["PARTS"], at["mesh"], at["kit_car"], at["error"], session],
+            program=[28, 16]))
+        self.assertEqual(len(hub.session([1, 2, 3, 4, 5])), session+4*most["PARTS"])
+
+    def test_every_image_lies_where_the_catalogue_says(self):
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(self.targets)
+            first, have = hub.fill(disc, package)
+        raw = bytes(disc.data)
+        magic, sectors, courses, cars = struct.unpack_from("<4s3I", raw)
+        self.assertEqual((magic, sectors*2048, courses, cars), (b"NHB1", len(raw), 4, 2))
+
+        def sector(load):
+            lba, count, target, offset = struct.unpack("<4I", load)
+            self.assertTrue(hub.INDEX <= lba*2048 and count and (lba+count)*2048 <= len(raw))
+            return raw[lba*2048:(lba+count)*2048], self.targets[target], offset
+
+        names = ["garage/COUPE-1001-0.json", "garage/COUPE-1002-0.json", "DriftCourse.images.json", "DragCourse.images.json"]
+        titles = [b"SOUTH LOOP", b"CIRCUIT 1002", b"DRIFT PLACE", b"DRAGC PLACE"]
+        for i, (name, title) in enumerate(zip(names, titles)):
+            row = hub.COURSE.unpack_from(raw, 16+i*hub.COURSE.size)
+            self.assertEqual((row[1].rstrip(b"\0"), row[2], row[3], row[4], row[5]),
+                             (title, (0, 0, 3, 4)[i], 0 if i == 3 else 255, 8*len(CIRCLE), hub.MOST["POINTS"]))
+            for k, part in enumerate(hub.PARTS):
+                image = package.images[name][part]
+                blob, target, offset = sector(row[6][16*k:16*k+16])
+                self.assertEqual((blob.rstrip(b"\0"), target, offset),
+                                 (image["raw"].rstrip(b"\0"), image["target_id"], image["offset"]))
+        for i, name in enumerate(("COUPE", "HATCH")):
+            car, tunes, mesh, kit = hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)
+            self.assertEqual((car.rstrip(b"\0").decode(), tunes), (name, 2))
+            blob, target, offset = sector(mesh)
+            self.assertEqual((blob.rstrip(b"\0"), target, offset), (b"mesh of "+name.encode(), self.targets[1], 0x100000))
+            blob, target, offset = sector(kit)
+            self.assertEqual((target, offset), (hub.g.DRAM, hub.AT["KIT"]))
+            self.assertEqual(blob[:hub.MOST["BODY_BYTES"]].rstrip(b"\0"), name.encode()*9)
+            for tune in range(2):
+                part = blob[hub.MOST["BODY_BYTES"]+tune*hub.MOST["TUNE_BYTES"]:][:hub.MOST["TUNE_BYTES"]]
+                self.assertEqual(part.rstrip(b"\0"), b"%s %d" % (name.encode(), tune))
+        # The session names the sectors of the first course. Equal images share theirs.
+        self.assertEqual(have, [struct.unpack_from("<I", raw, 16+48+16*k)[0] for k in range(5)])
+        self.assertEqual(have[1], struct.unpack_from("<I", raw, 16+hub.COURSE.size+48+16)[0])
+        self.assertIs(first, package.images[names[0]])
+
+    def test_unsuitable_packages_are_refused(self):
+        def refused(message, change, **settings):
+            with self.subTest(message), TemporaryDirectory() as tmp:
+                package = Fake(Path(tmp), **settings)
+                change(package)
+                with self.assertRaisesRegex(ValueError, message):
+                    hub.fill(hub.Disc(self.targets), package)
+
+        def other_event(package):
+            package.images["DragCourse.images.json"]["race.arm"] = package.images["DriftCourse.images.json"]["race.arm"]
+
+        def other_car(package):
+            package.images["DragCourse.images.json"]["body.bin"] = package.images["garage/HATCH-1001-0.json"]["body.bin"]
+
+        refused("another event", other_event)
+        refused("another car", other_car)
+        refused("too many courses", lambda package: None, tracks=range(1001, 1012))
+        refused("cannot hold", lambda package: package.index.update(tunes=[0, 2]))
+        refused("unsupported name", lambda package: package.index.update(titles={"1001": "lower case"}))
+
+    def test_programs_without_a_menu_are_refused(self):
+        self.assertEqual(hub.about(program(b"1001", 0, CIRCLE)), ("1001", 0, CIRCLE))
+        good = program(b"1001", 0, CIRCLE)
+        for raw in (b"nothing", good*2, good[:-4], program(b"1001", 0, CIRCLE[:9])):
+            with self.assertRaises(ValueError):
+                hub.about(raw)
+
+    def test_routes_fill_the_map(self):
+        points = hub.route(CIRCLE, True)
+        self.assertEqual(len(points), hub.MOST["POINTS"])
+        self.assertEqual((min(map(min, points)), max(map(max, points))), (0, 255))
+        strip = hub.route([(120, 20+i) for i in range(200)], False)
+        self.assertEqual(len(strip), hub.MOST["POINTS"])
+        self.assertEqual({x for x, _ in strip}, {128})
+        self.assertEqual((strip[0][1], strip[-1][1]), (0, 255))
+
+
+class Tour(unittest.TestCase):
+    def test_a_drive_keeps_its_line_at_another_time(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"race.json"
+            replay.dump(path, line.replay([(89, 1), (2955.5, 129), (9000, 0)]))
+            # A program that starts at 0 shows its first frame after 100 ms at boot.
+            self.assertEqual(tour.drive(path, check_hub.FIRST, 5), [(89000, 1), (2955500, 129)])
+            moved = tour.drive(path, 7_250_000, 5)
+        self.assertEqual(moved, [(7_239_000, 1), (10_105_500, 129)])
+
+    def test_steps_follow_each_other(self):
+        first, frame = check_hub.schedule([(1, 3), (0, 2)])
+        self.assertEqual((first, frame), ([(85000, 1), (185000, 0)], 5))
+        self.assertEqual(check_hub.schedule([(2, 1)], frame), ([(check_hub.moment(5)-15000, 2)], 6))
+
+
+@unittest.skipUnless(os.environ.get("BOOTHUSH_ROOT") and os.environ.get("NSFU_EXE") and ARM,
+                     "set BOOTHUSH_ROOT and NSFU_EXE and install Clang for ARM for the live menu")
+class Menu(unittest.TestCase):
+    """The made-up garage on the board. check_hub.py runs every case on a real package."""
+    @classmethod
+    def setUpClass(cls):
+        tmp = TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.root = Path(tmp.name)
+        engine = ["--boothush", os.environ["BOOTHUSH_ROOT"], "--exe", os.environ["NSFU_EXE"]]
+        for args in (["build.py", "--demo", "--skip-drives", "--v19", "--crew", "--ensemble", "--records", *engine,
+                      "--out", cls.root/"v19"],
+                     ["garage.py", "--package", cls.root/"v19", "--demo", *engine[:2]],
+                     ["hub.py", "--package", cls.root/"v19", "--out", cls.root/"v20", *engine]):
+            done = subprocess.run([sys.executable, "-B", ROOT/"scripts"/args[0], *args[1:]], capture_output=True,
+                                  text=True, timeout=120)
+            if done.returncode:
+                raise RuntimeError(f"{args[0]}: {done.stderr[-800:]}")
+        cls.game = check_hub.Game(cls.root/"v20", cls.root/"v19")
+
+    def test_menu(self):
+        names = ["back again", "another car", "drag", "save file", "damaged disc"]
+        folder = self.root/"runs"
+        folder.mkdir()
+        results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
+        self.assertEqual({name: result for name, result in results.items() if isinstance(result, Exception)}, {})
+        self.assertEqual(results["back again"]["title"], "SOUTH LOOP")
+        self.assertEqual(results["drag"]["title"], "TEST MILE")
+        self.assertEqual(results["save file"], dict(car="HATCH", tune=1))
+
+    def test_replay_counts_the_frames_of_every_program(self):
+        keys, _ = check_hub.schedule(check_hub.BOOT+check_hub.OPEN_RACE+check_hub.start(tracks=1)+[(check_hub.GAS, 1)])
+        result = replay.run(self.game.root, self.root/"replay", 5, [(us/1000, value) for us, value in keys], "off")
+        self.assertEqual((result["loads"], result["late"], result["state"]["phase"]), (1, 0, 1))
+        self.assertGreater(result["frames"], result["state"]["frame"])
+
+
+if __name__ == "__main__":
+    unittest.main()

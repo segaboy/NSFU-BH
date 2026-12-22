@@ -14,12 +14,22 @@ It needs NumPy and Pillow, like a build with game data. Most of the time goes
 into recording the two test drives. `--skip-drives` leaves them out and takes
 a few seconds.
 
+`garage.py --demo` adds two more circuits, a drift yard, a drag strip, a second
+car and three levels of tuning to such a package. It is enough for the
+[in-game menu](menu.md). If the package has recorded drives, a lap of the
+drift yard is recorded too.
+
+```powershell
+python -B scripts/garage.py --package $pkg --demo --boothush $bh
+python -B scripts/hub.py --package $pkg --out "$local\demo-menu" --boothush $bh --exe $exe
+```
+
 | Converted from the game | Stand-in |
 | --- | --- |
 | Texture packs | `Materials` paints each material by its name |
-| Track stream | `Street` puts rounded corners on a closed plan, one sample every 8 m. `_blocks` lines it with facades, shops, signs and trees in the layout of `city._route_cards` |
-| Cars | One coupe, in four colours for the field and in plain paint for the player |
-| Car data | An invented record with rear-wheel drive. `powertrain.py` and `chassis.py` compile it like a real one |
+| Track stream | `Street` puts rounded corners on a closed plan, one sample every 8 m. The drag strip is straight and open. `_blocks` lines it with facades, shops, signs and trees in the layout of `city._route_cards` |
+| Cars | A coupe and a hatchback for the player in plain paint, and the coupe in four colours for the field |
+| Car data | Two invented records, with rear-wheel and front-wheel drive. `powertrain.py` and `chassis.py` compile them like real ones |
 
 Everything after that is the code of the real build: the atlases, the city
 and mesh formats, the instruments and all guest programs.

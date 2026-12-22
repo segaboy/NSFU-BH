@@ -79,7 +79,7 @@ static inline int cart19_run(unsigned row) {
 static void cart19_draw(void) {
     static int trim=-1;
     if(trim<0) trim=cart19_init();
-    if(JOB->phase>=3) return;
+    if(!JOB->phase || JOB->phase>=3) return;
 
     int wheel=JOB->steer;
     int q=bound((mag(wheel)-trim+32)>>6,0,180);

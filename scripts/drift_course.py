@@ -62,7 +62,7 @@ def zones(raw, points):
 
 def convert_course(root, tmp, package):
     """Convert and verify a private course without launching the compiler or emulator."""
-    meta = dict(course=str(TRACK), car="RX7", tune=0, sha256={})
+    meta = dict(course=str(TRACK), title=instruments.title(root,TRACK), car="RX7", tune=0, sha256={})
 
     def read(name):
         data = local(root,name).read_bytes()
@@ -115,6 +115,21 @@ def convert_course(root, tmp, package):
     return road,meta,art,body,g.tune_image(tune)
 
 
+def record(package,profile,race,program,tmp):
+    """The test driver's slides through one lap of a new profile, with the state after it.
+
+    race is the profile's program and program(*flags) compiles it again.
+    """
+    played = {row["path"]:(tmp if row["path"].startswith(FOLDER+"/") else package)/row["path"]
+              for row in profile["images"]}
+    slot, = (row["path"] for row in profile["images"] if row["sha256"]==digest(race))
+    played[slot] = tmp/"driver.arm"
+    played[slot].write_bytes(program(*line.driver_flags()))
+    (tmp/"lap").mkdir()
+    presses, state = line.play(package,profile,played,line.CLUB,line.TRACK_S,tmp/"lap")
+    return line.replay(presses), state
+
+
 def prepare(package,data,boothush,convert_only=False):
     pkg,root = (Path(p).resolve(strict=True) for p in (package,data))
     require(not pkg.is_relative_to(root) and not any((p/".git").exists() for p in (pkg,*pkg.parents))
@@ -142,18 +157,10 @@ def prepare(package,data,boothush,convert_only=False):
             race = program()
             assets = tmp/FOLDER
             assets.mkdir()
-            store = g.Store(assets,pkg,manifest)
-            sources = {row["path"]:row for row in manifest["images"]}
-            require(art.keys() <= sources.keys() and {"race.arm","gear.bin","damage.bin"} <= sources.keys(),
+            sources = {row["path"] for row in manifest["images"]}
+            require(art.keys() <= sources and {"race.arm","gear.bin","damage.bin"} <= sources,
                     "missing v19 game images")
-            profile = g.selection(manifest,store.put(race),store.put(body),store.put(tune),
-                                  dict(path="../gear.bin",sha256=sources["gear.bin"]["sha256"]),
-                                  {name:store.put(data) for name,data in art.items()})
-            # garage.selection addresses files one level below the package.
-            # Here the manifest lives beside the base images instead.
-            for row in profile["images"]:
-                path = row["path"]
-                row["path"] = path[3:] if path.startswith("../") else FOLDER+"/"+path
+            profile = g.course_profile(assets,pkg,manifest,race,body,tune,art)
             (assets/"course.json").write_bytes(g.encoded(meta))
             (tmp/MANIFEST).write_bytes(g.encoded(profile))
             if (pkg/"Play-NSFU-BH.cmd").is_file():
@@ -161,16 +168,9 @@ def prepare(package,data,boothush,convert_only=False):
                 launcher=launcher.replace("nsfu.images.json",MANIFEST).replace(
                     "--check-stream","--check-stream --inspect-bank 3do.dram_2m:0x187000:100")
                 (tmp/"Drift-Track-NSFU-BH.cmd").write_text(launcher,encoding="ascii",newline="\r\n")
-            # The test driver slides through one lap of this very build.
-            played = {row["path"]:(tmp if row["path"].startswith(FOLDER+"/") else pkg)/row["path"]
-                      for row in profile["images"]}
-            slot, = (row["path"] for row in profile["images"] if row["sha256"]==digest(race))
-            played[slot] = tmp/"driver.arm"
-            played[slot].write_bytes(program(*line.driver_flags()))
-            (tmp/"lap").mkdir()
-            presses, state = line.play(pkg,profile,played,line.CLUB,line.TRACK_S,tmp/"lap")
+            presses, state = record(pkg,profile,race,program,tmp)
             require(state["phase"] in (4,5), "the test driver did not finish its lap")
-            build.dump(tmp/"drift-track.json",line.replay(presses))
+            build.dump(tmp/"drift-track.json",presses)
             assets.rename(pkg/FOLDER)
             (tmp/MANIFEST).rename(pkg/MANIFEST)
             (tmp/"drift-track.json").rename(pkg/"drift-track.json")

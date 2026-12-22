@@ -57,9 +57,11 @@ def launcher(out, shortcut, manifest, records=False):
             'set "rc=%errorlevel%"', "popd", "exit /b %rc%", ":error",
             "echo Missing NSFU-BH data. Keep the whole package together.", "popd", "exit /b 2"]
     if records:
-        cmd = [s.replace("--play-window ", "--play-window --battery 3do.dram_2m:0x1a0000:1024 --battery-file Circuit.sav ") for s in cmd]
+        # Both boards write the same file, so a player can take it along.
+        keep = "--save-file" if "save" in manifest else "--battery 3do.dram_2m:0x1a0000:1024 --battery-file"
+        cmd = [s.replace("--play-window ", f"--play-window {keep} Circuit.sav ") for s in cmd]
     (out/"Play-NSFU-BH.cmd").write_text("\n".join(cmd)+"\n", newline="\r\n", encoding="ascii")
-    if (out/"diagnostics"/"drift.json").is_file():
+    if (out/"diagnostics"/"drift.json").is_file() and "save" not in manifest:  # The menu has every event.
         drift = [s.replace("--images nsfu.images.json %mode%",
                            "--images nsfu.images.json --overlay 3do.dram_2m:0x18f000:44524654 %mode%")
                   .replace("--check-stream","--check-stream --inspect-bank 3do.dram_2m:0x187000:52")

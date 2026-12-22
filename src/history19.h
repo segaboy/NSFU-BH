@@ -5,9 +5,16 @@
  */
 #pragma once
 
+// The ARM60 window on each bank is 256 bytes. The last 16 stay free, since
+// hub.h keeps the NES gearbox's shift points in the MMC5's.
+enum { HISTORY19_RING=240 };
 static unsigned history19_index;
+static inline unsigned history19_at(unsigned t) {
+    return t<HISTORY19_RING ? t : t-HISTORY19_RING;
+}
 static void history19_draw(void) {
     static uint8_t level[21];
+    if (!JOB->phase) return;
     if (batch && (JOB->phase==1 || JOB->phase==2)) {
         const int values[] = {
             (JOB->keys&1)*255, ((JOB->keys>>1)&1)*255, JOB->rpm*4, JOB->gear*42,
@@ -23,14 +30,16 @@ static void history19_draw(void) {
             mag(driver.prev_turn)*128, JOB->shake*16
 #endif
         };
-        unsigned t=history19_index++;
+        // Counts through the first round, then stays within the second.
+        unsigned t=history19_index;
+        history19_index=t==2*HISTORY19_RING-1 ? HISTORY19_RING : t+1;
         for(unsigned i=0;i<21;i++) {
             volatile uint8_t *bank=(volatile uint8_t *)(0x19000000u+(i<<12));
             int value=bound(values[i],0,255);
-            bank[t&255]=value;
+            bank[history19_at(t)]=value;
             // Three taps, including a 400 ms tail. Clamp before race start.
-            int short_lag=bank[(t<2?0:t-2)&255];
-            int long_lag=bank[(t<6?0:t-6)&255];
+            int short_lag=bank[history19_at(t<2?0:t-2)];
+            int long_lag=bank[history19_at(t<6?0:t-6)];
             level[i]=(value*2+short_lag+long_lag+2)>>2;
         }
     }

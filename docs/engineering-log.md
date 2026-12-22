@@ -2,6 +2,27 @@
 
 ## 2026-12-22 / After 0.15.0
 
+### In-game menu on board v20
+
+The race programs of the garage now contain a [menu](menu.md). On board v20
+one boot reaches every track, event, car and tune. Three designs were open.
+
+| Design | Why it was or was not chosen |
+| --- | --- |
+| A separate menu program | It would need its own renderer, and every race would wait for a load |
+| One race program for all courses | Each course is compiled into its program as tables and constants. All code that reads them would have to change |
+| The menu inside each race program, and a loader | The menu draws with the race's renderer. A change of car needs no reload |
+
+On the made-up garage a new track takes 0.4 seconds between two pictures. No
+frame of the menu or the races came late, and the frame work stayed below
+27.5 ms. The same drive gave the same race in the dedicated v19 build, value for
+value. That test first failed for three reasons that were not in the game: the
+wind generator runs freely from power on, a race that starts without a load
+counts frames from the menu, and some counters change while a picture is drawn.
+
+On board v19 the menu sleeps. A 12 second drive with it equals one without it
+in every value except addresses and clock readings.
+
 ### Exhaust flame and lamps
 
 The recorded drives of 0.15.0 showed a blue cone hanging from the exhaust and

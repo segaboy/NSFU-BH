@@ -166,11 +166,14 @@ A fresh build can replace `--reuse $old --chassis $data` with `--data $data` in 
 
 ### The v20 board
 
-`--v20` builds for the board with the media drive. Without `--data` or `--reuse` it starts in a main menu and loads its courses while it runs. See [docs/disc.md](docs/disc.md).
+Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. The v19 package stays the regular game. The drive needs BootHush revision `ce9dcd9` or newer.
 
 ```powershell
-python -B scripts/build.py --v20 --crew --ensemble --fixture --boothush $bh --exe $exe --out $pkg
+python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
+python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```
+
+`build.py --v20 --fixture` makes a smaller test program with a main menu and three [training courses](docs/disc.md).
 
 ### Historical v17 builds
 

@@ -83,6 +83,10 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     if board in machine.AUX_BOARDS:
         for i in range(timing_pages):
             args += ["--inspect-bank",f"3do.dram_2m:0x{0x18a000+i*4096:x}:4096"]
+    # With the menu, a run may start several race programs. Each one counts its own frames.
+    has_menu="media" in machine.read(package/manifest) and (package/"hub.bin").is_file()
+    if has_menu:
+        args += ["--inspect-bank","3do.dram_2m:0x1b1000:16"]
     has_event=(package/"diagnostics"/"drift.json").is_file()
     if has_event:
         meta=package/"diagnostics"/"events.json"
@@ -113,10 +117,11 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     pieces = [bytes.fromhex(a["bytes"]) for a in d["inspections"]]
     if has_event:
         event=dict(zip(names,struct.unpack(f"<{len(names)}i",pieces.pop()),strict=True))
+    _,loads,before,late = struct.unpack("<4I",pieces.pop()) if has_menu else (0,)*4
     s = dict(zip(fields,struct.unpack(f"<{len(fields)}i",pieces[0]),strict=True))
     require(not s["fault"] and s["phase"]!=6, f"guest fault {s['fault']}")
     frames = d["video"]["published_frames"]
-    require(frames and frames==s["frame"] and s["request"]-s["reply"] in (0,1), "incomplete frame")
+    require(frames and frames==before+s["frame"] and s["request"]-s["reply"] in (0,1), "incomplete frame")
     require(d["input_accounting"]["controls_reads"]>0, "no guest input read")
     costs = [v for (v,) in struct.iter_unpack("<I",b"".join(pieces[1:1+timing_pages])) if v]
     require(costs,"missing frame timings")
@@ -124,7 +129,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     pcm = sha(output/"movie"/"mix.wav") if film else d["play"]["pcm_sha256"]
     stat = dict(seconds=seconds,wall_s=wall,realtime=seconds/wall,frames=frames,headless_fps=frames/wall,
                 measured_guest_frames=len(costs),guest_work_us_median=median(costs),
-                guest_work_us_p95=sorted(costs)[ceil(.95*len(costs))-1],late=s["late"],state=s,
+                guest_work_us_p95=sorted(costs)[ceil(.95*len(costs))-1],late=late+s["late"],loads=loads,state=s,
                 state_sha256=sha256(pieces[0]).hexdigest(),pcm_sha256=pcm,master_count=len(d["masters"]),
                 video=d["video"],profile=act.get("host_profile"),ticks=d["ticks_completed"],
                 populated_bytes=sum(a["populated_bytes"] for a in act.get("banks",{}).values()) or None,
@@ -134,7 +139,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
         stat["manifest"]=manifest
     if board in machine.AUX_BOARDS:
         raw=b"".join(pieces[1+timing_pages:])
-        stamps=[v for (v,) in struct.iter_unpack("<I",raw)][:min(frames,4096)]
+        stamps=[v for (v,) in struct.iter_unpack("<I",raw)][:min(s["frame"],4096)]
         gaps=[b-a for a,b in zip(stamps,stamps[1:])]
         if gaps:
             require(min(gaps)>0,"non-monotonic guest presentation timer")
@@ -151,7 +156,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
             require(len(pictures)==len(list((output/"panels").glob("*.bmp"))),"panel count mismatch")
     dump(output/"summary.json",stat)
     print(output.name, s["phase"], frames, "frames,", s["speed"], "km/h,", round(seconds/wall,3),
-          "x realtime,", s["late"], "late",flush=True)
+          "x realtime,", stat["late"], "late",flush=True)
     return stat
 
 
@@ -206,7 +211,7 @@ if __name__=="__main__":
     p.add_argument("package",type=Path)
     p.add_argument("output",type=Path)
     p.add_argument("--seconds",type=float,default=10)
-    p.add_argument("--input",choices=["gas","idle","drive","race","drift","knockout","drift-track","drag"],default="drive")
+    p.add_argument("--input",choices=["gas","idle","drive","race","drift","knockout","drift-track","drag","menu"],default="drive")
     p.add_argument("--fps",type=int,choices=[10,15,30],default=15)
     comparison=p.add_mutually_exclusive_group()
     comparison.add_argument("--compare-exe",type=Path)

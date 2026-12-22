@@ -544,8 +544,20 @@ static void h_menu(void) {
 #endif
 }
 
+#ifdef NSFU_HUB
+static void front_draw(void);
+static void front_draw_pause(void);
+static void front_draw_exit(void);
+#endif
 static void hud(void) {
     GP0=0xe1000000|H_TEX;
+#ifdef NSFU_HUB
+    if(!JOB->phase) {
+        front_draw();
+        GP0=0xe1000000;
+        return;
+    }
+#endif
     if(JOB->rescue) {
         glow(0,0,320,240,0x192d5b+JOB->rescue*0x0d1620);
         h_text(275,131,"RECOVERED",H_WHITE);
@@ -561,7 +573,15 @@ static void hud(void) {
     if(!JOB->phase || JOB->phase==3) { GP0=0xe1000000; return; } // menu.h draws these.
 #endif
     if(JOB->phase==1) h_start();
-    else if(JOB->phase>=3 && JOB->phase<=5) h_menu();
+#ifdef NSFU_HUB
+    else if(JOB->phase==3 && hub_live()) front_draw_pause();
+#endif
+    else if(JOB->phase>=3 && JOB->phase<=5) {
+        h_menu();
+#ifdef NSFU_HUB
+        if(hub_live()) front_draw_exit();
+#endif
+    }
     else if(driver.missed) h_text(276,144,"MISS GATE",H_GOLD);
     else if(JOB->wrong) h_text(276,144,"WRONG WAY",H_GOLD);
     else if(JOB->elapsed<45) h_text(310,144,"GO",H_GOLD);

@@ -1,0 +1,108 @@
+# In-game menu
+
+The v19 game picks its car, circuit and event with a launcher, before the
+board boots. On board v20 one boot holds the whole garage. The menu changes
+the track, the event, the car, its tune and its paint while the game runs.
+The v19 package and its launchers stay as they are.
+
+## Play
+
+The game starts in the menu. The player's own car cruises along the course
+in memory behind it.
+
+| Page | Choices |
+| --- | --- |
+| Race | Circuit, Drift Attack, Lap Knockout, Drift Track or Drag, then the track, the laps and Club or Pro rivals. It shows the course map, its length and its record |
+| Garage | Car, tune and paint, with the measured power, grip and stopping distance of that choice |
+| Records | Best laps, drift scores and drag times of every course |
+| Controls | The keys |
+
+**W** and **S** pick a row, **A** and **D** change it, **Space** confirms and
+**E** goes back. In a race **E** pauses. From there the race can go on, start
+again or return to the menu. The Drag strip always takes the first car of the
+garage, because its shift targets fit that car only.
+
+Records, paint, laps and the last car are kept in **Circuit.sav** beside the
+launcher. It has the format of the v19 package, so a copy of that file brings
+its records along.
+
+## Build
+
+The menu package is made from a finished v19 package with its garage. Add the
+drift and drag courses first if they should be in the menu. This step copies
+converted images. It reads no game data.
+
+```powershell
+python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
+python -B scripts/check_hub.py "$local\menu-01" --original $pkg
+```
+
+`$bh` must be a BootHush revision with the media drive, `ce9dcd9` or newer.
+A v19 package from before this menu has to be built again first.
+
+`hub.py` also records a tour, `menu.json`: the garage, 13 seconds of a race,
+the pause menu and 20 seconds of the drift track. It prints the length. The
+drives are the ones in `race.json` and `drift-track.json` of the v19 package,
+moved to the time at which the menu starts each race. This films it with the
+dashboard:
+
+```powershell
+python -B scripts/replay.py "$local\menu-01" "$local\menu-film" --input menu --film --seconds 48 --fps 30
+```
+
+## How it works
+
+Every garage, drift and drag race program contains the menu, `src/front.h`.
+It is phase 0 of the race and uses the race's own renderer. Without a session
+in RAM, as on v19, a program goes straight to its race.
+
+`src/hub.h` describes everything that the programs, the loader and the disc
+share.
+
+| ARM60 RAM | Contents |
+| --- | --- |
+| `0x1a0000` | Save page, 1 KiB. The drive writes it to the save file |
+| `0x1b0000` | Loader, `src/loader.c` |
+| `0x1b1000` | Session: the player's choices and what is in memory |
+| `0x1b2000` | Catalogue of the disc |
+| `0x1c0000` | Body and tunes of the car being fitted |
+
+`NSFU-BH.disc` starts with the catalogue. Behind it lie whole sectors of 2 KiB
+for each image. Equal images share their sectors.
+
+**Another track** needs five parts: the race program, the sky, the road and
+wall textures, the city geometry and the skyline. The race program says that
+it is loading and jumps to the loader. The loader skips the parts that are
+already in memory, clears the race state and starts the new program. On the
+made-up garage this takes 0.4 seconds between two pictures. After three failed
+reads of a part it brings the old track back, and the menu shows the error.
+
+**Another car** loads while the menu goes on. Its mesh goes to the PowerVR2
+buffer that the current car does not use, and the menu then switches between
+two pictures. Body and tune are copied to the addresses that every race
+program reads. The gearbox job on the NES reads the shift points of the car
+from its mapper RAM, so its ROM is the same for all cars.
+
+A disc without a valid catalogue leaves the first race playable, without a
+menu.
+
+## Checks
+
+`scripts/check_hub.py` boots the package headlessly, replays keys and compares
+the memories with the disc.
+
+| Case | What must hold |
+| --- | --- |
+| another circuit, back again | All images of the chosen course are in memory, the field races, no picture is missing and none is late |
+| another car | Mesh, body, tune and shift points belong to the car |
+| drift attack, knockout, drift track, drag | The right event runs on the right course |
+| a lap | A finish changes the best lap of its own course only, and the save file has it |
+| save file | The next boot brings back the car and its tune |
+| damaged disc | An unreadable track or car leads back to the menu with the old one |
+
+With `--original` the same drive also runs in the dedicated v19 build. Every
+value of the race must be equal, except clock readings and the wind streaks,
+whose generator runs freely from power on.
+
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs five of
+these cases on the [made-up garage](demo.md).

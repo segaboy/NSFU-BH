@@ -10,6 +10,13 @@
 #include "driving.h"
 #include "rival.h"
 #include "workers.h"
+#ifdef NSFU_HUB
+#include "hub.h"
+#define hub_live() (HUB->magic==HUB_MAGIC)
+extern volatile uint32_t bss_start[], bss_end[];
+#else
+#define hub_live() 0
+#endif
 
 #include "inverse.h"
 #define LENGTH (COURSE_COUNT*2048)
@@ -41,6 +48,9 @@ static DriftEvent event;
 enum { CIRCUIT, ATTACK, KNOCKOUT, DRIFT_COURSE, DRAG };
 static Knockout knockout;
 static int mode, queued, personal, new_record;
+#ifdef NSFU_HUB
+static int unsaved; // The save page has news for the disc's save file.
+#endif
 #define attack (mode==ATTACK)
 #define solo (mode==DRIFT_COURSE)
 #define elimination (mode==KNOCKOUT)
@@ -117,6 +127,9 @@ static void restart(void) {
     JOB->opponent=0; JOB->traffic=150*256;
     JOB->rival_lane=780; JOB->collisions=0;
     JOB->boosting=0; JOB->phase=1;
+#ifdef NSFU_HUB
+    unsaved=1;
+#endif
 #ifdef NSFU_PACK
     crash=0;
     pack_start();
@@ -141,6 +154,17 @@ static int section(int distance) {
 static void mute(void) {
     unsigned e=workers_mute(&w);
     if(e) fault(e);
+}
+static void repaint(int step) {
+#ifdef NSFU_RECORDS
+    int count=paint_count(RECORDS->beaten);
+    int paint=JOB->style+step;
+    JOB->style=paint<0?count-1:paint==count?0:paint;
+    RECORDS->paint=JOB->style;
+#else
+    (void)step;
+    JOB->style^=1;
+#endif
 }
 #ifdef NSFU_DISC
 #include "menu.h"
@@ -228,14 +252,21 @@ static void worker_batch(int nitro,int gas,int brake,int turn) {
     driver.gear=w.gear;
     boost_batch=nitro && w.boost;
 #ifdef NSFU_PACK
-    pack_plan();
+    if(JOB->phase) pack_plan();
 #endif
 }
+#ifdef NSFU_HUB
+#include "front.h"
+#endif
 static void update(int keys) {
     int down=keys&~previous;
     previous=keys;
     JOB->keys=keys;
     batch=0;
+#ifdef NSFU_HUB
+    if(!JOB->phase) { front_update(down); return; }
+    if(driver.finish && hub_live() && (down&(64|512))) { front_open(PAGE_RACE,RACE_START); return; }
+#endif
 #ifdef NSFU_DISC
     if(!JOB->phase) { menu_front(down); return; }
     if((down&64) && driver.finish) { menu_open(); return; }
@@ -256,22 +287,16 @@ static void update(int keys) {
         menu_pause(down);
         return;
 #endif
+#ifdef NSFU_HUB
+        if(hub_live()) { front_paused(down); return; }
+#endif
 #ifdef NSFU_DRIFT
         if(mode!=DRAG && !solo && (down&512)) queued=queued==KNOCKOUT?CIRCUIT:queued+1;
 #endif
 #ifdef NSFU_MIRROR
         if(down&128) JOB->next_pro^=1;
 #endif
-#ifdef NSFU_RECORDS
-        if(down&60) {
-            int count=paint_count(RECORDS->beaten);
-            int paint=JOB->style+((down&40)?1:-1);
-            JOB->style=paint<0?count-1:paint==count?0:paint;
-            RECORDS->paint=JOB->style;
-        }
-#else
-        if(down&60) JOB->style^=1;
-#endif
+        if(down&60) repaint((down&40)?1:-1);
 #ifdef NSFU_DRIFT
         if(queued!=CIRCUIT && !solo) return;
 #endif
@@ -284,7 +309,13 @@ static void update(int keys) {
 #endif
         return;
     }
-    if(driver.finish) { JOB->phase=3+driver.finish; return; }
+    if(driver.finish) {
+        JOB->phase=3+driver.finish;
+#ifdef NSFU_HUB
+        if(hub_live()) front_save();
+#endif
+        return;
+    }
     tapped|=down;
     int turn=!!(keys&40)-!!(keys&20), gas=keys&1, brake=!!(keys&2);
 #ifdef HOLD_THROTTLE
@@ -480,7 +511,7 @@ static void render(void) {
     history19_draw();
 #endif
 #ifdef NSFU_RASTER_BASE
-    shift_lights();
+    if(JOB->phase) shift_lights();
 #endif
 #ifdef NSFU_PACK
     proximity_draw();
@@ -499,8 +530,27 @@ static void render(void) {
     PORT(ARM60_FRAME_PUBLISH)=seq;
 }
 
+#ifdef NSFU_HUB
+// scripts/hub.py reads this in the finished program.
+__attribute__((used))
+static const HubProgram about={"NFBH-PRG",COURSE_NAME,
+#ifdef NSFU_DRIFT_COURSE
+    DRIFT_COURSE,
+#elif defined(NSFU_DRAG_COURSE)
+    DRAG,
+#else
+    CIRCUIT,
+#endif
+    COURSE_COUNT,(unsigned)radar_nodes};
+#endif
+
 __attribute__((section(".boot"),noreturn))
 void boot(void) {
+#ifdef NSFU_HUB
+    // The loader starts this program over the remains of another one.
+    for(volatile uint32_t *p=bss_start;p<bss_end;p++) *p=0;
+    FENCE();
+#endif
 #ifdef NATIVE_480
     PORT(PVR2_BASE+0x50)=384;
 #ifdef NSFU_TA
@@ -558,8 +608,19 @@ void boot(void) {
 #ifdef NSFU_AUX19
     unsigned fraction=0;
 #endif
-    while((int32_t)(TIME-50000)<0) IDLE();
+#ifdef NSFU_HUB
+    front_boot();
+    if(hub_live() && HUB->boots) due=TIME+60000; // The other processors are awake.
+#endif
+    while((int32_t)(TIME-due+50000)<0) IDLE();
+#ifdef NSFU_HUB
+    if(hub_live() && !HUB->racing) front_open(PAGE_MAIN,0);
+    else
+#endif
     restart();
+#ifdef NSFU_HUB
+    if(hub_live()) HUB->racing=0;
+#endif
 #ifdef NSFU_DISC
     menu_open();
 #endif
@@ -593,6 +654,9 @@ void boot(void) {
         if(++fraction==3) { ++due; fraction=0; }
 #else
         due+=(JOB->frame&1)?33333:33334;
+#endif
+#ifdef NSFU_HUB
+        if(front_launch==LAUNCH_LOADING) front_leave();
 #endif
 #ifdef NSFU_DISC
         if(menu_loading) {
