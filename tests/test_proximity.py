@@ -20,7 +20,8 @@ class Proximity(unittest.TestCase):
             size = 632 if (pkg / "diagnostics" / "metro.json").is_file() else 552
             cmd = [pkg / "boothush.exe", "--machine", "custom", "--board",
                    next(pkg.glob("*.lock.json")), "--images", "nsfu.images.json",
-                   "--input", "drive.json", "--ticks", "560000000", "--until-us", "6659000",
+                   # One worker batch into the brake turn, while the gap closes fast.
+                   "--input", "drive.json", "--ticks", "560000000", "--until-us", "6592000",
                    "--timeout-ms", "90000", "--check-stream",
                    "--inspect-bank", "genesis.work_ram_64k:0x780:16",
                    "--inspect-bank", f"3do.dram_2m:0x180000:{size}"]

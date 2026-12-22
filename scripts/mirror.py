@@ -167,7 +167,7 @@ def rear_samples(ram, program):
         paints+=(0x9b4361,0x43a59e)
     cars = []
     for car, paint in enumerate(paints):
-        # Interpolated 30 Hz scene, not the 60 Hz physics snapshot.
+        # The scene published for this 30 Hz frame.
         d, lane = unpack_from("<ii", ram, (392 if len(ram)>=488 else 360)+car*16)
         gap = distance - d
         if len(ram)>=488:

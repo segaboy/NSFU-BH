@@ -15,7 +15,7 @@ static inline void crew_inputs(int countdown_ticks, int reverse, int recover, in
     crew_data[4] = countdown_ticks <= 0 ? 1 : countdown_ticks <= 54 ? 2 :
                    countdown_ticks <= 108 ? 3 : 4;
 #ifdef NSFU_AUX19
-    /* The displayed digit follows this batch of four 60 Hz physics ticks.
+    /* The displayed digit is posted for this batch of four 60 Hz ticks.
      * Two batches for each pip, three for GO. A restart retriggers three. */
     int next = countdown_ticks - 4;
     if (countdown_ticks > 0 && next <= 0)

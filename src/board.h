@@ -7,6 +7,9 @@
 #define TIME PORT(ARM60_TIMER_US)
 #define STATE 0x180000
 #define JOB ((volatile RaceBus *)(BASE + STATE))
+// Physics runs at 60 Hz. Each 1/30 s frame reads the controls once and
+// integrates two steps. The board workers see every second live frame.
+#define FRAME_STEPS 2
 #define IDLE() __asm__ volatile("swi 0" ::: "memory")
 #define FENCE() __asm__ volatile("" ::: "memory")
 
