@@ -42,6 +42,12 @@ static void foreground_draw(void) {
             tri(near_pt(x,y),near_pt(x+sign*54,y+24),near_pt(x+sign*54,y+25),0x8195a2);
         }
     }
+    // The nitrous flame lights the road below it and shows in the wet.
+    if(JOB->flame) for(int j=2;j<2+pipes;j++) {
+        unsigned blue=JOB->flame*0x02060c;
+        near_patch(mount_x[j],-steer,mount_y[j]+14,44,26,blue,1);
+        near_patch(mount_x[j],-steer*2,floor+208,18,54,blue,2);
+    }
     if(JOB->wind) {
         int dx=JOB->wind-4;
         for(int k=0;k<21;k++) {

@@ -45,6 +45,17 @@ class TextureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             visuals.saturn(frames[:-1],dict(views=[view]*11))
 
+    def test_glow_edges(self):
+        # VDP1 replaces the picture, so a dark pixel in a glow draws a dark ring.
+        vram=visuals.saturn()
+        for offset,width,height,least in ((0x64000,48,24,20),(0x65000,48,24,31),(0x66000,48,24,26),(0x67000,32,48,31)):
+            texels=struct.unpack_from(f"<{width*height}H",vram,offset)
+            covered=[t for t in texels if t]
+            self.assertTrue(all(max(t&31,t>>5&31,t>>10&31)>=least for t in covered),hex(offset))
+            self.assertTrue(width*height//8<len(covered)<width*height*3//4,hex(offset))
+            for corner in (0,width-1,width*(height-1),width*height-1):
+                self.assertEqual(texels[corner],0)
+
     def test_cache_damage_and_invalidation(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)
