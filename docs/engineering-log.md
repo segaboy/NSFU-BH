@@ -62,6 +62,22 @@ frames and audio matched byte for byte. The Windows binary hashes in
 `project.lock.json` still describe the 0.13.0 engine. A Windows build and a
 run with the owner's data are still needed before the next release.
 
+### Light on the street
+
+Each lamp now lays a pool on the road, kerb and pavement. A near wall is
+drawn as four storeys of its own texture, brightest at the pavement. Bays
+beside a lamp are brighter and warmer, and upper tiers stay dark. A first try
+added the halo texture to the walls. Its light fell off too fast to read, and
+few walls had a lamp, so it was dropped.
+
+On the eight-second drive p95 stayed at 24.94 ms, with a 17.80 ms median and
+no late frames. Host speed with collection was 38.9 frames per second. The
+ST018 has 336 bytes left. The PS1 draws 1,053 triangles per frame over 45 s.
+
+Still open: the building textures are coarse up close, the pieces of wall at
+narrowings end abruptly, and reflections ignore what stands in front of them.
+There are no parked cars. PS1 VRAM is full, so finer walls need a new atlas.
+
 ## 2026-12-21 / 0.14.0
 
 The race reads the controls on every 30 Hz frame and takes two 60 Hz steps

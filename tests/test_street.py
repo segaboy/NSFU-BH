@@ -31,7 +31,20 @@ static uint8_t sectors[580*64];
 #define SATURN_LOW_BASE ((uintptr_t)sectors)
 #include "downtown.h"
 int main(int argc,char **argv) {
-    (void)argc;
+    if(argc>3) {
+        // One street wall, or an upper tier, straight ahead on the right.
+        inv=(const int *)(BASE+0x2000);
+        for(int i=0;i<2048;i++) ((int *)inv)[i]=65536/(i?i:1);
+        center=320; horizon=207;
+        Panel *p=((Sector *)sectors)->panels;
+        ((Sector *)sectors)->count=1;
+        int base=atoi(argv[3]);
+        for(int k=0;k<4;k++) p->v[k]=(Vertex){900,k<2?base+1200:base,k&1?445:-445,UV(k&1?63:0,k<2?0:63)};
+        p->v[2].z=-30000; p->v[3].z=1200;
+        urban_city(&(Ground){0,atoi(argv[1]),0,800,0,0,atoi(argv[2])},10);
+        for(unsigned i=0;i<words;i++) printf("%08x\n",cmds[i]);
+        return 0;
+    }
     struct Route *path=(struct Route *)(BASE+0x1000);
     int *table=(int *)(BASE+0x2000);
     for(int i=0;i<2048;i++) table[i]=65536/(i?i:1);
@@ -110,6 +123,26 @@ class Street(unittest.TestCase):
             ground = [p for p in scene if p[0] & 0xffffff == GROUND]
             self.assertTrue(0 < len(ground) <= 10)
             self.assertTrue(all(xy(v)[1] > 207 for p in ground for v in p[1::2]))
+
+    def wall(self, z, flags, base):
+        out = subprocess.run([self.exe, *map(str, (z, flags, base))], check=True, capture_output=True,
+                             text=True, timeout=10).stdout
+        found = list(packets([int(w, 16) for w in out.split()]))
+        return [p for p in found if p[4] >> 16 == 0x8c and p[0] >> 24 == 0x2c and p[0] & 0xffffff != 0x60483e]
+
+    def test_street_light_falls_off_with_height(self):
+        brightness = lambda p: sum(p[0].to_bytes(4, "little")[:3])
+        dark, lit, tier = (self.wall(6000, f, b) for f, b in ((0, 0), (2, 0), (0, 1200)))
+        for wall in (dark, lit):
+            self.assertEqual(len(wall), 4)
+            self.assertEqual([brightness(p) for p in wall], sorted(map(brightness, wall)))
+            self.assertGreater(brightness(wall[3]), 2*brightness(wall[0]))
+            for a, b in zip(wall, wall[1:]):  # no gap in place or texture
+                self.assertEqual((a[5], a[7], a[6] & 0xffff, a[8] & 0xffff),
+                                 (b[1], b[3], b[2] & 0xffff, b[4] & 0xffff))
+        self.assertTrue(all(brightness(a) > brightness(b) for a, b in zip(lit, dark)))
+        self.assertEqual({brightness(p) for p in tier}, {brightness(dark[0])})
+        self.assertEqual(len(self.wall(9000, 0, 0)), 1)
 
     def test_packet_budget(self):
         self.assertLess(max(sum(map(len, scene)) for scene in self.scenes), 6000)

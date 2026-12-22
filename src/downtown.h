@@ -240,6 +240,10 @@ static void reflections(void) {
         const Highlight *p=wet+i;
         int x=p->x,y=p->y,s=p->s,w=s*2,tail=y+6*s;
         unsigned color=p->tint?0x805830:0x56677c;
+#if defined(NSFU_PACK) && defined(NSFU_AUX19)
+        // A pool under the lamp head, over the road, kerb and pavement.
+        if(p->tint<2) fx(x,y,s*6,s*2,p->tint?0x805c33:0x5e6e84,1,0);
+#endif
 #ifdef NSFU_PACK
         if(p->tint>=2) {
             static const unsigned glass[]={0x623a16,0x135492,0x293663,0x801d1c,0x206b93,0x775022,0x4c1f56,0x14706a};
