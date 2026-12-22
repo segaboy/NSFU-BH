@@ -12,6 +12,7 @@ import tempfile
 
 import chassis
 import garage as g
+import line
 import parts
 import powertrain
 from garage import digest, encoded, local, require
