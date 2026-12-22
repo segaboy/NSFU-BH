@@ -144,7 +144,7 @@ static void h_drag(void) {
     h_clock(540,19,JOB->elapsed,H_WHITE);
     h_shade(476,44,146,76);
     h_text(481,45,"TO GO",H_COOL);
-    h_number(598,45,bound((LENGTH-JOB->distance+255)>>8,0,9999),4,H_WHITE);
+    h_metres(598,45,(LENGTH-JOB->distance+255)>>8,H_WHITE);
     h_char(599,45,'M',H_WHITE);
     h_text(481,63,"PERFECT",H_COOL);
     h_number(583,63,drag.perfect%10,1,H_GREEN);

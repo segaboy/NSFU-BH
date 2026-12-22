@@ -42,6 +42,12 @@ static void h_number(int right,int y,unsigned value,int digits,unsigned ink) {
     }
 }
 
+/* As many digits as the number has, up to four. */
+static void h_metres(int right,int y,int metres,unsigned ink) {
+    metres=bound(metres,0,9999);
+    h_number(right,y,metres,1+(metres>9)+(metres>99)+(metres>999),ink);
+}
+
 static void h_clock(int x,int y,int ticks,unsigned ink) {
     unsigned seconds=(unsigned)ticks/60;
     h_number(x+20,y,seconds/60,2,ink);
@@ -159,9 +165,7 @@ static void h_standings(void) {
         if(id==3) {
             h_text(131,y,"YOU",0x328080);
         } else {
-            int metres=bound((mag(dist[id]-player)+128)>>8,0,9999);
-            int digits=1+(metres>=10)+(metres>=100)+(metres>=1000);
-            h_number(153,y,metres,digits,H_COOL);
+            h_metres(153,y,(mag(dist[id]-player)+128)>>8,H_COOL);
             h_char(153,y,'M',H_COOL);
         }
     }
@@ -346,7 +350,7 @@ static void h_stats(void) {
 #ifdef COURSE_FINISH
     // A flag and the metres to it.
     for(int i=0;i<12;i++) h_line(106+4*(i&3),22+4*(i>>2),4,4,(i^(i>>2))&1?0x14222e:0xe8fdff);
-    h_number(167,21,bound((LENGTH-JOB->distance+255)>>8,0,9999),4,H_WHITE);
+    h_metres(167,21,(LENGTH-JOB->distance+255)>>8,H_WHITE);
     h_char(168,21,'M',H_COOL);
 #else
     h_sprite(100,19,92,188,34,16,H_COOL);
@@ -356,6 +360,9 @@ static void h_stats(void) {
 #endif
     h_line(21,41,149,1,0x739eb8);
 
+    // The moon, a lit wall or the finish gate can stand right behind the clock and the course's name.
+    h_shade(478,16,146,JOB->marker?70:46);
+    h_shade(236,14,168,32);
     h_corner(477,148,1);
     h_sprite(482,19,128,188,44,16,H_COOL);
     h_clock(541,19,JOB->elapsed,H_WHITE);

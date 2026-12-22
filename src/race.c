@@ -479,10 +479,10 @@ static uint32_t publish_at, display_wait;
 #include "line.h"
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
+#include "foreground.h"
 #ifndef NSFU_DRAG_COURSE
 #include "finish.h"
 #endif
-#include "foreground.h"
 #endif
 static void render(void) {
     int seq=JOB->frame+1;

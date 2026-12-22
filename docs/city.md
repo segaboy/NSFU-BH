@@ -49,6 +49,17 @@ therefore shows an approximation of the static city. Exact building
 footprints, every shop sign, moving crowds, lighting passes and original
 vertex colors are outside this conversion.
 
+The source draws both sides of a polygon, so letters read backwards from
+behind. Most signs hide that with a plate at their back. The converter works
+out what a driver sees 24 m before a sign, in the direction of the course. It
+keeps the plate if the driver comes from behind and the letters if not. The
+picture of a sign without a plate is turned around, except for arrows, which
+have to go on pointing the same way.
+
+Railings and beams more than 2 m above the street are kept only if they cross
+it from side to side. One beam in two halves then stands for all of them. The
+upright cards of a viaduct along the street would hang in the air.
+
 ## Guest format
 
 Each route sector has a fixed 580-byte record. All multi-byte fields are

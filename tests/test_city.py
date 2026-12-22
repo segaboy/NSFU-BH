@@ -57,9 +57,10 @@ class CityTests(unittest.TestCase):
         self.assertEqual(len(blob), 3 * 580)
         self.assertEqual(struct.unpack_from("<II", blob), (1, 2))
         vertices = [struct.unpack_from("<hhhBB", blob, 8 + 8 * i) for i in range(4)]
+        # The far edge is to the left on the screen, where its letters begin.
         self.assertEqual(set(vertices), {(1200, h, z, u, v)
                          for h, v in ((0, 159), (600, 128))
-                         for z, u in ((-200, 64), (200, 95))})
+                         for z, u in ((-200, 95), (200, 64))})
         self.assertEqual(blob[40:], bytes(len(blob) - 40))
 
     def test_reject_invalid_mesh_and_slot(self):
@@ -128,6 +129,74 @@ class CityTests(unittest.TestCase):
         for page, x, y, edge in loc.values():
             occupancy[page, y:y + edge + 1, x:x + edge + 1] += 1
         self.assertTrue(np.all(occupancy == 1))
+
+
+class SignTests(unittest.TestCase):
+    """A straight street along x, 16 m wide. Left is positive y."""
+    ROUTE = np.arange(0, 160, 8)+0j
+
+    def cards(self, *boards, names, backwards=False):
+        """Boards are (from, to, bottom, top, key, u at from, u at to), with the letters' top at the top."""
+        route = self.ROUTE[::-1] if backwards else self.ROUTE
+        forward = np.full(len(route), -1+0j if backwards else 1+0j)
+        columns = list(zip(*boards, strict=True))
+        a, b, low, high = (np.array(column) for column in columns[:4])
+        uv0 = np.array([(u, 1.) for u in columns[5]])
+        uv1 = np.array([(u, 0.) for u in columns[6]])
+        rows = len(boards)
+        panels = [a.astype(complex), b.astype(complex), low.astype(float), high.astype(float), uv0, uv1,
+                  np.zeros(rows, dtype=bool), np.array(columns[4]), np.zeros(rows, dtype=bool)]
+        textures = {key: SimpleNamespace(name=name) for key, name in names.items()}
+        found = city._route_cards(route, forward, [0]*len(route), [800]*len(route), panels, textures)
+        return [(key, points, kind) for sector in found for _, _, key, points, kind in sector]
+
+    @staticmethod
+    def reading(cards):
+        """The picture's left and right edges as the driver sees them, from left to right."""
+        ends = []
+        for _, points, _ in cards:
+            ends.append(sorted((x/(z+24), u) for x, _, z, u, _ in points[:2]))
+        return [(round(a[1], 3), round(b[1], 3)) for a, b in sorted(ends)]
+
+    def test_letters_read_the_same_from_behind(self):
+        # Facing the traffic of the forward course: its left end is at positive y.
+        board = [(80+8j, 80+0j, 6, 9, 7, 0., .5), (80+0j, 80-8j, 6, 9, 7, .5, 1.)]
+        for backwards in (False, True):
+            cards = self.cards(*board, names={7: "SGN_ARENA"}, backwards=backwards)
+            self.assertEqual(self.reading(cards), [(0, .5), (.5, 1)], backwards)
+
+    def test_plate_hides_the_letters_from_behind(self):
+        board = [(80+8j, 80+0j, 6, 9, 7, 0., .5), (80+0j, 80-8j, 6, 9, 7, .5, 1.),
+                 (80.2-8.5j, 80.2+8.5j, 5.5, 9.5, 8, 0., 1.), (40-9j, 40-15j, 2, 5, 8, 0., 1.)]
+        names = {7: "SGN_ARENA", 8: "SGN_ARENA_B"}
+        self.assertEqual({key for key, _, _ in self.cards(*board, names=names)}, {7})
+        self.assertEqual({key for key, _, _ in self.cards(*board, names=names, backwards=True)}, {8})
+
+    def test_arrow_goes_on_pointing_the_same_way(self):
+        board = [(80+14j, 80+10j, 1, 3, 7, 0., 1.)]
+        self.assertEqual(self.reading(self.cards(*board, names={7: "SGN_ARROW"})), [(0, 1)])
+        self.assertEqual(self.reading(self.cards(*board, names={7: "SGN_ARROW"}, backwards=True)), [(1, 0)])
+
+    def test_shop_fronts_read_from_left_to_right(self):
+        for side in (False, True):
+            x = 12 if side else -12
+            wall = [(x, h, z, 0, 0) for h in (9, 0) for z in (-4, 4)]
+            sectors = [[(1., side, 7, wall, "building")] for _ in range(8)]
+            city._frontage(sectors, [800]*8, False)
+            fronts = [(key, points, kind) for cards in sectors for _, _, key, points, kind in cards if kind == "facade"]
+            self.assertEqual(len(fronts), 8)
+            self.assertEqual(set(self.reading(fronts)), {(0, 1)})
+
+    def test_loose_slab_over_the_street_goes_and_a_bridge_stays(self):
+        slab = (81+3j, 95+2j, 6, 8, 7, 0., 1.)
+        bridge = [(120+14j, 121+5j, 6, 8, 7, 0., 1.), (121+5j, 122-4j, 6, 8, 7, 0., 1.), (122-4j, 123-13j, 6, 8, 7, 0., 1.)]
+        self.assertEqual(self.cards(slab, names={7: "CONCRETE"}), [])
+        cards = self.cards(slab, *bridge, names={7: "CONCRETE"})
+        self.assertEqual([kind for _, _, kind in cards], ["beam"]*2)
+        ends = sorted(x for _, points, _ in cards for x, *_ in points[:2])
+        self.assertLess(ends[0], -8)
+        self.assertEqual(ends[1:3], [0, 0])
+        self.assertGreater(ends[3], 8)
 
 
 @unittest.skipUnless(os.getenv("NSFU_TEST_DATA"), "private media is optional")

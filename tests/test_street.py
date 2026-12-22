@@ -142,6 +142,28 @@ class Street(unittest.TestCase):
                 checked += 1
         self.assertGreater(checked, 50)
 
+    def test_barriers_slope_down_at_both_ends(self):
+        """They used to begin and end in a blunt block beside the car."""
+        ends = 0
+        for step in range(58):  # up to the crest, which hides pieces
+            scene = self.scene(step*777, 0)
+            for side in (-1, 1):
+                last = None
+                for p in scene:
+                    if p[0] & 0xffffff == KERB:
+                        kerb = 1 if xy(p[5])[0] > xy(p[1])[0] else -1
+                    if p[0] & 0xffffff != BARRIER or kerb != side:
+                        continue
+                    near, far = (p[1], p[5]), (p[3], p[7])
+                    if last and last != far and xy(far[1])[1] > xy(last[1])[1]:
+                        for top, base in (last, far):
+                            if 0 <= xy(base)[0] < 640:
+                                # A piece less than a row high is not drawn.
+                                self.assertLessEqual(xy(base)[1]-xy(top)[1], 2)
+                                ends += 1
+                    last = near
+        self.assertGreater(ends, 20)
+
     def test_rails_rise_and_fall_to_the_pavement(self):
         """A rail used to stop dead at full height where the street widens."""
         ends = 0

@@ -379,6 +379,8 @@ static void front_bar(int y,const char *label,int part,unsigned number,int decim
     h_line(404,y+18,204,5,0x24384f);
     h_line(404,y+18,bound(part,4,204),5,0x55eafa);
 }
+/* The disc's maps are 256 wide, and 176 pixels are free above the text. */
+static int front_spot(int at) { return (at*11)>>4; }
 /* The route that scripts/hub.py took from the course's radar. It leaves the start in gold. */
 static void front_map(const HubCourse *c,int x,int y) {
     int n=c->points, open=c->event==DRAG || c->event==SPRINT;
@@ -387,7 +389,7 @@ static void front_map(const HubCourse *c,int x,int y) {
         for(int i=0;i<n;i++) {
             const uint8_t *a=c->map[i], *b=c->map[i+1<n?i+1:0];
             if(i+1==n && open) break;
-            int ax=x+((a[0]*3)>>2), ay=y+((a[1]*3)>>2), bx=x+((b[0]*3)>>2), by=y+((b[1]*3)>>2);
+            int ax=x+front_spot(a[0]), ay=y+front_spot(a[1]), bx=x+front_spot(b[0]), by=y+front_spot(b[1]);
             /* A square pen: widen along the axis that the piece crosses. */
             int flat=mag(bx-ax)>mag(by-ay), px=flat?0:wide, py=flat?wide:0;
             quad(rawxy(ax-px,ay-py),rawxy(ax+px,ay+py),rawxy(bx-px,by-py),rawxy(bx+px,by+py),
@@ -395,9 +397,9 @@ static void front_map(const HubCourse *c,int x,int y) {
         }
     }
     if(!n) return;
-    h_line(x+((c->map[0][0]*3)>>2)-3,y+((c->map[0][1]*3)>>2)-3,7,7,0xffcb45);
+    h_line(x+front_spot(c->map[0][0])-3,y+front_spot(c->map[0][1])-3,7,7,0xffcb45);
     if(open) for(int i=0;i<9;i++)
-        h_line(x+((c->map[n-1][0]*3)>>2)-4+3*(i%3),y+((c->map[n-1][1]*3)>>2)-4+3*(i/3),3,3,i&1?0x02091a:0xffffff);
+        h_line(x+front_spot(c->map[n-1][0])-4+3*(i%3),y+front_spot(c->map[n-1][1])-4+3*(i/3),3,3,i&1?0x02091a:0xffffff);
 }
 static void front_time(int x,int y,unsigned ticks) {
     if(ticks) h_clock(x,y,ticks,H_WHITE);
@@ -418,23 +420,24 @@ static void front_draw_race(void) {
     front_line(RACE_TRACK,"TRACK",c->title,kind==DRIFT_COURSE || kind==DRAG);
     front_line(RACE_DIRECTION,"DIRECTION",front_reverse(front_pick)?"REVERSE":"FORWARD",
                front_turned(front_pick)==(int)front_pick);
-    front_line(RACE_LAPS,"LAPS",kind==CIRCUIT?laps[RECORDS->laps-1]:kind==KNOCKOUT?"3":
-               kind==ATTACK?"60 SECONDS":"1",kind!=CIRCUIT);
+    int open=kind==SPRINT || kind==DRAG;
+    front_line(RACE_LAPS,open?"ROUTE":kind==ATTACK?"TIME":"LAPS",kind==CIRCUIT?laps[RECORDS->laps-1]:kind==KNOCKOUT?"3":
+               kind==ATTACK?"60 SECONDS":open?"ONE WAY":"1",kind!=CIRCUIT);
     front_line(RACE_RIVALS,"RIVALS",kind==ATTACK?"DO NOT SCORE":HUB->pro?"PRO":"CLUB",kind==ATTACK);
     front_line(RACE_START,"START",0,0);
     h_text(46,312,goal[kind],H_COOL);
 
     h_shade(392,32,224,238);
-    front_map(c,408,40);
+    front_map(c,416,44);
     h_text(404,232,"LENGTH",H_COOL);
-    h_number(576,232,c->metres,c->metres>999?4:3,H_WHITE);
+    h_metres(576,232,c->metres,H_WHITE);
     h_text(581,232,"M",H_COOL);
     h_text(404,250,kind==ATTACK || kind==DRIFT_COURSE?"BEST POINTS":kind==DRAG?"BEST RUN":
            kind==SPRINT?"BEST TIME":"BEST LAP",H_COOL);
     if(kind==ATTACK) h_number(606,250,index<0?0:*record_drifts(RECORDS,index),6,H_WHITE);
     else if(kind==DRIFT_COURSE) h_number(606,250,RECORDS->track_1302[0],6,H_WHITE);
     else front_time(532,250,kind==DRAG?RECORDS->drag_best[HUB->pro!=0]:index<0?0:*record_best(RECORDS,index));
-    if((kind==CIRCUIT || kind==SPRINT) && index>=0 && record_won(RECORDS,index)) h_text(566,40,"WON",H_GOLD);
+    if((kind==CIRCUIT || kind==SPRINT) && index>=0 && record_won(RECORDS,index)) h_text(494,250,"WON",H_GOLD);
 }
 static void front_draw_garage(void) {
     static const char *const paints[]={"1","2","3","4"};

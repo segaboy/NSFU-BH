@@ -29,6 +29,23 @@ the crest of a hill or a bend.
 Holding only the throttle does not get there: the three rivals finish first and
 end the race.
 
+With the game's own data the test driver won seven of the new courses from start
+to finish without a late frame. The films of these drives showed faults that no
+check had seen:
+
+| Fault | Cause | Now |
+| --- | --- | --- |
+| Shop fronts read backwards | The converter turned the picture on the wrong side of the street. 0.15.0 has this fault too | It turns the picture on the right |
+| Signs and billboards seen from behind read backwards | The source draws both sides. The conversion dropped the plate at their back | The plate is kept. A sign without one is turned around |
+| Concrete slabs hung over the road, and a pillar ended in the air | Upright cards of a viaduct along the street | Only what crosses the whole street is kept, as one beam |
+| The finish line came into view 12 to 23 m before the car | It lies flat on the road | A gate with a chequered board stands over it. It can be made out from about 100 m |
+| Barriers began as a blunt grey slab or ended in a spike | They started and stopped at full height | Both ends slope over 8 m |
+| The clock and the course's name got lost before the moon, a white wall or the gate | They had no backing | A dark plate lies behind them |
+| Distances had leading zeros, a sprint had laps, and the map ran into the length | | As many digits as needed, ONE WAY, and a smaller map |
+
+The barriers' new ends took 164 bytes of the ST018, whose street program now has
+13,772 of its 15,360 bytes.
+
 ### Holding the throttle seldom wins Club
 
 A driver who only held the throttle won 134 of 320 Club races on the eight

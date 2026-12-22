@@ -12,7 +12,7 @@ in memory behind it.
 
 | Page | Choices |
 | --- | --- |
-| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold |
+| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold. A sprint and the strip have no laps, so their row reads ONE WAY, and Drift Attack lasts 60 seconds |
 | Garage | Car, tune and paint, with the measured power, grip and stopping distance of that choice |
 | Records | Best laps and times, drift scores and drag times. **A** and **D** turn from the circuits to the circuits in reverse, the sprints and the sprints in reverse |
 | Controls | The keys |
