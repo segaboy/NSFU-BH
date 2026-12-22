@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import nsfu_machine as machine
 from replay import run, require, sha, dump, NO_WINDOW
 
 
@@ -49,6 +50,9 @@ def launches(pkg,shortcut):
             require(c["guest_image_hashes"]["3do.dram_2m"]!=a["guest_image_hashes"]["3do.dram_2m"],
                     "garage did not load a different course")
         print("PASS launchers, including stale neighbors",flush=True)
+
+
+DUEL_S=100
 
 
 def supports_duel(pkg):
@@ -98,25 +102,37 @@ def rival_selection(pkg,out):
     print("PASS rival preset",a["opponent"],b["opponent"],"Q8 m",flush=True)
 
 
-def duel(pkg,out):
-    require(supports_duel(pkg), "requires v14 through v19")
+def driven_win(state,recorded):
+    require(state["phase"]==4 and state["place"]==1 and state["lap"]>=1 and not state["late"],
+            f"the driven Pro race did not win: {state}")
+    require(all(state[k]==recorded[k] for k in ("elapsed","distance","hits")),
+            "the package did not repeat the recorded race")
+
+
+def throttle_loss(state):
+    require(state["phase"]==5 and 2<=state["place"]<=4 and state["checkpoint"]==2
+            and state["distance"]>0 and not state["late"],
+            f"expected throttle alone to lose Pro after both splits: {state}")
+
+
+def duel(pkg,out,root):
+    """Win one Pro race with brakes and steering, and lose one on throttle.
+
+    The old check expected throttle alone to beat Pro. That held against the
+    single opponent of v14. Three rivals now corner faster than a car that
+    scrapes the rails, so the winning race needs a driver.
+    """
+    require((pkg/"fleet.pvr").is_file(), "the duel requires a four-car game data package")
     meta=json.loads((pkg/"diagnostics"/"course.manifest.json").read_bytes())
     require(str(meta["course"])=="1001" and meta["car"]=="RX7", "RX7 and track 1001 required")
-    start=[(135,64),(270,0),(385,128),(520,0),(670,256),(790,1)]
-    alternate=[(6200,9),(6800,1),(8800,5),(9300,129),(10300,1),(16700,2),
-               (19300,1),(28200,5),(29400,1),(40500,2),(43300,1),(52000,9),
-               (52600,1),(67800,2),(69800,1),(73000,129),(74700,1)]
-    results=[]
-    for name,seconds,choices in [("pro-throttle",108,start),("pro-late-braking",107,start+alternate)]:
-        state=run(pkg,out/name,seconds,choices,"stats")["state"]
-        require(state["phase"] in (4,5) and (state["place"]==1 if state["phase"]==4
-                else 2<=state["place"]<=(4 if (pkg/"fleet.pvr").exists() else 2))
-                and state["distance"]>0 and not state["late"],f"{name} failed to finish")
-        print(name, "place",state["place"],"time",state["elapsed"]/60,flush=True)
-        results.append(state)
-    require(results[0]["place"]==1 and results[1]["place"]>=2
-            and (results[1]["checkpoint"]==2 or results[1]["lap"]>=1),
-            "expected a complete win and an active loss after both splits")
+    import line
+    presses,recorded=line.record(pkg,root,(out/"line").resolve(),DUEL_S)
+    state=run(pkg,out/"pro-driven",DUEL_S,presses,"stats")["state"]
+    driven_win(state,recorded)
+    print("pro-driven place",state["place"],"time",state["elapsed"]/60,flush=True)
+    state=run(pkg,out/"pro-throttle",DUEL_S,line.START,"stats")["state"]
+    throttle_loss(state)
+    print("pro-throttle place",state["place"],"time",state["elapsed"]/60,flush=True)
 
 
 def race_result(mode,s,fixture,pack):
@@ -145,7 +161,8 @@ if __name__=="__main__":
     ap.add_argument("output",type=Path)
     ap.add_argument("--shortcut",type=Path)
     ap.add_argument("--race",action="store_true",help="includes complete RX7/1001 or training win and loss")
-    ap.add_argument("--duel",action="store_true",help="two complete v14 through v19 RX7 Pro races with different inputs")
+    ap.add_argument("--duel",action="store_true",help="a driven RX7 Pro win and a throttle-only loss, needs the ARM compiler")
+    ap.add_argument("--boothush",type=Path,default=machine.default_root())
     ap.add_argument("--launch-only",action="store_true")
     ap.add_argument("--skip-launch",action="store_true")
     a=ap.parse_args()
@@ -156,7 +173,7 @@ if __name__=="__main__":
     if not a.launch_only:
         controls(package,a.output)
         if a.duel:
-            duel(package,a.output)
+            duel(package,a.output,a.boothush.resolve(strict=True))
         if a.race:
             fixture=json.loads((package/"diagnostics"/"course.manifest.json").read_bytes())["fixture"]
             race(package,a.output,fixture)
