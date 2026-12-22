@@ -31,11 +31,11 @@ sideways up to its grip, and the two pushes turn the car.
 | Input | Guest response |
 | --- | --- |
 | Steering | A key asks for more than the front tyres have. The nose turns in and the wheel eases once the car follows. A tyre reaches its limit at about seven degrees of slip. Without a key the wheel lines the car up with the road. That help fades as the load of the bend grows, so an easy bend holds itself and a fast one runs wide. |
-| Throttle and brake | Braking moves load to the front axle, power to the rear. Both use up grip that cornering would need. At least half remains. Power alone brings the rear out by one to four degrees. |
+| Throttle and brake | Braking moves load to the front axle, power to the rear. Both use up grip that cornering would need. As upstream, the engine's pull counts one and a half times, so a strong front-wheel-drive car runs wide on power. A key cannot ease the throttle, so the front axle always keeps 70% of its grip and the rear one 45%. Power alone brings the rear out by one to four degrees. |
 | Brake plus steering | At 12 m/s or faster the rear axle works loose over a third of a second. Up to 10 more degrees of slip follow, or 18 in a drift event. |
 | Slide | Power and the key keep it going. On a circuit the rear axle recovers within about two seconds. In a drift event it stays loose until you release the key. |
 | Countersteer | The opposite key catches a slide and then steers the other way. |
-| Barrier impact | The nearest corner of the car touches first, so a hit turns the nose or the tail along the rail. Restitution is 0.1 and friction 0.3, as upstream. Nose and tail count as one contact. **Space** clears slip, rotation and spring motion along with the normal recovery. |
+| Barrier impact | The nearest corner of the car touches first, so a hit turns the nose or the tail along the rail. Restitution is 0.1 and friction 0.3, as upstream. Nose and tail count as one contact. Rubbing along the barrier takes over a third of the speed in a second. Upstream has no such rule, but with keys alone a player could otherwise hold the throttle and let the barrier steer. **Space** clears slip, rotation and spring motion along with the normal recovery. |
 | Other cars | A push away from the centre of the car turns it. See [the field](pack.md). |
 | Grade and acceleration | The change in road rise at each eight-metre sample excites the vertical spring. Forward acceleration raises the nose. Braking pitches it down. Cornering loads the outside of the car. |
 
@@ -73,12 +73,12 @@ plays the same keys on both models.
 
 | Synthetic car | 0.14.0 | 0.15.0 |
 | --- | ---: | ---: |
-| Cornering, 400 m bend, m/s² | 22.3 | 15.9 |
-| Cornering, 250 m bend, m/s² | 35.7 | 15.1 |
-| Cornering, 160 m bend, m/s² | 55.7 | 14.4 |
-| Cornering, 100 m bend, m/s² | 67.3 | 13.9 |
-| Cornering, 63 m bend, m/s² | 69.4 | 13.6 |
-| Cornering, 36 m bend, m/s² | 121.4 | 13.1 |
+| Cornering, 250 m bend, m/s² | 18.6 | 14.8 |
+| Cornering, 160 m bend, m/s² | 29.1 | 14.7 |
+| Cornering, 100 m bend, m/s² | 46.5 | 14.6 |
+| Cornering, 63 m bend, m/s² | 73.0 | 14.5 |
+| Cornering, 36 m bend, m/s² | 127.7 | 14.6 |
+| Cornering on full power, 100 m bend, m/s² | 67.3 | 13.9 |
 | Braking from 100 km/h, m | 31.3 | 31.3 |
 | Nose down after 0.2 s of braking, degrees | 2.05 | 2.05 |
 | Nose after 0.1 s of a key at 120 km/h, degrees | 2.74 | 1.22 |
@@ -86,18 +86,22 @@ plays the same keys on both models.
 | Moved by that 0.3 s, m | 1.85 | 2.07 |
 | Settled after the key, s | 0.47 | 0.87 |
 | Slip on power from 60 km/h, degrees | 0.00 | 1.46 |
-| Slip after 12 steps of brake and key, degrees | 14.0 | 0.73 |
-| Slip after 27 steps on a bend, degrees | 14.0 | 8.66 |
-| Most slip with power and the key, degrees | 13.2 | 12.9 |
-| Slip after 0.7 s of that, degrees | 0.00 | 10.3 |
+| Slip after 12 steps of brake and key, degrees | 14.0 | 0.52 |
+| Slip after 27 steps on a bend, degrees | 14.0 | 8.20 |
+| Most slip with power and the key, degrees | 13.2 | 12.7 |
+| Slip after 0.7 s of that, degrees | 0.00 | 10.5 |
 | Opposite key until under 4 degrees, s | 0.00 | 0.15 |
-| Steered into a rail at 160 km/h, km/h lost | 5.49 | 4.32 |
-| Nose towards the rail before it, degrees | 6.21 | 6.96 |
-| 0.2 s after it, degrees | -0.14 | -0.68 |
-| 0.5 s after it, degrees | 0.00 | -1.96 |
-| Off the rail 1.5 s after it, m | 0.05 | 0.73 |
+| Steered into a rail at 160 km/h, km/h lost | 5.49 | 29.7 |
+| Nose towards the rail before it, degrees | 6.21 | 6.89 |
+| 0.2 s after it, degrees | -0.14 | -0.67 |
+| 0.5 s after it, degrees | 0.00 | -1.92 |
+| Off the rail 1.5 s after it, m | 0.05 | 0.63 |
+| Key held into the rail for 1 s on power, km/h lost | 17.0 | 61.5 |
 | Club rival, 100 m bend, m/s² | 9.00 | 9.00 |
 | Pro rival, 100 m bend, m/s² | 20.0 | 13.1 |
+
+In the cornering rows the throttle only holds the speed. 0.14.0 took every one
+of these bends at its top speed of 245 km/h.
 
 The older reference reached 14 degrees of slip after twelve steps of brake
 and steering from 108 km/h, and lost it after eight steps of countersteer.
@@ -113,9 +117,9 @@ python -B scripts/handling_trace.py "$local\handling-01" --data "$local\media\da
 ```
 
 The first two need Clang on the path and no game data. `test_handling.py`
-runs the guest's own header with the synthetic car and seven made-up ones.
-They cover front, rear and four-wheel drive and light and heavy weights. It
-checks turn-in, bends, slides, countersteering, load transfer, rails,
+runs the guest's own header with the synthetic car and eight made-up ones.
+They cover front, rear and four-wheel drive, light and heavy weights and
+strong engines. It checks turn-in, bends, slides, countersteering, load transfer, rails,
 recovery and 60,000 mirrored steps of random grade, bend and keys for both
 kinds of tyre. Set `NSFU_TEST_DATA` to the private extracted game directory to
 run the same checks on all 20 cars at all four tune levels.

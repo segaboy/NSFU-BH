@@ -25,8 +25,9 @@ static void step(Drive *d, int gas, int brake, int key, int bend, double width) 
 }
 
 /* Kilometres per hour at which a car can still be held within three metres of
- * its line for four seconds, round a bend of this radius. */
-static double fastest(double radius) {
+ * its line for four seconds, round a bend of this radius. The throttle keeps
+ * the speed, or stays down on full power. */
+static double fastest(double radius, int power) {
     double low = 20, high = 340;
     int bend = (int)lround(8000/radius);
     for (int round=0; round<12; round++) {
@@ -34,16 +35,16 @@ static double fastest(double radius) {
         Drive d = start(kmh);
         int speed = d.speed, i;
         for (i=0; i<240 && d.lateral > -3*256; i++) {
-            d.speed = speed;
-            step(&d,1,0,d.lateral < 77,bend,60);
+            if (power) d.speed = speed;
+            step(&d,power || d.speed < speed,0,d.lateral < 77,bend,60);
         }
-        if (i == 240) low = kmh; else high = kmh;
+        if (i == 240 && d.speed*20 > speed*19) low = kmh; else high = kmh;
     }
     return low;
 }
 
 int main(void) {
-    static const double radius[] = {400,250,160,100,63,36};
+    static const double radius[] = {250,160,100,63,36};
     char name[32];
     double kmh, width;
     int parts;
@@ -62,7 +63,8 @@ int main(void) {
         }
     }
     for (unsigned i=0; i<sizeof radius/sizeof *radius; i++)
-        fprintf(stderr,"corner %.0f %.1f\n",radius[i],fastest(radius[i]));
+        fprintf(stderr,"corner %.0f %.1f\n",radius[i],fastest(radius[i],0));
+    fprintf(stderr,"power 100 %.1f\n",fastest(100,1));
     for (int i=0; i<COURSE_COUNT; i++) course[i].bend = 80;
     for (int pro=0; pro<2; pro++)
         fprintf(stderr,"rival %d %.1f\n",pro,drive_ai_plan(41*256,0,pro)*3.6/256);

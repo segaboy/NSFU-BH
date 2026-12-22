@@ -44,7 +44,7 @@ class Chassis(unittest.TestCase):
         self.assertLess(soft["GRIP_FRONT"], base["GRIP_FRONT"])
         self.assertLess(soft["GRIP_REAR"], base["GRIP_REAR"])
         self.assertEqual(soft["BRAKE"], base["BRAKE"])
-        # A few tuned tyres grip slightly better sliding than holding.
+        # Sliding grip may pass holding grip a little. It only helps the brakes.
         sticky = chassis.compile_chassis(change(car, (0xe0, 2.0)))
         self.assertGreater(sticky["BRAKE"], base["BRAKE"])
         self.assertEqual(sticky["GRIP_FRONT"], base["GRIP_FRONT"])

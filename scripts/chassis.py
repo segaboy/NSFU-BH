@@ -72,7 +72,9 @@ def compile_chassis(record, tune=0):
     for share, tyre in zip(shares, (0x570+tune*64, 0x590+tune*64) if tune else (0xd0, 0xf0), strict=True):
         scale, side, hold, sliding = (val(tyre+4*i) for i in range(1, 5))
         load = mass*GRAVITY*share/2
-        require(.1 < scale < 10 and .1 < side < 10 and 0 < hold < 10 and 0 < sliding <= hold*1.25 and load > 0, "invalid tyre")
+        # A few tuned tyres grip slightly better sliding than holding.
+        require(.1 < scale < 10 and .1 < side < 10 and 0 < hold < 10 and 0 < sliding <= 1.25*hold and load > 0,
+                "invalid tyre")
         x = min(.8*load/scale/2, 5)
         i = min(int(x), 4)
         curve = (SIDE_FORCE[i]+(SIDE_FORCE[i+1]-SIDE_FORCE[i])*(x-i))*side*2.5

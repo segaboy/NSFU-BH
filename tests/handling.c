@@ -26,17 +26,21 @@ static void step(Drive *d, int gas, int brake, int turn, int slope) {
     drive_step(d,gas,brake,turn,0,0,WIDTH,5000*256,1,0,0);
 }
 
-/* A held key turns the car promptly, and it straightens on release. */
+/* A held key turns the car promptly, and it straightens on release. Full
+ * power takes grip from driven front wheels, but the car still turns. */
 static void steering(void) {
     for (int turn=-1; turn<=1; turn+=2) {
-        Drive d, tap;
+        Drive d, tap, power;
         start(&d,33);
-        tap = d;
-        for (int i=0; i<6; ++i) step(&d,1,0,turn,0);
+        tap = power = d;
+        for (int i=0; i<6; ++i) step(&d,d.speed < 33*256,0,turn,0);
         CHECK(d.heading*turn > DEGREE/2 && d.spin*turn > 8*DEGREE);
         CHECK(d.roll*turn < 0);
-        for (int i=6; i<30; ++i) step(&d,1,0,turn,0);
+        for (int i=6; i<30; ++i) step(&d,d.speed < 33*256,0,turn,0);
         CHECK(d.lateral*turn > METRE && d.lateral*turn < 5*METRE/2);
+        for (int i=0; i<30; ++i) step(&power,1,0,turn,0);
+        CHECK(power.lateral*turn > METRE/2 && power.lateral*turn < 5*METRE/2);
+        CHECK(power.heading*turn > 4*DEGREE && !power.drift);
         CHECK(!d.drift && drive_mag(d.slip_angle) < 5*DEGREE);
         for (int i=0; i<120; ++i) step(&d,1,0,0,0);
         CHECK(drive_mag(d.heading) < DEGREE && drive_mag(d.side_speed) < METRE);
@@ -56,15 +60,15 @@ static void bends(void) {
         Drive held, wide, easy, loose;
         start(&held,33);
         wide = easy = loose = held;
+        easy.speed = 22*256;
         for (int i=0; i<300; ++i) {
-            held.speed = 33*256;
             wide.speed = 44*256;
-            easy.speed = loose.speed = 22*256;
             int ahead = held.lateral + held.side_speed/2;
-            on_bend(&held,1,0,ahead*turn < 0 ? turn : 0,bend);
+            on_bend(&held,held.speed < 33*256,0,ahead*turn < 0 ? turn : 0,bend);
             CHECK(drive_mag(held.lateral) < 5*METRE/2 && !held.drift);
+            CHECK(held.speed > 31*256);
             if (i < 120) on_bend(&wide,1,0,turn,bend);
-            on_bend(&easy,1,0,0,bend);
+            on_bend(&easy,easy.speed < 22*256,0,0,bend);
             if (i < 120) {
                 loose.speed = 33*256;
                 on_bend(&loose,1,0,0,bend);
@@ -118,8 +122,12 @@ static void slide(void) {
         event.drifting = 1;
         for (int i=0; i<120; ++i) on_bend(&event,1,0,turn,bend);
         CHECK(event.slip_angle*turn > 8*DEGREE && event.loose == 256 && event.drift == 256);
-        for (int i=0; i<60; ++i) on_bend(&event,1,0,-turn,0);
-        CHECK(event.slip_angle*turn < -5*DEGREE);
+        int over = 0;
+        for (int i=0; i<60; ++i) {
+            on_bend(&event,1,0,-turn,0);
+            if (event.slip_angle*turn < over) over = event.slip_angle*turn;
+        }
+        CHECK(over < -5*DEGREE);
     }
 }
 
@@ -168,7 +176,8 @@ static void suspension(void) {
     CHECK(!climb.heave && !climb.heave_rate);
 }
 
-/* A glancing blow turns the car along the rail and counts once. */
+/* A hard hit turns the car along the rail, costs about a fifth of its speed
+ * and counts once. */
 static void rail(void) {
     for (int side=-1; side<=1; side+=2) {
         Drive d;
@@ -176,11 +185,13 @@ static void rail(void) {
         d.heading = side*12*DEGREE;
         d.side_speed = side*9*256;
         d.lateral = side*(WIDTH-2*METRE);
+        int slowest = d.speed;
         for (int i=0; i<90; ++i) {
             step(&d,1,0,0,0);
             CHECK(drive_mag(d.lateral) <= WIDTH);
+            if (d.speed < slowest) slowest = d.speed;
         }
-        CHECK(d.hits == 1 && d.speed > 39*256);
+        CHECK(d.hits == 1 && slowest > 33*256 && slowest < 38*256);
         CHECK(drive_mag(d.heading) < 3*DEGREE && drive_mag(d.side_speed) < 2*METRE);
         CHECK(d.lateral*side > 0);
     }

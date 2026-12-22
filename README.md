@@ -22,7 +22,8 @@ can carry the stock RX7 on Market Street with its board and default race.
 **The car has weight and tyres.** Its own weight, tyres, driveline and brakes
 decide how it corners, slides and stops. Brake before a bend, turn in early
 and get back on the throttle on the way out. Going in too fast ends at the
-barrier, and a hit now turns the car. See [handling](docs/handling.md).
+barrier. A hit now turns the car, and rubbing along costs speed. See
+[handling](docs/handling.md).
 
 **Rivals drive your class of car.** A tuned car meets tuned rivals. Club takes
 the bends gently. Pro drives close to the limit of the tyres.
@@ -30,6 +31,9 @@ the bends gently. Pro drives close to the limit of the tyres.
 **The street has depth.** Barriers, marker posts and cabinets line the kerb.
 Lamps light the road, the pavement and the building fronts. Lane lines stay
 straight in the distance.
+
+**Slides last as long as you hold them in the drift events.** Medals in Drift
+Attack now take 3,000, 8,000 and 16,000 points.
 
 The game still reads the controls on every displayed frame. The
 [engineering log](docs/engineering-log.md) has the measurements.
@@ -114,7 +118,7 @@ The ARM60 runs 60 Hz fixed-point simulation. Every 1/30 second it polls the cont
 
 The default client and capture are **16:9**. The game occupies the left 75% at **4:3**. At 1920×1080 it uses 1440×1080 while the panel uses 480×1080. The overview pins the race CPU, scene CPU and Genesis bridge, ranks the remaining slots by measured recent activity, and reports active processors outside the visible page. CHG counts sampled changes, CMD counts commands. Memory bars measure distinct bytes loaded or written since boot. These are neither heap statistics nor CPU utilization. Host rates are unavailable in offline frames. Use the other pages for jobs, traffic and individual device information.
 
-This is a quick-race milestone. The original meshes, road, marker and vehicle parameters are reduced offline. Near scenery uses reduced textured panels positioned along the route. The distant skyline rearranges materials from the disc. See the [mesh notes](docs/mesh.md) and [city renderer](docs/city.md) for limitations and the CPU and GPU division of work. Three rivals and three recycling traffic vehicles share a route-relative road model. Contact uses the shortest gap around the circuit, with unwrapped progress for standings. Tight side-by-side contact is approximate. In Club, bends can be negotiated too easily by holding the accelerator. The original game's menus, full physics, world geometry, traffic, career, customization catalogue, music recordings, movies and multiplayer remain incomplete. The current sound is guest synthesis. All 40 processor interfaces are present. All 254 entries showed activity in the recorded drive. Some models implement only the operations needed for these jobs. See the [v19 wiring audit](docs/board-v19.md) and [processor evidence](docs/processors.md).
+This is a quick-race milestone. The original meshes, road, marker and vehicle parameters are reduced offline. Near scenery uses reduced textured panels positioned along the route. The distant skyline rearranges materials from the disc. See the [mesh notes](docs/mesh.md) and [city renderer](docs/city.md) for limitations and the CPU and GPU division of work. Three rivals and three recycling traffic vehicles share a route-relative road model. Contact uses the shortest gap around the circuit, with unwrapped progress for standings. Tight side-by-side contact is approximate. The original game's menus, full physics, world geometry, traffic, career, customization catalogue, music recordings, movies and multiplayer remain incomplete. The current sound is guest synthesis. All 40 processor interfaces are present. All 254 entries showed activity in the recorded drive. Some models implement only the operations needed for these jobs. See the [v19 wiring audit](docs/board-v19.md) and [processor evidence](docs/processors.md).
 
 ## Build on Windows
 

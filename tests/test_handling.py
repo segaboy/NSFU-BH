@@ -29,6 +29,27 @@ CARS = {
 }
 
 
+def engine(*pull):
+    """A made-up five-speed car that pulls as hard at any engine speed, in m/s² per gear."""
+    force = ",".join(str(round(256*x)) for x in pull for _ in range(9))
+    return f"""#define NSFU_GEARS 5
+#define NSFU_IDLE 1000
+#define NSFU_REDLINE 8000
+#define NSFU_DRAG_Q20 250
+#define NSFU_RPM_SCALE 2100
+#define NSFU_NITRO_SCALE 2300
+#define NSFU_STEER_Q8 256
+static const int drive_spin_q5[]={{12800,8000,5600,4000,3200}};
+static const int drive_shift_kmh[]={{70,110,155,210,1024}};
+static const int drive_nitro_q8[]={{800,700,600,500,400}};
+static const int drive_force_q8[]={{{force}}};
+"""
+
+
+def body(*car):
+    return "\n".join(chassis.defines(chassis.constants(*car)))+"\n"
+
+
 class Handling(unittest.TestCase):
     def exercise(self, header=""):
         bindir = os.environ.get("BOOTHUSH_ARM_LLVM_BIN")
@@ -51,11 +72,18 @@ class Handling(unittest.TestCase):
         self.assertAlmostEqual(result["brake"]/256, 12.7, delta=.5)
         self.assertAlmostEqual(result["corner"]/256, 16.4, delta=.5)
 
-    def test_other_chassis(self):
+    def exercise_all(self, headers):
+        """Drive every car and report each one that fails."""
         results = {}
-        for name, car in CARS.items():
+        with ThreadPoolExecutor(4) as pool:
+            jobs = {name: pool.submit(self.exercise, header) for name, header in headers.items()}
+        for name, job in jobs.items():
             with self.subTest(car=name):
-                results[name] = self.exercise("\n".join(chassis.defines(chassis.constants(*car)))+"\n")
+                results[name] = job.result()
+        return results
+
+    def test_other_chassis(self):
+        results = self.exercise_all({name: body(*car) for name, car in CARS.items()})
         # Tyres, driveline and brakes each reach the road.
         by_grip = sorted(CARS, key=lambda name: CARS[name][2]+CARS[name][3])
         self.assertEqual(max(results, key=lambda name: results[name]["corner"]), by_grip[-1])
@@ -64,17 +92,21 @@ class Handling(unittest.TestCase):
         for name, car in CARS.items():
             self.assertAlmostEqual(results[name]["brake"]/256, car[6]+.8, delta=.4)
 
+    def test_strong_engines(self):
+        """Full power must not take the steering away, whichever axle it drives."""
+        cars = {**CARS, "tuned front drive": (1.05, 1.5, 11.2, 7.6, 1.6, 0, 15)}
+        self.exercise_all({name: engine(11.5, 10, 8.5, 7, 6)+body(*car) for name, car in cars.items()})
+
     @unittest.skipUnless(os.environ.get("NSFU_TEST_DATA"), "requires private game data")
     def test_every_private_car(self):
         data = Path(os.environ["NSFU_TEST_DATA"])
-        engine = convert.unpack((data/"Global"/"GLOBALB.BUN").read_bytes())
-        choices = [(car, tune) for car in convert.CARS for tune in range(4)]
-        def check(choice):
-            return self.exercise(powertrain.compile_record(powertrain.find_record(engine, choice[0]), choice[1])[0])
-        with ThreadPoolExecutor(4) as pool:
-            for choice, result in zip(choices, pool.map(check, choices), strict=True):
-                with self.subTest(car=choice[0], tune=choice[1]):
-                    self.assertGreater(result["corner"], 12*256)
+        cars = convert.unpack((data/"Global"/"GLOBALB.BUN").read_bytes())
+        results = self.exercise_all({
+            (car, tune): powertrain.compile_record(powertrain.find_record(cars, car), tune)[0]
+            for car in convert.CARS for tune in range(4)})
+        for choice, result in results.items():
+            with self.subTest(car=choice):
+                self.assertGreater(result["corner"], 12*256)
 
 
 if __name__ == "__main__":

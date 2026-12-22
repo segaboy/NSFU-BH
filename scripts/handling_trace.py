@@ -33,6 +33,7 @@ MOVES = {
     "tap": (108, 60, [(12, 0, 1, 1, 0), (8, 1, 0, -1, 0), (100, 1, 0, 0, 0)]),
     "slide": (108, 200, [(27, 0, 1, 1, 120), (42, 1, 0, 1, 120), (60, 1, 0, -1, 120)]),
     "rail": (160, 3, [(30, 1, 0, 1, 0), (120, 1, 0, 0, 0)]),
+    "rub": (160, 3, [(120, 1, 0, 1, 0)]),
 }
 
 
@@ -49,10 +50,11 @@ def measure(source, header=""):
         moves = "\n".join(" ".join(map(str, (name, *start, len(parts), *(n for part in parts for n in part))))
                           for name, (*start, parts) in MOVES.items())
         run = subprocess.run([exe], input=moves, capture_output=True, text=True, check=True, timeout=60)
-    found = [line.split() for line in run.stderr.splitlines()]
-    corners = {int(radius): float(kmh) for kind, radius, kmh in found if kind == "corner"}
-    rivals = [float(kmh) for kind, _, kmh in found if kind == "rival"]
-    return run.stdout, corners, rivals
+    limits = {}
+    for line in run.stderr.splitlines():
+        kind, which, kmh = line.split()
+        limits.setdefault(kind, {})[int(which)] = float(kmh)
+    return run.stdout, limits
 
 
 def pull(kmh, radius):
@@ -64,7 +66,7 @@ def nose(row):
     return row["slip_deg"]+math.degrees(math.atan2(row["across_ms"], max(row["speed_kmh"]/3.6, .1)))
 
 
-def summary(rows, corners, rivals):
+def summary(rows, limits):
     moves = {name: [] for name in MOVES}
     for row in csv.DictReader(io.StringIO(rows)):
         moves[row.pop("move")].append({k: float(v) for k, v in row.items()})
@@ -79,11 +81,12 @@ def summary(rows, corners, rivals):
         return (bad[-1]+1)/60 if bad and bad[-1]+1 < len(rows) else 0 if not bad else None
 
     stop = next(row for row in moves["brake"] if row["speed_kmh"] < .5)
-    lane, slide, rail = moves["lane"], moves["slide"], moves["rail"]
-    hit = next(i for i, row in enumerate(rail) if row["hits"])
+    lane, slide, rail, rub = (moves[name] for name in ("lane", "slide", "rail", "rub"))
+    hit, touch = (next(i for i, row in enumerate(move) if row["hits"]) for move in (rail, rub))
     slowest = min(row["speed_kmh"] for row in rail[hit:hit+30])
     return {
-        **{f"Cornering, {r} m bend, m/s²": pull(v, r) for r, v in corners.items()},
+        **{f"Cornering, {r} m bend, m/s²": pull(v, r) for r, v in limits["corner"].items()},
+        "Cornering on full power, 100 m bend, m/s²": pull(limits["power"][100], 100),
         "Braking from 100 km/h, m": stop["distance_m"],
         "Nose down after 0.2 s of braking, degrees": -moves["brake"][11]["pitch_deg"],
         "Nose after 0.1 s of a key at 120 km/h, degrees": nose(lane[5]),
@@ -101,8 +104,9 @@ def summary(rows, corners, rivals):
         "0.2 s after it, degrees": nose(rail[hit+11]),
         "0.5 s after it, degrees": nose(rail[hit+29]),
         "Off the rail 1.5 s after it, m": 3-rail[hit+89]["across_m"],
-        "Club rival, 100 m bend, m/s²": pull(rivals[0], 100),
-        "Pro rival, 100 m bend, m/s²": pull(rivals[1], 100),
+        "Key held into the rail for 1 s on power, km/h lost": rub[touch-1]["speed_kmh"]-rub[touch+59]["speed_kmh"],
+        "Club rival, 100 m bend, m/s²": pull(limits["rival"][0], 100),
+        "Pro rival, 100 m bend, m/s²": pull(limits["rival"][1], 100),
     }
 
 
@@ -136,9 +140,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         earlier = revision(args.before, Path(folder))
         for name, source in ("before", earlier), ("after", ROOT/"src"):
-            rows, *limits = measure(source, header)
+            rows, limits = measure(source, header)
             (args.output/f"{name}.csv").write_text(rows, encoding="utf-8", newline="\n")
-            results[name] = summary(rows, *limits)
+            results[name] = summary(rows, limits)
     (args.output/"summary.json").write_text(json.dumps(results, indent=2, ensure_ascii=False)+"\n", encoding="utf-8")
     print(f"| Measured | {args.before} | This checkout |\n| --- | ---: | ---: |")
     for key, value in results["before"].items():

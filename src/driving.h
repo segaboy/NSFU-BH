@@ -294,13 +294,6 @@ static inline int drive_scale(int n, int shift) {
     return n < 0 ? -((half-n) >> shift) : (n+half) >> shift;
 }
 
-static inline int drive_root(int n) {
-    int root = 0;
-    for (int bit = 1024; bit; bit >>= 1)
-        if ((root+bit)*(root+bit) <= n) root += bit;
-    return root;
-}
-
 /* Share of its grip in Q10 that a tyre uses against a slip tangent in Q14.
  * It rises smoothly to the limit at seven degrees and stays there. */
 static inline int drive_bite(int slip) {
@@ -308,11 +301,11 @@ static inline int drive_bite(int slip) {
     return -drive_scale(x*((3*1024*1024 - x*x) >> 2),19);
 }
 
-/* Friction circle. Grip that is left for cornering while an axle drives or
- * brakes, never less than half. */
-static inline int drive_share(int grip, int push) {
-    int least = grip >> 1, left = grip*grip - push*push;
-    return left <= least*least ? least : drive_root(left);
+/* Grip that is left for cornering while an axle drives or brakes. A straight
+ * line through the friction circle of Wheel::ForceClampAndWorld, where the
+ * driving force counts one and a half times. */
+static inline int drive_share(int grip, int push, int least) {
+    return drive_clamp((grip*289 - push*95) >> 8,(grip*least) >> 8,grip);
 }
 
 /* Yaw rate that keeps the nose on the path a push bends. */
@@ -327,6 +320,9 @@ static inline void drive_rail(Drive *d, int width, int sine, int turning) {
     int side = d->lateral < 0 ? -1 : 1;
     int edge = width - ((drive_mag(sine)*DRIVE_CORNER) >> 14);
     if (edge < 0) edge = 0;
+    /* Rubbing along a rail takes over a third of the speed in a second. That
+     * is harsher than friction alone, or a rail would replace the brakes. */
+    if (d->scrape > DRIVE_SCRAPE-8 && d->speed > 256) d->speed -= d->speed >> 7;
     if (d->scrape) --d->scrape;
     if (drive_mag(d->lateral) <= edge) {
         /* The tail follows the nose into the rail. Count that once. */
@@ -371,16 +367,17 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     int road_spin = drive_scale(bend*v*117,14);
     int load = drive_scale(((v*v) >> 12)*bend*35,16);
 
-    /* Braking loads the nose, power the tail. Both use up grip. The rear axle
-     * grips harder the farther it slides at speed, as in RearGripAssist. */
+    /* Braking loads the nose, power the tail. Both use up grip, at most three
+     * tenths of the front axle's because a key cannot ease the throttle. The
+     * rear axle grips harder the farther it slides, as in RearGripAssist. */
     int slid = drive_mag(d->slip_angle);
     int shift = drive_clamp(push,-52,52)*5;
-    int pull = push > 0 ? push*16 : 0, stop = push < 0 ? -push : 0;
+    int pull = push > 0 ? push*24 : 0, stop = push < 0 ? -push : 0;
     int front_grip = drive_share(NSFU_GRIP_FRONT - shift,
-                                 ((pull*(256-NSFU_DRIVE_REAR)) >> 8) + stop*10);
+                                 ((pull*(256-NSFU_DRIVE_REAR)) >> 8) + stop*10,180);
     int assist = drive_clamp(((((slid >> 4)*(drive_clamp(v,0,64*256) >> 4)) >> 8)*133) >> 8,0,150);
     int rear_grip = NSFU_GRIP_REAR + ((NSFU_GRIP_REAR*assist) >> 8);
-    int least_grip = drive_share(rear_grip + shift,((pull*NSFU_DRIVE_REAR) >> 8) + stop*6);
+    int least_grip = drive_share(rear_grip + shift,((pull*NSFU_DRIVE_REAR) >> 8) + stop*6,115);
     if (shift > 0) rear_grip += shift;
 
     /* A key asks for more than the tyres have. The wheel eases as soon as the

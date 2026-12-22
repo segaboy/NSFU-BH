@@ -312,8 +312,6 @@ static void update(int keys) {
         if(!driver.countdown && !driver.finish) {
 #ifdef NSFU_PACK
             pack_step();
-            // On Pro a rail keeps slowing the car for as long as it rubs.
-            if(JOB->pro && driver.scrape>DRIVE_SCRAPE-8 && driver.speed>256) driver.speed-=24;
             if(gas && w.slip && driver.speed<16000) driver.speed+=(int)w.slip;
 #else
 #ifdef NSFU_MIRROR
