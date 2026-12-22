@@ -380,7 +380,8 @@ static void project(void) {
     h=-((bound(path[j].slope,-55,55)*front)>>11);
     const struct Route *last=&path[j?j-1:n-1];
     int pd=dir-bound(last->bend,-220,220);
-    Ground prior={x-(((pd+dir)*400)>>10),z-800,h-bound(last->slope,-55,55),last->width,pd,0,0};
+    // Barriers and kerbs read the sector number, so it needs its own.
+    Ground prior={x-(((pd+dir)*400)>>10),z-800,h-bound(last->slope,-55,55),last->width,pd,j?j-1:n-1,0};
 #endif
     for(int i=0;i<17;i++) {
         struct Route r=path[j];

@@ -86,11 +86,13 @@ class Street(unittest.TestCase):
         source.write_text(HARNESS, encoding="ascii")
         subprocess.run([cc, "-std=gnu11", "-O1", "-DNSFU_PACK", "-DNSFU_AUX19", "-DNSFU_TA", "-DNSFU_CITY",
                         "-DNATIVE_480", "-I", ROOT/"src", source, "-o", cls.exe], check=True, timeout=60)
-        cls.scenes = []
-        for step in range(48):
-            out = subprocess.run([cls.exe, str(step*2048+step*331), str((step % 5-2)*400)],
-                                 check=True, capture_output=True, text=True, timeout=10).stdout
-            cls.scenes.append(list(packets([int(w, 16) for w in out.split()])))
+        cls.scenes = [cls.scene(step*2048+step*331, (step % 5-2)*400) for step in range(48)]
+
+    @classmethod
+    def scene(cls, distance, lateral):
+        out = subprocess.run([cls.exe, str(distance), str(lateral)], check=True, capture_output=True,
+                             text=True, timeout=10).stdout
+        return list(packets([int(w, 16) for w in out.split()]))
 
     def test_lane_dash_always_lies_on_an_edge(self):
         checked = 0
@@ -117,6 +119,25 @@ class Street(unittest.TestCase):
                 self.assertLessEqual(xy(p[1])[1], xy(p[5])[1])
                 seen += 1
         self.assertGreater(seen, 40)
+
+    def test_barrier_runs_on_past_the_camera(self):
+        """The sector behind the lens must carry on the barrier it belongs to."""
+        checked = 0
+        for step in range(128):
+            # Drive close to one kerb, just past the start of a sector.
+            scene, sector = self.scene((step >> 1)*2048+300, 1700 if step & 1 else -1700), ((step >> 1)-1) & 63
+            if sector & ~1 in (8, 40):  # a side street has none
+                continue
+            kerbs = [i for i, p in enumerate(scene) if p[0] & 0xffffff == KERB]
+            for i in kerbs[-2:]:
+                if xy(scene[i][1])[1] < 455:  # this side has left the picture
+                    continue
+                side = 1 if xy(scene[i][5])[0] > xy(scene[i][1])[0] else -1
+                end = next((k for k in kerbs if k > i), len(scene))
+                found = any(p[0] & 0xffffff == BARRIER for p in scene[i:min(end, i+8)])
+                self.assertEqual(found, ((sector >> 2)*5+(3 if side > 0 else 0)) & 7 < 2, (step, sector, side))
+                checked += 1
+        self.assertGreater(checked, 50)
 
     def test_ground_stays_below_the_distant_skyline(self):
         for scene in self.scenes:
