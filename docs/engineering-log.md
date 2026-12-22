@@ -110,6 +110,31 @@ Drawing it to 64 m removed only about 5% of the black pixels on four circuits
 and made the slowest frames slower, so it was dropped. The top edge of a
 barrier close to the camera can stop short of the bottom of the picture.
 
+### The finished build
+
+The build with the game data passed every check on the v19 board.
+
+| Check | Result |
+| --- | --- |
+| Full Club race on Market Street, test driver | 1st in 114.6 s with 6 hits |
+| Full Pro race, test driver | 1st in 113.2 s with 3 hits |
+| Full Pro race, throttle alone | 4th in 125.6 s |
+| Drag, win / blown engine / barrier | 1,685 / 369 / 986 steps, as before |
+| Drift Track 2, test driver | 1,373 points |
+| Drift Attack, test driver | 14,903 points, silver |
+| First picture change after a steering key | 50.5 ms on average, 61.7 ms at worst |
+| Frame work on the eight circuits, p95 | 25.4 to 26.0 ms, 27.2 ms at worst, no late frame |
+| Host speed without / with the dashboard | 41.5 / 38.5 frames per second |
+| ST018 street program with its data | 14,320 of 15,360 bytes |
+
+Sixteen frames of each of the two recorded drives showed what to fix next:
+
+- The nitrous flame hangs straight down from the exhaust like a cone.
+- A barrier on the left still ends in a blunt vertical face.
+- Zebra crossings are flat grey and reflect nothing.
+- The test driver lost a chain of 7,571 drift points in traffic, although it
+  should bank from 6,000.
+
 ## 2026-12-21 / World depth
 
 Sixteen views of 0.14.0 on 1001, the drag strip and the drift course showed
