@@ -121,8 +121,18 @@ class Street(unittest.TestCase):
     def test_ground_stays_below_the_distant_skyline(self):
         for scene in self.scenes:
             ground = [p for p in scene if p[0] & 0xffffff == GROUND]
-            self.assertTrue(0 < len(ground) <= 10)
+            self.assertTrue(0 < len(ground) <= 12)
             self.assertTrue(all(xy(v)[1] > 207 for p in ground for v in p[1::2]))
+
+    def test_ground_fills_the_bottom_corners(self):
+        """A clamped corner used to leave a black strip beside the pavement."""
+        for scene in self.scenes:
+            ground = [p for p in scene if p[0] & 0xffffff == GROUND]
+            near = [max(xy(v)[1] for v in p[1::2]) for p in ground]
+            self.assertEqual(max(near), 480)
+            for p, bottom in zip(ground, near):
+                if bottom == 480:
+                    self.assertEqual((xy(p[1])[1], xy(p[5])[1]), (480, 480))
 
     def wall(self, z, flags, base):
         out = subprocess.run([self.exe, *map(str, (z, flags, base))], check=True, capture_output=True,

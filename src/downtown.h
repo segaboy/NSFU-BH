@@ -51,6 +51,15 @@ static inline Projected point(int x,int z,int h,int w) {
 #endif
     return (Projected){center+px(x,s),horizon+px(EYE-h,s),px(w,s),s};
 }
+// Move the near end of a strip up to the bottom edge of the picture.
+__attribute__((noinline)) static int lower_edge(Projected *a,const Projected *b) {
+    int mix=((480-b->y)*inv[a->y-b->y])>>8;
+    a->w=b->w+(((a->w-b->w)*mix)>>8);
+    a->x=b->x+(((a->x-b->x)*mix)>>8);
+    a->s=b->s+(((a->s-b->s)*mix)>>8);
+    a->y=480;
+    return mix;
+}
 #define UV(u,v) ((unsigned)(u)|((unsigned)(v)<<8))
 #define CLUT(n) ((unsigned)(n)<<22)
 static inline void face(unsigned code,unsigned page,unsigned clut,
@@ -382,7 +391,7 @@ static void project(void) {
         if(++j==n) j=0;
     }
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-    ground_pass();
+    ground_pass(&prior);
 #endif
     // Let PVR2 show through the gaps in the distant shoreline.
     Projected b=point(line[16].x,line[16].z,line[16].h,line[16].w);
@@ -417,11 +426,8 @@ static void project(void) {
                 int v=255-((255*f)>>3),u=255-((255*(f+step))>>3);
                 if(a.y>480) {
                     // Clip position and texture phase together at the lower edge.
-                    int mix=((480-b.y)*inv[a.y-b.y])>>8;
-                    a.w=b.w+(((a.w-b.w)*mix)>>8);
-                    a.x=b.x+(((a.x-b.x)*mix)>>8);
+                    int mix=lower_edge(&a,&b);
                     v=u+(((v-u)*mix)>>8);
-                    a.y=480;
                 }
 #else
     for(int i=15;i>=0;i--) {
