@@ -60,7 +60,8 @@ def test(package):
 
         # Five seconds of throttle, then brake and steer for 0.4 s and hold the slide.
         start = [(122,64),(255,0),(389,512),(522,0),(655,256),(722,1),(8522,10),(8922,9)]
-        a, wall, b = boot(10.8, start)
+        # The held slide meets the wall 10.9 s after boot on Market Street.
+        a, wall, b = boot(11.4, start)
         require(a["hits"]>0 and wall["lost"]>0 and wall["score"]==0 and b==old, f"wall {wall}")
         _, recovery, b = boot(9.9, start+[(9222,512),(9355,1)])
         require(recovery["lost"]>0 and recovery["chain"]==0 and b==old, "recovery kept the chain")
