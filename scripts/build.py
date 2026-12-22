@@ -101,14 +101,19 @@ def build(args):
     out.mkdir(exist_ok=False, parents=True)
     tmp = out/"diagnostics"
     tmp.mkdir()
-    reuse=getattr(args,"reuse",None)
+    reuse=getattr(args,"reuse",None) or getattr(args,"demo",False)
     # Converted game data still compiles one course into the firmware.
     on_disc = version >= 20 and not args.data and not reuse
     if reuse:
         if board not in machine.PINS or (args.track,args.car,args.tune)!=(1001,"RX7",0):
-            raise ValueError("--reuse requires a v17 through v20 stock RX7 base")
-        import converted
-        source=converted.Previous(reuse)
+            raise ValueError("--reuse and --demo require a v17 through v20 stock RX7 base")
+        if reuse is True:
+            import demo
+            source=demo.Source()
+            args.car=demo.CAR
+        else:
+            import converted
+            source=converted.Previous(reuse)
         source.headers(tmp,args.chassis)
         args.data=reuse
     else:
@@ -369,6 +374,7 @@ if __name__ == "__main__":
     mode.add_argument("--fixture", action="store_true")
     mode.add_argument("--data", type=Path)
     mode.add_argument("--reuse", type=Path, help="trusted previous 0.7 package and local converted cache")
+    mode.add_argument("--demo", action="store_true", help="a made-up city, car and field in the four-car renderer")
     p.add_argument("--chassis", type=Path,
                    help="game data to read the car's weight, tyres and brakes from, with --reuse")
     p.add_argument("--out", required=True, type=Path)

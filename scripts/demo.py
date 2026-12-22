@@ -1,0 +1,423 @@
+# SPDX-License-Identifier: Apache-2.0
+"""A made-up city, car and field for the four-car renderer.
+
+The real game needs the owner's PC data. This module draws stand-ins for the
+same converted images, so the complete guest program can run and be tested
+anywhere. Every texture is painted here and every number is invented.
+"""
+from hashlib import sha256
+import json
+import math
+from random import Random
+import struct
+from types import SimpleNamespace
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+import city
+import convert
+from convert import require
+import fleet
+import grid
+import instruments
+import mesh
+import nightscape
+import polygons
+import powertrain
+import rear
+import visuals
+
+CAR = "DEMO"
+SIGNS = "NOODLES HOTEL RADIO 24H CAFE GARAGE TAXI ARCADE DINER BOWL PARK SUSHI".split()
+BODY = {"tail": -2.2, "nose": 2.2, "width": .9, "height": 1.26}  # Metres.
+
+
+# ---------------------------------------------------------------- materials
+
+def _picture(rgb):
+    return Image.fromarray(np.asarray(rgb).clip(0, 255).astype(np.uint8)).convert("RGBA")
+
+
+def _noise(seed, size, level, spread):
+    w, h = size
+    grain = np.random.default_rng(seed).normal(0, spread, (h, w, 1))
+    return _picture(np.asarray(level, float)+grain)
+
+
+def _windows(seed, columns, rows, wall, lit):
+    """A facade at night with some of its windows lit."""
+    draw = Random(seed)
+    im = Image.new("RGBA", (128, 128), (*wall, 255))
+    pen = ImageDraw.Draw(im)
+    w, h = 128/columns, 128/rows
+    for x in range(columns):
+        for y in range(rows):
+            tone = draw.choice(((255, 214, 140), (214, 232, 255), (255, 240, 205))) if draw.random() < lit else (19, 26, 40)
+            level = draw.uniform(.6, 1)
+            pen.rectangle((x*w+w*.18, y*h+h*.2, (x+1)*w-w*.18, (y+1)*h-h*.25), tuple(int(c*level) for c in tone))
+    return im
+
+
+def _shop(seed):
+    draw = Random(seed)
+    im = _windows(seed, 5, 6, (46, 43, 48), .5)
+    pen = ImageDraw.Draw(im)
+    colour = draw.choice(((255, 80, 60), (70, 190, 255), (255, 190, 60), (120, 255, 150)))
+    pen.rectangle((0, 84, 127, 98), tuple(c//4 for c in colour))
+    pen.text((64, 91), draw.choice(SIGNS), colour, ImageFont.load_default(15), "mm")
+    pen.rectangle((8, 101, 119, 126), (236, 208, 150))
+    for x in range(8, 120, 28):
+        pen.rectangle((x, 101, x+3, 127), (30, 28, 30))
+    return im
+
+
+def _advert(seed):
+    draw = Random(seed)
+    paper, ink = draw.choice((((20, 40, 120), (255, 240, 120)), ((170, 20, 40), (255, 255, 255)),
+                              ((10, 90, 80), (190, 255, 220)), ((240, 220, 60), (30, 20, 60))))
+    im = Image.new("RGBA", (128, 64), (*paper, 255))
+    pen = ImageDraw.Draw(im)
+    pen.rectangle((2, 2, 125, 61), outline=ink, width=2)
+    pen.text((64, 32), SIGNS[seed % len(SIGNS)], ink, ImageFont.load_default(26), "mm")
+    return im
+
+
+def _tree():
+    im = Image.new("RGBA", (64, 64))
+    pen = ImageDraw.Draw(im)
+    for i in range(15):
+        a = math.pi*(1+i/14)
+        x, y = 32+30*math.cos(a), 30+26*math.sin(a)+14*abs(math.cos(a))
+        pen.line((32, 34, (32+x)/2, y-6, x, y+6), (28+3*i, 84+4*i, 34, 255), 3)
+    return im
+
+
+class Materials:
+    """Stands in for textures.TextureIndex. Draws each material by its role."""
+    def __init__(self):
+        self.made = {}
+
+    def lookup(self, name):
+        return None
+
+    def require(self, name, mip=0):
+        if name not in self.made:
+            self.made[name] = self.draw(name)
+        return self.made[name]
+
+    def draw(self, name):
+        seed = int(sha256(name.encode()).hexdigest()[:8], 16)
+        blank = Image.new("RGBA", (256, 256))
+        pen = ImageDraw.Draw(blank)
+        if name == "RDP_RD_INTERSECT_MA":
+            return _noise(seed, (256, 256), (120, 120, 120), 18)
+        if name.startswith("RDP_ROAD"):
+            return _noise(seed, (256, 256), (70, 72, 78), 9)
+        if name.startswith("RDP_"):
+            slab = np.asarray(_noise(seed, (128, 64), (96, 95, 92), 6)).copy()
+            slab[:, ::32, :3] = slab[::32, :, :3] = 52
+            return Image.fromarray(slab)
+        if name.startswith("WAL_"):
+            y = np.abs(np.linspace(-1, 1, 64))[:, None, None]
+            return _picture(np.broadcast_to(150-90*y**2, (64, 128, 1))*[1, 1.02, 1.08])
+        if name.startswith("SKY_"):
+            y = np.linspace(0, 1, 128)[:, None, None]
+            clouds = np.asarray(Image.fromarray(np.random.default_rng(seed).integers(0, 255, (8, 32), np.uint8))
+                                .resize((512, 128), Image.Resampling.BICUBIC), float)[:, :, None]/255
+            return _picture(np.array([30, 34, 52])+y*[74, 60, 48]+clouds*(1-y*.5)*[26, 27, 34])
+        if name == "ARC_ANTENNA":
+            pen.line((128, 0, 128, 255), (150, 150, 150, 255), 24)
+            return blank
+        if name == "ARC_TOWERHAZERDLIGHTS":
+            r = np.hypot(*np.mgrid[-1:1:32j, -1:1:32j])[:, :, None]
+            return _picture(np.exp(-r*r*9)*[255, 40, 24])
+        if name.startswith(("ARC_", "LOD_")):
+            draw = Random(seed)
+            tone = draw.randrange(20, 40)
+            return _windows(seed, draw.randint(5, 9), draw.randint(6, 12), (tone, tone+3, tone+10), draw.uniform(.2, .6))
+        if name == "3RDPERSON_7000FILL":
+            pen.pieslice((6, 6, 134, 134), 135, 405, (255, 255, 255, 170))
+        elif name == "3RDPERSON_RPMDIAL":
+            pen.polygon(((8, 58), (12, 120), (4, 120)), (255, 96, 56, 255))
+        elif name == "3RDPERSON_BOXCORNER":
+            pen.rounded_rectangle((7, 5, 163, 53), 10, (255, 255, 255, 170))
+        elif name == "NOS_FILL":
+            pen.rounded_rectangle((30, 100, 108, 246), 16, (255, 255, 255, 200))
+        elif name == "NOS_LINES":
+            for y in range(84, 252, 18):
+                pen.line((96, y, 118, y), (140, 220, 255, 255), 4)
+        elif name == "CAR_MARKERB":
+            pen.polygon(((14, 6), (23, 28), (5, 28)), (255, 210, 64, 255))
+        elif name == "SHIFT_LIGHT":
+            r = np.hypot(*np.mgrid[-1:1:16j, -1:1:16j])
+            im = _picture((1.2-r)[:, :, None]*[255, 255, 255])
+            im.putalpha(Image.fromarray(np.where(r < 1, 255, 0).astype(np.uint8)))
+            return im
+        elif name.endswith("_MAP"):
+            return _noise(seed, (256, 256), (34, 44, 58), 3)
+        else:
+            raise ValueError(f"no made-up material for {name}")
+        return blank
+
+
+# -------------------------------------------------------------------- roads
+
+def _loop(corners, radii):
+    """Points every 8 m on a closed street with rounded corners."""
+    parts, count = [], len(corners)
+    cuts = []
+    for i, p in enumerate(corners):
+        a, b = p-corners[i-1], corners[(i+1) % count]-p
+        turn = math.atan2((b/a).imag, (b/a).real)
+        cuts.append((turn, radii[i]*math.tan(abs(turn)/2), a/abs(a), b/abs(b)))
+    for i, p in enumerate(corners):
+        turn, cut, into, out = cuts[i]
+        q = corners[(i+1) % count]
+        length = abs(q-p)-cut-cuts[(i+1) % count][1]
+        require(length > 0, "the corners of the made-up street overlap")
+        parts.append((radii[i]*abs(turn), p-into*cut, into, turn))
+        parts.append((length, p+out*cut, out, 0))
+    parts = parts[1:]+parts[:1]  # Start on the first straight.
+    total = sum(p[0] for p in parts)
+    segments = round(total/8)
+    points, index, walked = [], 0, 0.
+    for n in range(segments):
+        at = n*total/segments
+        while at >= walked+parts[index][0]:
+            walked += parts[index][0]
+            index += 1
+        length, origin, heading, turn = parts[index]
+        s = at-walked
+        if turn:
+            r, sign = length/abs(turn), math.copysign(1, turn)
+            points.append(origin+heading*r*(math.sin(s/r)+1j*sign*(1-math.cos(s/r))))
+        else:
+            points.append(origin+heading*s)
+    return points
+
+
+class Street:
+    """One made-up circuit: its name, its plan and its height."""
+    def __init__(self, number, name, corners, radii, hill):
+        self.number, self.name = number, name
+        self.points = _loop([complex(*c) for c in corners], radii)
+        n = len(self.points)
+        height = [hill*math.sin(2*math.pi*i/n)+.3*hill*math.sin(6*math.pi*i/n) for i in range(n)]
+        ahead = [self.points[(i+1) % n]-self.points[i-1] for i in range(n)]
+        self.widths = [round(800+110*math.sin(2*math.pi*i*3/n)) for i in range(n)]
+        self.road = []
+        for i in range(n):
+            k = (i+1) % n
+            turn = ahead[i]*ahead[k].conjugate()
+            lamps = (3 if i % 4 == 1 else 0) | (4 if i % 3 == 0 else 0) | (8 if i % 5 == 0 else 0)
+            self.road.append((round(1000*math.atan2(turn.imag, turn.real)),
+                              round(100*height[k])-round(100*height[i]), self.widths[i], lamps))
+
+
+STREETS = (
+    (9001, "SOUTH LOOP", ((0, 0), (520, 0), (520, 190), (330, 190), (330, 380), (120, 380), (-90, 300), (-90, 90)),
+     (60, 45, 40, 48, 60, 80, 70, 60), 4),
+)
+
+
+def _blocks(street):
+    """Roadside cards in the layout of city._route_cards."""
+    draw = Random(street.number)
+    walls = {k: (f"ARC_OFFICE{k:02d}" if k < 14 else f"ARC_SHOP{k:02d}") for k in range(28)}
+    names = {**walls, **{100+k: f"SGN_ADV_{k:02d}" for k in range(len(SIGNS))}, 200: "ORG_PALMFRONDTOPBUSHIER",
+             201: "ORG_PALMTREEBARK"}
+    sectors = [[] for _ in street.road]
+    for side in (False, True):
+        sign, i = (1 if side else -1), 0
+        while i < len(sectors):
+            length, key = draw.randint(3, 7), draw.randrange(28)
+            gap = draw.random() < .12
+            height = draw.uniform(6, 11) if key >= 14 else draw.uniform(13, 34)
+            back = draw.uniform(2.5, 6)
+            for k in range(i, min(i+length, len(sectors))):
+                edge = sign*(street.widths[k]*.01+back)
+                if gap:
+                    if k % 2:
+                        x = sign*(street.widths[k]*.01+3)
+                        sectors[k].append((.05, side, 200, [(x+dx, h, 0, u, v) for h, v in ((9, 0.), (-.25, 1.))
+                                                           for dx, u in ((-2.6, 0.), (2.6, 1.))], "tree"))
+                    continue
+                sectors[k].append((.4, side, key, [(edge, h, z, u, v) for h, v in ((height, 0.), (0., 1.))
+                                                   for z, u in ((-4., 0.), (4., 1.))], "building"))
+                if k % 5 == 2:
+                    x, base = edge-sign*1.2, draw.uniform(3.2, 5)
+                    sectors[k].append((.5, side, 100+draw.randrange(len(SIGNS)),
+                                       [(x+dx, h, 1., u, v) for h, v in ((base+2, 0.), (base, 1.))
+                                        for dx, u in ((-2., 0.), (2., 1.))], "sign"))
+            i += length
+    pictures = {}
+    for key, name in names.items():
+        im = (_tree() if key == 200 else _noise(1, (16, 64), (70, 54, 40), 8) if key == 201 else
+              _advert(key-100) if key >= 100 else _shop(key) if key >= 14 else
+              Materials().require(name))
+        pictures[key] = SimpleNamespace(name=name, image=lambda im=im: im)
+    return sectors, pictures
+
+
+# --------------------------------------------------------------------- cars
+
+def record():
+    """A made-up rear-wheel-drive coupe for powertrain.py and chassis.py."""
+    raw = bytearray(0xc90)
+    raw[:4] = b"DEMO"
+
+    def write(offset, *values):
+        struct.pack_into(f"<{len(values)}f", raw, 0x110+offset, *values)
+
+    write(0x10, 1.15, .72, 0, 0, .32)    # Axles from the reference point, with their radius.
+    write(0x70, -1.35, .72, 0, 0, .32)
+    write(0xd0, 12, 1, 1, 1.55, 1.35)    # Tyres: scale, side force, holding and sliding grip.
+    write(0xf0, 12, 1, 1, 1.7, 1.45)
+    write(0x110, 1.25, 4.3, 1.75, 1.3)   # Mass in tonnes, then size.
+    write(0x160, 1.9)
+    write(0x1b8, 3.9, 3.9, 1.)
+    struct.pack_into("<i", raw, 0x110+0x1c8, 5)
+    write(0x1d0, -3, 0, 3.2, 1.95, 1.35, 1.02, .8)
+    write(0x1f0, 900, 7200, 7800)
+    write(0x200, .13, .17, .2, .22, .235, .24, .235, .22, .19)
+    write(0x224, *([.03]*9))
+    write(0x260, .00038)
+    write(0x270, 1)
+    write(0x274, .5, .5, .5)
+    write(0x67c, .2)
+    return bytes(raw)
+
+
+def _tile(paint):
+    """One 256-pixel page of car surfaces, laid out as fleet.REGIONS."""
+    im = Image.new("RGB", (256, 256), (11, 15, 23))
+    pen = ImageDraw.Draw(im)
+    dark = tuple(c//2 for c in paint)
+    x, y, w, h = fleet.REGIONS[0]                               # Rear fascia.
+    pen.rectangle((x, y, x+w-1, y+h-1), paint)
+    pen.rectangle((x, y+h*.72, x+w-1, y+h-1), dark)
+    for a in (.05, .72):
+        pen.rounded_rectangle((x+w*a, y+h*.32, x+w*(a+.23), y+h*.5), 5, (235, 26, 20))
+    pen.rectangle((x+w*.38, y+h*.52, x+w*.62, y+h*.66), (228, 226, 210))
+    x, y, w, h = fleet.REGIONS[1]                               # Rear glass.
+    pen.rectangle((x, y, x+w-1, y+h-1), paint)
+    pen.rounded_rectangle((x+w*.12, y+h*.1, x+w*.88, y+h*.7), 6, (15, 22, 36))
+    x, y, w, h = fleet.REGIONS[2]                               # Side.
+    pen.rectangle((x, y, x+w-1, y+h-1), paint)
+    pen.polygon(((x+w*.22, y+h*.38), (x+w*.34, y+h*.08), (x+w*.56, y+h*.08), (x+w*.7, y+h*.38)), (15, 22, 36))
+    pen.line((x+w*.52, y+h*.1, x+w*.52, y+h*.85), dark, 2)
+    for a in (.19, .81):
+        cx, cy, r = x+w*a, y+h*.76, h*.25
+        pen.ellipse((cx-r, cy-r, cx+r, cy+r), (16, 16, 18))
+        pen.ellipse((cx-r*.62, cy-r*.62, cx+r*.62, cy+r*.62), (150, 158, 170))
+        pen.ellipse((cx-r*.2, cy-r*.2, cx+r*.2, cy+r*.2), (40, 44, 50))
+    x, y, w, h = fleet.REGIONS[3]                               # Roof and bonnet, tail first.
+    pen.rectangle((x, y, x+w-1, y+h-1), paint)
+    pen.rectangle((x+w*.12, y+h*.28, x+w*.88, y+h*.4), (15, 22, 36))
+    for j, rgb in enumerate(((10, 11, 16), paint, (15, 22, 32)), 1):
+        pen.rectangle((2+10*j, 237, 10+10*j, 245), rgb)
+    return im
+
+
+def _shell(tile):
+    limits = tuple(BODY[k] for k in ("tail", "nose", "width", "height"))
+    wheels = [(x, side*.8, 0, 0, .32, .22) for x in (1.3, -1.35) for side in (1, -1)]
+    return fleet._body("SUPRA", limits, None, wheels, np.array(tile))
+
+
+def _field():
+    """Four rival cars that share one 512-pixel page."""
+    page = Image.new("RGB", (512, 512))
+    models = []
+    for i, paint in enumerate(fleet.FINISHES):
+        tile = (i % 2)*256, (i//2)*256
+        page.paste(_tile(paint), tile)
+        models.append(_shell(tile))
+    r, g, b = (np.asarray(page, np.uint16) >> 3).transpose(2, 0, 1)
+    return models, (0x8000 | (r << 10) | (g << 5) | b).astype("<u2").tobytes()
+
+
+def _player():
+    """The same shell in the player's format, whose guest adds paint and light."""
+    xyz, faces, uv, _ = _shell((0, 0))
+    page = Image.new("RGB", (512, 512), (11, 15, 23))
+    page.paste(_tile((214, 214, 214)), (0, 0))
+    big = np.asarray(page.resize((mesh.SIZE, mesh.SIZE), Image.Resampling.LANCZOS)).reshape(-1, 3)
+    atlas = mesh._encode(big, np.ones(len(big), bool)).tobytes()
+    normal = mesh._unit(mesh._cross(xyz[faces]))
+    middle = uv.mean(axis=1)*fleet.SIZE
+    roles = []
+    for x, y in middle:
+        x0, y0, w, h = fleet.REGIONS[1]
+        roles.append("glass" if x0 <= x < x0+w and y0 <= y < y0+h*.75 else "tire" if y > 233 else "paint")
+    info = dict(car=CAR, format="ARGB1555", width=mesh.SIZE, height=mesh.SIZE, vertices=len(xyz), faces=len(faces),
+                ground_z=0., lights=[[-2.18, .62, .72], [-2.18, -.62, .72]], exhaust=[[-2.2, .45, .3]],
+                corner_normals=np.repeat(normal[:, None], 3, axis=1).tolist(), materials=roles)
+    return polygons.pack(xyz, faces, uv, atlas, info)
+
+
+# ------------------------------------------------------------------ package
+
+class Source:
+    """The converted images of one made-up circuit, as build.py takes them."""
+    def __init__(self, number=STREETS[0][0]):
+        self.street = Street(*next(row for row in STREETS if row[0] == number))
+        self.index = Materials()
+
+    def headers(self, tmp, data=None):
+        street = self.street
+        meta = dict(fixture=False, made_up=True, course=str(street.number), car=CAR,
+                    split1_q24=5536481, split2_q24=11072963)
+        faces = convert.fixture()[1]
+        raw = convert.header(street.road, faces, meta)
+        (tmp/"course.h").write_bytes(raw)
+        meta.update(segments=len(street.road), faces=len(faces), guest_sha256=sha256(raw).hexdigest(), sha256={})
+        header, shifts = powertrain.compile_record(record())
+        (tmp/"car.h").write_text(header, encoding="ascii")
+        for name, value in (("course.manifest.json", meta),
+                            ("powertrain.json", dict(car=CAR, tune=0, shifts=shifts, source_sha256=""))):
+            (tmp/name).write_text(json.dumps(value, indent=2)+"\n", encoding="utf-8")
+        polygons.optics(tmp/"optics.h")
+        self.nodes, self.span = instruments.fit(street.points)
+        instruments.write_radar(self.nodes, tmp/"radar.h")
+        rear.write(rear._art(self.index, street.number), tmp/"rear_art.h")
+
+    def images(self, tmp):
+        street, idx = self.street, self.index
+        cards, pictures = _blocks(street)
+        for high in (False, True):
+            city._frontage(cards, street.widths, high)
+        sectors = city._architecture(city._layered(cards), street.widths)
+        pages, cluts, places = city._atlas(sectors, pictures, ta=True, urban=True)
+        face = {c: self.glyph(c, 29) for c in instruments.LETTERS}
+        lcd = {c: self.glyph(c, 40) for c in "0123456789"}
+        sheet = instruments.atlas(idx, face, lcd, street.name, self.nodes, self.span, street.number)
+        back, sky = nightscape._skyline(idx, street.number, True)
+        mesh_image, info = _player()
+        blobs = {"night.rgb565": back, "sky.vdp2": sky, "city.bin": city._pack(sectors, places),
+                 "surface.vram": visuals.surface([visuals.road(idx), *zip(pages, cluts),
+                                                  visuals.effects(idx, []), instruments._pack(sheet)]),
+                 "car.vram": visuals.saturn(), "mesh.pvr": mesh_image}
+        (tmp/"art.json").write_text(json.dumps(dict(inputs={}, assets={"mesh-"+CAR: info}, layout=visuals.PAGES),
+                                               indent=2)+"\n", encoding="utf-8")
+        return [(name, visuals.DEST[name], raw) for name, raw in blobs.items()]
+
+    @staticmethod
+    def glyph(letter, size):
+        font = ImageFont.load_default(size)
+        mask = Image.new("L", (2*size, 2*size))
+        ImageDraw.Draw(mask).text((size, size), letter, 255, font, "mm")
+        x0, y0, x1, y1 = mask.getbbox()
+        # The atlas stretches every glyph to its cell. Keep an I narrow in it.
+        side = max(0, round((y1-y0)*.55)-(x1-x0)+1)//2
+        return mask.crop((x0-side, y0, x1+side, y1))
+
+    def field(self, out, tmp, manifest):
+        models, atlas = _field()
+        raw, counts = grid.pack(models, atlas)
+        (tmp/"fleet.json").write_text(json.dumps(dict(inputs={}, models=counts, cars=[CAR]*6), indent=2)+"\n",
+                                      encoding="utf-8")
+        (out/"fleet.pvr").write_bytes(raw)
+        manifest["images"].append(dict(target_id="dreamcast.vram_8m", offset=grid.BASE, path="fleet.pvr",
+                                       data_only=True, sha256=sha256(raw).hexdigest()))

@@ -126,7 +126,11 @@ def _projection(root, track):
     require(raw.is_relative_to(root) and raw.is_file() and raw.stat().st_size <= MAX_BYTES,
             "invalid track file")
     path = drag_centreline if track == 1201 else centreline
-    pts = path(unpack(raw.read_bytes()), {})
+    return fit(path(unpack(raw.read_bytes()), {}))
+
+
+def fit(pts):
+    """Scale a route into the radar's circle. Also returns the size of its map."""
     width, height = ([min(v), max(v)] for v in ([p.real for p in pts], [p.imag for p in pts]))
     center = complex(sum(width), sum(height)) / 2
     radius = max(abs(p-center) for p in pts)
@@ -141,13 +145,16 @@ def _projection(root, track):
 
 def radar(data, track, path):
     """Write a private, guest-readable table; the game selects nodes every frame."""
-    nodes, _ = _projection(Path(data).resolve(strict=True), track)
+    write_radar(_projection(Path(data).resolve(strict=True), track)[0], path, strip=track == 1201)
+
+
+def write_radar(nodes, path, strip=False):
     count = len(nodes)
     rows = ["/* Local PC route conversion. Keep private. */",
             "static const struct RadarPoint { unsigned char x,y; signed char dx,dy; }",
             f"radar_nodes[{count}]={{"]
     for j, p in enumerate(nodes):
-        if track == 1201:
+        if strip:
             v = nodes[min(j+1,count-1)] - nodes[max(0,j-1)]
         else:
             v = nodes[(j+1) % count] - nodes[j-1]
@@ -214,9 +221,8 @@ def _track_name(language, track):
     raise ValueError("missing PC circuit name")
 
 
-def _atlas(idx, language, nodes, span, track):
-    face = _font(language, LARGE, idx.require(LARGE))
-    lcd = _font(language, LCD, idx.require(LCD))
+def atlas(idx, face, lcd, name, nodes, span, track):
+    """Draw the sheet from two sets of glyph masks and the circuit's name."""
     sheet = Image.new("RGBA", (256, 256))
     dial, tank = _instrument(idx, face)
     sheet.paste(dial)
@@ -245,7 +251,6 @@ def _atlas(idx, language, nodes, span, track):
     sheet.paste(idx.require("SHIFT_LIGHT"), (188, 188))
     for j in range(7):
         sheet.paste(idx.require("SHIFT_LIGHT").resize((7, 7), SMOOTH), (206+7*j, 188))
-    name = _track_name(language, track)
     left = 156 - (len(name)*10+4)//2
     for j, ch in enumerate(name):
         if ch != " ":
@@ -283,4 +288,6 @@ def bake(data, track=1001):
             "invalid language pack")
     nodes, span = _projection(root, track)
     idx = TextureIndex(root, (*SOURCES, f"Tracks/TEX{track}TRACK.BIN"))
-    return _pack(_atlas(idx, unpack(raw.read_bytes()), nodes, span, track))
+    language = unpack(raw.read_bytes())
+    face, lcd = (_font(language, name, idx.require(name)) for name in (LARGE, LCD))
+    return _pack(atlas(idx, face, lcd, _track_name(language, track), nodes, span, track))

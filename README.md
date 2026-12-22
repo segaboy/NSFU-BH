@@ -140,6 +140,8 @@ python -B scripts/build.py --v19 --crew --ensemble --fixture --boothush $bh --ex
 python -B scripts/check_machine.py $pkg --boothush $bh
 ```
 
+`--demo --records` in place of `--fixture` builds the complete four-car program with a [made-up city](docs/demo.md). It needs no game data either.
+
 For the local eight-course build, use a new destination and the trusted 0.7 package with its converted art cache.
 
 ```powershell
