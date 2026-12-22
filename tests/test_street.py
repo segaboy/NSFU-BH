@@ -197,6 +197,25 @@ class Street(unittest.TestCase):
         self.assertEqual({brightness(p) for p in tier}, {brightness(dark[0])})
         self.assertEqual(len(self.wall(9000, 0, 0)), 1)
 
+    def lights(self, scene):
+        """Added light: streak or pool, colour, then the middle, top and half width."""
+        for p in scene:
+            if p[0] >> 24 == 0x2e:
+                a, b = xy(p[1]), xy(p[3])
+                yield p[2] & 255 == 128, p[0] & 0xffffff, (a[0]+b[0])/2, a[1], (b[0]-a[0])/2
+
+    def test_warm_lamps_shine_warm(self):
+        """A warm lamp was read as a sign: a blue streak and no pool of light."""
+        pools, streaks = set(), set()
+        for scene in self.scenes:
+            for streak, colour, _, _, _ in self.lights(scene):
+                if streak:
+                    streaks.add(colour)
+                elif colour in (0x305880, 0x7c6756):
+                    pools.add(colour)
+        self.assertEqual(streaks, {0x305880, 0x7c6756})
+        self.assertEqual(pools, streaks)
+
     def test_packet_budget(self):
         self.assertLess(max(sum(map(len, scene)) for scene in self.scenes), 6000)
 

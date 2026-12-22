@@ -255,7 +255,7 @@ static int streaks;
 #ifdef NSFU_PACK
 static void store_light(int x,int y,int s,int style) {
     // Falloff texture fans away from the facade over the near lane.
-    if(streaks<16 && s>=5 && x>=-14 && x<654) {
+    if(streaks<16 && s>=5 && (unsigned)(x+14)<668) {
         wet[streaks++]=(Highlight){(x*3+center)>>2,y+2*s,s,2+style};
         ++JOB->wet_lights;
     }
@@ -276,16 +276,14 @@ static void reflections(void) {
     for(int i=0;i<streaks;i++) {
         const Highlight *p=wet+i;
         int x=p->x,y=p->y,s=p->s,w=s*2,tail=y+6*s;
-        unsigned color=p->tint?0x805830:0x56677c;
+        // Cool and warm lamps, then the eight signs.
+        static const unsigned glow[]={0x56677c,0x805830,
+            0x623a16,0x135492,0x293663,0x801d1c,0x206b93,0x775022,0x4c1f56,0x14706a};
+        unsigned color=glow[p->tint];
+        if(p->tint>=2) tail=y+9*s;
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
         // A pool under the lamp head, over the road, kerb and pavement.
-        if(p->tint<2) fx(x,y,s*6,s*2,p->tint?0x805c33:0x5e6e84,1,0);
-#endif
-#ifdef NSFU_PACK
-        if(p->tint>=2) {
-            static const unsigned glass[]={0x623a16,0x135492,0x293663,0x801d1c,0x206b93,0x775022,0x4c1f56,0x14706a};
-            color=glass[p->tint-2]; tail=y+9*s;
-        }
+        else fx(x,y,s*6,s*2,color,1,0);
 #endif
         face(0x2e000000|RGB(color),0xba,504,
              pt(x-w,y-s),pt(x+w,y-s),pt(x-w-s,tail),pt(x+w+s,tail),
@@ -309,7 +307,7 @@ static void lamp(Projected a,int side,int flags,int id) {
     quad(pt(tip-s/2,h),pt(tip+s/2,h),pt(tip-s/2,h+thick),pt(tip+s/2,h+thick),0xfffbe3);
 #ifdef NSFU_TA
     if(s>=5 && streaks<20 && tip>-3*s && tip<640+3*s)
-        wet[streaks++]=(Highlight){tip,y,s,id&4};
+        wet[streaks++]=(Highlight){tip,y,s,(id>>2)&1};
 #else
     int highlight=a.x+side*((a.w*5)>>3);
     fx(highlight,y+s*2,s*3,s*5,(warm>>1)&0x7f7f7f,1,1);
