@@ -256,7 +256,7 @@ static int streaks;
 static void store_light(int x,int y,int s,int style) {
     // Falloff texture fans away from the facade over the near lane.
     if(streaks<16 && s>=5 && (unsigned)(x+14)<668) {
-        wet[streaks++]=(Highlight){(x*3+center)>>2,y+2*s,s,2+style};
+        wet[streaks++]=(Highlight){x,y+2*s,s,2+style};
         ++JOB->wet_lights;
     }
 }

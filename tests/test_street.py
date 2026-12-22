@@ -42,7 +42,9 @@ int main(int argc,char **argv) {
         int base=atoi(argv[3]);
         for(int k=0;k<4;k++) p->v[k]=(Vertex){900,k<2?base+1200:base,k&1?445:-445,UV(k&1?63:0,k<2?0:63)};
         p->v[2].z=-30000; p->v[3].z=1200;
+        if(argc>4) { p->v[0].x=p->v[1].x=2500; p->v[2].x=p->v[3].x=2615; }  // a shop behind the pavement
         urban_city(&(Ground){0,atoi(argv[1]),0,800,0,0,atoi(argv[2])},10);
+        reflections();
         for(unsigned i=0;i<words;i++) printf("%08x\n",cmds[i]);
         return 0;
     }
@@ -203,6 +205,18 @@ class Street(unittest.TestCase):
             if p[0] >> 24 == 0x2e:
                 a, b = xy(p[1]), xy(p[3])
                 yield p[2] & 255 == 128, p[0] & 0xffffff, (a[0]+b[0])/2, a[1], (b[0]-a[0])/2
+
+    def test_signs_shine_on_the_road(self):
+        """Their light used to hang in front of the rail behind the pavement."""
+        for z in (3400, 3800, 4600, 5600):
+            out = subprocess.run([self.exe, str(z), "0", "0", "shop"], check=True, capture_output=True,
+                                 text=True, timeout=10).stdout
+            streaks = [s for s in self.lights(packets([int(w, 16) for w in out.split()])) if s[0]]
+            self.assertEqual(len(streaks), 1)
+            _, _, x, top, half = streaks[0]
+            self.assertAlmostEqual(x, 320+1000*400/z, delta=4)
+            # Even its outer edge starts below the foot of the rail.
+            self.assertGreater(top, 207+(x+half-320)*260/(800+220))
 
     def test_warm_lamps_shine_warm(self):
         """A warm lamp was read as a sign: a blue streak and no pool of light."""

@@ -121,6 +121,9 @@ static void urban_city(const Ground *g,int budget) {
                                        0x89c6f8,0xf5c57d,0x707f96,0x53d7cf};
         int h0=1+(a.s>>11),h1=1+(b.s>>11);
         quad(pt(a.x,base0-h0),pt(b.x,base1-h1),pt(a.x,base0),pt(b.x,base1),trim[style]);
-        store_light((a.x+b.x)/2,(floor0+floor1)/2,(a.s+b.s)>>9,style);
+        // The light lands on the wet road, in front of any rail. The streak
+        // starts nearer than the shop, where the road looks wider.
+        CityRay wet=city_ray(g,side*(g->w*5>>2),0);
+        store_light(wet.x,(floor0+floor1)/2,wet.s>>8,style);
     }
 }
