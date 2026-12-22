@@ -99,8 +99,7 @@ static int drifter(int step, double hold, double rest, int late) {
         until = now+rest;
     }
     if (phase == 1) return 2|(turn > 0 ? 8 : 4);
-    if (phase == 2) return (metres(seen->speed-drive_ai_plan(seen->speed,section(seen->distance),1)) > 3 ? 2 : 1)|
-                           (turn > 0 ? 8 : 4);
+    if (phase == 2) return (metres(seen->speed-line_speed(seen)) > 3 ? 2 : 1)|(turn > 0 ? 8 : 4);
     return 1|(turn > 0 ? 4 : 8);
 }
 

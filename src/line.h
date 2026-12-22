@@ -9,6 +9,12 @@
 #define LINE_LOG ((volatile uint16_t *)0x190000)
 #endif
 #define LINE_FRAMES 8192
+#define LINE_GRIP 98 /* Five sixths of what the tyres hold, on the scale of RIVAL_PRO_GRIP. */
+
+// The speed that still makes every bend ahead, however fast the rivals are.
+static int line_speed(const Drive *d) {
+    return drive_plan(d->speed,section(d->distance),1,LINE_GRIP*(NSFU_GRIP_FRONT+NSFU_GRIP_REAR));
+}
 
 // Follow the rivals' apex line, then move beside anything slower ahead.
 static int line_target(void) {
@@ -85,7 +91,7 @@ static int line_keys(int pressed) {
     slide=slide && !banking;
 #endif
     if(JOB->phase==2) {
-        int over=driver.speed-drive_ai_plan(driver.speed,section(driver.distance),1)-LINE_MARGIN*64;
+        int over=driver.speed-line_speed(&driver)-LINE_MARGIN*64;
         keys=slide?line_slide(over):line_race(over);
     }
     keys|=pressed&~1;

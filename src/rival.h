@@ -7,7 +7,8 @@
 #define NSFU_RIVAL_H
 
 /* The guest player brakes at 12 m/s², or 51/256 m/s per step. Its tyres hold
- * their grip in Q12 m/s per step, and about two thirds of that round a long bend. */
+ * their grip in Q12 m/s per step. Round a long bend a player can use five
+ * sixths of that. Pro rivals use two thirds. */
 #define RIVAL_PRO_BRAKE 12
 #define RIVAL_PRO_STOP 51
 #ifndef RIVAL_PRO_GRIP
@@ -24,14 +25,13 @@
 
 /* AiDriver::corner_speed evaluates
  *   min(v_max², lateral_accel / curvature(x) + 2 * brake_decel * x).
- * An eight-metre bend of b milliradians gives v_corner² = 54000 / abs(b).
+ * An eight-metre bend of b milliradians gives v_corner² = lateral / abs(b).
  * Work in Q4 squared speeds. At 41 m/s the largest candidate fits 15 bits.
- * Pro rivals corner and brake as hard as the player's car can. */
-static inline int drive_ai_plan(int speed, int sector, int pro) {
+ * Pro rivals brake as hard as the player's car can. */
+static inline int drive_plan(int speed, int sector, int pro, int lateral) {
     int maximum=pro?60*256:41*256;
     int allowed = (maximum*maximum) >> 12;
     int gain=pro?RIVAL_PRO_BRAKE*2:20;
-    int lateral=pro?RIVAL_PRO_LATERAL:RIVAL_CLUB_LATERAL;
     int limit = (speed*speed >> 16) + 30*gain;
     for (int x = 0; x <= 216 && gain*x <= limit; x += 8) {
         int braking = (gain*16)*x;
@@ -53,6 +53,10 @@ static inline int drive_ai_plan(int speed, int sector, int pro) {
         if (trial*trial <= (allowed << 12)) root = trial;
     }
     return root;
+}
+
+static inline int drive_ai_plan(int speed, int sector, int pro) {
+    return drive_plan(speed,sector,pro,pro?RIVAL_PRO_LATERAL:RIVAL_CLUB_LATERAL);
 }
 
 static inline int drive_ai_target(int speed,int sector) {

@@ -25,7 +25,7 @@ else:
 
 SRC = Path(__file__).resolve().parents[1]/"src"
 LOG, FRAMES = 0x190000, 8192
-MARGIN, LEAD = 6, 51  # Quarter m/s above the rivals' corner speed, and 1/64 s of look-ahead.
+MARGIN, LEAD = 6, 51  # Quarter m/s above the planned corner speed, and 1/64 s of look-ahead.
 # The test driver takes over at GO. Pro and Drift Attack are picked in the pause menu first.
 CLUB = [(100, 1)]
 PRO, ATTACK = ([(135, 64), (270, 0), (385, key), (520, 0), (670, 256), (790, 1)] for key in (128, 512))
@@ -124,7 +124,7 @@ if __name__ == "__main__":
     ap.add_argument("--boothush", type=Path, default=machine.default_root())
     ap.add_argument("--event", choices=("club", "pro", "attack"), default="pro", help="attack is Drift Attack")
     ap.add_argument("--seconds", type=float, default=108)
-    ap.add_argument("--margin", type=int, default=MARGIN, help="quarter m/s above the rivals' corner speed")
+    ap.add_argument("--margin", type=int, default=MARGIN, help="quarter m/s above the planned corner speed")
     ap.add_argument("--lead", type=int, default=LEAD, help="steering look-ahead in 1/64 s")
     args = ap.parse_args()
     args.output.mkdir(parents=True)
