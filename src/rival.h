@@ -23,22 +23,13 @@
 #define RIVAL_PRO_LATERAL 104000
 #endif
 
-/* Club rivals leave some of their car's top speed unused. They go 41 m/s,
- * and a sixth of what the player's car can do above 52 on top, which pack.h
- * adds in a race. */
-#ifndef RIVAL_CLUB_SHARE
-#define RIVAL_CLUB_SHARE 43
-#endif
-#define RIVAL_CLUB_TOP (41*256)
-static int rival_club_top = RIVAL_CLUB_TOP;
-
 /* AiDriver::corner_speed evaluates
  *   min(v_max², lateral_accel / curvature(x) + 2 * brake_decel * x).
  * An eight-metre bend of b milliradians gives v_corner² = lateral / abs(b).
- * Work in Q4 squared speeds. At 60 m/s the largest candidate fits 16 bits.
+ * Work in Q4 squared speeds. At 41 m/s the largest candidate fits 15 bits.
  * Pro rivals brake as hard as the player's car can. */
 static inline int drive_plan(int speed, int sector, int pro, int lateral) {
-    int maximum=pro?60*256:rival_club_top;
+    int maximum=pro?60*256:41*256;
     int allowed = (maximum*maximum) >> 12;
     int gain=pro?RIVAL_PRO_BRAKE*2:20;
     int limit = (speed*speed >> 16) + 30*gain;
@@ -50,7 +41,7 @@ static inline int drive_plan(int speed, int sector, int pro, int lateral) {
         if ((allowed - braking)*bend <= lateral*16) continue;
         /* Only divide when this sample imposes a tighter bound. */
         int q = 0;
-        for (int bit = 32768; bit; bit >>= 1) {
+        for (int bit = pro?32768:16384; bit; bit >>= 1) {
             int trial = q | bit;
             if (trial*bend <= lateral*16) q = trial;
         }

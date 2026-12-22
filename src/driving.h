@@ -30,10 +30,9 @@ typedef struct Drive {
      * are the yaw rates of the nose and of the way it travels, in Q8 degrees
      * per second. All are positive to the right. */
     int heading, spin, spin_rem, path, force_rem;
-    /* Rear grip lost to a held brake and steering key in Q8, the steps for
-     * which the last touch of a rail still counts, and the steps that the car
-     * has leaned on a rail. */
-    int loose, scrape, lean;
+    /* Rear grip lost to a held brake and steering key in Q8, and the steps
+     * for which the last touch of a rail still counts. */
+    int loose, scrape;
     int drifting; /* Set in the drift events. Slides reach farther and last. */
 #endif
 } Drive;
@@ -69,7 +68,7 @@ static inline void drive_settle(Drive *d) {
     d->roll = d->pitch = d->slip_angle = d->heave = d->drift = 0;
     d->roll_rate = d->pitch_rate = d->heave_rate = d->grade = 0;
     d->heading = d->spin = d->spin_rem = d->path = d->force_rem = 0;
-    d->loose = d->scrape = d->lean = 0;
+    d->loose = d->scrape = 0;
 }
 #endif
 
@@ -281,8 +280,7 @@ enum {
     DRIVE_SLIDE_SLIP = 10*256, /* Added while the rear axle is fully loose. */
     DRIVE_EVENT_SLIP = 18*256, /* The same in a drift event. */
     DRIVE_CAUGHT = 5*256,      /* Below this the opposite key steers again. */
-    DRIVE_SCRAPE = 20,         /* Steps in which nose and tail count as one hit. */
-    DRIVE_LEAN = 15            /* Steps on a rail before it takes more speed. */
+    DRIVE_SCRAPE = 20          /* Steps in which nose and tail count as one hit. */
 };
 
 /* Seconds per metre in Q16 over 5 m/s bands. The first entry is capped so
@@ -317,22 +315,14 @@ static inline int drive_follow(int push, int pace) {
 
 /* The car against a rail. The corner nearest to it touches first, so the
  * nose or the tail is turned along the rail. Restitution and friction follow
- * contact_impulse as in drive_wall. Turning is the yaw rate over the road and
- * turn the steering key. */
-static inline void drive_rail(Drive *d, int width, int sine, int turning, int turn) {
+ * contact_impulse as in drive_wall. Turning is the yaw rate over the road. */
+static inline void drive_rail(Drive *d, int width, int sine, int turning) {
     int side = d->lateral < 0 ? -1 : 1;
     int edge = width - ((drive_mag(sine)*DRIVE_CORNER) >> 14);
     if (edge < 0) edge = 0;
     /* Rubbing along a rail takes over a third of the speed in a second. That
-     * is harsher than friction alone, or a rail would replace the brakes. It
-     * takes three times as much, a second later, from a driver who does not
-     * steer off it. In a drift event the lost points are enough. */
-    int off = d->drifting || turn*side < 0;
-    if (d->scrape > DRIVE_SCRAPE-8 && d->speed > 256) {
-        if (!off && d->lean < DRIVE_LEAN+64) ++d->lean;
-        d->speed -= (d->speed*(32 + drive_clamp(d->lean-DRIVE_LEAN,0,64))) >> 12;
-    }
-    if (off || !d->scrape) d->lean -= drive_clamp(d->lean,0,3);
+     * is harsher than friction alone, or a rail would replace the brakes. */
+    if (d->scrape > DRIVE_SCRAPE-8 && d->speed > 256) d->speed -= d->speed >> 7;
     if (d->scrape) --d->scrape;
     if (drive_mag(d->lateral) <= edge) {
         /* The tail follows the nose into the rail. Count that once. */
@@ -393,7 +383,9 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     /* A key asks for more than the tyres have. The wheel eases as soon as the
      * nose keeps up with that. The opposite key first gives up the push that
      * holds a bend. Without a key the wheel lines the car up with the road,
-     * a help that fades with the load of the bend. */
+     * a help that fades with the load of the bend. A rail on the outside of a
+     * bend carries the car until the driver steers off it. In a drift event
+     * the lost points are enough. */
     int grip = NSFU_GRIP_FRONT + NSFU_GRIP_REAR, wheel = 0, want, gain, reach = front_grip;
     if (turn) {
         want = turn*((grip*(300 + ((300*d->loose) >> 8))) >> 8);
@@ -401,7 +393,8 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
         gain = 12;
     } else {
         int help = drive_clamp(704 - ((drive_mag(load)*90) >> 8),128,704);
-        want = drive_clamp(load - drive_scale(d->side_speed*3,2),-help,help);
+        int held = d->contact*load < 0 && !d->drifting ? 0 : load;
+        want = drive_clamp(held - drive_scale(d->side_speed*3,2),-help,help);
         gain = 6;
         if (v < 6*256) reach = v < 0 ? 0 : (front_grip*((v*43) >> 8)) >> 8;
     }
@@ -482,7 +475,7 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     d->drift = v < 8*256 ? 0 : drive_clamp(d->drift + (sliding ? 24 : gas ? -15 : -8),0,256);
 
     int hits = d->hits;
-    drive_rail(d,width,sine,turning,turn);
+    drive_rail(d,width,sine,turning);
     if (d->hits != hits) {
         d->roll_rate += d->contact*96;
         d->heave_rate += 8;

@@ -5,27 +5,25 @@
 ### Holding the throttle no longer wins Club
 
 A driver who only held the throttle won 36 of 80 Club races on the eight
-circuits. The barriers steered, and on a made-up road without rivals that was
-as fast as a careful driver who brakes for 8 m/s². Two rules change it:
-
-- A barrier still takes over a third of the speed in a second. From a quarter
-  second on it takes more, up to three times as much a second later, unless
-  the driver steers off it. The drift events keep the old rule.
-- Club rivals went 41 m/s at most in every car. They now add a sixth of what
-  the player's car can do above 52 m/s.
+circuits. Without a key the car lines itself up with the road, and that help
+also took it off a barrier. So such a driver went round every bend as fast as
+a careful one who brakes for 8 m/s². Now a barrier on the outside of a bend
+carries the car until the driver steers off it, and rubbing along it takes
+over a third of the speed in a second as before. Drift events keep the help.
 
 | 12 made-up roads, before and after | Club wins | Pro wins | Seconds on an empty road |
 | --- | ---: | ---: | ---: |
-| Throttle alone | 0, 0 | 0, 0 | 102.4, 109.4 |
-| Careful, 8 m/s² | 8, 9 | 0, 0 | 102.7, 102.7 |
+| Throttle alone | 0, 0 | 0, 0 | 102.4, 139.1 |
+| Careful, 8 m/s² | 8, 8 | 0, 0 | 102.7, 102.7 |
 | Average, 11 m/s² | 12, 12 | 4, 4 | 93.0, 93.0 |
 | Good, 13 m/s² | 12, 12 | 9, 9 | 88.5, 88.5 |
-| Strong, 14 m/s² | 11, 12 | 11, 11 | 84.8, 84.8 |
-| Test driver | 11, 12 | 11, 11 | 82.4, 82.4 |
+| Strong, 14 m/s² | 11, 11 | 11, 11 | 84.8, 84.8 |
+| Test driver | 11, 11 | 11, 11 | 82.4, 82.4 |
 
-A faster field alone was not the answer. Three times the added top speed left
-the throttle 32 wins of 116 with tuned cars on four such roads, but cost
-the careful driver more than half of theirs.
+Two other rules were tried first: a barrier that takes up to three times as
+much speed, and Club rivals who go faster in a tuned car. On the real circuits
+they left the throttle 41 of 160 wins with tuned cars and cost the careful
+driver 36 of 50.
 
 ### In-game menu on board v20
 

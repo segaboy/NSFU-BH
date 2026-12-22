@@ -176,7 +176,7 @@ static void suspension(void) {
     CHECK(!climb.heave && !climb.heave_rate);
 }
 
-/* A hard hit turns the car along the rail, costs about a quarter of its speed
+/* A hard hit turns the car along the rail, costs about a fifth of its speed
  * and counts once. */
 static void rail(void) {
     for (int side=-1; side<=1; side+=2) {
@@ -191,30 +191,39 @@ static void rail(void) {
             CHECK(drive_mag(d.lateral) <= WIDTH);
             if (d.speed < slowest) slowest = d.speed;
         }
-        CHECK(d.hits == 1 && slowest > 32*256 && slowest < 36*256);
+        CHECK(d.hits == 1 && slowest > 33*256 && slowest < 38*256);
         CHECK(drive_mag(d.heading) < 3*DEGREE && drive_mag(d.side_speed) < 2*METRE);
         CHECK(d.lateral*side > 0);
     }
 }
 
-/* In a bend, a driver who leans on the rail ends up far slower than one who
- * steers off it. Letting go of the rail ends the extra loss. */
+/* Without a key a car follows an easy bend. Once it touches the rail outside
+ * it stays there and slows down until the driver steers off, but in a drift
+ * event the help goes on. */
 static void lean(void) {
     for (int side=-1; side<=1; side+=2) {
-        Drive d, off;
-        start(&d,30);
+        Drive clear, d, event;
+        start(&clear,30);
+        d = clear;
         d.lateral = side*WIDTH;
-        off = d;
+        d.side_speed = side*256;
+        event = d;
+        event.drifting = 1;
         for (int i=0; i<120; ++i) {
-            drive_road(&d,0);
-            drive_road(&off,0);
-            drive_step(&d,1,0,0,-side*200,0,WIDTH,5000*256,1,0,0);
-            drive_step(&off,1,0,-side,-side*200,0,WIDTH,5000*256,1,0,0);
+            Drive *each[] = {&clear,&d,&event};
+            for (int j=0; j<3; ++j) {
+                drive_road(each[j],0);
+                drive_step(each[j],1,0,0,-side*40,0,WIDTH,5000*256,1,0,0);
+            }
         }
-        CHECK(d.lateral*side > 0 && d.lean > DRIVE_LEAN && !off.lean);
-        CHECK(d.speed*3 < off.speed*2);
-        for (int i=0; i<30; ++i) step(&d,1,0,-side,0);
-        CHECK(!d.lean);
+        CHECK(!clear.hits && drive_mag(clear.lateral) < METRE && clear.speed > 30*256);
+        CHECK(d.hits == 1 && d.contact == side && d.speed*3 < clear.speed*2);
+        CHECK(event.speed > d.speed);
+        for (int i=0; i<60; ++i) {
+            drive_road(&d,0);
+            drive_step(&d,1,0,i < 30 ? -side : 0,-side*40,0,WIDTH,5000*256,1,0,0);
+        }
+        CHECK(!d.contact && !d.scrape && d.lateral*side < WIDTH-METRE);
     }
 }
 
@@ -232,7 +241,7 @@ static void recovery(void) {
     CHECK(d.distance==prior && d.cooldown==120 && !d.lateral);
     CHECK(!d.drift && !d.slip_angle && !d.roll && !d.pitch && !d.heave);
     CHECK(!d.roll_rate && !d.pitch_rate && !d.heave_rate && !d.grade);
-    CHECK(!d.heading && !d.spin && !d.path && !d.loose && !d.scrape && !d.lean);
+    CHECK(!d.heading && !d.spin && !d.path && !d.loose && !d.scrape);
 }
 
 /* Any keys on any road stay in range, and mirrored inputs mirror the car. */
