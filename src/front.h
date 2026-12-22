@@ -4,12 +4,12 @@
  * and S pick a row, A and D change it, Space confirms and E goes back.
  * Another course needs the loader. Another car loads while this one drives. */
 #pragma once
-#include "parts.h"
 
-enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_CONTROLS, PAGE_PARTS };
+enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_CONTROLS, PAGE_PARTS,
+       PAGE_CAREER, PAGE_EVENT, PAGE_SHOP, PAGE_BEGIN }; /* The last four are in career_menu.h. */
 enum { RACE_EVENT, RACE_TRACK, RACE_DIRECTION, RACE_LAPS, RACE_RIVALS, RACE_START, RACE_ROWS };
 enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PARTS, GARAGE_PAINT, GARAGE_DONE, GARAGE_ROWS };
-enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW };
+enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW, READ_TEXT };
 enum { LAUNCH_NOT, LAUNCH_FITTING, LAUNCH_LOADING };
 
 static int front_page, front_row, front_launch;
@@ -18,6 +18,11 @@ static int front_group;          /* Of the records page. */
 static unsigned front_pick, front_reading, front_want, front_tries;
 static unsigned front_rows[2];   /* The sectors of the disc at HUB_ROWS, with an engine row and a chassis row. */
 static struct { unsigned slot, lba; } front_coming; /* The sector that the drive writes there. */
+static int front_top=122;        /* Of the first row on a page. */
+static unsigned career_mix;      /* The player's parts in the career, with the one that the shop shows. */
+static unsigned career_told;     /* The sector of briefings in memory, counted from one. */
+static void career_enter(void), career_update(int down), career_moved(void), career_back(void), career_paused(int down);
+static int career_rows(void);
 /* Full throttle from a standstill without nitrous, and the grip of the car. */
 static struct { int top_kmh, sprint_ms, grip_cg, stop_m; } facts;
 
@@ -51,10 +56,11 @@ static unsigned front_tunes(unsigned car) {
     const HubCar *entry=HUB_DISC->car+car;
     return entry->mixes.sectors?HUB_OWN+1:entry->tunes;
 }
+static unsigned front_mix(void) { return career_live()?career_mix:RECORDS->mix[HUB->car]; }
 /* What the race has to read for the car on display: one of its tunes, or a mix of two bits for each part. */
 static unsigned front_choice(void) {
     unsigned car=HUB->car, tune=HUB->tune;
-    return tune==HUB_OWN?1u<<31|car<<18|RECORDS->mix[car]:car*HUB_TUNES+tune;
+    return tune==HUB_OWN?1u<<31|car<<18|front_mix():car*HUB_TUNES+tune;
 }
 /* Copy the car from its kit to where every race program reads it. */
 static void front_fit(void) {
@@ -62,7 +68,7 @@ static void front_fit(void) {
     const volatile uint32_t *rows=(const volatile uint32_t *)HUB_ROWS;
     for(unsigned i=0;i<HUB_BODY_BYTES/4;i++) PORT(CAR_BODY+4*i)=kit[i];
     kit+=(HUB_BODY_BYTES+HUB->tune*HUB_TUNE_BYTES)/4;
-    if(HUB->tune==HUB_OWN) part_fit(RECORDS->mix[HUB->car],rows,rows+PART_SECTOR/4);
+    if(HUB->tune==HUB_OWN) part_fit(front_mix(),rows,rows+PART_SECTOR/4);
     else for(unsigned i=0;i<HUB_TUNE_BYTES/4;i++) PORT(CAR_TUNE+4*i)=kit[i];
     FENCE();
     HUB->fitted=front_choice();
@@ -71,7 +77,7 @@ static void front_fit(void) {
 }
 /* Start to read a sector that the player's mix still lacks. */
 static int front_mix_lacks(const HubCar *entry) {
-    unsigned mix=RECORDS->mix[HUB->car];
+    unsigned mix=front_mix();
     unsigned need[]={entry->mixes.lba+part_engine_sector(mix),entry->mixes.lba+part_chassis_sector(mix)};
     if(HUB->tune!=HUB_OWN) return 0;
     for(int i=0;i<2;i++) {
@@ -87,13 +93,16 @@ static int front_mix_lacks(const HubCar *entry) {
     return 0;
 }
 
+static void front_keep(void) {
+    RECORDS->menu_car=HUB->car+1;
+    RECORDS->menu_tune=HUB->tune;
+    RECORDS->menu_pro=HUB->pro;
+}
 /* The drive writes the save page to its file while the game goes on. */
 static void front_save(void) {
     if(!unsaved || hub_result()==HUB_PENDING) return;
     unsaved=0;
-    RECORDS->menu_car=HUB->car+1;
-    RECORDS->menu_tune=HUB->tune;
-    RECORDS->menu_pro=HUB->pro;
+    if(!career_live()) front_keep(); /* The career has a car of its own. */
     if(HUB_DRIVE(0x04)&16) HUB_DRIVE(0x20)=2;
 }
 
@@ -114,12 +123,19 @@ static void front_fetch(void) {
             front_tries=0;
             if(front_reading==READ_KIT) HUB->kit_car=front_want;
             else if(front_reading==READ_ROW) front_rows[front_coming.slot]=front_coming.lba;
+            else if(front_reading==READ_TEXT) career_told=front_coming.slot;
             else {
                 pvr_mesh=pvr_mesh==PVR_MESH?PVR_SPARE:PVR_MESH;
                 HUB->mesh=pvr_mesh;
                 HUB->mesh_car=front_want;
             }
-        } else if(++front_tries>=3) {
+        } else if(++front_tries>=3 && front_reading==READ_TEXT) {
+            /* The event can go on without its briefing. */
+            front_tries=0;
+            HUB->error=result;
+            career_told=front_coming.slot;
+            for(int i=0;i<4;i++) *(volatile uint8_t *)(HUB_TEXT+CAREER_TEXT*i)=0;
+        } else if(front_tries>=3) {
             /* Stay with the car that is complete in memory. */
             front_tries=0;
             front_launch=LAUNCH_NOT;
@@ -144,6 +160,13 @@ static void front_fetch(void) {
     } else if(HUB->mesh_car!=car) {
         hub_start(&entry->mesh,entry->mesh.target,pvr_mesh==PVR_MESH?PVR_SPARE:PVR_MESH);
         front_reading=READ_MESH;
+    } else if(front_page==PAGE_EVENT && career_told!=1+RUN->event/4) {
+        const HubLoad *briefings=&HUB_DISC->briefings;
+        HubLoad text={briefings->lba+RUN->event/4,1,briefings->target,briefings->offset};
+        front_coming.slot=1+RUN->event/4;
+        career_told=0;
+        hub_start(&text,text.target,text.offset);
+        front_reading=READ_TEXT;
     }
 }
 
@@ -166,7 +189,11 @@ static void front_boot(void) {
             HUB->tune=RECORDS->menu_tune<front_tunes(HUB->car)?RECORDS->menu_tune:0;
             HUB->pro=RECORDS->menu_pro;
         }
+        /* A disc without a career leaves nothing to find at its place. */
+        if(disc->career.sectors && !hub_read(&disc->career) && CAREER->magic==CAREER_MAGIC)
+            career_check(CAREER,SAVE,disc->cars);
     }
+    if(career_live()) career_mix=SAVE->fitted;
     /* The player comes back here if another course could not be read. */
     if(front_family(HUB->event)!=HUB_DISC->course[HUB->course].event)
         HUB->event=HUB_DISC->course[HUB->course].event;
@@ -236,7 +263,7 @@ static void front_open(int page,int row) {
  * the menu, and nearer in the garage. */
 static void front_cruise(void) {
     static int rem, sway;
-    int garage=front_page==PAGE_GARAGE || front_page==PAGE_PARTS;
+    int garage=front_page==PAGE_GARAGE || front_page==PAGE_PARTS || front_page==PAGE_SHOP || front_page==PAGE_BEGIN;
     const struct Road *r=&course[section(driver.distance)];
     driver.speed+=bound((garage?1422:3556)-driver.speed,-47,24);
     for(int i=0;i<FRAME_STEPS;i++) driver.distance+=drive_integral(driver.speed,&rem);
@@ -257,12 +284,15 @@ static void front_cruise(void) {
 }
 
 static int front_change(int down) { return !!(down&40)-!!(down&20); }
+/* The career comes first if the disc has one. */
+static const uint8_t front_pages[]={PAGE_CAREER,PAGE_RACE,PAGE_GARAGE,PAGE_RECORDS,PAGE_CONTROLS};
+static int front_first(void) { return !career_here(); }
 static void front_main(int down) {
-    static const uint8_t page[]={PAGE_RACE,PAGE_GARAGE,PAGE_RECORDS,PAGE_CONTROLS};
-    if(down&512) {
-        front_page=page[front_row];
-        front_row=front_page==PAGE_RACE?RACE_START:0;
-    }
+    if(!(down&512)) return;
+    int page=front_pages[front_row+front_first()];
+    if(page==PAGE_CAREER) { career_enter(); return; }
+    front_page=page;
+    front_row=page==PAGE_RACE?RACE_START:0;
 }
 static void front_race(int down) {
     int step=front_change(down);
@@ -335,7 +365,8 @@ static void front_records(int down) {
     if(step) do front_group=front_wrap(front_group+step,GROUPS); while(!front_group_size(front_group));
 }
 static void front_update(int down) {
-    static const uint8_t rows[]={4,RACE_ROWS,GARAGE_ROWS,1,1,PARTS};
+    static const uint8_t rows[]={5,RACE_ROWS,GARAGE_ROWS,1,1,PARTS};
+    int career=front_page>=PAGE_CAREER;
     front_cruise();
     front_fetch();
     if(front_launch==LAUNCH_FITTING && front_ready()) {
@@ -349,13 +380,19 @@ static void front_update(int down) {
         return;
     }
     if(front_launch) return;
-    if(down&3) front_row=front_wrap(front_row+((down&2)?1:-1),rows[front_page]);
-    else if((down&64) && front_page==PAGE_PARTS) {
+    if(down&3) {
+        int count=career?career_rows():rows[front_page]-(front_page==PAGE_MAIN && front_first());
+        front_row=front_wrap(front_row+((down&2)?1:-1),count);
+        if(career) career_moved();
+    } else if(career) {
+        if(down&64) career_back();
+        else career_update(down);
+    } else if((down&64) && front_page==PAGE_PARTS) {
         front_page=PAGE_GARAGE;
         front_row=GARAGE_PARTS;
         unsaved=1;
     } else if((down&64) && front_page!=PAGE_MAIN) {
-        front_row=front_page-PAGE_RACE;
+        front_row=front_page-front_first();
         front_page=PAGE_MAIN;
         unsaved=1;
     } else if(front_page==PAGE_MAIN) front_main(down);
@@ -364,9 +401,10 @@ static void front_update(int down) {
     else if(front_page==PAGE_RECORDS) front_records(down);
     else if(front_page==PAGE_PARTS) front_fit_parts(down);
 }
-/* The car would cover the records, and must not stand below another one's name. */
+/* The car would cover the wide pages, and must not stand below another one's name. */
 static void front_hide(void) {
-    car_hidden=!JOB->phase && (front_page==PAGE_RECORDS || HUB->mesh_car!=HUB->car);
+    int page=front_page;
+    car_hidden=!JOB->phase && (page==PAGE_RECORDS || page==PAGE_CAREER || page==PAGE_EVENT || HUB->mesh_car!=HUB->car);
 }
 /* Called behind the last picture. The loader never returns. */
 static void front_leave(void) {
@@ -378,15 +416,16 @@ static void front_leave(void) {
 }
 /* In a pause, Space leaves for the menu. */
 static void front_paused(int down) {
-    if(down&512) front_open(PAGE_RACE,RACE_START);
-    else if(down&60) repaint((down&40)?1:-1);
+    if(down&60) repaint((down&40)?1:-1);
+    if(career_live()) career_paused(down);
+    else if(down&512) front_open(PAGE_RACE,RACE_START);
 }
 
 /* ------------------------------------------------------------- drawing --- */
 
 static int front_width(const char *p) {
     int w=0;
-    for(;*p;++p) w+=*p==' '?5:*p=='I'?8:10;
+    while(*p) w+=h_advance(*p++);
     return w;
 }
 /* Letters at twice the size of the sheet. */
@@ -408,7 +447,7 @@ static void front_arrow(int x,int y,int side,unsigned rgb) {
     tri(rawxy(x+side*7,y+6),rawxy(x,y),rawxy(x,y+12),rgb);
 }
 static void front_line(int row,const char *label,const char *value,int fixed) {
-    int on=row==front_row && !front_launch, y=122+30*row;
+    int on=row==front_row && !front_launch, y=front_top+30*row;
     if(on) {
         h_slash(30,y-5,272,25,0x123f58);
         h_slash(24,y-5,5,25,0x55eafa);
@@ -465,6 +504,8 @@ static void front_time(int x,int y,unsigned ticks) {
 
 static const char *const front_events[]={"CIRCUIT","DRIFT ATTACK","LAP KNOCKOUT","DRIFT TRACK","DRAG","SPRINT"};
 static const char *const front_levels[]={"STOCK","LEVEL 1","LEVEL 2","LEVEL 3","MY PARTS"};
+static const char *const front_parts[PARTS]={"WEIGHT","SUSPENSION","ENGINE","TURBO","NITROUS","ECU","GEARBOX",
+    "TIRES","BRAKES"};
 
 static void front_draw_race(void) {
     static const char *const goal[]={"BEAT THREE CARS TO THE LINE","LINK SLIDES FOR A MINUTE",
@@ -516,9 +557,7 @@ static void front_draw_garage(void) {
     front_draw_facts();
 }
 static void front_draw_parts(void) {
-    static const char *const part[PARTS]={"WEIGHT","SUSPENSION","ENGINE","TURBO","NITROUS","ECU","GEARBOX",
-        "TIRES","BRAKES"};
-    for(int i=0;i<PARTS;i++) front_line(i,part[i],front_levels[front_level(i)],0);
+    for(int i=0;i<PARTS;i++) front_line(i,front_parts[i],front_levels[front_level(i)],0);
     front_draw_facts();
 }
 static void front_draw_records(void) {
@@ -566,22 +605,23 @@ static void front_draw_controls(void) {
         h_text(110,112+20*i,keys[i][1],H_WHITE);
     }
 }
+#include "career_menu.h"
 static void front_draw(void) {
-    static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","CONTROLS","PARTS"};
-    static const short high[]={200,230,206,0,0,284};
+    static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","CONTROLS","PARTS","CAREER","","SHOP","CAREER"};
+    static const short high[]={200,230,206,0,0,284,0,0,314,184};
     const HubCar *car=HUB_DISC->car+HUB->car;
-    int wide=front_page==PAGE_RECORDS || front_page==PAGE_CONTROLS;
+    int wide=!high[front_page];
     h_slash(20,34,8,34,0x55eafa);
-    front_title(44,36,heading[front_page],H_WHITE);
+    front_title(44,36,front_page==PAGE_EVENT?career_kind(career_event()):heading[front_page],H_WHITE);
+    front_top=front_page==PAGE_EVENT?216:122;
     h_slash(36,76,wide?560:262,3,0x2d7f9c);
-    if(!wide) h_shade(20,104,290,high[front_page]);
+    if(!wide) h_shade(20,104,290,high[front_page]+(front_page==PAGE_MAIN && !front_first()?30:0));
     if(front_page==PAGE_MAIN) {
-        front_line(0,"RACE",0,0);
-        front_line(1,"GARAGE",0,0);
-        front_line(2,"RECORDS",0,0);
-        front_line(3,"CONTROLS",0,0);
-        h_text(46,252,HUB_DISC->course[HUB->course].title,H_COOL);
-    } else if(front_page==PAGE_RACE) front_draw_race();
+        int first=front_first();
+        for(int i=first;i<5;i++) front_line(i-first,heading[front_pages[i]],0,0);
+        h_text(46,282-30*first,HUB_DISC->course[HUB->course].title,H_COOL);
+    } else if(front_page>=PAGE_CAREER) career_draw();
+    else if(front_page==PAGE_RACE) front_draw_race();
     else if(front_page==PAGE_GARAGE) front_draw_garage();
     else if(front_page==PAGE_PARTS) front_draw_parts();
     else if(front_page==PAGE_RECORDS) front_draw_records();
@@ -590,7 +630,8 @@ static void front_draw(void) {
         h_text(596-front_width(car->name),418,car->name,H_WHITE);
         h_text(596-front_width(front_levels[HUB->tune]),436,front_levels[HUB->tune],H_COOL);
     }
-    h_text(46,436,front_page==PAGE_MAIN?"W/S PICK   SPACE OPEN":!wide?"W/S PICK   A/D CHANGE   E BACK":
+    h_text(46,436,front_page==PAGE_MAIN || front_page==PAGE_CAREER?"W/S PICK   SPACE OPEN":
+           !wide || front_page==PAGE_EVENT?"W/S PICK   A/D CHANGE   E BACK":
            front_page==PAGE_RECORDS && front_more_groups()?"A/D CHANGE   E BACK":"E BACK",H_COOL);
     if(HUB->error) {
         h_text(46,410,"DISC ERROR",H_HOT);
@@ -611,7 +652,9 @@ static void front_draw_pause(void) {
     h_line(216,117,208,1,0x28455f);
     h_text(220,126,"E",H_GOLD);     h_text(290,126,"RESUME",H_WHITE);
     h_text(220,146,"R",H_GOLD);     h_text(290,146,"START AGAIN",H_WHITE);
-    h_text(220,166,"SPACE",H_GOLD); h_text(290,166,"MAIN MENU",H_WHITE);
+    h_text(220,166,"SPACE",H_GOLD);
+    if(!career_live()) h_text(290,166,"MAIN MENU",H_WHITE);
+    else h_text(290,166,career_sure?"PRESS IT AGAIN":"LEAVE THE EVENT",career_sure?H_HOT:H_WHITE);
     h_text(220,190,"A/D",H_COOL);   h_text(290,190,"PAINT",H_COOL);
     h_char(410,190,'1'+JOB->style,H_WHITE);
 }

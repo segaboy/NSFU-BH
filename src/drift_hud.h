@@ -153,7 +153,6 @@ static void h_event_menu(void) {
 }
 
 static void h_ko_alert(void) {
-    static const char *const cut[]={"SKYLINE OUT","ECLIPSE OUT","SUPRA OUT"};
     int id=knockout.last;
     int danger=driver.place==knockout.remaining;
     h_line(16,114,152,19,danger?0x601525:0x0b3653);
@@ -163,7 +162,8 @@ static void h_ko_alert(void) {
     if((unsigned)id<3 && knockout.age[id]<120) {
         h_line(248,120,144,23,0x091928);
         h_line(248,120,3,23,0xff534a);
-        h_text(260,124,cut[id],H_GOLD);
+        h_text(260,124,lineup.name[id],H_GOLD);
+        h_text(350,124,"OUT",H_HOT);
     } else if(danger && driver.checkpoint==2) {
         h_text(244,125,"PASS TO SURVIVE",H_HOT);
     }
@@ -184,7 +184,6 @@ static void h_ko_results(void) {
 }
 
 #ifdef NSFU_DRIFT_COURSE
-static const char *const board_names[]={"FOCUS","CIVIC","ECLIPSE","YOU"};
 static void h_drift_board(int x,int y) {
     int order[4]={3,0,1,2}, totals[4]={points[0],points[1],points[2],slide.score};
     for(int i=1;i<4;i++) {
@@ -197,7 +196,7 @@ static void h_drift_board(int x,int y) {
         if(id==3) h_line(x,y,176,17,0x124563);
         unsigned ink=id==3?H_WHITE:H_COOL;
         h_char(x+3,y,'1'+i,id==3?H_GOLD:ink);
-        h_text(x+21,y,board_names[id],ink);
+        h_text(x+21,y,id==3?"YOU":lineup.name[id],ink);
         h_number(x+169,y,totals[id],6,ink);
     }
 }

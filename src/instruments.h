@@ -24,15 +24,19 @@ static inline void h_sprite(int x,int y,int u,int v,int w,int h,unsigned ink) {
 static void h_char(int x,int y,int c,unsigned ink) {
     int n=c>='0' && c<='9'?c-'0':c>='A' && c<='Z'?c-'A'+10:
         c=='-'?36:c=='/'?37:c==':'?38:c=='.'?39:-1;
-    if(n>=0) h_sprite(x,y,(n%18)*14,208+n/18*16,14,16,ink);
+    if(n>=0) { h_sprite(x,y,(n%18)*14,208+n/18*16,14,16,ink); return; }
+    n=c=='!'?0:c=='#'?1:c=='?'?2:c=='$'?3:c==',' || c=='\''?4:-1;
+    int wide=n>0 && n<4;
+    if(n>=0) h_sprite(x+2*wide,y+(c==','?3:c=='\''?-5:2),206+10*n,196,10,12,ink);
 }
-
-static void h_text(int x,int y,const char *p,unsigned ink) {
-    for(;*p;++p) {
-        h_char(x,y,*p,ink);
-        x+=*p==' '?5:*p=='I'?8:10;
-    }
+/* How far a character moves the next one. */
+static int h_advance(int c) { return c==' ' || c==',' || c=='\''?5:c=='!' || c=='.'?6:c=='I'?8:10; }
+/* One character of a text, and where the next one goes. A full stop stands close to its word. */
+static int h_letter(int x,int y,int c,unsigned ink) {
+    h_char(c=='.'?x-4:x,y,c,ink);
+    return x+h_advance(c);
 }
+static void h_text(int x,int y,const char *p,unsigned ink) { while(*p) x=h_letter(x,y,*p++,ink); }
 
 static void h_number(int right,int y,unsigned value,int digits,unsigned ink) {
     while(digits--) {
@@ -106,6 +110,9 @@ static void h_dash(void) {
     h_sprite(x,y,0,0,148,136,H_WHITE);
     int rows=bound(JOB->boost,0,30)*2;
     if(rows) h_sprite(x+6,y+67-rows,0,196-rows,36,rows,JOB->boosting?H_WHITE:0x208052);
+#ifdef NSFU_PACK
+    if(!lineup.dry)
+#endif
     h_text(x-17,y+71,"N2O",JOB->boosting?H_WHITE:0x397662);
     h_needle(x+82,y+70);
     int speed=bound(mag(JOB->speed),0,999);
@@ -134,9 +141,9 @@ static void h_dash(void) {
 // classification consistent even on interpolated display frames.
 static const unsigned h_paint[4]={0x73abff,0xabf334,0xff852b,0x50eaff};
 static void h_standings(void) {
-    static const char *const names[]={"SKYLINE","ECLIPSE","SUPRA"};
-    int order[3],dist[3],slot=bound(JOB->place,1,4)-1;
-    for(int id=0;id<3;id++) {
+    int order[3],dist[3],cars=1+lineup.rivals,slot=bound(JOB->place,1,cars)-1;
+    if(cars==1) return;
+    for(int id=0;id<cars-1;id++) {
         int j=id;
         dist[id]=JOB->field[id].distance;
 #ifdef NSFU_DRIFT
@@ -148,15 +155,15 @@ static void h_standings(void) {
         }
         order[j]=id;
     }
-    h_shade(16,44,154,68);
+    h_shade(16,44,154,17*cars);
     int player=driver.distance;
-    for(int i=0;i<4;i++) {
+    for(int i=0;i<cars;i++) {
         int id=i==slot?3:order[i-(i>slot)];
         int y=44+17*i;
         if(id==3) h_line(16,y,154,16,0x0b3653);
         h_line(16,y+1,4,14,h_paint[id]);
         h_char(23,y,'1'+i,id==3?H_WHITE:H_COOL);
-        h_text(42,y,id==3?CAR_NAME:names[id],H_WHITE);
+        h_text(42,y,id==3?CAR_NAME:lineup.name[id],H_WHITE);
 #ifdef NSFU_DRIFT
         if(elimination && knockout.out[id]) {
             h_text(131,y,"OUT",H_HOT);
@@ -169,6 +176,15 @@ static void h_standings(void) {
             h_char(153,y,'M',H_COOL);
         }
     }
+}
+#endif
+
+#ifdef NSFU_PACK
+static void h_place(void) {
+    h_sprite(20,19,56,188,34,16,H_COOL);
+    h_big(56,16,JOB->place,H_WHITE);
+    h_char(75,21,'/',H_WHITE);
+    h_char(85,21,'1'+lineup.rivals,H_WHITE);
 }
 #endif
 
@@ -201,6 +217,7 @@ static void h_markers(void) {
 #ifdef NSFU_DRIFT
         if(solo) break;
 #endif
+        if(pack_absent(i)) break;
         int d=JOB->scene[i].distance;
         if(mag(physical_gap(d,JOB->distance))<128*256) {
             const struct RadarPoint *spot=h_point(d);
@@ -208,7 +225,7 @@ static void h_markers(void) {
         }
     }
     int last_x[3],last_y[3];
-    for(int i=0;i<3;i++) {
+    for(int i=0;i<lineup.rivals;i++) {
 #ifdef NSFU_DRIFT
         if(solo) break;
         if(elimination && knockout.out[i]) {
@@ -348,11 +365,12 @@ static void h_stats(void) {
     if(attack) { h_attack(); return; }
 #endif
     h_corner(14,168,0);
+#ifdef NSFU_PACK
+    if(!lineup.rivals) h_text(26,21,"TRIAL",H_GOLD);
+    else h_place();
+#else
     h_sprite(20,19,56,188,34,16,H_COOL);
     h_big(56,16,JOB->place,H_WHITE);
-#ifdef NSFU_PACK
-    h_text(75,21,"/4",H_WHITE);
-#else
     h_text(75,21,"/2",H_WHITE);
 #endif
 #ifdef COURSE_FINISH
@@ -371,8 +389,17 @@ static void h_stats(void) {
     // The moon or a lit wall can stand right behind the clock.
     h_shade(478,16,146,JOB->marker?70:46);
     h_corner(477,148,1);
-    h_sprite(482,19,128,188,44,16,H_COOL);
-    h_clock(541,19,JOB->elapsed,H_WHITE);
+#ifdef NSFU_PACK
+    if(lineup.limit) {
+        int left=bound(lineup.limit-JOB->elapsed,0,lineup.limit);
+        h_text(485,19,"LEFT",H_COOL);
+        h_clock(541,19,left,left<=600?H_HOT:H_WHITE);
+    } else
+#endif
+    {
+        h_sprite(482,19,128,188,44,16,H_COOL);
+        h_clock(541,19,JOB->elapsed,H_WHITE);
+    }
     h_line(485,41,132,1,0x739eb8);
     h_text(507,44,"SPLITS",H_COOL);
     h_char(580,44,'0'+JOB->checkpoint,H_WHITE);
@@ -420,6 +447,9 @@ static void h_stats(void) {
 }
 
 /* The 32X mirror is disabled until the start signal has cleared. */
+#ifdef NSFU_HUB
+static void career_draw_title(int y);
+#endif
 static void h_start(void) {
 #ifdef NSFU_PACK
     const int dy=-53;
@@ -434,6 +464,9 @@ static void h_start(void) {
     GP0=rawxy(344,186+dy); GP0=(u+19)|(186<<8);
     for(int i=0;i<3;i++)
         h_sprite(292+20*i,185+dy,188,188,16,16,i<JOB->launch?H_HOT:0x292d32);
+#ifdef NSFU_HUB
+    if(career_live() && JOB->countdown>108) { career_draw_title(210+dy); return; }
+#endif
 #ifdef NSFU_DRIFT
     if(mode!=CIRCUIT) h_shade(160,152,320,mode==DRAG?66:76);
 #ifdef NSFU_DRAG_COURSE
@@ -463,8 +496,8 @@ static void h_start(void) {
         return;
     }
     if(mode==SPRINT) {
-        h_text(290,210+dy,"SPRINT",H_GOLD);
-        h_text(203,230+dy,"FIRST TO THE FINISH LINE",H_WHITE);
+        h_text(lineup.limit?275:290,210+dy,lineup.limit?"TIME TRIAL":"SPRINT",H_GOLD);
+        h_text(lineup.limit?258:203,230+dy,lineup.limit?"BEAT THE CLOCK":"FIRST TO THE FINISH LINE",H_WHITE);
         return;
     }
 #endif
@@ -583,6 +616,7 @@ static void h_menu(void) {
 static void front_draw(void);
 static void front_draw_pause(void);
 static void front_draw_exit(void);
+static void career_draw_result(void);
 #endif
 static void hud(void) {
     GP0=0xe1000000|H_TEX;
@@ -610,6 +644,7 @@ static void hud(void) {
     if(JOB->phase==1) h_start();
 #ifdef NSFU_HUB
     else if(JOB->phase==3 && hub_live()) front_draw_pause();
+    else if(career_live() && (JOB->phase==4 || JOB->phase==5)) career_draw_result();
 #endif
     else if(JOB->phase>=3 && JOB->phase<=5) {
         h_menu();

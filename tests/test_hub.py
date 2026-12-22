@@ -237,7 +237,8 @@ class Menu(unittest.TestCase):
         cls.game = check_hub.Game(cls.root/"v20", cls.root/"v19")
 
     def test_menu(self):
-        names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "damaged disc"]
+        names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "damaged disc",
+                 "first event", "lost event"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
@@ -247,6 +248,7 @@ class Menu(unittest.TestCase):
         self.assertEqual(results["sprint"]["title"], "RIVER RUN")
         self.assertEqual(results["reverse"]["title"], "SOUTH LOOP")
         self.assertEqual(results["save file"], dict(car="HATCH", tune=1))
+        self.assertEqual((results["first event"]["event"], results["first event"]["cash"]), (1, 500))
 
     def test_replay_counts_the_frames_of_every_program(self):
         keys, _ = check_hub.schedule(check_hub.BOOT+check_hub.OPEN_RACE+check_hub.start(tracks=1)+[(check_hub.GAS, 1)])

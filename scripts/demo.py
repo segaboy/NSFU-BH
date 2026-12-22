@@ -470,7 +470,7 @@ class Source:
             city._frontage(cards, street.widths, high)
         sectors = city._architecture(city._layered(cards), street.widths)
         pages, cluts, places = city._atlas(sectors, pictures, ta=True, urban=True)
-        face = {c: self.glyph(c, 29) for c in instruments.LETTERS}
+        face = {c: self.glyph(c, 29) for c in (*instruments.LETTERS, *instruments.SIGNS)}
         lcd = {c: self.glyph(c, 40) for c in "0123456789"}
         sheet = instruments.atlas(idx, face, lcd, street.name, self.nodes, self.span, street.number, street.finish)
         back, sky = nightscape._skyline(idx, street.number, True)
@@ -506,9 +506,44 @@ class Source:
                                        data_only=True, sha256=sha256(raw).hexdigest()))
 
 
+def career():
+    """A made-up career on the made-up courses: two ways to begin, a tournament and a last race."""
+    def event(number, mode, stages, needs, purse, *rewards, title, text, rivals=3, skill=2, **more):
+        names = "ANVIL", "BIRCH", "COMET"
+        return dict(dict(id=number, kind=0, mode=mode, title=title, text=text, stages=stages, needs=needs, any=False,
+                         rivals=[dict(name=name, skill=[max(0, skill-i), skill, skill+2]) for i, name in
+                                 enumerate(names[:rivals])],
+                         traffic=2, band=1., limit=[0., 0., 0.], purse=[purse, 1.5*purse, 2*purse], factor=[1.]*3,
+                         rewards=[list(reward) for reward in rewards]), **more)
+
+    return dict(final=9, cars=dict(COUPE=6000, HATCH=4500), prices=[[200+50*part, 400+50*part, 800+50*part] for part in range(9)],
+                events=[
+        event(0, "sprint", [[1102, 1]], [], 6500, ("car", "COUPE"), title="THE FIRST CAR", text="A garage has a car for you."),
+        event(1, "circuit", [[1001, 2]], [], 400, ("part", 2, 1), ("part", 7, 1), title="LUNCH BREAK",
+              text="Two laps around the block. Three drivers from the noodle bar think they own South Loop!"),
+        event(2, "sprint", [[1102, 1]], [], 500, ("car", "HATCH"), ("part", 6, 1), title="DOWN THE RIVER",
+              text="From the bridge to the harbor, as fast as you can. What could go wrong?"),
+        event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), title="A MILE IS A MILE", rivals=1,
+              text="One rival, four lanes. Shift in the green."),
+        event(4, "trial", [[1102, 1]], [2], 500, ("part", 1, 1), title="THE LAST FERRY", rivals=0,
+              limit=[48., 44., 40.], text="It leaves in %s. Nobody waits for you."),
+        event(5, "knockout", [[1001, 3]], [1, 2], 700, ("part", 5, 1), title="ONE LESS EACH LAP", any=True,
+              text="The last car of each lap goes home."),
+        event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), title="YARD WORK", any=True, factor=[.5, 1., 1.],
+              text="Slide through all zones of the yard."),
+        event(7, "circuit", [[1003, 2], [2001, 1], [1002, 1]], [3, 4, 5, 6], 2000, ("part", 2, 2), ("part", 2, 3),
+              title="THREE STREETS CUP", kind=1, skill=4,
+              text="Three races in a row. Points count, and all your parts have to be fitted."),
+        event(9, "circuit", [[1002, 2]], [7], 5000, title="NIGHT SHIFT", skill=6, traffic=3,
+              text="The last race. Win it and every part and car in town is yours to buy."),
+        event(12, "circuit", [[1003, 1]], [], 200, title="PIZZA RUN", kind=8, skill=0, traffic=0,
+              text="Short of money? One lap pays the bill.")])
+
+
 def garage(package, boothush):
     """Give a --demo package every made-up street, car and tuning level, in the layout of garage.py."""
     import build  # These import this module or the builders of the real courses.
+    import career as story
     import courses
     import drift_course
     import line
@@ -566,6 +601,7 @@ def garage(package, boothush):
         courses.write(package, {number: (streets[number].street.name,
                                          {"race.arm": programs[number].result(), **streets[number].scenery()})
                                 for number in MORE})
+        (package/story.FILE).write_text(json.dumps(career(), indent=1)+"\n", encoding="utf-8")
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
                 courses.record(package, name, number, program(number, tmp/str(number), *line.driver_flags()))

@@ -15,6 +15,7 @@ static int read_pair(int pos) {
 static void proximity_request(void) {
     int best=0x7fffffff, dx=0,dz=48000,speed=0;
     for(int i=0;i<6;++i) {
+        if(pack_absent(i)) continue;
 #ifdef NSFU_DRIFT
 #ifdef NSFU_DRAG_COURSE
         if(pack_cars[i].done) continue;

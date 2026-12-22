@@ -68,6 +68,7 @@ static void start(int pro) {
     drive_init(&driver);
     previous=new_record=0;
     JOB->laps=3; JOB->pro=pro; JOB->boosting=0;
+    lineup_quick(pro);
     pack_start();
     drag_setup();
     CHECK(JOB->laps==1 && !drag.status && !drag.heat && !drag.shifts);

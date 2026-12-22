@@ -131,6 +131,10 @@ static void race(const Person *who, int pro, int runs) {
         decide(who);
         drive_init(&driver);
         JOB->pro = pro;
+        lineup_quick(pro);
+#ifdef LAB_SKILL /* 0 to 256 for all three rivals, like in a career. */
+        for (int i=0; i<PACK_RIVALS; i++) lineup.skill[i] = LAB_SKILL;
+#endif
         w.lane = 4; w.pace = 3;
         pack_start();
         drag_setup();

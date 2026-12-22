@@ -18,7 +18,7 @@ def press(key, times=1, rest=11):
     return [(key, 3), (0, rest)]*times
 
 
-GARAGE = (BOOT+[(0, 30)]+press(DOWN)+press(SPACE, rest=30)+press(RIGHT, 2, 30)+press(LEFT, 2, 20) +
+GARAGE = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(RIGHT, 2, 30)+press(LEFT, 2, 20) +
           press(DOWN, 2, 6)+press(SPACE, rest=20)+press(DOWN, 2, 6)+press(RIGHT, 3, 15)+press(PAUSE, rest=15) +
           press(UP)+press(RIGHT, rest=15)+press(DOWN, 2, 6)+press(RIGHT, rest=20)+press(DOWN)+press(SPACE, rest=30) +
           [(SPACE, 3)])

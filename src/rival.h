@@ -26,12 +26,16 @@
 /* AiDriver::corner_speed evaluates
  *   min(v_max², lateral_accel / curvature(x) + 2 * brake_decel * x).
  * An eight-metre bend of b milliradians gives v_corner² = lateral / abs(b).
- * Work in Q4 squared speeds. At 41 m/s the largest candidate fits 15 bits.
- * Pro rivals brake as hard as the player's car can. */
-static inline int drive_plan(int speed, int sector, int pro, int lateral) {
-    int maximum=pro?60*256:41*256;
+ * Work in Q4 squared speeds. At 60 m/s the largest candidate fits 16 bits.
+ * Pro rivals brake as hard as the player's car can. The skill runs from a
+ * Club rival at 0 to a Pro rival at 256. */
+static inline int rival_blend(int club, int pro, int skill) {
+    return club + (((pro - club)*skill) >> 8);
+}
+static inline int drive_plan(int speed, int sector, int skill, int lateral) {
+    int maximum=rival_blend(41*256,60*256,skill);
     int allowed = (maximum*maximum) >> 12;
-    int gain=pro?RIVAL_PRO_BRAKE*2:20;
+    int gain=rival_blend(20,RIVAL_PRO_BRAKE*2,skill);
     int limit = (speed*speed >> 16) + 30*gain;
     for (int x = 0; x <= 216 && gain*x <= limit; x += 8) {
         int braking = (gain*16)*x;
@@ -44,7 +48,7 @@ static inline int drive_plan(int speed, int sector, int pro, int lateral) {
         if ((allowed - braking)*bend <= lateral*16) continue;
         /* Only divide when this sample imposes a tighter bound. */
         int q = 0;
-        for (int bit = pro?32768:16384; bit; bit >>= 1) {
+        for (int bit = 32768; bit; bit >>= 1) {
             int trial = q | bit;
             if (trial*bend <= lateral*16) q = trial;
         }
@@ -58,8 +62,11 @@ static inline int drive_plan(int speed, int sector, int pro, int lateral) {
     return root;
 }
 
+static inline int rival_plan(int speed, int sector, int skill) {
+    return drive_plan(speed,sector,skill,rival_blend(RIVAL_CLUB_LATERAL,RIVAL_PRO_LATERAL,skill));
+}
 static inline int drive_ai_plan(int speed, int sector, int pro) {
-    return drive_plan(speed,sector,pro,pro?RIVAL_PRO_LATERAL:RIVAL_CLUB_LATERAL);
+    return rival_plan(speed,sector,pro?256:0);
 }
 
 static inline int drive_ai_target(int speed,int sector) {

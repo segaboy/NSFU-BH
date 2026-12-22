@@ -18,6 +18,8 @@ else:
     from textures import TextureIndex
 
 LETTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/:."
+# More characters for sentences, with the size of each. The guest makes an apostrophe of the comma.
+SIGNS = {"!": (3, 10), "#": (8, 9), "?": (7, 10), "$": (7, 11), ",": (3, 4)}
 LARGE = "FONT_CONDUITMDITCTT38BI"
 LCD = "LCD_LET48"
 SOURCES = ("Global/INGAMEB.BUN", "Languages/LanguageTextures.bin")
@@ -39,7 +41,7 @@ def _font(raw, name, sheet):
         alpha = sheet.getchannel("A")
         for i in range(count):
             key, w, h, x, y = struct.unpack_from("<HBBHH", raw, p + offset + 16*i)
-            if chr(key) not in LETTERS:
+            if chr(key) not in LETTERS and chr(key) not in SIGNS:
                 continue
             require(w and h and x + w <= sheet.width and y + h <= sheet.height,
                     "PC glyph exceeds texture")
@@ -202,8 +204,9 @@ def _radar(idx, nodes, span, track, finish):
     return im
 
 
-def _track_name(language, track):
-    key = solid_key(f"TRACK_NAME_{source(track)[0]}".encode("ascii"))
+def string(language, name, longest=64):
+    """A text of the game by its name, or None."""
+    key = solid_key(name.encode("ascii"))
     for tag, start, end in chunks(language):
         if tag != 0x39000:
             continue
@@ -213,16 +216,22 @@ def _track_name(language, track):
         for entry, offset in struct.iter_unpack("<II", language[start+table:start+table+8*count]):
             if entry == key:
                 p = start + text + offset
-                stop = language.find(b"\0", p, min(end, p+64))
-                require(p < stop, "bad PC circuit name")
-                name = language[p:stop].decode("latin-1").upper().removesuffix(" CONSTRUCTION")
-                # The sheet has no other characters and 200 pixels for the name.
-                name = "".join(c for c in name.replace("&", "AND") if c in LETTERS+" ")
-                while len(name) > 19 and " " in name:
-                    name = name.rpartition(" ")[0]
-                require(0 < len(name) <= 19, "unsupported PC circuit name")
-                return name
-    raise ValueError("missing PC circuit name")
+                stop = language.find(b"\0", p, min(end, p+longest))
+                require(p < stop, f"bad PC text {name}")
+                return language[p:stop].decode("cp1252", "replace")
+    return None
+
+
+def _track_name(language, track):
+    name = string(language, f"TRACK_NAME_{source(track)[0]}")
+    require(name is not None, "missing PC circuit name")
+    name = name.upper().removesuffix(" CONSTRUCTION")
+    # The sheet has 200 pixels for the name.
+    name = "".join(c for c in name.replace("&", "AND") if c in LETTERS+" ")
+    while len(name) > 19 and " " in name:
+        name = name.rpartition(" ")[0]
+    require(0 < len(name) <= 19, "unsupported PC circuit name")
+    return name
 
 
 def atlas(idx, face, lcd, name, nodes, span, track, finish=None):
@@ -249,6 +258,9 @@ def atlas(idx, face, lcd, name, nodes, span, track, finish=None):
         h = {"-": 3, ".": 3, ":": 8}.get(c, 11)
         sheet.paste(_type(face[c], (14, 16), (w, h), (0, 4 if c == "." else 0)),
                     (14*(i % 18), 208+16*(i//18)))
+    for i, (c, size) in enumerate(SIGNS.items()):
+        if c in face:
+            sheet.paste(_type(face[c], (10, 12), size, (0, 4 if c == "," else 0)), (206+10*i, 196))
     # Pre-compose fixed labels. Each takes one GP0 sprite in a racing frame.
     for x, text in [(56, "POS"), (92, "LAP"), (128, "TIME")]:
         for j, ch in enumerate(text):

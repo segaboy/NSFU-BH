@@ -8,9 +8,12 @@
 
 #define HUB_LOADER 0x1b0000u
 #define HUB_SESSION 0x1b1000u
+#define HUB_RUN 0x1b1100u          /* The event of the career on its way. See career_race.h. */
 #define HUB_CATALOGUE 0x1b2000u
+#define HUB_CAREER 0x1b8000u       /* The career's table of events. See career.h. */
 #define HUB_KIT 0x1c0000u          /* The car being fitted: body, then its tunes. */
 #define HUB_ROWS 0x1c3000u         /* Behind them, the sectors with its mix of parts. See parts.h. */
+#define HUB_TEXT 0x1c4000u         /* A sector with the briefings of four events. */
 #define HUB_STATE_END 0x18f000u    /* Race state that a new program expects to be zero. */
 #define HUB_STACK 0x1ffff0u
 #define HUB_MAGIC 0x3142484eu      /* "NHB1" */
@@ -38,6 +41,7 @@ typedef struct {
     unsigned magic, sectors, courses, cars;
     HubCourse course[HUB_COURSES];
     HubCar car[HUB_CARS];
+    HubLoad career, briefings;     /* Without a career, career has no sectors. */
 } HubCatalogue;
 enum { HUB_INDEX_SECTORS=(sizeof(HubCatalogue)+2047)/2048 };
 typedef struct {
@@ -57,7 +61,7 @@ typedef struct {
 #define HUB ((volatile HubSession *)HUB_SESSION)
 #define HUB_DISC ((const HubCatalogue *)HUB_CATALOGUE)
 _Static_assert(sizeof(HubCourse)==316 && sizeof(HubCar)==64,"catalogue layout");
-_Static_assert(sizeof(HubCatalogue)<=0xe000,"catalogue reaches the kit");
+_Static_assert(HUB_CATALOGUE+HUB_INDEX_SECTORS*2048<=HUB_CAREER,"the catalogue reaches the career");
 _Static_assert(HUB_KIT+HUB_BODY_BYTES+HUB_TUNES*HUB_TUNE_BYTES<=HUB_ROWS,"the kit reaches the parts");
 
 /* What a finished race program says about itself. The builder reads it. */

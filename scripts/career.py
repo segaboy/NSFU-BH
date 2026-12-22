@@ -1,0 +1,321 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The career: events that open one another, their purses, and the parts and cars they unlock.
+
+The events, prices and texts come from the player's own game data. How they are stored and what they
+mean follows Michael Malura's re-nfsu, engine/assets/track_data.cpp and engine/game/career.cpp. See
+NOTICE. Changed for NSFU-BH: magazines, visual parts and reputation are left out. src/career.h has
+the rules for the guest. Career below has them once more, for the tests.
+"""
+import json
+from pathlib import Path
+import struct
+
+if __package__:
+    from . import convert, instruments, powertrain
+    from .chassis import Levels
+    from .convert import require
+else:
+    import convert
+    import instruments
+    import powertrain
+    from chassis import Levels
+    from convert import require
+
+FILE = "career.json"
+SLOTS, STAGES, RIVALS, NEEDS, REWARDS = 128, 4, 3, 6, 5
+NEVER = 255
+TOURNAMENT, SAFETY = 1, 8     # Kinds of event.
+FINAL = 113                   # The last event of the PC game. Behind it nothing stays locked.
+MODES = "circuit", "drag", "sprint", "drift", "trial", "knockout"
+EVENTS = dict(circuit=0, knockout=2, drift=3, drag=4, sprint=5, trial=5)  # As in src/race.c.
+# The game's price categories in the order of the nine parts.
+CATEGORIES = 16, 21, 18, 22, 24, 23, 19, 20, 17
+POINTS = 8, 6, 4, 2
+OPEN = 12
+# What a safety race pays on each difficulty, until the first open event reaches the given number.
+RESCUE = (50, (225, 300, 375)), (78, (525, 700, 825)), (NEVER, (2250, 3000, 3750))
+
+TITLE, LINE, LINES, TEXT = 48, 560, 5, 512  # Bytes, pixels, lines and bytes.
+COLUMN = 384                  # Pixels for a title in the list of events.
+EVENT = struct.Struct("<48s36s4B6B2B4B4B12B8B3I3I3II")
+HEAD = struct.Struct("<4s2I27I24I27B24Bx")
+SECTOR = 2048
+
+
+def advance(c):
+    """The width of a character, as h_advance() in src/instruments.h has it."""
+    return {" ": 5, ",": 5, "'": 5, "!": 6, ".": 6, "I": 8}.get(c, 10)
+
+
+def clean(text):
+    """Only characters that the guest can print. A percent sign stands for the time limit."""
+    text = text.upper().replace("\u2019", "'").replace("&", "AND").replace("%S", "\0").replace("%", "").replace("\0", "%")
+    allowed = instruments.LETTERS+"".join(instruments.SIGNS)+"'% "
+    return " ".join("".join(c if c in allowed else " " for c in text).split())
+
+
+def wrap(text):
+    """Break a text into lines of at most LINE pixels."""
+    lines, width = [""], 0
+    for word in clean(text).split():
+        # The limit reads like 1:35.
+        size = sum(40 if c == "%" else advance(c) for c in word)
+        if width and width+5+size > LINE:
+            lines.append("")
+            width = 0
+        lines[-1] += " "*bool(width)+word
+        width += 5*bool(width)+size
+    return lines
+
+
+def headline(title):
+    """A title that fits the list of events."""
+    if sum(map(advance, title)) <= COLUMN:
+        return title
+    words = title.split()
+    while sum(map(advance, " ".join(words)+"...")) > COLUMN:
+        words.pop()
+    return " ".join(words)+"..."
+
+
+def _event(raw, at, language, cars):
+    number, kind, mode = struct.unpack_from("<3I", raw, at)
+    counts = opponents, stages, needs, rewards = [struct.unpack_from(form, raw, at+offset)[0] for form, offset in
+                                                  (("<I", 0x128), ("<I", 0x98), ("<H", 0xaa), ("<I", 0x74))]
+    require(number < SLOTS and mode < len(MODES) and 0 < stages <= STAGES and
+            all(count <= most for count, most in zip(counts, (RIVALS, STAGES, NEEDS, REWARDS))),
+            f"unsupported career event {number}")
+    event = dict(id=number, kind=kind, mode=MODES[mode],
+                 title=clean(instruments.string(language, f"EVENT_{number}_TITLE", 256) or ""),
+                 text=(instruments.string(language, f"EVENT_{number}_DESCRIPTION", 1024) or "").replace("^", " "),
+                 stages=[], rivals=[], rewards=[], any=struct.unpack_from("<H", raw, at+0xa8)[0] == 1,
+                 needs=list(struct.unpack_from(f"<{needs}h", raw, at+0x9c)),
+                 traffic=struct.unpack_from("<I", raw, at+0x134)[0], band=struct.unpack_from("<f", raw, at+0x12c)[0])
+    for name, offset in (("limit", 0x1c), ("purse", 0x28), ("factor", 0x13c)):
+        event[name] = list(struct.unpack_from("<3f", raw, at+offset))
+    for i in range(stages):
+        track, laps, reverse = struct.unpack_from("<hBB", raw, at+0x78+4*i)
+        event["stages"].append([track+convert.BACKWARD*bool(reverse), laps])
+    for i in range(0 if MODES[mode] == "trial" else opponents):
+        name, *skill = struct.unpack_from("<8s4x4x3h", raw, at+0xd4+0x1c*i)
+        event["rivals"].append(dict(name=clean(name.split(b"\0")[0].decode("latin-1")),
+                                    skill=[s if 0 <= s <= 9 else 0 for s in skill]))
+    for i in range(rewards):
+        what, value, level = struct.unpack_from("<3I", raw, at+0x38+12*i)
+        if what == 0 and value in CATEGORIES and 1 <= level <= 3:
+            event["rewards"].append(["part", CATEGORIES.index(value), level])
+        elif what == 2:
+            require(value in cars, f"event {number} unlocks an unknown car")
+            event["rewards"].append(["car", cars[value]])
+    return event
+
+
+def read(data, cars):
+    """The career of the PC game in the given folder, for the cars of a garage."""
+    data = Path(data).resolve(strict=True)
+    files = {name: convert.unpack((data/name).resolve(strict=True).read_bytes()) for name in
+             ("Global/FrontB.lzc", "Global/GLOBALB.BUN")}
+    front, language = files["Global/FrontB.lzc"], instruments._language(data)
+    keys = {convert.solid_key(car.encode("ascii")): car for car in cars}
+    events, prices = [], {}
+    for tag, start, end in convert.chunks(front):
+        if tag == 0x34a02:
+            require((end-start) % 0x14c == 0, "bad career events")
+            events += [_event(front, at, language, keys) for at in range(start, end, 0x14c)]
+        elif tag == 0x34a01:
+            for category, *levels in struct.iter_unpack("<4i16x", front[start:end-(end-start) % 32]):
+                prices[category] = levels
+    require(events and set(CATEGORIES) <= set(prices), "no career in this game data")
+    worth = {car: struct.unpack_from("<i", powertrain.find_record(files["Global/GLOBALB.BUN"], car), 0xc7c)[0]
+             for car in cars}
+    career = dict(events=sorted(events, key=lambda event: event["id"]), final=FINAL, cars=worth,
+                  prices=[prices[category] for category in CATEGORIES])
+    check(career)
+    return career
+
+
+def check(career):
+    """Refuse a table that the guest cannot hold or play."""
+    known = {event["id"]: event for event in career["events"]}
+    require(len(known) == len(career["events"]) and {0, career["final"]} <= set(known) and career["final"],
+            "career events need different numbers")
+    for number, event in known.items():
+        where = f"career event {number}"
+        require(0 <= number < SLOTS and event["mode"] in EVENTS, f"{where} is of an unknown kind")
+        require(1 <= len(event["stages"]) <= (STAGES if event["kind"] == TOURNAMENT else 1) and
+                all(1 <= laps <= 9 for _, laps in event["stages"]), f"{where}: stages")
+        require(len(event["rivals"]) <= RIVALS and bool(event["rivals"]) != (event["mode"] == "trial"), f"{where}: rivals")
+        require(event["mode"] not in ("knockout", "drift") or len(event["rivals"]) == RIVALS, f"{where} needs three rivals")
+        require(event["mode"] != "knockout" or all(laps == RIVALS for _, laps in event["stages"]),
+                f"{where}: a car leaves the race on each lap")
+        require(len(event["needs"]) <= NEEDS and set(event["needs"]) <= set(known), f"{where} waits for an unknown event")
+        require(all(0 < len(rival["name"]) < 12 for rival in event["rivals"]), f"{where}: names")
+        require(0 <= event["traffic"] <= 3 and all(0 <= purse < 1e6 for purse in event["purse"]), f"{where}: purse")
+        require(event["mode"] != "trial" or all(10 < limit < 1800 for limit in event["limit"]), f"{where}: time limit")
+        require(len(event["title"]) < TITLE and len(wrap(event["text"])) <= LINES, f"{where} has a long text")
+
+
+def unlocks(career):
+    """The first event that names each part level and each car. The others are free from the start."""
+    first = {}
+    for event in career["events"]:
+        for reward in event["rewards"]:
+            first.setdefault(tuple(reward), event["id"])
+    parts = [first.get(("part", part, level), NEVER) for part in range(len(CATEGORIES)) for level in (1, 2, 3)]
+    return parts, {car: first.get(("car", car), NEVER) for car in career["cars"]}
+
+
+def pack(career, courses, cars):
+    """The table of src/career.h and the briefings, TEXT bytes for each of its places.
+
+    courses and cars are the names on the disc, in its order. None if it lacks some of what the career needs.
+    """
+    check(career)
+    if not {str(track) for event in career["events"] for track, _ in event["stages"]} <= set(courses) or \
+            set(career["cars"]) != set(cars):
+        return None
+    by_part, by_car = unlocks(career)
+    head = HEAD.pack(b"NHC1", len(career["events"]), career["final"], *(p for row in career["prices"] for p in row),
+                     *(career["cars"].get(car, 0) for car in cars), *[0]*(24-len(cars)), *by_part,
+                     *(by_car[car] for car in cars), *[NEVER]*(24-len(cars)))
+    slots, briefings = [EVENT.pack(b"", b"", NEVER, *[0]*(EVENT_FIELDS-3))]*SLOTS, bytearray(SLOTS*TEXT)
+    for event in career["events"]:
+        names = b"".join(rival["name"].encode("ascii").ljust(12, b"\0") for rival in event["rivals"])
+        rewards = [3*row[1]+row[2]-1 if row[0] == "part" else 64+cars.index(row[1]) for row in event["rewards"]]
+        stages = event["stages"]
+        slots[event["id"]] = EVENT.pack(
+            headline(event["title"]).encode("ascii"), names, event["kind"], EVENTS[event["mode"]], len(stages), len(event["rivals"]),
+            *event["needs"], *[NEVER]*(NEEDS-len(event["needs"])), event["any"], event["traffic"],
+            *(courses.index(str(track)) for track, _ in stages), *[0]*(STAGES-len(stages)),
+            *(1 if event["mode"] in ("drag", "sprint", "trial") else laps for _, laps in stages), *[0]*(STAGES-len(stages)),
+            *(event["rivals"][i]["skill"][level] if i < len(event["rivals"]) else 0 for level in range(3) for i in range(4)),
+            *rewards, *[NEVER]*(8-len(rewards)), *map(round, event["purse"]),
+            *(round(60*limit) if event["mode"] == "trial" else 0 for limit in event["limit"]),
+            *(round(256*factor) for factor in event["factor"]), round(256*event["band"]))
+        text = "\n".join(wrap(event["text"])).encode("ascii")
+        briefings[TEXT*event["id"]:TEXT*event["id"]+len(text)] = text
+        require(len(text) < TEXT, "a briefing is too long")
+    return head+b"".join(slots), bytes(briefings)
+
+
+EVENT_FIELDS = 2+4+6+2+4+4+12+8+3+3+3+1
+
+
+class Career:
+    """The rules, in the words of the player's save page."""
+    def __init__(self, career):
+        self.events = {event["id"]: event for event in career["events"]}
+        self.final = career["final"]
+        self.prices, self.worth = career["prices"], career["cars"]
+        self.by_part, self.by_car = unlocks(career)
+        self.cash = self.earned = 0
+        self.car, self.bought, self.fitted = None, set(), [0]*len(CATEGORIES)
+        self.won, self.used = set(), set()
+
+    def begin(self, car, level):
+        """The first event only tells the story. Its purse pays for the first car."""
+        self.won.add(0)
+        self.cash = self.earned = round(self.events[0]["purse"][level])
+        require(car in self.showroom() and self.worth[car] <= self.cash, "the first car is too expensive")
+        self.cash -= self.worth[car]
+        self.car = car
+
+    def free(self, event):
+        """Whether something that this event unlocks can be bought."""
+        return event == NEVER or event in self.won or self.final in self.won
+
+    def showroom(self):
+        return [car for car, event in self.by_car.items() if self.free(event)]
+
+    def missing(self):
+        """Unlocked part levels that the player has not bought."""
+        return [(part, level) for part in range(len(CATEGORIES)) for level in (1, 2, 3)
+                if self.free(self.by_part[3*part+level-1]) and (part, level) not in self.bought]
+
+    def ready(self, event):
+        if event["id"] == 0 or event["kind"] == SAFETY or event["id"] in self.won:
+            return False
+        done = [need in self.won for need in event["needs"]]
+        return any(done) if event["any"] else all(done)
+
+    def opened(self):
+        """The events on the map. A player who can neither race nor pay for the parts gets a safety race."""
+        found = [number for number, event in self.events.items() if self.ready(event)]
+        if self.stuck(found):
+            safety = [number for number, event in self.events.items() if event["kind"] == SAFETY]
+            if safety and set(safety) <= self.used:
+                self.used.clear()
+            found += [number for number in safety if number not in self.used][:1]
+        return sorted(found)[:OPEN]
+
+    def stuck(self, found):
+        return (bool(found) and all(self.events[number]["kind"] == TOURNAMENT for number in found) and
+                sum(self.prices[part][level-1] for part, level in self.missing()) > self.cash)
+
+    def lock(self, number):
+        """Why an open event cannot start: a safety race comes first, or a tournament needs all parts."""
+        event = self.events[number]
+        if event["kind"] == SAFETY:
+            return None
+        if any(self.events[other]["kind"] == SAFETY for other in self.opened()):
+            return "safety"
+        return "parts" if event["kind"] == TOURNAMENT and self.missing() else None
+
+    def race(self, number, orders, broken=()):
+        """Whether the player, racer 3, wins an event, and the points. orders has the racers of every stage by place."""
+        event, points = self.events[number], [0]*4
+        for stage, order in enumerate(orders[:len(event["stages"])]):
+            for place, racer in enumerate(order):
+                points[racer] += POINTS[place]
+            if stage in broken:
+                return False, stage, points[3]
+        if event["kind"] == TOURNAMENT:
+            return max(points[:len(event["rivals"])], default=0) <= points[3], stage, points[3]
+        return orders[0][0] == 3, 0, points[3]
+
+    def purse(self, number, level):
+        if self.events[number]["kind"] != SAFETY:
+            return round(self.events[number]["purse"][level])
+        first = min([other for other in self.opened() if self.events[other]["kind"] != SAFETY], default=0)
+        return next(purse for most, purse in RESCUE if first < most)[level]
+
+    def buy(self, part, level):
+        """Fit a level of a part, and pay for it the first time."""
+        if level and (part, level) not in self.bought:
+            if not self.free(self.by_part[3*part+level-1]):
+                return "locked"
+            if self.prices[part][level-1] > self.cash:
+                return "money"
+            self.cash -= self.prices[part][level-1]
+            self.bought.add((part, level))
+        self.fitted[part] = level
+        return None
+
+    def trade(self, car):
+        """Another car for the difference in price. The parts move over."""
+        cost = max(0, self.worth[car]-self.worth[self.car])
+        if car not in self.showroom():
+            return "locked"
+        if cost > self.cash:
+            return "money"
+        self.cash -= cost
+        self.car = car
+        return None
+
+    def finish(self, number, level, won):
+        """A win pays and unlocks. A lost event can be raced again."""
+        paid = self.purse(number, level) if won else 0
+        if self.events[number]["kind"] == SAFETY:
+            self.used.add(number)
+        elif won:
+            self.won.add(number)
+        self.cash += paid
+        self.earned += paid
+        return paid
+
+
+def write(package, data, cars):
+    """Put the career of the PC game into a private v19 package. scripts/hub.py takes it from there."""
+    career = read(data, cars)
+    (Path(package)/FILE).write_text(json.dumps(career, indent=1)+"\n", encoding="utf-8")
+    return dict(events=len(career["events"]), cars=len(career["cars"]))

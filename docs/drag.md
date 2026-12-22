@@ -137,10 +137,11 @@ Either failure records a DNF and leaves the best time intact. Any completed
 run can improve the time for its difficulty, even if a rival wins.
 
 The collision test approximates the upstream impulse with relative speed.
-Rivals know no heat and no driver skill beyond Club and Pro. The PC game can
+Rivals know no heat. In the [career](career.md) their skill lies between Club and
+Pro, and there can be fewer of them. The PC game can
 request up to ten slow cars. The board retains the six existing field drawing
 slots. The length of a strip rounds to whole sectors of 8 m, so 1,609 m become
-1,608 m. Free-body crashes and career events are not part of this event.
+1,608 m. Free-body crashes are not part of this event.
 
 ## Verification
 

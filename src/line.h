@@ -13,7 +13,7 @@
 
 // The speed that still makes every bend ahead, however fast the rivals are.
 static int line_speed(const Drive *d) {
-    return drive_plan(d->speed,section(d->distance),1,LINE_GRIP*(NSFU_GRIP_FRONT+NSFU_GRIP_REAR));
+    return drive_plan(d->speed,section(d->distance),SKILL_PRO,LINE_GRIP*(NSFU_GRIP_FRONT+NSFU_GRIP_REAR));
 }
 
 // Follow the rivals' apex line, then move beside anything slower ahead.

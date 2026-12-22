@@ -57,6 +57,25 @@ compares springs, bars and ride height with those of the stock car and scales
 the grip of both axles. The driving model leans the body accordingly. Stock cars
 drive as before.
 
+### The career
+
+The PC game's [career](career.md) is a table of events and a set of rules.
+`scripts/career.py` puts the table on the disc of board v20. The rules exist
+twice, in `src/career.h` for the guest and in Python for the tests. Both play 60
+random careers and have to agree after every step.
+
+| Question | Answer |
+| --- | --- |
+| Where is a tournament while the next course loads? | The table and the event on its way lie outside the memory that the loader replaces. Cash, car and parts are on the save page |
+| How does an event change a race? | `src/lineup.h` holds the rivals, their names and skill, the traffic and the time limit. A quick race fills in what it always had. With all modelled drivers, 29 made-up courses end exactly as before |
+| How good is a rival of skill 5? | Club and Pro were two sets of constants. A skill lies between them on a straight line, and each step up costs the modelled drivers wins |
+| What if a race has fewer than three rivals? | The missing cars count as finished and stand out of sight, so no list of the PowerVR2 runs empty |
+
+Four cases of `check_hub.py` play it on the board: a new career up to its first
+race, a win with its purse and the next boot, a blown engine, and the first two
+races of a tournament. A test driver also won a whole tournament on three made-up
+courses. The purse and the last event of the career followed.
+
 ## 2026-12-22 / 0.16.0
 
 ### Sprints and reversed tracks

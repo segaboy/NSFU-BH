@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 
 import build
+import career
 import garage as g
 from garage import convert, digest, encoded, local, machine, powertrain, require
 import hub
@@ -129,6 +130,7 @@ def prepare(package, data, boothush, numbers=COURSES, jobs=None):
         if found:
             shortest = min(found, key=lambda number: length(made[number][1]["race.arm"]))
             result[name] = record(source.root, name, shortest, made[shortest][2])
+    result["career"] = career.write(source.root, data, source.index["cars"])
     return result
 
 

@@ -118,9 +118,7 @@ static void h_drag_rev(int y) {
 
 static void h_drag(void) {
     h_corner(14,171,0);
-    h_sprite(20,19,56,188,34,16,H_COOL);
-    h_big(56,16,JOB->place,H_WHITE);
-    h_text(76,21,"/4",H_WHITE);
+    h_place();
     h_text(114,20,"DRAG",H_GOLD);
     h_standings();
     h_title();

@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 
 import build
+import career as story
 import garage as g
 import parts
 from garage import convert, digest, local, machine, require
@@ -33,7 +34,7 @@ MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADE
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
 CAR = struct.Struct("<12sI16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
-INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]
+INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+2*16
 
 
 class Package:
@@ -141,6 +142,19 @@ def text(name, size):
     return raw
 
 
+def career(disc, package, courses, cars):
+    """The loads of the career's table and briefings. They are empty if the package cannot carry one."""
+    path = package.root/story.FILE
+    packed = None
+    if path.is_file() and "parts" in package.index:
+        packed = story.pack(machine.read(local(package.root, story.FILE)), list(map(str, courses)), cars)
+    if not packed:
+        return bytes(2*16)
+    table, briefings = packed
+    require(AT["CAREER"]+len(table) <= AT["KIT"], "the career does not fit its memory")
+    return disc.load(table, g.DRAM, AT["CAREER"])+disc.load(briefings, g.DRAM, AT["TEXT"])
+
+
 def fill(disc, package):
     """Write every course and car to the disc. Returns the default images and where its parts lie."""
     index = package.index
@@ -180,7 +194,9 @@ def fill(disc, package):
         rows += CAR.pack(text(car, 12), len(tunes), disc.load(read(mesh), mesh["target_id"], mesh["offset"]),
                          disc.load(kit, g.DRAM, AT["KIT"]),
                          disc.load(package.mixes(car), g.DRAM, AT["ROWS"]) if "parts" in index else bytes(16))
+    rows = rows.ljust(COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"], b"\0")+career(disc, package, sorted(courses), cars)
     head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
+    require(len(head) == INDEX, "the catalogue has another layout")
     disc.data[:len(head)] = head
     return first, [disc.places[first[part]["sha256"]] for part in PARTS]
 

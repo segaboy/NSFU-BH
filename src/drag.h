@@ -98,7 +98,7 @@ static void drag_setup(void) {
     p->lateral=driver.lateral;
     for(int i=0;i<PACK_PLAYER;i++) {
         PackCar *c=pack_cars+i;
-        int lane=i, slow=i-PACK_TRAFFIC;
+        int lane=i+PACK_RIVALS-lineup.rivals, slow=i-PACK_TRAFFIC; // Fewer rivals start next to the player.
         c->distance=0;
         if(slow>=0) {
             // The lane of a slow car stays open until everyone has passed it.
@@ -110,7 +110,7 @@ static void drag_setup(void) {
         }
         drag_box[i].lane=lane;
         drag_box[i].gear=drag_box[i].rem=0;
-        drag_box[i].tank=120;
+        drag_box[i].tank=lineup.dry?0:120;
         drag_box[i].push=(DragPush){0};
         c->lateral=c->lane=drag_center(lane,c->distance);
     }
@@ -183,7 +183,7 @@ static void drag_point(int i) {
     int gear=drag_box[i].gear;
     drag_dice=drag_dice*1664525u+1013904223u;
     drag_box[i].point=drive_target_rpm[gear]-
-        (int)(((drag_dice>>16)*(JOB->pro?DRAG_PRO_MISS:DRAG_CLUB_MISS))>>16);
+        (int)(((drag_dice>>16)*(unsigned)rival_blend(DRAG_CLUB_MISS,DRAG_PRO_MISS,lineup.skill[i]))>>16);
 }
 static int drag_drive(int i,int speed) {
     static Drive car;
@@ -207,7 +207,7 @@ static void drag_rivals(void) {
     if(driver.ticks%6==1) for(int i=0;i<PACK_RIVALS;i++) if(!pack_cars[i].done) drag_think(i);
     for(int i=0;i<PACK_PLAYER;i++) {
         PackCar *c=pack_cars+i;
-        if(c->distance>=RUNOUT) continue;
+        if(pack_absent(i) || c->distance>=RUNOUT) continue;
         int before=drag_center(drag_box[i].lane,c->distance);
         if(c->done) c->speed-=bound(c->speed-20*256,0,28); // It rolls on behind the line.
         else if(i<PACK_RIVALS) {
@@ -221,7 +221,7 @@ static void drag_rivals(void) {
         c->lane=drag_center(drag_box[i].lane,c->distance);
         c->lateral+=c->lane-before;
         if(!c->done && c->distance>=LENGTH) {
-            c->done=1;
+            c->done=i<PACK_RIVALS?pack_home():1;
             if(i<PACK_RIVALS && !drag.winner) drag.winner=driver.ticks;
         }
     }
@@ -286,10 +286,10 @@ static void drag_contact(void) {
     driver.lateral=bound(p->lateral,drag_center(0,driver.distance)-156,drag_center(3,driver.distance)+156);
     driver.side_speed=p->side;
     driver.place=1;
-    for(int i=0;i<3;i++) if(pack_cars[i].distance>driver.distance || pack_cars[i].done) ++driver.place;
+    for(int i=0;i<lineup.rivals;i++) if(pack_cars[i].distance>driver.distance || pack_cars[i].done) ++driver.place;
     if(drag.status) {
         driver.finish=2;
-        driver.place=4;
+        driver.place=1+lineup.rivals;
         if(barrier) { ++driver.hits; ++JOB->collisions; }
         if(drag.status==DR_TOTAL) driver.speed=0;
     } else if(driver.lap) {

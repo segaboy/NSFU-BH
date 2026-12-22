@@ -1,0 +1,221 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The career's rules on the guest against the same rules in Python, with made-up events."""
+import os
+from itertools import permutations
+from pathlib import Path
+import random
+import shutil
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/"scripts"))
+import career
+import convert
+import demo
+
+COURSES = [str(row[0]) for row in demo.STREETS]
+
+
+def made_up(draw):
+    """Events that wait for earlier ones in every possible way."""
+    count = draw.randint(4, 40)
+    cars = {f"CAR{i}": draw.randrange(1000, 9000) for i in range(draw.randint(1, 6))}
+    events = []
+    for number in sorted(draw.sample(range(1, career.SLOTS), count)):
+        earlier = [event["id"] for event in events]
+        kind = draw.choice((0, 0, 0, 1, 6, 8))
+        mode = draw.choice(career.MODES)
+        rivals = 0 if mode == "trial" else 3 if mode in ("knockout", "drift") else draw.randint(1, 3)
+        events.append(dict(
+            id=number, kind=kind, mode=mode, title=f"EVENT {number}", text="",
+            stages=[[int(draw.choice(COURSES)), 3 if mode == "knockout" else draw.randint(1, 7)] for _ in range(draw.randint(3, 4) if kind == 1 else 1)],
+            needs=draw.sample(earlier, min(len(earlier), draw.choice((0, 1, 1, 2, 6)))), any=draw.random() < .3,
+            rivals=[dict(name=f"R{i}", skill=[draw.randrange(10) for _ in range(3)]) for i in range(rivals)],
+            traffic=draw.randrange(4), band=1., limit=[60.]*3, purse=[draw.randrange(5000) for _ in range(3)], factor=[1.]*3,
+            rewards=[["part", draw.randrange(9), draw.randint(1, 3)] if draw.random() < .8 else ["car", draw.choice(list(cars))]
+                     for _ in range(draw.randint(0, 5))]))
+    first = dict(events[0], id=0, kind=0, needs=[], stages=events[0]["stages"][:1], purse=[20000]*3, rewards=[["car", "CAR0"]])
+    return dict(events=[first, *events], final=events[-1]["id"], cars=cars,
+                prices=[[draw.randrange(100, 3000) for _ in range(3)] for _ in range(9)])
+
+
+class Rules(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        compiler = shutil.which("clang") or shutil.which("cc")
+        if not compiler:
+            raise unittest.SkipTest("needs a C compiler for this PC")
+        cls.folder = TemporaryDirectory()
+        cls.addClassCleanup(cls.folder.cleanup)
+        cls.exe = Path(cls.folder.name)/"career.exe"
+        subprocess.run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", ROOT/"src",
+                        ROOT/"tests/career.c", "-o", cls.exe], check=True, timeout=60)
+
+    def play(self, table, moves):
+        """The guest's answers to moves, one row each."""
+        path = Path(self.folder.name)/"table.bin"
+        path.write_bytes(table)
+        text = "".join(f"{name} {a} {b} {d}\n" for name, a, b, d in moves)
+        out = subprocess.run([self.exe, path], input=text, capture_output=True, text=True, check=True, timeout=60).stdout
+        return [line.split() for line in out.splitlines()]
+
+    def compare(self, events, steps, draw):
+        """Make moves in Python, then let the guest repeat them. Returns the player."""
+        cars, me = list(events["cars"]), career.Career(events)
+        safety = [event["id"] for event in events["events"] if event["kind"] == career.SAFETY]
+        codes = {None: "0", "locked": "1", "money": "2", "safety": "3", "parts": "4"}
+        car = draw.choice(me.by_car and [car for car, by in me.by_car.items() if by in (0, career.NEVER)])
+        level = draw.randrange(3)
+        me.begin(car, level)
+        moves, expected = [("begin", cars.index(car), level, 0)], []
+
+        def note(answer):
+            opened = me.opened()
+            expected.append([answer, *map(str, (me.cash, me.earned, cars.index(me.car),
+                                                sum(level << 2*part for part, level in enumerate(me.fitted)),
+                                                len(me.missing()), sum(1 << safety.index(number) for number in me.used))),
+                             *(f"{number}:{codes[me.lock(number)]}" for number in opened)])
+        note("0")
+        for _ in range(steps):
+            opened = [number for number in me.opened() if me.lock(number) is None]
+            what = draw.random()
+            if what < .35:
+                part, level = draw.randrange(9), draw.randrange(4)
+                note(codes[me.buy(part, level)])
+                moves.append(("buy", part, level, 0))
+            elif what < .4:
+                car = draw.choice(cars)
+                note(codes[me.trade(car)])
+                moves.append(("trade", cars.index(car), 0, 0))
+            elif opened:
+                number, level, won = draw.choice(opened), draw.randrange(3), draw.random() < .75
+                note(str(me.finish(number, level, won)))
+                moves.append(("finish", number, level, int(won)))
+        table, _ = career.pack(events, COURSES, cars)
+        for move, wanted, found in zip(moves, expected, self.play(table, moves), strict=True):
+            self.assertEqual(found, wanted, move)
+        return me
+
+    def test_random_careers(self):
+        draw = random.Random(11)
+        for number in range(60):
+            with self.subTest(career=number):
+                self.compare(made_up(draw), 120, draw)
+
+    def test_races_and_tournaments(self):
+        draw, orders = random.Random(5), list(permutations(range(4)))
+        for _ in range(12):
+            events = made_up(draw)
+            me, moves, expected = career.Career(events), [("begin", 0, 0, 0)], [None]
+            for _ in range(200):
+                number = draw.choice(events["events"])["id"]
+                picks = [draw.randrange(24) for _ in range(4)]
+                broken = [stage for stage in range(4) if draw.random() < .05]
+                won, stage, points = me.race(number, [orders[k] for k in picks], broken)
+                expected.append(str(1000*(2 if won else 3)+100*stage+points))
+                moves.append(("run", number, sum(k*24**i for i, k in enumerate(picks)), sum(1 << i for i in broken)))
+            table, _ = career.pack(events, COURSES, list(events["cars"]))
+            found = [row[0] for row in self.play(table, moves)]
+            self.assertEqual(found[1:], expected[1:])
+
+    def test_the_made_up_career_has_an_end(self):
+        events = demo.career()
+        career.check(events)
+        me = career.Career(events)
+        me.begin("COUPE", 1)
+        self.assertEqual(me.opened(), [1, 2])
+        self.assertEqual(me.buy(2, 1), "locked")
+        for _ in range(40):
+            me.finish(me.opened()[0], 1, True)
+            for part, level in me.missing():
+                me.buy(part, level)
+            if me.final in me.won:
+                break
+        self.assertEqual(me.won, {event["id"] for event in events["events"] if event["kind"] != career.SAFETY})
+        self.assertEqual(me.opened(), [])
+        self.assertIsNone(me.trade("HATCH"))
+
+    def test_poor_player_gets_a_safety_race(self):
+        events = demo.career()
+        me = career.Career(events)
+        me.begin("COUPE", 0)
+        for number in (1, 2, 3, 4, 5, 6):
+            me.finish(number, 0, True)
+        me.cash = 100
+        self.assertEqual(me.opened(), [7, 12])
+        self.assertEqual((me.lock(7), me.lock(12), me.purse(12, 2)), ("safety", None, 375))
+        me.finish(12, 2, False)
+        self.assertEqual(me.opened(), [7, 12])   # There is only one. It starts again.
+        me.cash = 100000
+        self.assertEqual((me.opened(), me.lock(7)), ([7], "parts"))
+        for part, level in me.missing():
+            self.assertIsNone(me.buy(part, level))
+        self.assertIsNone(me.lock(7))
+
+
+class Table(unittest.TestCase):
+    def test_layout(self):
+        source = (ROOT/"src/career.h").read_text("utf-8")
+        self.assertIn(f"sizeof(CareerEvent)=={career.EVENT.size} && sizeof(CareerTable)=={career.HEAD.size}+", source)
+        self.assertLessEqual(career.HEAD.size+career.SLOTS*career.EVENT.size, 0x8000)
+        table, texts = career.pack(demo.career(), COURSES, list(demo.CARS))
+        self.assertEqual(struct.unpack_from("<4s2I", table), (b"NHC1", 10, 9))
+        text = texts[4*career.TEXT:].split(b"\0")[0].decode("ascii")
+        self.assertEqual(text, "IT LEAVES IN %. NOBODY WAITS FOR YOU.")
+        self.assertEqual(len(texts) % career.SECTOR, 0)
+
+    def test_disc_without_the_courses_has_no_career(self):
+        self.assertIsNone(career.pack(demo.career(), COURSES[1:], list(demo.CARS)))
+        self.assertIsNone(career.pack(demo.career(), COURSES, ["COUPE"]))
+
+    def test_text(self):
+        self.assertEqual(career.clean("It\u2019s 5% off, isn't it?"), "IT'S 5 OFF, ISN'T IT?")
+        lines = career.wrap("word "*40)
+        self.assertGreater(len(lines), 2)
+        for line in lines:
+            self.assertLessEqual(sum(map(career.advance, line)), career.LINE)
+
+    def test_widths_are_those_of_the_guest(self):
+        source = (ROOT/"src/instruments.h").read_text("utf-8")
+        self.assertIn("return c==' ' || c==',' || c=='\\''?5:c=='!' || c=='.'?6:c=='I'?8:10;", source)
+        self.assertEqual([career.advance(c) for c in " ,'!.IA5"], [5, 5, 5, 6, 6, 8, 10, 10])
+
+    def test_a_long_title_ends_behind_a_word(self):
+        self.assertEqual(career.headline("PIZZA RUN"), "PIZZA RUN")
+        title = career.headline("ONCE AROUND THE HARBOR AND BACK BEFORE DAWN")
+        self.assertEqual(title, "ONCE AROUND THE HARBOR AND BACK BEFORE...")
+        self.assertLessEqual(sum(map(career.advance, title)), career.COLUMN)
+
+    def test_bad_tables_are_refused(self):
+        for change in (dict(needs=[50]), dict(stages=[]), dict(rivals=[]), dict(title="X"*60), dict(traffic=9)):
+            events = demo.career()
+            events["events"][1].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                career.check(events)
+
+
+@unittest.skipUnless(os.getenv("NSFU_TEST_DATA"), "private media is optional")
+class Private(unittest.TestCase):
+    def test_the_whole_career(self):
+        from garage import CARS
+        events = career.read(os.environ["NSFU_TEST_DATA"], CARS)
+        self.assertLessEqual({track for event in events["events"] for track, _ in event["stages"]}, set(convert.COURSES))
+        for level in range(3):
+            me = career.Career(events)
+            me.begin(min(me.worth, key=lambda car: (car not in [c for c, by in me.by_car.items() if by == 0], me.worth[car])), level)
+            for _ in range(300):
+                opened = [number for number in me.opened() if me.lock(number) is None]
+                if me.final in me.won or not opened:
+                    break
+                me.finish(opened[0], level, True)
+                for part, step in me.missing():
+                    me.buy(part, step)
+            self.assertIn(me.final, me.won)
+
+
+if __name__ == "__main__":
+    unittest.main()

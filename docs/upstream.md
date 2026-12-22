@@ -29,6 +29,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 | Sprint | Tracks 1102 to 1109 from line to line against three rivals, in the menu of board v20. See [events](events.md#sprint) |
 | Other direction | All circuits and sprints backwards, each converted as a course of its own |
 | Drift | All eight drift tracks for every car. Guest fixed-point scoring, off-screen rivals and two to four projected zones. See [events](events.md) for approximations |
+| Career | All events with their purses, difficulties, unlocks, tournaments, time trials and safety races, in the menu of board v20. See [the differences](career.md#differences-from-re-nfsu) |
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
 | Cartridge | Stock RX7 / 1001 machine and guest verified with the cartridge SDK. Other profiles require the native folder |
 | Port instrumentation | Steering, shift and pedal lights, course cues, 21 histories, start sounds and two-way lamp reflections on board v19 |
@@ -113,9 +114,9 @@ counts 58 of 68 upstream features passing. Its open entries include the
 rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
-The board port also lacks the complete frontend, all PC race settings,
-PC career progression and save compatibility, full garage customization, full
-traffic, movies and the original audio library.
+The board port also lacks some PC race settings, the career's magazines and
+movies, compatibility with PC saves, visual parts, full traffic and the original
+audio library.
 
 ## Additions on the board
 

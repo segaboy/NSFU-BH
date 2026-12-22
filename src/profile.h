@@ -2,6 +2,7 @@
  * Eight-circuit challenge and personal records. All decisions run on ARM60.
  * The optional board battery supplies 1024 persisted bytes at 0x1a0000. */
 #pragma once
+#include "career.h"
 #define RECORD_MAGIC 0x0142484eU
 /* The circuits, the same in reverse, the sprints and those in reverse. A
  * course that crosses its line again has a Drift Attack too. */
@@ -25,6 +26,7 @@ typedef struct {
     unsigned more_track[RECORD_YARDS-1][3];
     // The player's own mix of parts for every car of the menu, two bits for each part.
     unsigned mix[24];
+    Career career;
 } Records;
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
@@ -88,6 +90,7 @@ static inline void record_open(volatile Records *p) {
         for (int i=0;i<2*RECORD_STRIPS;i++) *record_run(p,i>>1,i&1)=0;
         for (int i=0;i<RECORD_YARDS;i++) for (int laps=1;laps<4;laps++) *record_points(p,i,laps)=0;
         for (int i=0;i<24;i++) p->mix[i]=0;
+        for (unsigned i=0;i<sizeof(Career)/4;i++) ((volatile unsigned *)&p->career)[i]=0;
         p->magic=RECORD_MAGIC;
     }
     for (int i=0;i<2*RECORD_STRIPS;i++)

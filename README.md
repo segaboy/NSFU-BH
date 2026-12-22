@@ -29,6 +29,10 @@ sprints, six [drag strips](docs/drag.md) and eight [drift tracks](docs/events.md
 All but the drift tracks also run in the other direction. That makes 52 courses,
 each with its own records, and every car and tune can race on each of them.
 
+**The career.** The menu begins with the PC game's career: 116 events with purses,
+tournaments and time trials, and the parts and cars that a win puts in the shop.
+See [the career](docs/career.md).
+
 **Fit every part on its own.** The garage has a level for each of nine parts, from
 the engine to the brakes, and shows at once what it does for the car. The
 suspension now counts too.
@@ -107,7 +111,7 @@ This release moves the 0.8 race and garage to BootHush's machine SDK. The Window
 
 On Market Street, look for the recessed storefronts and illuminated corners beside the first pedestrian crossing. The Saturn VDP2 now scrolls the distant towers independently of the Dreamcast sky. Colored shop lights reflect on the road. Turn into the first bend early at high speed. The car runs wider under power.
 
-Start fourth behind a Skyline, an Eclipse and a Supra. They pick a line, overtake one another and defend gaps. Three civilian Golfs share the road. All seven cars use textured 3D models in the forward view, drawn by the Dreamcast PowerVR2. The mirror uses smaller sprites. Read the [field guide](docs/pack.md) and [model notes](docs/fleet.md). The build uses your PC game data for the car models, road materials, scenery, font, gauges and course map. Start on Market Street in the RX7, then try a different car and track in the garage. Earlier versions keep their own progress. This is a playable quick-race adaptation. The original career and Windows rendering engine are absent.
+Start fourth behind a Skyline, an Eclipse and a Supra. They pick a line, overtake one another and defend gaps. Three civilian Golfs share the road. All seven cars use textured 3D models in the forward view, drawn by the Dreamcast PowerVR2. The mirror uses smaller sprites. Read the [field guide](docs/pack.md) and [model notes](docs/fleet.md). The build uses your PC game data for the car models, road materials, scenery, font, gauges and course map. Start on Market Street in the RX7, then try a different car and track in the garage. Earlier versions keep their own progress. The v19 package is the quick race. The [career](docs/career.md) runs in the menu of board v20. The Windows rendering engine is absent.
 
 Open **Play-NSFU-BH.cmd** for a stock RX7. **Garage-NSFU-BH.cmd** selects one of 20 cars, eight circuits and four tune levels before boot. The independent **Start-NSFU-BH.cmd** shortcut can be renamed and moved on the same PC. It points to the installed folder. Keep that folder together. Run either quick-start command with `--check` to boot the actual guest for 300 ms without opening a window.
 
@@ -133,7 +137,7 @@ The controller uses digital thresholds. Release a button before pressing it agai
 
 ## Eight-circuit challenge
 
-The records build keeps paint, selected lap count, wins and a best lap for each circuit in **Circuit.sav** beside Play. Close the game normally to save. Win on any course for a third paint option and win four different circuits for a fourth. The pause and result screens show eight boxes in track order. The underline marks the current track. Each box fills after a win in any car at any tune. This is an original quick-race challenge. It does not import the PC career. The one-kilobyte RAM slice and checksum are private to the package. All native game launchers share the save. The two drift modes store their own high scores. Each drift track keeps separate records for one, two and three laps, and each drag strip one time for Club and one for Pro. Checks and replays use clean RAM. If the battery file is damaged the emulator refuses to load it. Preserve a copy before moving it out of the folder for a fresh profile.
+The records build keeps paint, selected lap count, wins and a best lap for each circuit in **Circuit.sav** beside Play. Close the game normally to save. Win on any course for a third paint option and win four different circuits for a fourth. The pause and result screens show eight boxes in track order. The underline marks the current track. Each box fills after a win in any car at any tune. This is an original quick-race challenge. It is apart from the career and does not import saves of the PC game. The one-kilobyte RAM slice and checksum are private to the package. All native game launchers share the save. The two drift modes store their own high scores. Each drift track keeps separate records for one, two and three laps, and each drag strip one time for Club and one for Pro. Checks and replays use clean RAM. If the battery file is damaged the emulator refuses to load it. Preserve a copy before moving it out of the folder for a fresh profile.
 
 ## What runs
 
@@ -141,7 +145,7 @@ The ARM60 runs 60 Hz fixed-point simulation. Every 1/30 second it polls the cont
 
 The default client and capture are **16:9**. The game occupies the left 75% at **4:3**. At 1920×1080 it uses 1440×1080 while the panel uses 480×1080. The overview pins the race CPU, scene CPU and Genesis bridge, ranks the remaining slots by measured recent activity, and reports active processors outside the visible page. CHG counts sampled changes, CMD counts commands. Memory bars measure distinct bytes loaded or written since boot. These are neither heap statistics nor CPU utilization. Host rates are unavailable in offline frames. Use the other pages for jobs, traffic and individual device information.
 
-This is a quick-race milestone. The original meshes, road, marker and vehicle parameters are reduced offline. Near scenery uses reduced textured panels positioned along the route. The distant skyline rearranges materials from the disc. See the [mesh notes](docs/mesh.md) and [city renderer](docs/city.md) for limitations and the CPU and GPU division of work. Three rivals and three recycling traffic vehicles share a route-relative road model. Contact uses the shortest gap around the circuit, with unwrapped progress for standings. Tight side-by-side contact is approximate. The original game's menus, full physics, world geometry, traffic, career, customization catalogue, music recordings, movies and multiplayer remain incomplete. The current sound is guest synthesis. All 40 processor interfaces are present. All 254 entries showed activity in the recorded drive. Some models implement only the operations needed for these jobs. See the [v19 wiring audit](docs/board-v19.md) and [processor evidence](docs/processors.md).
+The original meshes, road, marker and vehicle parameters are reduced offline. Near scenery uses reduced textured panels positioned along the route. The distant skyline rearranges materials from the disc. See the [mesh notes](docs/mesh.md) and [city renderer](docs/city.md) for limitations and the CPU and GPU division of work. Three rivals and three recycling traffic vehicles share a route-relative road model. Contact uses the shortest gap around the circuit, with unwrapped progress for standings. Tight side-by-side contact is approximate. The original game's full physics, world geometry, traffic, visual parts, music recordings, movies and multiplayer remain incomplete, and the career has [its differences](docs/career.md#differences-from-re-nfsu). The current sound is guest synthesis. All 40 processor interfaces are present. All 254 entries showed activity in the recorded drive. Some models implement only the operations needed for these jobs. See the [v19 wiring audit](docs/board-v19.md) and [processor evidence](docs/processors.md).
 
 ## Build on Windows
 
@@ -189,7 +193,7 @@ A fresh build can replace `--reuse $old --chassis $data --scenery $data` with `-
 
 ### The v20 board
 
-Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the sprints, the other drag strips and drift tracks, and the other direction of every track that has one. The v19 package stays the regular game. The drive needs BootHush revision `ce9dcd9` or newer.
+Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the sprints, the other drag strips and drift tracks, the other direction of every track that has one, and the [career](docs/career.md). The v19 package stays the regular game. The drive needs BootHush revision `ce9dcd9` or newer.
 
 ```powershell
 python -B scripts/courses.py --package $pkg --data $data --boothush $bh

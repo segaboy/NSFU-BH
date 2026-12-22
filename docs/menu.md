@@ -12,6 +12,7 @@ in memory behind it.
 
 | Page | Choices |
 | --- | --- |
+| [Career](career.md) | The open events with their briefings, and the shop. The first row of the menu, if the disc has a career |
 | Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold. Sprints and drag strips have no laps, so their row reads ONE WAY, and Drift Attack lasts 60 seconds |
 | Garage | Car, tune and paint, with the measured top speed, acceleration, grip and stopping distance of that choice |
 | Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
@@ -38,7 +39,8 @@ circuits and sprints, the other five drag strips, all six strips in reverse and
 the other seven drift tracks. It reads the game data and draws their scenery,
 so it takes a while. `--courses 1102 2001` picks some of them. It also records two drives,
 `sprint.json` along the shortest sprint and `lap.json`, a lap of the shortest
-circuit in reverse.
+circuit in reverse. `career.json` gets the events, prices and texts of the
+[career](career.md). It needs every course.
 
 `hub.py` copies converted images. It reads no game data.
 
@@ -123,11 +125,17 @@ the memories with the disc.
 | a lap, finish line | A finish changes the best time of its own course only, and the save file has it. These are the recorded drives of `courses.py`, so they need `--original` |
 | own parts | A mix set by hand arrives in the car. All parts at level 2 drive the same race as tune 2 of the v19 package |
 | save file | The next boot brings back the car and its tune |
-| damaged disc | An unreadable track or car leads back to the menu with the old one |
+| first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
+| prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
+| tournament | The points of the first race count, and the second one starts on its own course |
+| damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races |
 
 With `--original` the same drive also runs in the dedicated v19 build. Every
 value of the race must be equal, except clock readings and the wind streaks,
 whose generator runs freely from power on.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs seven of
+The cases of the career, but for the first event, put a small career of their own
+on a copy of the disc.
+
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs ten of
 these cases on the [made-up garage](demo.md).

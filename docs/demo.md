@@ -15,8 +15,8 @@ into recording the two test drives. `--skip-drives` leaves them out and takes
 a few seconds.
 
 `garage.py --demo` adds two more circuits, a drift yard, a drag strip, a second
-car and three levels of tuning to such a package. It is enough for the
-[in-game menu](menu.md). If the package has recorded drives, a lap of the
+car and three levels of tuning to such a package, and a [career](career.md) with
+ten events. It is enough for the [in-game menu](menu.md). If the package has recorded drives, a lap of the
 drift yard is recorded too.
 
 ```powershell
