@@ -82,7 +82,7 @@ def build(args):
         args.crew = args.ensemble = True
     board = f"idea0002-full-v{version}"
     bh = args.boothush.resolve(strict=True)
-    boards = bh/"boards"
+    boards = machine.board_dir(bh, board)
     contract = machine.contract(bh, board)
     lock = json.loads((boards/(board+".lock.json")).read_bytes())
     abi = contract["guest_abi"]
@@ -311,8 +311,8 @@ def finish(bh, exe, out, manifest, records, shortcut=None):
     else:
         dump(out/"nsfu.images.json", manifest)
         shutil.copy2(exe, out/machine.CLI)
-        shutil.copy2(bh/"boards"/(board+".lock.json"), out/(board+".lock.json"))
-    report = roster.write(bh/"boards", out, board=inventory)
+        shutil.copy2(machine.board_dir(bh, board)/(board+".lock.json"), out/(board+".lock.json"))
+    report = roster.write(machine.board_dir(bh, board), out, board=inventory)
     print(report["counts"])
     documents(bh, out)
     if os.name == "nt":

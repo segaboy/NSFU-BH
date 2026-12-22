@@ -32,7 +32,7 @@ if ($workspace.Name -eq 'Projects') { $workspace = $workspace.Parent }
 $builds = "$workspace\Builds\org.segaboy.nsfu-bh"
 $pkg = "$builds\NSFU-BH-0.13.0"
 $sdk = "$workspace\boothush"
-$exe = "$workspace\boothush-nsfu-platform\out\perf19\boothush.exe"
+$exe = "$workspace\boothush\out\windows\boothush.exe"
 $cart = "$builds\NSFU-BH-0.13.0.bhc"
 python -B scripts/cartridge.py $pkg $cart --sdk $sdk --exe $exe --build 1
 ~~~

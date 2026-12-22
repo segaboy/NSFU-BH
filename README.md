@@ -7,7 +7,7 @@ Drive an RX7 through circuit 1001 on BootHush's full IDEA-0002 board. This indep
 Desktop identifies this checkout by [game.json](game.json). The [project
 lock](project.lock.json) records the tested v19 engine and board. Cloning
 gets you the source and synthetic test inputs. The full game requires your
-own verified PC data and the **local v19 engine** described below. Desktop
+own verified PC data and the **v19 engine** described below. Desktop
 can manage the checkout even when that engine is unavailable.
 
 From a BootHush source checkout with project support, run
@@ -104,15 +104,15 @@ This is a quick-race milestone. The original meshes, road, marker and vehicle pa
 
 Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firmware also requires Clang and LLD with an ARM target. Set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory if needed. Use fresh output directories outside the source tree.
 
-### Local v19 dependency
+### The v19 board
 
-The 0.13.0 build uses the local BootHush branch `ports/nsfu-machine` at `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`. That branch has not been published. Its board generator and runtime must match. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
+The port uses the v19 board in the main BootHush repository, checked out beside this one. It needs a revision that contains `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`, and the board generator and runtime must come from the same checkout. The released 0.13.0 package was built from that revision itself. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
 
 ```powershell
 $workspace = (Get-Item ..)
 if ($workspace.Name -eq 'Projects') { $workspace = $workspace.Parent }
-$bh = (Resolve-Path "$workspace\boothush-nsfu-platform").Path
-$exe = "$bh\out\perf19\boothush.exe"
+$bh = (Resolve-Path "$workspace\boothush").Path
+$exe = "$bh\out\windows\boothush.exe"
 $local = "$workspace\Builds\org.segaboy.nsfu-bh"
 $pkg = "$local\v19-training-01"
 python -B -m unittest tests.test_machine.Packaging

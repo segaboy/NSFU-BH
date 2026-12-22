@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class TestSpray(unittest.TestCase):
     def test_spray(self):
         bh = Path(os.environ.get("BOOTHUSH_ROOT") or os.environ.get("NSFU_BOOTHUSH")
-                  or ROOT.parent / "boothush-nsfu-platform").resolve()
+                  or ROOT.parent / "boothush").resolve()
         cc = shutil.which("clang++", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("c++")
         if not cc or not (bh / "src/board_ps1_gpu.h").is_file():
             self.skipTest("requires a C++20 compiler and BootHush PS1 source")
