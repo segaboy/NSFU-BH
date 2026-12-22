@@ -26,21 +26,24 @@ models under the same keys.
 | Tune image | 80 words | 92 words | Twelve chassis constants follow the tables |
 | Test driver in `src/line.h` | Steers at once towards its line | Judges where the car will be in 0.8 s and brakes for bends | The car has inertia |
 
-One-lap races on twelve made-up roads, on the host with the guest's own code.
-The drivers press keys like a person. They see the road 200 ms late, the
-strong one 150 ms, and brake for the cornering speed they trust.
+`scripts/race_lab.py` races made-up drivers on the host with the guest's own
+driving, rival and contact code. The drivers press keys like a person. They
+see the road 200 ms late, the strong one 150 ms, and brake for the cornering
+speed they trust. One lap on twelve made-up roads:
 
-| Wins out of 12 | Club, 0.14.0 | Club, 0.15.0 | Pro, 0.14.0 | Pro, 0.15.0 |
-| --- | ---: | ---: | ---: | ---: |
-| Throttle alone | 9 | 10 | 0 | 0 |
-| Careful, 8 m/s² | 0 | 5 | 0 | 0 |
-| Average, 11 m/s² | 12 | 11 | 0 | 0 |
-| Good, 13 m/s² | 11 | 12 | 0 | 1 |
-| Strong, 14 m/s² | 12 | 12 | 0 | 9 |
-| Test driver | 12 | 11 | 0 | 10 |
+| 12 races | Club wins | Mean place | Pro wins | Mean place | Seconds behind the first Pro rival |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Throttle alone | 5 | 2.8 | 0 | 3.9 | 31.4 |
+| Careful, 8 m/s² | 4 | 2.7 | 0 | 4.0 | 13.6 |
+| Average, 11 m/s² | 11 | 1.1 | 1 | 3.3 | 4.4 |
+| Good, 13 m/s² | 12 | 1.0 | 3 | 2.6 | 1.3 |
+| Strong, 14 m/s² | 11 | 1.2 | 7 | 1.8 | -0.2 |
+| Test driver | 12 | 1.0 | 9 | 1.5 | 0.0 |
 
-The old Pro field finished more than 15 seconds ahead of all five. Pro is
-harder over three laps, where the strong driver averages third.
+In the same kind of test the Pro field of 0.14.0 finished 18 to 34 seconds
+ahead of the four drivers. Pro is harder over three laps, where the strong
+driver averages third. With the throttle alone a car can end up behind slow
+traffic and stay there, as before.
 
 A physics step takes 189 µs on the ARM60, against 82 µs, so a frame of two
 steps costs 0.2 ms more.

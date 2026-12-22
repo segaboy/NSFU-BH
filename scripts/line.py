@@ -25,6 +25,7 @@ else:
 
 SRC = Path(__file__).resolve().parents[1]/"src"
 LOG, FRAMES = 0x190000, 8192
+MARGIN, LEAD = 6, 51  # Quarter m/s above the rivals' corner speed, and 1/64 s of look-ahead.
 # Pause, pick Pro, restart, throttle. The test driver takes over at GO.
 START = [(135, 64), (270, 0), (385, 128), (520, 0), (670, 256), (790, 1)]
 
@@ -60,7 +61,7 @@ def presses(keys):
     return events
 
 
-def record(package, root, out, seconds, margin=6, lead=51):
+def record(package, root, out, seconds, margin=MARGIN, lead=LEAD):
     package = package.resolve(strict=True)
     plain = compile_race(package, root, out/"plain")
     require(plain == (package/"race.arm").read_bytes(),
@@ -101,8 +102,8 @@ if __name__ == "__main__":
     ap.add_argument("output", type=Path)
     ap.add_argument("--boothush", type=Path, default=machine.default_root())
     ap.add_argument("--seconds", type=float, default=108)
-    ap.add_argument("--margin", type=int, default=6, help="quarter m/s above the rivals' corner speed")
-    ap.add_argument("--lead", type=int, default=51, help="steering look-ahead in 1/64 s")
+    ap.add_argument("--margin", type=int, default=MARGIN, help="quarter m/s above the rivals' corner speed")
+    ap.add_argument("--lead", type=int, default=LEAD, help="steering look-ahead in 1/64 s")
     args = ap.parse_args()
     args.output.mkdir(parents=True)
     events, state = record(args.package, args.boothush.resolve(), args.output.resolve(), args.seconds,

@@ -130,4 +130,11 @@ duration.
 
 ```powershell
 python -B -m unittest discover -s tests -p test_pack.py -v
+python -B scripts/race_lab.py "$local\races-01.json" --data "$local\media\data" --cars RX7
 ```
+
+The second command races made-up drivers of different skill on the eight
+circuits and prints their wins and places. It runs the guest's driving, rival
+and contact code on the PC with stand-ins for the worker replies. Leave out
+`--data` for synthetic roads. `test_race_lab.py` keeps Club easy and Pro
+winnable on six of them.
