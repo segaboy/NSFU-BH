@@ -21,7 +21,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.13.0 status |
+| Feature | 0.14.0 status |
 | --- | --- |
 | Drag | Stock RX7 on 1201 with manual shifts, four lanes, construction closures and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
@@ -30,7 +30,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
 | Cartridge | Stock RX7 / 1001 machine and guest verified with the cartridge SDK. Other profiles require the native folder |
 | Port instrumentation | Steering, shift and pedal lights, course cues, 21 histories, start sounds and two-way lamp reflections on board v19 |
-| Display pacing | Guest alternates simulation and interpolated frames with a common 30 Hz publication phase |
+| Display pacing | Guest reads controls and takes two 60 Hz steps for each frame, with a common 30 Hz publication phase |
 | Hardware selection | All 254 v19 entries registered and observed on a strict, pinned machine. Some backends implement only selected operations |
 | Windows player and capture | Existing 4:3 game and right-hand activity panel, 16:9 total. Headless launch and panel output checked |
 | Car and circuit selection | 640 audited v19 profiles across 20 cars, 8 tracks and 4 tune levels |
@@ -67,7 +67,7 @@ Useful source identifiers at this revision include the following Git blobs.
 | physics/car_info.cpp | scripts/powertrain.py | CarTypeInfo 0x34600, 16-byte alignment, 0xc90-byte records. Read mass, power curve, turbo, steering, tyres, gearing and drag. Levels 1–3 combine engine, ECU, turbo, transmission and mass upgrades. The quick race always equips at least level 1 nitrous. Suspension, individual tyre upgrades and Junkman bonuses are omitted. | Synthetic two-speed car, invalid floats and truncated records, private 20-car matrix |
 | physics/vehicle.cpp, dynamics_tables.h | scripts/powertrain.py and src/driving.h | Scan adjacent wheel-torque curves every 50 RPM starting halfway between idle and redline. Fall back to redline minus 100 RPM. Bake 9 torque samples per gear using the wheel-force term in compute_performance_class. The guest interpolates by live wheel RPM using the NES gear result, with a 12 m/s² acceleration cap. The NES shifts at 6 km/h bands rounded down. The host harness can use exact rounded thresholds. | Shift threshold, forced gears, nitrous, acceleration and stopping ranges |
 | Vehicle::step, steering, resolve_contact | src/driving.h | Digital pedal and reverse latch, speed-sensitive steering, input-edge rate, 1° dead band and angle quantization. A route-relative lateral velocity with speed-squared bend load replaces the suspension and free rigid body. Road limits use the width at this sector. Wall response preserves restitution 0.1, friction 0.3 and minimum impulse 0.3 m/s in a planar approximation. | Signed velocity, rest, steering, contact, recovery |
-| game/race.cpp and race_simulation.cpp | src/race.c and src/driving.h | Fixed 60 Hz updates grouped four per 15 Hz input tick. Display uses intermediate positions. Countdown digits last 0.9 s. Ordered splits, 25% crossing window, lap-best timing, checkpoint IDs 1, 2, 5, 6, 7, 10, stable grid tie and two-second reset hold. Recovery recentres the car at its current route distance. | Countdown, two laps, missed split, reversing across the line, win and loss freeze |
+| game/race.cpp and race_simulation.cpp | src/race.c and src/driving.h | Fixed 60 Hz updates grouped two per 30 Hz input poll and displayed frame. Countdown digits last 0.9 s. Ordered splits, 25% crossing window, lap-best timing, checkpoint IDs 1, 2, 5, 6, 7, 10, stable grid tie and two-second reset hold. Recovery recentres the car at its current route distance. | Countdown, two laps, missed split, reversing across the line, win and loss freeze |
 | game/ai_driver.cpp | src/rival.h | One opponent evaluates corner speed with 9 m/s² lateral acceleration, 10 m/s² braking, 30 m horizon margin and a 220 m cap. Use 8 m samples, 41 m/s top target, Q4 squared speeds and an integer square root. Rival and caution replies adjust the target. Keep the 0.5 throttle and 0.3 brake gains. | Straight, curvature sign, wrap, future braking, worker corrections |
 | game/rubber_band, traffic, collision | src/workers.py and src/race.c | A bounded pursuit correction and a recycling obstacle. The full RacerAITuning curves, road graph, per-wheel slip and multi-vehicle impulses are outstanding. | Guest replay and worker holds |
 | gfx, scene, fx, hud, audio | src/streets.c, src/display.h, workers and music | Board-native geometry, HUD and synthesized sound. Missing original shader passes, music streams and many frontend details. | Guest image and audio comparisons |

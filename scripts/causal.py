@@ -362,7 +362,8 @@ def observe(out, name):
         state.update(zip(LOCAL, struct.unpack_from("<2i", state_raw, 280), strict=True))
     require(state["phase"] == 2 and not state["fault"] and not state["late_frames"]
             and state["request"] == state["reply"] == manifest["video"]["published_frames"]
-            and (state["tick"] == manifest["input_accounting"]["controls_reads"] or reset_control)
+            # Two 30 Hz frames read the controls for each worker tick.
+            and (0 <= 2*state["tick"] - manifest["input_accounting"]["controls_reads"] <= 1 or reset_control)
             and box_raw[0] == box_raw[1] and not box_raw[2],
             f"{name}: fault, pending work or missed deadline {state}, box {box_raw[:5].hex()}")
     gp = manifest["devices"]["ps1.gpu"]
@@ -571,7 +572,7 @@ def compare(base, idle, changed, job, out=None):
     else:
         source, destination = ROUTES[job]
         prediction = PREDICT[job]
-    trigger = {"throttle": "15 Hz controls", "view": "30 Hz frame request",
+    trigger = {"throttle": "30 Hz controls", "view": "30 Hz frame request",
                "wind": "68000 ACK", "gte": "R3000A GPF", "delta": "SH-4 release"}.get(job, "batch request")
     evidence = dict(cpu=cpu, intervention=job, predicted=prediction, stable=stable,
                     trigger=trigger, source_inputs=source, consumer=destination)

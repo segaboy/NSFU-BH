@@ -222,9 +222,10 @@ static void drag_contact(void) {
     }
 }
 
-static void drag_batch(int down,int gas,int brake,int turn) {
+// Once per displayed frame. A new press shifts at the start of that frame.
+static void drag_frame(int down,int gas,int brake,int turn) {
     if(!driver.countdown && (down&512)) drag_shift(brake);
-    for(int i=0;i<4 && !driver.finish;i++) {
+    for(int i=0;i<FRAME_STEPS && !driver.finish;i++) {
         if(driver.countdown) {
             drag.rpm=bound(drag.rpm+(gas?145:-100),NSFU_IDLE,NSFU_REDLINE);
             if(!--driver.countdown) drag_shift(0);

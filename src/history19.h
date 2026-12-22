@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Separate 15 Hz circular histories in donor order. The two strips beside
- * the steering scale show filtered demand (left) and chassis loads (right).
+ * Separate 15 Hz circular histories in donor order, one sample per worker
+ * batch. The two strips beside the steering scale show filtered demand
+ * (left) and chassis loads (right).
  */
 #pragma once
 
 static unsigned history19_index;
 static void history19_draw(void) {
     static uint8_t level[21];
-    if (!(JOB->frame & 1) && (JOB->phase==1 || JOB->phase==2)) {
+    if (batch && (JOB->phase==1 || JOB->phase==2)) {
         const int values[] = {
             (JOB->keys&1)*255, ((JOB->keys>>1)&1)*255, JOB->rpm*4, JOB->gear*42,
             mag(JOB->speed), JOB->boost*4, JOB->boosting*255, JOB->wind*4,

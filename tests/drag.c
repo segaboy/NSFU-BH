@@ -68,11 +68,11 @@ static void start(int pro) {
     CHECK(!driver.gear && drag.rpm==NSFU_IDLE);
 }
 
-// The input poll supplies rising edges to each four-step guest batch.
+// The input poll supplies rising edges to each two-step guest frame.
 static void poll(int keys) {
     int down=keys&~previous;
     previous=keys;
-    drag_batch(down,keys&1,!!(keys&2),!!(keys&40)-!!(keys&20));
+    drag_frame(down,keys&1,!!(keys&2),!!(keys&40)-!!(keys&20));
 }
 
 static void shifts(void) {
@@ -134,7 +134,7 @@ static void heat(void) {
     CHECK(!driver.hits && !new_record);
     // The same failure must be reachable through the live rev limiter.
     start(0);
-    for(int i=0;i<200 && !driver.finish;i++) poll(1);
+    for(int i=0;i<400 && !driver.finish;i++) poll(1);
     CHECK(drag.status==DR_BLOWN && driver.finish==2 && driver.gear==1);
 }
 
@@ -142,11 +142,11 @@ static void nitro(void) {
     int speed[2];
     for(int boost=0;boost<2;boost++) {
         start(0);
-        while(driver.countdown>4) poll(driver.countdown<=34);
+        while(driver.countdown>2) poll(driver.countdown<=34);
         poll(1);
         CHECK(drag.launch==DR_PERFECT && driver.gear==1);
         JOB->boosting=boost;
-        for(int i=0;i<7;i++) poll(1);
+        for(int i=0;i<14;i++) poll(1);
         speed[boost]=driver.speed;
         CHECK(drag.nitro==28*boost);
         JOB->boosting=0;
@@ -180,13 +180,13 @@ static void lanes(void) {
     driver.countdown=0; driver.gear=2; driver.speed=20*256;
     poll(4);
     CHECK(drag.lane==2 && drag.lanes==1 && driver.lateral<drag_center(3));
-    for(int i=0;i<20;i++) poll(0);
+    for(int i=0;i<40;i++) poll(0);
     CHECK(!drag.hold && drag.lanes==1 && mag(driver.lateral-drag_center(2))<=2);
-    for(int i=0;i<6;i++) poll(4);
+    for(int i=0;i<12;i++) poll(4);
     CHECK(drag.lane==1 && drag.lanes==2);
     poll(4);
     CHECK(drag.lane==0 && drag.lanes==3);
-    for(int i=0;i<6;i++) poll(4);
+    for(int i=0;i<12;i++) poll(4);
     CHECK(!drag.lane && drag.lanes==3);
     poll(8);
     CHECK(drag.lane==1 && drag.lanes==4);
@@ -227,7 +227,7 @@ static void total(void) {
 static int mile(int pro,int dump) {
     start(pro);
     for(int i=0;i<3;i++) CHECK(!JOB->field[i].distance && JOB->field[i].lateral==drag_center(i));
-    for(int f=0;f<1200 && !driver.finish;f++) {
+    for(int f=0;f<2400 && !driver.finish;f++) {
         int keys=driver.countdown<=34;
         if(!driver.countdown && driver.gear<NSFU_GEARS && drag.rpm>=drag_target[driver.gear]-300)
             keys|=512;

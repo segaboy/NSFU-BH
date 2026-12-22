@@ -205,7 +205,7 @@ The 15 s RX7 capture observed all 39 instruction streams and 224 GPF commands wi
 
 ### Side warning
 
-The ARM60 selects the smallest sum of absolute lateral and longitudinal separations across the three rivals and traffic. Before posting the regular Genesis request it writes four big-endian words to Genesis work RAM offset 0x780. These are yaw in 1/65536 turns, signed lateral and forward offsets in 1/64 m and a positive approach divisor in 1/4 m/s with a floor of one. The 68000 reads at 0x100780 and writes the four-word result at 0x100788 before acknowledging the sequence. These chip windows take the low half of a signed 32-bit value first. The ordinary mailbox wait covers this transaction. The ARM reads the reply bytes on acknowledgment. The HUD can reuse a result for both video frames of a 15 Hz update.
+The ARM60 selects the smallest sum of absolute lateral and longitudinal separations across the three rivals and traffic. Before posting the regular Genesis request it writes four big-endian words to Genesis work RAM offset 0x780. These are yaw in 1/65536 turns, signed lateral and forward offsets in 1/64 m and a positive approach divisor in 1/4 m/s with a floor of one. The 68000 reads at 0x100780 and writes the four-word result at 0x100788 before acknowledging the sequence. These chip windows take the low half of a signed 32-bit value first. The ordinary mailbox wait covers this transaction. The ARM reads the reply bytes on acknowledgment. The HUD can reuse a result for both video frames of a 15 Hz worker batch.
 
 | Command unit | Genesis port | Transform and downstream use | Operations in 15 s |
 | --- | --- | --- | ---: |
@@ -214,7 +214,7 @@ The ARM60 selects the smallest sum of absolute lateral and longitudinal separati
 | snes.addon_cx4 | 0x410200 | Range for the 12 m display limit and close conflict | 225 |
 | snes.addon_spc7110 | 0x410400 | Range divided by approach gives sixteenths of a second for the urgency threshold | 225 |
 
-At 6.659 s the four inputs were (4368, -175, 104, 15). Independent fixed-point checks in tests/test_proximity.py reproduced the returned (-203, 23, 204, 13) and matched all four words in ARM memory. That resolves to a red warning on the left, 3.19 m away. The 15 s run counted 339 alert draws. The two runs with identical controls matched across all 57 sampled pictures and the audio mix. Changing the controls changed 53 pictures and the mix.
+At 6.659 s the four inputs were (4368, -175, 104, 15). Independent fixed-point checks in tests/test_proximity.py reproduced the returned (-203, 23, 204, 13) and matched all four words in ARM memory. That resolves to a red warning on the left, 3.19 m away. The 15 s run counted 339 alert draws. The two runs with identical controls matched across all 57 sampled pictures and the audio mix. Changing the controls changed 53 pictures and the mix. These figures predate the 30 Hz controls of 0.14.0. The test now samples 6.592 s, since the earlier braking slows the approach by 6.659 s.
 
 A complete held-output series is still needed on the new race. No individually isolated processor result is credited to 0.7 yet. The six independent visual layer checks measure rendering effects. They do not isolate the processors that issue the draws.
 

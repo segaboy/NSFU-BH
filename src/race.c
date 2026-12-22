@@ -21,6 +21,11 @@ _Static_assert(COURSE_COUNT >= 32 && COURSE_COUNT <= 4096 && SEGMENT_M == 8, "un
 static Drive driver;
 static Workers w;
 static int previous, crash;
+// The workers, AI plans, nitrous allowance and music share a 15 Hz batch of
+// two live frames. `half` marks the second one. It stops with the race, so
+// a pause on either frame resumes the same batch. `tapped` holds presses
+// for the next batch, and `batch` is set on the frames that post one.
+static int half, tapped, batch, boost_batch;
 #ifndef NSFU_PACK
 static int ai_speed,ai_rem,other_rem;
 #endif
@@ -82,6 +87,8 @@ static void fault(int reason) {
 }
 static void restart(void) {
     drive_init(&driver);
+    half=tapped=boost_batch=0;
+    batch=1;
 #ifdef NSFU_AUX19
     history19_index=0;
 #endif
@@ -140,10 +147,84 @@ static void course_bind(void) {
     JOB->best=0;
 }
 #endif
+// Fifteen exchanges a second with the rest of the board.
+static void worker_batch(int nitro,int gas,int brake,int turn) {
+    batch=1;
+    ++JOB->tick;
+    int gate=driver.lap*LENGTH+(driver.checkpoint==2?LENGTH:
+        drive_fraction(LENGTH,driver.checkpoint?COURSE_SPLIT2_Q24:COURSE_SPLIT1_Q24));
+    int gap=JOB->traffic-driver.distance;
+    worker_sensors(gap<0?999:(gap>>8),course[section(driver.distance+24*256)].bend,
+                   mag(gate-driver.distance)>>8,(JOB->opponent-driver.distance)>>8);
+#ifdef NSFU_CREW
+    crew_inputs(driver.countdown,driver.speed<0,
+#ifdef NSFU_DRAG_COURSE
+                0,
+#else
+                !!(tapped&512),
+#endif
+                driver.place,driver.checkpoint,
+                driver.lap,JOB->progress);
+#endif
+#ifdef NSFU_PACK
+    const int near=section(driver.distance+8*256), far=section(driver.distance+32*256);
+    worker_road(course[near].slope,course[far].slope,course[near].bend,course[far].bend);
+    proximity_request();
+#endif
+#ifdef NSFU_DRAG_COURSE
+    manual_rpm=drag.rpm;
+#endif
+    unsigned err=workers_tick(&w,mag(drive_kmh(&driver)),gas,brake,turn,nitro,crash,
+                              driver.distance>JOB->opponent,0);
+    if(err) fault(err);
+    crash=tapped=0;
+#ifdef NSFU_PACK
+    proximity_read();
+    JOB->beam=w.beam;
+    JOB->skyline_cut=w.skyline_cut;
+#endif
+#ifdef NSFU_CREW
+    if((unsigned)JOB->tick<=256) {
+        PORT(0x186000+4*(JOB->tick-1))=(unsigned)crew_data[10]|(w.wind<<8)|
+            ((unsigned)crew_data[11]<<16)|(w.delta<<24);
+    }
+    JOB->damage=w.damage; JOB->pace=w.pace; JOB->lane=w.lane; JOB->street=w.street;
+    JOB->launch=w.launch; JOB->wake=w.wake; JOB->backup=w.backup; JOB->rescue=w.rescue;
+    JOB->marker=w.marker; JOB->danger=w.danger; JOB->wind=w.wind; JOB->delta=w.delta;
+    JOB->heat=w.heat;
+#ifndef NSFU_PACK
+    int lane=450+(int)w.lane*76;
+    JOB->rival_lane+=bound(lane-JOB->rival_lane,-24,24);
+#endif
+#endif
+#ifdef NSFU_TWINS
+    JOB->gate_pulse=w.gate_pulse;
+    JOB->urgency=w.urgency;
+#endif
+#ifdef NSFU_GTE
+    JOB->corner_light=w.corner_light;
+#endif
+#ifdef NSFU_VECTOR
+    JOB->closing=w.closing;
+    JOB->avoidance=w.avoidance;
+#endif
+#ifdef NSFU_DRAG_COURSE
+    if(mode==DRAG) {
+        boost_batch=nitro && w.boost && driver.gear>0;
+        return;
+    }
+#endif
+    driver.gear=w.gear;
+    boost_batch=nitro && w.boost;
+#ifdef NSFU_PACK
+    pack_plan();
+#endif
+}
 static void update(int keys) {
     int down=keys&~previous;
     previous=keys;
     JOB->keys=keys;
+    batch=0;
 #ifdef NSFU_DISC
     if(!JOB->phase) { menu_front(down); return; }
     if((down&64) && driver.finish) { menu_open(); return; }
@@ -193,86 +274,27 @@ static void update(int keys) {
         return;
     }
     if(driver.finish) { JOB->phase=3+driver.finish; return; }
-    ++JOB->tick;
+    tapped|=down;
     int turn=!!(keys&40)-!!(keys&20), gas=keys&1, brake=!!(keys&2);
 #ifdef HOLD_THROTTLE
     gas=0;
 #endif
-    int nitro=(keys&128) && gas && !driver.countdown;
-    int gate=driver.lap*LENGTH+(driver.checkpoint==2?LENGTH:
-        drive_fraction(LENGTH,driver.checkpoint?COURSE_SPLIT2_Q24:COURSE_SPLIT1_Q24));
-    int gap=JOB->traffic-driver.distance;
-    worker_sensors(gap<0?999:(gap>>8),course[section(driver.distance+24*256)].bend,
-                   mag(gate-driver.distance)>>8,(JOB->opponent-driver.distance)>>8);
-#ifdef NSFU_CREW
-    crew_inputs(driver.countdown,driver.speed<0,
-#ifdef NSFU_DRAG_COURSE
-                0,
-#else
-                !!(down&512),
-#endif
-                driver.place,driver.checkpoint,
-                driver.lap,JOB->progress);
-#endif
-#ifdef NSFU_PACK
-    const int near=section(driver.distance+8*256), far=section(driver.distance+32*256);
-    worker_road(course[near].slope,course[far].slope,course[near].bend,course[far].bend);
-    proximity_request();
-#endif
-#ifdef NSFU_DRAG_COURSE
-    manual_rpm=drag.rpm;
-#endif
-    unsigned err=workers_tick(&w,mag(drive_kmh(&driver)),gas,brake,turn,nitro,crash,
-                              driver.distance>JOB->opponent,0);
-    if(err) fault(err);
-#ifdef NSFU_PACK
-    proximity_read();
-    JOB->beam=w.beam;
-    JOB->skyline_cut=w.skyline_cut;
-#endif
-#ifdef NSFU_CREW
-    if((unsigned)JOB->tick<=256) {
-        PORT(0x186000+4*(JOB->tick-1))=(unsigned)crew_data[10]|(w.wind<<8)|
-            ((unsigned)crew_data[11]<<16)|(w.delta<<24);
-    }
-    JOB->damage=w.damage; JOB->pace=w.pace; JOB->lane=w.lane; JOB->street=w.street;
-    JOB->launch=w.launch; JOB->wake=w.wake; JOB->backup=w.backup; JOB->rescue=w.rescue;
-    JOB->marker=w.marker; JOB->danger=w.danger; JOB->wind=w.wind; JOB->delta=w.delta;
-    JOB->heat=w.heat;
-#ifndef NSFU_PACK
-    int lane=450+(int)w.lane*76;
-    JOB->rival_lane+=bound(lane-JOB->rival_lane,-24,24);
-#endif
-#endif
-#ifdef NSFU_TWINS
-    JOB->gate_pulse=w.gate_pulse;
-    JOB->urgency=w.urgency;
-#endif
-#ifdef NSFU_GTE
-    JOB->corner_light=w.corner_light;
-#endif
-#ifdef NSFU_VECTOR
-    JOB->closing=w.closing;
-    JOB->avoidance=w.avoidance;
-#endif
+    if(!half) worker_batch(((keys|tapped)&128) && gas && !driver.countdown,gas,brake,turn);
+    half^=1;
+    // The tank is charged per batch. Lifting off still cuts the thrust at once.
+    JOB->boosting=boost_batch && gas;
 #ifdef NSFU_DRAG_COURSE
     if(mode==DRAG) {
         int before=driver.hits;
-        JOB->boosting=nitro && w.boost && driver.gear>0;
-        drag_batch(down,gas,brake,turn);
-        crash=driver.hits!=before;
+        drag_frame(down,gas,brake,turn);
+        if(driver.hits!=before) crash=1;
         JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
         if(driver.finish) mute();
         return;
     }
 #endif
-    driver.gear=w.gear;
     int before=driver.hits;
-    JOB->boosting=nitro && w.boost;
-#ifdef NSFU_PACK
-    pack_plan();
-#endif
-    for(int i=0;i<4;i++) {
+    for(int i=0;i<FRAME_STEPS;i++) {
 #ifdef NSFU_DRIFT
         int prior_hits=driver.hits, live=!driver.countdown;
 #endif
@@ -334,7 +356,7 @@ static void update(int keys) {
 #ifdef NSFU_PACK
     pack_publish();
 #endif
-    crash=driver.hits!=before;
+    if(driver.hits!=before) crash=1;
     JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
 #ifdef NSFU_DRIFT
     if(attack || solo) {
@@ -384,7 +406,9 @@ static void snapshot(void) {
     status[37]=drag.best; status[38]=drag.winner; status[39]=drag.quality;
 #endif
 
-    JOB->speed=drive_kmh(&driver); JOB->hits=driver.hits; JOB->countdown=driver.countdown;
+    JOB->speed=drive_kmh(&driver); JOB->hits=driver.hits;
+    // Start tones follow the worker batch. Change each digit with its tone.
+    JOB->countdown=bound(driver.countdown-(half?FRAME_STEPS:0),0,driver.countdown);
     JOB->place=driver.place; JOB->elapsed=driver.ticks; JOB->checkpoint=driver.checkpoint;
     JOB->wrong=driver.wrong_way; JOB->lap=driver.lap;
     JOB->steer=driver.steer; JOB->segment=section(JOB->distance);
@@ -400,7 +424,7 @@ static void snapshot(void) {
 #include "mirror.h"
 #endif
 #ifdef NSFU_AUX19
-// Keep the half-step and physics frames on the same presentation phase.
+// Keep the frames with and without a worker batch on one presentation phase.
 // The display wait is not time spent computing the guest frame.
 static uint32_t publish_at, display_wait;
 #endif
@@ -515,10 +539,6 @@ void boot(void) {
 #ifdef NSFU_AUX19
     unsigned fraction=0;
 #endif
-    int prev=0, side=0;
-#ifdef NSFU_TA
-    int last_steer=0;
-#endif
     while((int32_t)(TIME-50000)<0) IDLE();
     restart();
 #ifdef NSFU_DISC
@@ -527,28 +547,11 @@ void boot(void) {
     for(;;) {
         while((int32_t)(TIME-due)<0) IDLE();
         uint32_t start=TIME;
-        if(!(JOB->frame&1)) {
-            prev=driver.distance; side=driver.lateral;
-#ifdef NSFU_PACK
-            camera_save();
-#endif
-            update(PORT(ARM60_PLAY_CONTROLS));
-            JOB->sim_us=TIME-start;
-            if(!driver.ticks || driver.cooldown>=117) {prev=driver.distance; side=driver.lateral;}
-            JOB->distance=(prev+driver.distance)>>1;
-            JOB->lateral=(side+driver.lateral)>>1;
-        } else {
-            JOB->distance=driver.distance;
-            JOB->lateral=driver.lateral;
-        }
+        update(PORT(ARM60_PLAY_CONTROLS));
+        JOB->sim_us=TIME-start;
+        JOB->distance=driver.distance;
+        JOB->lateral=driver.lateral;
         snapshot();
-#ifdef NSFU_TA
-        // Match the camera, road and lights to the half-step already used
-        // for distance and lateral position. Steering physics stays at 60 Hz.
-        if(!(JOB->frame&1) && driver.ticks && driver.cooldown<117)
-            JOB->steer=(last_steer+driver.steer)>>1;
-        last_steer=driver.steer;
-#endif
 #ifdef NSFU_PACK
         camera_step();
 #endif
