@@ -81,7 +81,8 @@ static void pack_publish(void) {
 #endif
 }
 // Rivals drive cars of the player's class. Sample its pull at full throttle,
-// less the air, in Q8 m/s per 60 Hz step and for every 8 m/s.
+// less the air, in Q8 m/s per 60 Hz step and for every 8 m/s. Then find its
+// top speed.
 static int pack_pull[11];
 static void pack_class(void) {
     for(int i=0;i<=10;i++) {
@@ -89,6 +90,15 @@ static void pack_class(void) {
         int force=drive_force(&driver,1,0)-drive_air(driver.speed);
         pack_pull[i]=bound((force*1093)>>16,0,52);
     }
+    int top=52*256;
+#ifdef NSFU_DRIFT
+    if(!attack) // The field is only traffic there.
+#endif
+    for(;top<90*256;top+=256) {
+        driver.speed=top;
+        if(drive_force(&driver,1,0)<=drive_air(top)) break;
+    }
+    rival_club_top=RIVAL_CLUB_TOP+(((top-52*256)*RIVAL_CLUB_SHARE)>>8);
     driver.speed=0;
 }
 static void pack_start(void) {

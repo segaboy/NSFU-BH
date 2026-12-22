@@ -114,6 +114,16 @@ static void rivals(void) {
     start(1);
     for(int i=0;i<10;i++) CHECK(pack_pull[i]>=pack_pull[i+1] && pack_pull[i]<=52);
     CHECK(pack_pull[0]>20 && !pack_pull[10] && !driver.speed);
+    // Club leaves some of the car's top speed unused. Pro does not.
+    int top=0;
+    while(top<90*256) {
+        driver.speed=top;
+        if(drive_force(&driver,1,0)<=drive_air(top)) break;
+        top+=256;
+    }
+    driver.speed=0;
+    CHECK(rival_club_top>=41*256 && rival_club_top<48*256 && rival_club_top<top);
+    CHECK(mag(drive_ai_plan(40*256,0,0)-rival_club_top)<=1 && mag(drive_ai_plan(40*256,0,1)-60*256)<=1);
     int reached[2];
     for(int pro=0;pro<2;pro++) {
         start(pro);

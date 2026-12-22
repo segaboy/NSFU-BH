@@ -47,7 +47,7 @@ player's tyres, so clean fast bends win the race.
 | --- | --- | --- |
 | Cornering | 6.75 m/s² | Two thirds of the player's tyre grip, about 10 m/s² |
 | Braking | 10 m/s² | 12 m/s² |
-| Planned top speed | 41 m/s | 60 m/s |
+| Planned top speed | 41 m/s, and a sixth of what the car can do above 52 m/s | 60 m/s |
 
 A player can use about five sixths of the tyre grip round a long bend. Up to
 0.14.0 Pro cornered at 20 m/s² in every car, more than the new tyres hold, and
