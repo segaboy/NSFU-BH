@@ -3,7 +3,7 @@
 ## 2026-12-22 / 0.15.0
 
 This version joins two pieces of work: a driving model with tyres, below, and
-the street depth in the next section.
+the street depth in the next section, with some faults of that street fixed.
 
 ### Handling
 
@@ -80,6 +80,23 @@ A physics step takes 189 µs on the ARM60, against 82 µs, so a frame of two
 steps costs 0.2 ms more. In 45 s of Market Street the frame work took 21.1 ms
 in the median, 25.7 ms at the 95th percentile and 26.6 ms at worst. No frame
 was late. The Drag results did not change.
+
+### Street
+
+The new street showed these faults on the eight circuits.
+
+| Fault | Cause | Now |
+| --- | --- | --- |
+| A black strip beside the pavement in the bottom corners | The packet clamp moved one corner of the ground by itself | The guest cuts the ground at the edge of the picture |
+| Barriers ended at the camera | The sector behind the lens had no number | It has its own |
+| Rails stopped at full height, or came and went | The view angle decided where they stood | The course decides, and a rail slopes down to the pavement at its ends |
+| Light of shop signs hung in front of the rail | It was placed by the distance of the shop | It lies on the wet road |
+| Warm lamps cast a blue streak and no pool | They carried the mark of a shop sign | Every lamp lights the road in its own colour |
+
+These need about 400 bytes more in the ST018. Its program may now grow to
+15,360 bytes instead of 14,336. The stack above it holds at most 512 bytes by
+the compiler's count, and 488 were touched in 40 s of driving. That leaves
+1,008.
 
 ## 2026-12-21 / World depth
 
