@@ -100,7 +100,7 @@ python -B tests/test_roster.py
 python -B scripts/causal.py --fixture --v13 --crew --ensemble --parallel 3 --out ..\.nsfu-bh-local\training-proof
 ```
 
-Use `--v19` for the current board. It passed for all 40 entries on 0.14.0.
+Use `--v19` for the current board. It passed for all 40 entries on 0.15.0.
 
 Choose `--v14` in place of `--v13` for the rear view. For the historical display path, replace `--v13 --crew --ensemble` with `--v10`. For a quick intervention, append `--only lights` and choose a fresh output path. To test game data, replace `--fixture` with `--data PATH`. The optional `--records` build on v13 and v14 starts with clean emulated RAM for each replay. The verifier never opens a player's save. Gate proximity depends on the actual course. A short run on 1001 does not reach the first split warning. Use `--seconds` to adjust the replay within the emulator's evidence limits or choose jobs reached in the interval. An untriggered job or truncated trace causes the corresponding test to fail.
 
