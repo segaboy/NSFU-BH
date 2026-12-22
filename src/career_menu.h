@@ -59,12 +59,13 @@ static void career_leave(void) {
     front_page=PAGE_MAIN;
     front_row=0;
 }
-/* Load the stage of the event and go. */
+/* Load the stage of the event and go. After a race this opens the menu first. */
 static void career_launch(void) {
     const CareerEvent *e=career_event();
     HUB->event=e->event;
     career_car();
-    front_open(PAGE_EVENT,EVENT_START);
+    if(JOB->phase) front_open(PAGE_EVENT,EVENT_START);
+    unsaved=1;
     front_pick=e->course[RUN->stage];
     front_launch=LAUNCH_FITTING;
 }

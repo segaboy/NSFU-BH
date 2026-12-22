@@ -108,7 +108,9 @@ Ten times a second each rival looks 240 m ahead in its lane and in the lanes
 beside it. It takes the one with more room and brakes for a car that it cannot
 pass. Where a lane ends, the car behind lifts and lets the other one in. You go
 first in a tie. Three slow cars roll along at 14, 16 and 18 m/s from 500, 825 and
-1,150 m on, each in a lane that stays open until everybody has passed.
+1,150 m on, each in a lane that stays open until everybody has passed. Where racers
+catch up with it, one of the lanes beside it is open too, with no wall in between.
+If there is no such place, the slow car starts up to 300 m earlier or stays away.
 
 `scripts/race_lab.py --event drag` races modelled drivers against them on
 every strip. Each driver reacts and shifts as late or early as people of its kind do.

@@ -72,6 +72,15 @@ class Drags(unittest.TestCase):
                 for row in races:
                     self.assertEqual((row["wins"], row["lost"], row["perfect"]), (1, 0, 1), (seed, row))
 
+    def test_four_cars_fit_through_two_lanes(self):
+        """A slow car in one of the two lanes would end the race of everyone behind it."""
+        racers = {name: race_lab.RACERS[name] for name in ("Average", "Strong", "Test driver")}
+        with ThreadPoolExecutor(3) as pool:
+            for races in pool.map(lambda start: race_lab.drags(race_lab.narrows(start), runs=30, racers=racers),
+                                  range(500, 1001, 100)):
+                for row in races:
+                    self.assertLess(row["lost"], 1 if row["driver"] == "Test driver" else 10, row)
+
 
 @unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")
 class Slides(unittest.TestCase):

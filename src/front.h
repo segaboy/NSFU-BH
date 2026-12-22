@@ -24,8 +24,9 @@ static unsigned career_mix;      /* The player's parts in the career, with the o
 static unsigned career_told;     /* The sector of briefings in memory, counted from one. */
 static void career_enter(void), career_update(int down), career_moved(void), career_back(void), career_paused(int down);
 static int career_rows(void);
-/* Full throttle from a standstill without nitrous, and the grip of the car. */
-static struct { int top_kmh, sprint_ms, grip_cg, stop_m; } facts;
+/* Full throttle from a standstill without nitrous, and the grip of the car.
+ * They hold for HUB->fitted plus one. */
+static struct { int top_kmh, sprint_ms, grip_cg, stop_m; unsigned fitted; } facts;
 
 /* The NES shifts up when its wheel speed, one step per 6 km/h, reaches one of
  * these five bytes. It reads them at $5cf0. The histories of history19.h end
@@ -37,9 +38,12 @@ static void front_gears(void) {
         points[i]=(uint8_t)(1+((kmh*10923)>>16));
     }
 }
+/* It takes some milliseconds, so only a page that shows the facts asks for them. */
 static void front_measure(void) {
     Drive probe;
     int ms=0;
+    if(facts.fitted==HUB->fitted+1) return;
+    facts.fitted=HUB->fitted+1;
     drive_init(&probe);
     facts.sprint_ms=0;
     for(;probe.speed<96*256;probe.speed+=64) {
@@ -74,7 +78,6 @@ static void front_fit(void) {
     FENCE();
     HUB->fitted=front_choice();
     front_gears();
-    front_measure();
 }
 /* Start to read a sector that the player's mix still lacks. */
 static int front_mix_lacks(const HubCar *entry) {
@@ -257,7 +260,6 @@ static void front_open(int page,int row) {
     front_pick=HUB->course;
     front_last[HUB_DISC->course[front_pick].event]=front_pick;
     front_launch=LAUNCH_NOT;
-    front_measure();
 }
 /* The original drives at 50 km/h behind its main menu and at 20 in the
  * garage, and changes by 10 km/h per second. The car stands to the right of
@@ -565,6 +567,7 @@ static void front_draw_race(void) {
     if((kind==CIRCUIT || kind==SPRINT) && index>=0 && record_won(RECORDS,index)) h_text(494,250,"WON",H_GOLD);
 }
 static void front_draw_facts(void) {
+    front_measure();
     h_shade(392,32,224,152);
     int miles=option(OPTION_MILES);
     front_bar(42,"TOP SPEED",((facts.top_kmh-120)*237)>>8,miles?in_miles(facts.top_kmh):facts.top_kmh,0,miles?"MPH":"KM/H");

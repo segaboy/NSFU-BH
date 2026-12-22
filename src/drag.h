@@ -79,6 +79,45 @@ static void drag_temperature(void) {
     if(drag.critical>60) drag.status=DR_BLOWN;
 }
 
+/* Can a racer get past a car in this lane here? The lane beside it has to go on
+ * for a while, or they could not come back. */
+static int drag_beside(int lane,int distance) {
+    for(int side=-1;side<=1;side+=2) {
+        int next=lane+side;
+        if((unsigned)next<4 && drag_open(next,distance,1)>DRAG_PASS && !drag_wall(side<0?next:lane,distance,0)) return 1;
+    }
+    return 0;
+}
+/* A slow car needs a lane that stays open until everyone has passed it, and a
+ * way past it wherever that can be. The quickest racer meets it after 5/4 of its
+ * start or later, the slowest before 13/8 of it and 125 m. */
+static int drag_fair(int lane,int start) {
+    int from=start+(start>>2), to=start+((5*start)>>3)+125*256;
+    if(to>LENGTH-DRAG_PASS) to=LENGTH-DRAG_PASS; // Who passes it later than that has finished.
+    if(from<to && !drag_beside(lane,from)) return 0;
+    for(unsigned j=0;j<sizeof(drag_closures)/sizeof(*drag_closures);j++) {
+        const short *z=drag_closures[j];
+        if((z[2]>>lane&1) && z[1]*256>start && z[0]*256<to+DRAG_PASS) return 0;
+        // The way past can only end where a lane closes or a wall begins.
+        int at=(z[0]-z[3])*256-DRAG_PASS;
+        if(at>from && at<to && !drag_beside(lane,at)) return 0;
+    }
+    for(unsigned j=0;j<sizeof(drag_walls)/sizeof(*drag_walls);j++) {
+        int at=drag_walls[j][0]*256;
+        if(at>from && at<to && !drag_beside(lane,at)) return 0;
+    }
+    return 1;
+}
+/* Where slow car 0, 1 or 2 starts, and its lane. It may start up to 300 m
+ * earlier than it should. Without a fair place it stays away. */
+static int drag_slow(int slow,int *lane) {
+    for(int early=0;early<4;early++) {
+        int start=(500+325*slow-100*early)*256;
+        for(int i=1;i<=4;i++) if(drag_fair(*lane=(slow+i)&3,start)) return start;
+    }
+    return RUNOUT;
+}
+
 static void drag_setup(void) {
     drag.lane=3;
     drag.rpm=NSFU_IDLE;
@@ -101,12 +140,9 @@ static void drag_setup(void) {
         int lane=i+PACK_RIVALS-lineup.rivals, slow=i-PACK_TRAFFIC; // Fewer rivals start next to the player.
         c->distance=0;
         if(slow>=0) {
-            // The lane of a slow car stays open until everyone has passed it.
-            c->distance=(500+325*slow)*256;
+            c->distance=drag_slow(slow,&lane);
             c->speed=(14+2*slow)*256;
-            for(lane=1+slow;lane<4+slow;lane++)
-                if(drag_open(lane&3,c->distance,0)+drag_open(lane&3,c->distance+DRAG_SIGHT,0)==2*DRAG_SIGHT) break;
-            lane&=3;
+            c->done=c->distance==RUNOUT;
         }
         drag_box[i].lane=lane;
         drag_box[i].gear=drag_box[i].rem=0;

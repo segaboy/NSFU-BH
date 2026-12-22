@@ -91,6 +91,13 @@ def strip(seed):
     return course_header([(0, 0, 700, 0)]*245, ends=convert.extras(meta))
 
 
+def narrows(start):
+    """A mile where only the outer lanes stay open for 250 m from start on, each between two walls."""
+    meta = dict(finish=201, seam=221, lanes=[[-1344, -448, 448, 1344]]*245, closures=[[start, start+250, 6, 0]],
+                walls=[[start-20, start+250, 5]])
+    return course_header([(0, 0, 700, 0)]*245, ends=convert.extras(meta))
+
+
 def course_header(rows, first=5536481, second=11072963, ends=()):
     """ends is what convert.extras() writes for a sprint."""
     return "\n".join([f"#define COURSE_COUNT {len(rows)}", f"#define COURSE_SPLIT1_Q24 {first}",

@@ -9,7 +9,7 @@
  * drag_walls    {from, to, gaps} in metres. Bit 0 lies between the first two
  */
 #pragma once
-enum { DRAG_SIGHT=240*256 };
+enum { DRAG_SIGHT=240*256, DRAG_PASS=64*256 };
 
 static int drag_center(int lane,int distance) {
     int k=bound(distance>>11,0,COURSE_COUNT-1);

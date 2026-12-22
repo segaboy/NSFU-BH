@@ -111,10 +111,11 @@ static int line_drag(void) {
             room=gap;
             pick=side;
         }
-        // A second before its lane ends, it pushes into an open one.
+        // A second before its lane ends, it pushes into an open one, unless a car there is so slow that a touch ends the race.
         for(int side=-1;side<=1 && !pick;side+=2)
             if((unsigned)(drag.lane+side)<4 && drag_open(drag.lane,driver.distance,1)<driver.speed &&
-               drag_open(drag.lane+side,driver.distance,1)>2*driver.speed) pick=side;
+               drag_open(drag.lane+side,driver.distance,1)>2*driver.speed &&
+               (drag_room(PACK_PLAYER,drag.lane+side,&other)>driver.speed || driver.speed-other<30*256)) pick=side;
         if(pick) { keys|=pick<0?4:8; rest=8; }
         else if(room<driver.speed && pace<driver.speed) keys=2;
     }

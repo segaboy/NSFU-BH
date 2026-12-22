@@ -127,6 +127,8 @@ between two frames.
 | Five of the six strips had no course map | The PC game draws a map of one strip only | Their route lies on a plain ground |
 | One of the eight drift tracks was refused | The middle of a scoring zone lies on the start line | It is the last zone of the lap |
 | `replay.py --input` did not know the tour `options` | It had a list of its own | One list, which `tour.py` uses too |
+| Nobody got past a slow car on 1214, where only the outer lanes are open for a while and each has walls on both sides | A slow car only needed a lane that stays open | It also needs an open lane beside it where racers catch up with it. On such strips of the race lab most modelled drivers used to crash into it |
+| The frame that starts a career event took 33.8 ms | It also set the street behind the menu to its start and worked out the car's figures | The street goes on, and only the pages that show the figures work them out, once for each car. On the made-up game the frame takes 18.0 ms instead of 29.5 |
 
 ## 2026-12-22 / 0.16.0
 

@@ -14,18 +14,23 @@ ROOT = Path(__file__).resolve().parents[1]
 class Drag(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cc = shutil.which("clang", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("cc")
-        if not cc:
+        cls.cc = shutil.which("clang", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("cc")
+        if not cls.cc:
             raise unittest.SkipTest("requires a host C compiler")
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
-        cls.exe = Path(tmp.name)/"drag.exe"
-        subprocess.run([cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        "-I", ROOT/"src", ROOT/"tests/drag.c", "-o", cls.exe],
-                       cwd=tmp.name, timeout=30, check=True)
+        cls.folder = Path(tmp.name)
+        cls.exe = cls.build("drag.exe")
 
-    def check_case(self, scenario):
-        subprocess.run([self.exe, scenario], cwd=self.exe.parent, timeout=10, check=True)
+    @classmethod
+    def build(cls, name, *options):
+        subprocess.run([cls.cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", *options,
+                        "-I", ROOT/"src", ROOT/"tests/drag.c", "-o", cls.folder/name],
+                       cwd=cls.folder, timeout=30, check=True)
+        return cls.folder/name
+
+    def check_case(self, scenario, exe=None):
+        subprocess.run([exe or self.exe, scenario], cwd=self.folder, timeout=10, check=True)
 
     def test_shift_windows_and_input_edges(self):
         self.check_case("shifts")
@@ -47,6 +52,15 @@ class Drag(unittest.TestCase):
 
     def test_cars_merge_where_a_lane_ends(self):
         self.check_case("merge")
+
+    def test_slow_cars_leave_a_way_past(self):
+        self.check_case("traffic")
+        self.check_case("push")
+        for start in range(450, 1101, 50):
+            with self.subTest(narrow_from=start):
+                exe = self.build("narrows.exe", f"-DNARROWS={start}")
+                self.check_case("traffic", exe)
+                self.check_case("push", exe)
 
     def test_closure_and_traffic_totals(self):
         self.check_case("total")

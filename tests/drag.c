@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Exercise the guest on a synthetic one-mile strip, with flat torque
  * curves, two opposite closures and no imported course or vehicle data.
+ * With NARROWS, only the outer lanes are open for 250 m from there on, and each
+ * has a wall on both sides.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,8 +31,13 @@ static struct { int bend,width; } course[COURSE_COUNT];
 static const short drag_lanes[COURSE_COUNT][4]={
     [0 ... 35]={-1344,-448,448,1344}, [36]={-1344,-448,704,1600}, [37 ... 42]={-1344,-448,960,1856},
     [43]={-1344,-448,704,1600}, [44 ... COURSE_COUNT-1]={-1344,-448,448,1344}};
+#ifdef NARROWS
+static const short drag_closures[][4]={{NARROWS,NARROWS+250,6,0}};
+static const short drag_walls[][3]={{NARROWS-20,NARROWS+250,5}};
+#else
 static const short drag_closures[][4]={{740,820,8,0},{1100,1160,1,50}};
 static const short drag_walls[][3]={{300,340,2},{740,820,4},{1050,1160,1}};
+#endif
 #define NSFU_GEARS 5
 #define NSFU_IDLE 1000
 #define NSFU_REDLINE 8000
@@ -58,6 +65,12 @@ enum { DRAG=4 };
 static int mode=DRAG,attack,solo,elimination,new_record,previous;
 #include "pack.h"
 #include "drag.h"
+static uint16_t presses[8192];
+#define LINE_LOG presses
+#define LINE_MARGIN 6
+#define LINE_LEAD 51
+static struct { int chain; } event;
+#include "line.h"
 
 #define CHECK(condition) do { if(!(condition)) { \
     fprintf(stderr,"line %d: %s\n",__LINE__,#condition); exit(1); \
@@ -258,6 +271,46 @@ static void merge(void) {
     CHECK(!drag_box[0].lane && a->goal<20*256);
 }
 
+/* Whoever comes up to a slow car finds a way past it. A quick racer does 88 m/s
+ * and loses 4.4 s at the start, a slow one 48 m/s and 8.1 s. */
+static void traffic(void) {
+    static const int racers[][2]={{88,44},{68,60},{48,81}};
+    start(0);
+    for(int i=PACK_TRAFFIC;i<PACK_PLAYER;i++) {
+        const PackCar *c=pack_cars+i;
+        int lane=drag_box[i].lane, begin=c->distance>>8, slow=c->speed>>8, seen=JOB->field[i].speed>0;
+#ifndef NARROWS
+        CHECK(lane==1+i-PACK_TRAFFIC && begin==500+325*(i-PACK_TRAFFIC));
+#endif
+        CHECK(seen==!c->done && (seen || c->distance==RUNOUT));
+        for(int r=0;r<3 && seen;r++) {
+            int fast=racers[r][0], at=(begin+slow*(begin+fast*racers[r][1]/10)/(fast-slow))*256;
+            if(at>=LENGTH) continue;
+            int left=lane>0 && !drag_shut(lane-1,at+40*256) && !drag_wall(lane-1,at,0);
+            int right=lane<3 && !drag_shut(lane+1,at+40*256) && !drag_wall(lane,at,0);
+            CHECK(!drag_shut(lane,at) && (left || right));
+        }
+    }
+}
+
+/* The test driver pushes a rival out of its way where its lane ends, but no slow car. */
+static void push(void) {
+    for(int slow=0;slow<2;slow++) {
+        start(0);
+        int lane=drag_closures[0][2]&8?3:1;
+        line_drag(); // It forgets the last race before the start.
+        PackCar *c=pack_cars+(slow?PACK_TRAFFIC:0), *p=pack_cars+PACK_PLAYER;
+        driver.countdown=0; driver.gear=3; drag.lane=lane; drag.rpm=5000;
+        driver.distance=p->distance=(drag_closures[0][0]-40)*256;
+        driver.speed=p->speed=45*256;
+        c->done=0;
+        c->distance=driver.distance+4*256; c->speed=(slow?14:44)*256;
+        c->lateral=drag_center(lane-1,c->distance);
+        int keys=line_drag();
+        CHECK(slow?keys==2:keys&4);
+    }
+}
+
 static void total(void) {
     for(int i=0;i<2;i++) {
         start(0);
@@ -332,7 +385,7 @@ static void race(void) {
 
 int main(int argc,char **argv) {
     // Circuit-only entry points in the shared pack header.
-    (void)pack_plan; (void)pack_step; (void)pack_rank;
+    (void)pack_plan; (void)pack_step; (void)pack_rank; (void)line_keys;
     if(argc!=2) return 2;
     if(!strcmp(argv[1],"shifts")) shifts();
     else if(!strcmp(argv[1],"heat")) heat();
@@ -341,6 +394,8 @@ int main(int argc,char **argv) {
     else if(!strcmp(argv[1],"lanes")) lanes();
     else if(!strcmp(argv[1],"street")) street();
     else if(!strcmp(argv[1],"merge")) merge();
+    else if(!strcmp(argv[1],"traffic")) traffic();
+    else if(!strcmp(argv[1],"push")) push();
     else if(!strcmp(argv[1],"total")) total();
     else if(!strcmp(argv[1],"race")) race();
     else if(!strcmp(argv[1],"dump")) { mile(0,1); mile(1,1); }
