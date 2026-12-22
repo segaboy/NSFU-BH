@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -304,9 +305,6 @@ def build(args):
              modes=["Circuit","Drift Attack","Lap Knockout","Drift","Drag"],
              fields="active selected ticks score chain multiplier best_chain grace banked lost medal personal new_record mode queued survivors last_out skyline_out eclipse_out supra_out player_out focus civic eclipse zones drag_rpm grade shifts perfect temperature critical retirement top_kmh lane changes launch_grade cleared drag_best winner_ticks quality".split()))
         dump(out/"knockout.json",schedule([(64,2),(0,2),(512,2),(0,2),(512,2),(0,2),(256,1),(1,6000)]))
-        # Real button presses in the setup menu, then alternating brake slides.
-        dump(out/"drift.json",schedule([(64,2),(0,2),(512,2),(0,2),(256,1),(1,87),
-                                      (10,3),(1,12),(6,3),(1,12),(10,3),(1,2000)]))
     dump(out/"gas.json",schedule([*start,(1,1800)]))
     dump(out/"idle.json",schedule([*start,(0,1800)]))
     finish(bh, exe, out, manifest, args.records, args.shortcut)
@@ -326,6 +324,12 @@ def finish(bh, exe, out, manifest, records, shortcut=None):
     documents(bh, out)
     if os.name == "nt":
         launcher(out, shortcut or out.with_name(out.name+"-shortcut"), manifest, records)
+    if (out/"diagnostics"/"drift.json").is_file():
+        # The test driver slides through a minute of Drift Attack on this very build.
+        import line
+        with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
+            presses, _ = line.record(out, bh, Path(scratch)/"attack", line.ATTACK_S, start=line.ATTACK)
+        dump(out/"drift.json", line.replay(presses))
     checksums(out)
     print(out/("Play-NSFU-BH.cmd" if os.name == "nt" else machine.CLI))
 

@@ -34,14 +34,13 @@ class Results(unittest.TestCase):
                      state(**dict(lost, place=1)), state(**dict(lost, late=1)), state(**dict(lost, distance=0)))
 
     def test_race_results(self):
-        qualify.race_result("gas", state(), False, True)
-        qualify.race_result("gas", state(hits=0), True, False)
-        qualify.race_result("idle", state(phase=5, place=4, lap=0), False, True)
-        qualify.race_result("idle", state(phase=5, place=2, lap=0), True, False)
-        for args in (("gas", state(hits=0), False, True), ("gas", state(), True, False),
-                     ("gas", state(place=2), False, True), ("gas", state(late=1), False, True),
-                     ("idle", state(), False, True), ("idle", state(phase=5, place=2), False, True),
-                     ("idle", state(phase=2, place=4), False, True)):
+        qualify.race_result("gas", state(hits=0), False)
+        qualify.race_result("idle", state(phase=5, place=4, lap=0), True)
+        qualify.race_result("idle", state(phase=5, place=2, lap=0), False)
+        for args in (("gas", state(), False), ("gas", state(hits=0, lap=0), False),
+                     ("gas", state(hits=0, place=2), False), ("gas", state(hits=0, late=1), False),
+                     ("idle", state(), True), ("idle", state(phase=5, place=2), True),
+                     ("idle", state(phase=2, place=4), True)):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 qualify.race_result(*args)
 

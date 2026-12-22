@@ -133,7 +133,7 @@ def board_flags(abi, crew):
     return flags
 
 
-def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False, drag=False):
+def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False, drag=False, extra=()):
     (tmp / "course.h").write_text(guest_header(road, meta), encoding="ascii")
     (tmp / "inverse.h").write_bytes(inv)
     search = os.environ.get("BOOTHUSH_ARM_LLVM_BIN") or os.environ["PATH"]
@@ -150,6 +150,7 @@ def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False,
         flags.append("-DNSFU_PACK")
     if records:
         flags.append("-DNSFU_RECORDS=1")
+    flags.extend(extra)
     # Dynamic constants change signedness diagnostics for nonnegative gear counts.
     for command in (
         [clang, "--target=arm-none-eabi", "-march=armv4", "-marm", "-O2", "-std=c11",

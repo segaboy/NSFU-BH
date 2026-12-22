@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Record a driven Pro race on a private package, as button presses.
+"""Record a driven race or drift event on a private package, as button presses.
 
 The race program is rebuilt from the package's own headers with a test driver
 (src/line.h). Its buttons then replay on the untouched package. A fixed list
@@ -26,8 +26,10 @@ else:
 SRC = Path(__file__).resolve().parents[1]/"src"
 LOG, FRAMES = 0x190000, 8192
 MARGIN, LEAD = 6, 51  # Quarter m/s above the rivals' corner speed, and 1/64 s of look-ahead.
-# Pause, pick Pro, restart, throttle. The test driver takes over at GO.
-START = [(135, 64), (270, 0), (385, 128), (520, 0), (670, 256), (790, 1)]
+# The test driver takes over at GO. Pro and Drift Attack are picked in the pause menu first.
+CLUB = [(100, 1)]
+PRO, ATTACK = ([(135, 64), (270, 0), (385, key), (520, 0), (670, 256), (790, 1)] for key in (128, 512))
+ATTACK_S, TRACK_S = 64.5, 40  # From boot to the results of Drift Attack and of a lap of Drift Track 2.
 
 
 def compile_race(package, root, out, extra=()):
@@ -52,6 +54,10 @@ def compile_race(package, root, out, extra=()):
     return (out/"race.arm").read_bytes()
 
 
+def driver_flags(margin=MARGIN, lead=LEAD):
+    return ["-DNSFU_LINE", f"-DLINE_MARGIN={margin}", f"-DLINE_LEAD={lead}"]
+
+
 def presses(keys):
     """Turn one button mask per frame into edges that each frame's read sees."""
     events = []
@@ -61,23 +67,23 @@ def presses(keys):
     return events
 
 
-def record(package, root, out, seconds, margin=MARGIN, lead=LEAD):
-    package = package.resolve(strict=True)
-    plain = compile_race(package, root, out/"plain")
-    require(plain == (package/"race.arm").read_bytes(),
-            "this checkout does not build the package's race program")
-    raw = compile_race(package, root, out/"driver",
-                       ["-DNSFU_LINE", f"-DLINE_MARGIN={margin}", f"-DLINE_LEAD={lead}"])
-    manifest = machine.read(package/"nsfu.images.json")
-    for image in manifest["images"]:
-        source = package/image["path"]
-        if image["path"] == "race.arm":
-            source, image["sha256"] = out/"driver"/"race.arm", sha256(raw).hexdigest()
-        image["path"] = os.path.relpath(source, out).replace(os.sep, "/")
-    dump(out/"images.json", manifest)
-    dump(out/"start.json", dict(schema_version="boothush.input_replay.v1", events=[
+def replay(events):
+    """A list of milliseconds and button masks as a BootHush input file."""
+    return dict(schema_version="boothush.input_replay.v1", events=[
         dict(time_ns=round(ms*1e6), device_id="board.play_controls", pin="buttons", value=value)
-        for ms, value in START]))
+        for ms, value in events])
+
+
+def play(package, manifest, sources, start, seconds, out):
+    """Let the test driver play a manifest whose race program holds it.
+
+    sources maps the image paths of the manifest to files on this PC.
+    """
+    images = [dict(image, path=os.path.relpath(sources[image["path"]], out).replace(os.sep, "/"),
+                   sha256=sha256(sources[image["path"]].read_bytes()).hexdigest())
+              for image in manifest["images"]]
+    dump(out/"images.json", dict(manifest, images=images))
+    dump(out/"start.json", replay(start))
     result = subprocess.run([
         package/machine.CLI, "--machine", "custom", "--board", package/"nsfu.bhm", "--strict-full",
         "--images", out/"images.json", "--input", out/"start.json", "--check-stream",
@@ -96,18 +102,31 @@ def record(package, root, out, seconds, margin=MARGIN, lead=LEAD):
     return presses(keys), state
 
 
+def record(package, root, out, seconds, margin=MARGIN, lead=LEAD, start=PRO):
+    package = package.resolve(strict=True)
+    plain = compile_race(package, root, out/"plain")
+    require(plain == (package/"race.arm").read_bytes(),
+            "this checkout does not build the package's race program")
+    compile_race(package, root, out/"driver", driver_flags(margin, lead))
+    manifest = machine.read(package/"nsfu.images.json")
+    sources = {image["path"]: package/image["path"] for image in manifest["images"]}
+    sources["race.arm"] = out/"driver"/"race.arm"
+    return play(package, manifest, sources, start, seconds, out)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("package", type=Path)
     ap.add_argument("output", type=Path)
     ap.add_argument("--boothush", type=Path, default=machine.default_root())
+    ap.add_argument("--event", choices=("club", "pro", "attack"), default="pro", help="attack is Drift Attack")
     ap.add_argument("--seconds", type=float, default=108)
     ap.add_argument("--margin", type=int, default=MARGIN, help="quarter m/s above the rivals' corner speed")
     ap.add_argument("--lead", type=int, default=LEAD, help="steering look-ahead in 1/64 s")
     args = ap.parse_args()
     args.output.mkdir(parents=True)
     events, state = record(args.package, args.boothush.resolve(), args.output.resolve(), args.seconds,
-                           args.margin, args.lead)
+                           args.margin, args.lead, dict(club=CLUB, pro=PRO, attack=ATTACK)[args.event])
     dump(args.output/"presses.json", events)
     print({k: state[k] for k in ("phase", "place", "lap", "checkpoint", "hits", "collisions", "elapsed", "late", "distance", "speed")},
           len(events), "presses")

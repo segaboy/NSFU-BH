@@ -10,8 +10,14 @@
  * their grip in Q12 m/s per step, and five sixths of that round a long bend. */
 #define RIVAL_PRO_BRAKE 12
 #define RIVAL_PRO_STOP 51
+#ifndef RIVAL_PRO_GRIP
+#define RIVAL_PRO_GRIP 98
+#endif
+#ifndef RIVAL_CLUB_LATERAL
+#define RIVAL_CLUB_LATERAL 72000
+#endif
 #ifdef NSFU_PACK
-#define RIVAL_PRO_LATERAL (98*(NSFU_GRIP_FRONT+NSFU_GRIP_REAR))
+#define RIVAL_PRO_LATERAL (RIVAL_PRO_GRIP*(NSFU_GRIP_FRONT+NSFU_GRIP_REAR))
 #else
 #define RIVAL_PRO_LATERAL 104000
 #endif
@@ -25,7 +31,7 @@ static inline int drive_ai_plan(int speed, int sector, int pro) {
     int maximum=pro?60*256:41*256;
     int allowed = (maximum*maximum) >> 12;
     int gain=pro?RIVAL_PRO_BRAKE*2:20;
-    int lateral=pro?RIVAL_PRO_LATERAL:72000;
+    int lateral=pro?RIVAL_PRO_LATERAL:RIVAL_CLUB_LATERAL;
     int limit = (speed*speed >> 16) + 30*gain;
     for (int x = 0; x <= 216 && gain*x <= limit; x += 8) {
         int braking = (gain*16)*x;

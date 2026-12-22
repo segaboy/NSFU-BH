@@ -12,6 +12,10 @@ import race_lab
 ROADS = 6
 
 
+def median(values):
+    return sorted(values)[len(values)//2]
+
+
 @unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")
 class Balance(unittest.TestCase):
     @classmethod
@@ -29,16 +33,47 @@ class Balance(unittest.TestCase):
     def test_club_is_easy_and_pro_takes_skill(self):
         self.assertGreaterEqual(self.wins("Average", 0), ROADS-1)
         self.assertGreaterEqual(self.wins("Good", 0), ROADS-1)
+        self.assertLessEqual(self.wins("Throttle alone", 0), 1)
         self.assertEqual(self.wins("Throttle alone", 1), 0)
         self.assertEqual(self.wins("Careful", 1), 0)
-        self.assertGreaterEqual(self.wins("Strong", 1), 2)
-        self.assertGreaterEqual(self.wins("Test driver", 1), 2)
+        self.assertGreaterEqual(self.wins("Strong", 1), ROADS//2)
+        self.assertGreaterEqual(self.wins("Test driver", 1), ROADS//2)
 
     def test_a_good_driver_stays_with_the_field(self):
         for pro in range(2):
             for row in self.rows("Good", pro):
                 self.assertLess(abs(row["time"]-min(row["rival1"], row["rival2"], row["rival3"])), 10)
                 self.assertLess(row["rails"], 4)
+
+    def test_rails_do_not_replace_the_brakes(self):
+        for held, driven in zip(self.rows("Throttle alone", 0), self.rows("Average", 0), strict=True):
+            self.assertGreater(held["alone"], driven["alone"]+3)
+
+
+@unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")
+class Slides(unittest.TestCase):
+    def scores(self, event, road, count):
+        with ThreadPoolExecutor(3) as pool:
+            runs = list(pool.map(lambda seed: race_lab.slides(race_lab.course_header(road(seed)), event=event),
+                                 range(1, count+1)))
+        return {name: [row for run in runs for row in run if row["driver"] == name] for name in race_lab.DRIFTERS}
+
+    def test_medals_of_drift_attack_take_skill(self):
+        runs = self.scores("attack", race_lab.road, 9)
+        medal = {name: median([row["medal"] for row in rows]) for name, rows in runs.items()}
+        self.assertLessEqual(medal["Beginner"], 2)
+        self.assertGreaterEqual(medal["Strong"], 2)
+        self.assertEqual(medal["Test driver"], 3)
+        self.assertLess(median([row["score"] for row in runs["Beginner"]]),
+                        median([row["score"] for row in runs["Strong"]])*2/3)
+        # Every build records this one, so it has to earn a medal anywhere.
+        self.assertGreaterEqual(min(row["medal"] for row in runs["Test driver"]), 1)
+
+    def test_a_lap_of_a_drift_track(self):
+        for row in self.scores("track", race_lab.drift_course, 9)["Test driver"]:
+            self.assertGreater(row["score"], 1000)
+            self.assertLess(row["time"], 30)
+            self.assertLessEqual(row["rails"], 1)
 
 
 if __name__ == "__main__":

@@ -136,5 +136,7 @@ python -B scripts/race_lab.py "$local\races-01.json" --data "$local\media\data" 
 The second command races made-up drivers of different skill on the eight
 circuits and prints their wins and places. It runs the guest's driving, rival
 and contact code on the PC with stand-ins for the worker replies. Leave out
-`--data` for synthetic roads. `test_race_lab.py` keeps Club easy and Pro
-winnable on six of them.
+`--data` for synthetic roads. `--event attack` runs a minute of Drift Attack
+instead, and `--define RIVAL_PRO_GRIP=90` tries another value for a constant
+of the guest. `test_race_lab.py` keeps Club easy, Pro winnable and the
+barriers slower than the brakes on six synthetic roads.

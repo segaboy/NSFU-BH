@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Race made-up drivers against the guest's own field on this PC.
 
-Compiles the driving, rival and contact headers for the host and runs whole
-races in a fraction of a second. Without game data the roads and the car are
-synthetic. With --data they are private, so keep the results private too.
-The motherboard decides: qualify.py races on the real guest.
+Compiles the driving, rival, contact and drift scoring headers for the host
+and runs whole races in a fraction of a second. Without game data the roads
+and the car are synthetic. With --data they are private, so keep the results
+private too. The motherboard decides: qualify.py races on the real guest.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -29,20 +29,44 @@ ROOT = Path(__file__).resolve().parents[1]
 # the road. Zero only holds the throttle. A negative one is src/line.h.
 DRIVERS = {"Throttle alone": (0, 0), "Careful": (8, 12), "Average": (11, 12),
            "Good": (13, 12), "Strong": (14, 9), "Test driver": (-1, 0)}
-FIELDS = ("pro", "place", "time", "rival1", "rival2", "rival3", "rails", "cars", "top_kmh", "slip")
+# How long a drifter holds each slide and rests after it, in seconds, and how
+# many steps late they see the road. A negative hold is src/line.h.
+DRIFTERS = {"Beginner": (.6, 5, 15), "Average": (1.5, 2, 12), "Strong": (2.5, .5, 9), "Test driver": (-1, 0, 0)}
+FIELDS = ("pro", "place", "time", "rival1", "rival2", "rival3", "rails", "cars", "top_kmh", "slip", "alone")
+SLIDE_FIELDS = ("score", "medal", "best_chain", "rails", "cars", "sliding", "time")
+
+
+def bend(side, size, sectors, ease):
+    """One bend in milliradians per sector, with softer ends."""
+    return [(round(side*size*min(1, math.sin(math.pi*(i+.5)/sectors)/ease)), 0, 700, 0) for i in range(sectors)]
 
 
 def road(seed, count=450):
-    """Bends of 48 to 224 m with easy ends, up to 67 m tight."""
+    """Even seeds are city blocks with tight corners. Odd ones flow, with bends
+    of 48 to 224 m and as tight as 67 m."""
     draw = random.Random(seed).random
     rows = []
     while len(rows) < count:
-        size, sectors = (0, 0, 14, 20, 30, 45, 60, 80, 120)[int(draw()*9)], 6+int(draw()*22)
-        side = 1 if draw() < .5 else -1
-        for i in range(sectors):
-            ease = min(1, math.sin(math.pi*(i+.5)/sectors)/.6)
-            rows.append((round(side*size*ease), 0, 700, 0))
-        rows.extend([(0, 0, 700, 0)]*4)
+        if seed % 2:
+            size, sectors = (0, 0, 14, 20, 30, 45, 60, 80, 120)[int(draw()*9)], 6+int(draw()*22)
+            rows += bend(1 if draw() < .5 else -1, size, sectors, .6)
+            straight = 4
+        else:
+            corner = draw() < .62
+            radius, angle = (35+75*draw(), .9+.9*draw()) if corner else (150+350*draw(), .25+.6*draw())
+            rows += bend(1 if draw() < .5 else -1, 8000/radius, max(4, round(radius*angle/8)), .4)
+            straight = 6+int(26*draw())
+        rows.extend([(0, 0, 700, 0)]*straight)
+    return rows[:count]
+
+
+def drift_course(seed, count=51):
+    """A short lap of hairpins and esses for the scorer of Drift Track 2."""
+    draw = random.Random(seed).random
+    rows = []
+    while len(rows) < count:
+        rows += bend(1 if draw() < .5 else -1, (90, 120, 160, 220)[int(draw()*4)], 4+int(draw()*7), .6)
+        rows.extend([(0, 0, 700, 0)]*2)
     return rows[:count]
 
 
@@ -53,8 +77,7 @@ def course_header(rows, first=5536481, second=11072963):
                       *("{%d,%d,%d,%d}," % row for row in rows), "};", ""])
 
 
-def race(course, car="", laps=1, drivers=DRIVERS):
-    """Every driver on Club and Pro, as one dictionary per race."""
+def simulate(course, car, arguments, define=()):
     cc = shutil.which("clang", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("cc")
     convert.require(cc, "a C compiler for this PC is needed")
     with tempfile.TemporaryDirectory() as folder:
@@ -62,12 +85,24 @@ def race(course, car="", laps=1, drivers=DRIVERS):
         for name, text in ("course.h", course), ("car.h", car):
             (Path(folder)/name).write_text(text, encoding="ascii")
         subprocess.run([cc, "-std=c11", "-O2", "-w", "-include", "car.h", f"-DLINE_MARGIN={line.MARGIN}",
-                        f"-DLINE_LEAD={line.LEAD}", "-I", folder, "-I", ROOT/"src", ROOT/"tests/race_lab.c",
-                        "-lm", "-o", exe], cwd=folder, check=True, timeout=60)
-        run = subprocess.run([exe, str(laps), *(str(x) for who in drivers.values() for x in who)],
-                             capture_output=True, text=True, check=True, timeout=120)
-    rows = [dict(zip(FIELDS, map(float, row.split()), strict=True)) for row in run.stdout.splitlines()]
-    return [dict(driver=name, **rows[2*i+pro]) for i, name in enumerate(drivers) for pro in range(2)]
+                        f"-DLINE_LEAD={line.LEAD}", *(f"-D{x}" for x in define), "-I", folder, "-I", ROOT/"src",
+                        ROOT/"tests/race_lab.c", "-lm", "-o", exe], cwd=folder, check=True, timeout=60)
+        run = subprocess.run([exe, *map(str, arguments)], capture_output=True, text=True, check=True, timeout=120)
+    return [list(map(float, row.split())) for row in run.stdout.splitlines()]
+
+
+def race(course, car="", laps=1, drivers=DRIVERS, define=()):
+    """Every driver on Club and Pro, as one dictionary per race."""
+    rows = simulate(course, car, ["race", laps, *(x for who in drivers.values() for x in who)], define)
+    return [dict(driver=name, **dict(zip(FIELDS, rows[2*i+pro], strict=True)))
+            for i, name in enumerate(drivers) for pro in range(2)]
+
+
+def slides(course, car="", event="attack", drifters=DRIFTERS, define=()):
+    """Every drifter in a minute of Drift Attack or on one lap of a drift track."""
+    rows = simulate(course, car, [event, 1, *(x for who in drifters.values() for x in who)], define)
+    return [dict(driver=name, **dict(zip(SLIDE_FIELDS, row, strict=True)))
+            for name, row in zip(drifters, rows, strict=True)]
 
 
 def private(data, tracks, cars, tunes):
@@ -86,19 +121,35 @@ def private(data, tracks, cars, tunes):
 
 
 def table(results):
-    """Wins, mean place and the gap to the first rival for every driver."""
+    """Wins, mean place, the gap to the first rival and the time on an empty road."""
     count = len(results)
     lines = [f"| {count} races | Club wins | Mean place | Pro wins | Mean place "
-             "| Seconds behind the first Pro rival |",
-             "| --- | ---: | ---: | ---: | ---: | ---: |"]
+             "| Seconds behind the first Pro rival | Seconds on an empty road |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for name in DRIVERS:
         cells = []
         for pro in range(2):
             rows = [row for races in results.values() for row in races
                     if row["driver"] == name and row["pro"] == pro]
             cells += [sum(row["place"] == 1 for row in rows), f"{sum(row['place'] for row in rows)/count:.1f}"]
-        behind = sum(row["time"]-min(row[f"rival{i}"] for i in (1, 2, 3)) for row in rows)/count
-        lines.append(f"| {name} | {cells[0]} | {cells[1]} | {cells[2]} | {cells[3]} | {behind:.1f} |")
+        cells.append(f"{sum(row['time']-min(row[f'rival{i}'] for i in (1, 2, 3)) for row in rows)/count:.1f}")
+        cells.append(f"{sum(row['alone'] for row in rows)/count:.1f}")
+        lines.append(f"| {name} | "+" | ".join(map(str, cells))+" |")
+    return "\n".join(lines)
+
+
+def slide_table(results):
+    """Points and medals of every drifter."""
+    count = len(results)
+    lines = [f"| {count} runs | Lowest | Median | Highest | Medals | Rails a run | Time sliding |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for name in DRIFTERS:
+        rows = [row for runs in results.values() for row in runs if row["driver"] == name]
+        score = sorted(row["score"] for row in rows)
+        medals = "/".join(str(sum(row["medal"] == tier for row in rows)) for tier in (3, 2, 1))
+        lines.append(f"| {name} | {score[0]:,.0f} | {score[count//2]:,.0f} | {score[-1]:,.0f} | {medals} "
+                     f"| {sum(row['rails'] for row in rows)/count:.1f} "
+                     f"| {100*sum(row['sliding'] for row in rows)/count:.0f}% |")
     return "\n".join(lines)
 
 
@@ -106,16 +157,24 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("output", type=Path, help="new JSON file with every race")
     ap.add_argument("--data", type=Path, help="private game data. Without it roads and car are synthetic")
+    ap.add_argument("--event", choices=("race", "attack"), default="race", help="attack is a minute of Drift Attack")
     ap.add_argument("--tracks", nargs="+", type=int, choices=convert.TRACKS, default=convert.TRACKS)
     ap.add_argument("--cars", nargs="+", choices=convert.CARS, default=["RX7"])
     ap.add_argument("--tunes", nargs="+", type=int, choices=range(4), default=[0])
     ap.add_argument("--laps", type=int, choices=(1, 2, 3), default=1)
+    ap.add_argument("--define", nargs="+", default=[], metavar="NAME=VALUE",
+                    help="try another value for a constant of the guest's headers")
     args = ap.parse_args()
     jobs = list(private(args.data, args.tracks, args.cars, args.tunes) if args.data else
                 ((f"road {seed}", course_header(road(seed)), "") for seed in range(1, 13)))
+
+    def run(job):
+        if args.event == "race":
+            return race(job[1], job[2], args.laps, define=args.define)
+        return slides(job[1], job[2], args.event, define=args.define)
+
     with ThreadPoolExecutor(4) as pool:
-        done = pool.map(lambda job: race(job[1], job[2], args.laps), jobs)
-        results = {job[0]: races for job, races in zip(jobs, done, strict=True)}
+        results = {job[0]: rows for job, rows in zip(jobs, pool.map(run, jobs), strict=True)}
     with args.output.open("x", encoding="utf-8") as f:
         json.dump(results, f, indent=1)
-    print(table(results))
+    print((table if args.event == "race" else slide_table)(results))

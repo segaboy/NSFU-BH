@@ -52,7 +52,7 @@ def launches(pkg,shortcut):
         print("PASS launchers, including stale neighbors",flush=True)
 
 
-DUEL_S=100
+DUEL_S=140  # Long enough for the slowest rival to finish.
 
 
 def supports_duel(pkg):
@@ -91,8 +91,9 @@ def controls(pkg,out):
 
 
 def rival_selection(pkg,out):
+    # Both presets launch alike. They part in the first bend.
     def drive(mode,button):
-        result=run(pkg,out/mode,6.1,[(135,64),(270,0),(385,button),(520,0),
+        result=run(pkg,out/mode,10.1,[(135,64),(270,0),(385,button),(520,0),
                    (670,256),(790,1)],"stats")
         require(result["late"]==0, f"{mode} missed a deadline")
         return result["state"]
@@ -115,6 +116,17 @@ def throttle_loss(state):
             f"expected throttle alone to lose Pro after both splits: {state}")
 
 
+def driven(pkg,out,root,name,start):
+    """Let the test driver win a race, then repeat its presses on the package."""
+    import line
+    presses,recorded=line.record(pkg,root,(out/(name+"-line")).resolve(),DUEL_S,start=start)
+    # More than 112 s fill the engine's 524,288-row trace. These checks only
+    # read the final race state.
+    state=run(pkg,out/name,DUEL_S,presses,"stats",whole_trace=False)["state"]
+    driven_win(state,recorded)
+    print(name,"place",state["place"],"time",state["elapsed"]/60,flush=True)
+
+
 def duel(pkg,out,root):
     """Win one Pro race with brakes and steering, and lose one on throttle.
 
@@ -126,33 +138,33 @@ def duel(pkg,out,root):
     meta=json.loads((pkg/"diagnostics"/"course.manifest.json").read_bytes())
     require(str(meta["course"])=="1001" and meta["car"]=="RX7", "RX7 and track 1001 required")
     import line
-    presses,recorded=line.record(pkg,root,(out/"line").resolve(),DUEL_S)
-    state=run(pkg,out/"pro-driven",DUEL_S,presses,"stats")["state"]
-    driven_win(state,recorded)
-    print("pro-driven place",state["place"],"time",state["elapsed"]/60,flush=True)
-    state=run(pkg,out/"pro-throttle",DUEL_S,line.START,"stats")["state"]
+    driven(pkg,out,root,"pro-driven",line.PRO)
+    state=run(pkg,out/"pro-throttle",DUEL_S,line.PRO,"stats",whole_trace=False)["state"]
     throttle_loss(state)
     print("pro-throttle place",state["place"],"time",state["elapsed"]/60,flush=True)
 
 
-def race_result(mode,s,fixture,pack):
+def race_result(mode,s,pack):
     phase=5 if mode=="idle" else 4
     expected=4 if mode=="idle" and pack else phase-3
     require(s["phase"]==phase and s["place"]==expected and s["late"]==0, f"{mode}: {s}")
     if mode=="gas":
-        require(s["lap"]==1,"no completed lap")
-        # Market Street needs steering, so throttle alone must find a rail.
         # The training road is gentle enough to drive flat out.
-        require((s["hits"]==0) if fixture else (s["hits"]>0),f"unexpected contacts: {s['hits']}")
+        require(s["lap"]==1 and s["hits"]==0, f"no clean lap: {s}")
 
 
-def race(pkg,out,fixture):
-    # The rivals need more than 112 s on Market Street without a player to
-    # chase. That fills the engine's 524,288-row trace. This check reads the
-    # final race state and never the trace, so only that run may drop rows.
-    for mode, stop in [("gas",33 if fixture else 90),("idle",40 if fixture else 157)]:
-        s=run(pkg,out/mode,stop,mode,"stats",whole_trace=mode=="gas")["state"]
-        race_result(mode,s,fixture,(pkg/"fleet.pvr").exists())
+def race(pkg,out,root,fixture):
+    """Win one Club race and lose one without touching the controls.
+
+    Market Street needs a driver. Rubbing along its rails costs speed, so
+    throttle alone no longer wins there.
+    """
+    if not fixture:
+        import line
+        driven(pkg,out,root,"club-driven",line.CLUB)
+    for mode, stop in [("gas",33),("idle",40)] if fixture else [("idle",170)]:
+        s=run(pkg,out/mode,stop,mode,"stats",whole_trace=fixture)["state"]
+        race_result(mode,s,(pkg/"fleet.pvr").exists())
         print(mode, "finish",s["elapsed"]/60, "seconds", flush=True)
 
 if __name__=="__main__":
@@ -160,7 +172,7 @@ if __name__=="__main__":
     ap.add_argument("package",type=Path)
     ap.add_argument("output",type=Path)
     ap.add_argument("--shortcut",type=Path)
-    ap.add_argument("--race",action="store_true",help="includes complete RX7/1001 or training win and loss")
+    ap.add_argument("--race",action="store_true",help="a Club win and loss on RX7/1001, which needs the ARM compiler, or on the training road")
     ap.add_argument("--duel",action="store_true",help="a driven RX7 Pro win and a throttle-only loss, needs the ARM compiler")
     ap.add_argument("--boothush",type=Path,default=machine.default_root())
     ap.add_argument("--launch-only",action="store_true")
@@ -176,4 +188,4 @@ if __name__=="__main__":
             duel(package,a.output,a.boothush.resolve(strict=True))
         if a.race:
             fixture=json.loads((package/"diagnostics"/"course.manifest.json").read_bytes())["fixture"]
-            race(package,a.output,fixture)
+            race(package,a.output,a.boothush.resolve(strict=True),fixture)

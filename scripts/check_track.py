@@ -7,6 +7,7 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
+import line
 import nsfu_machine as machine
 from replay import NO_WINDOW, require
 
@@ -20,11 +21,11 @@ def test(pkg):
         def boot(seconds, route):
             cmd = [pkg/machine.CLI, "--machine","custom","--board",pkg/"nsfu.bhm","--strict-full",
                    "--images","DriftCourse.images.json","--input",route,"--check-stream",
-                   "--ticks","2000000000","--until-us",str(round(seconds*1000000)),"--timeout-ms","120000",
+                   "--ticks","4000000000","--until-us",str(round(seconds*1000000)),"--timeout-ms","200000",
                    "--battery","3do.dram_2m:0x1a0000:1024","--battery-file",battery,
                    "--inspect-bank","3do.dram_2m:0x180000:656","--inspect-bank","3do.dram_2m:0x187000:100",
                    "--inspect-bank","3do.dram_2m:0x1a0000:100"]
-            result = subprocess.run(cmd,cwd=pkg,capture_output=True,timeout=125,creationflags=NO_WINDOW)
+            result = subprocess.run(cmd,cwd=pkg,capture_output=True,timeout=205,creationflags=NO_WINDOW)
             require(result.returncode==0, (result.stderr or result.stdout)[:300])
             report = json.loads(result.stdout)
             require(report["status"]=="guest_time_limit" and not report["trace"]["dropped"], "run incomplete")
@@ -35,7 +36,7 @@ def test(pkg):
             require(battery.read_bytes().endswith(save+bytes(924)), "record write failed")
             return state,event,struct.unpack("<25I",save)
 
-        race, result, before = boot(19,"drift-track.json")
+        race, result, before = boot(line.TRACK_S,"drift-track.json")
         require(race[1]==4 and race[17]==race[20]==1 and result["zones"]==4 and
                 result["score"]>max(result["focus"],result["civic"],result["eclipse"]) and
                 result["score"]==result["personal"]==before[22] and result["new_record"]==1,

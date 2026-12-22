@@ -18,6 +18,7 @@ import garage as g
 from garage import convert, digest, local, machine, powertrain, require
 import city
 import instruments
+import line
 import markers
 import nightscape
 import visuals
@@ -135,8 +136,10 @@ def prepare(package,data,boothush,convert_only=False):
             require(contract["board_lock_sha256"]==lock["lock_sha256"] and
                     contract["guest_abi"]==lock["guest_abi"], "v19 contract mismatch")
             inv = local(pkg,"diagnostics/inverse.h").read_bytes()
-            race = g.course_image(tmp,contract["guest_abi"],road,meta,inv,True,
-                                  records=(pkg/"diagnostics/records.json").is_file(),drift=True)
+            def program(*extra):
+                return g.course_image(tmp,contract["guest_abi"],road,meta,inv,True,
+                                      records=(pkg/"diagnostics/records.json").is_file(),drift=True,extra=extra)
+            race = program()
             assets = tmp/FOLDER
             assets.mkdir()
             store = g.Store(assets,pkg,manifest)
@@ -158,8 +161,16 @@ def prepare(package,data,boothush,convert_only=False):
                 launcher=launcher.replace("nsfu.images.json",MANIFEST).replace(
                     "--check-stream","--check-stream --inspect-bank 3do.dram_2m:0x187000:100")
                 (tmp/"Drift-Track-NSFU-BH.cmd").write_text(launcher,encoding="ascii",newline="\r\n")
-            build.dump(tmp/"drift-track.json",build.schedule([(1,91),(10,4),(1,22),(6,4),(1,17),
-                (10,4),(1,22),(6,5),(1,19),(10,4),(1,20),(6,4),(1,2000)]))
+            # The test driver slides through one lap of this very build.
+            played = {row["path"]:(tmp if row["path"].startswith(FOLDER+"/") else pkg)/row["path"]
+                      for row in profile["images"]}
+            slot, = (row["path"] for row in profile["images"] if row["sha256"]==digest(race))
+            played[slot] = tmp/"driver.arm"
+            played[slot].write_bytes(program(*line.driver_flags()))
+            (tmp/"lap").mkdir()
+            presses, state = line.play(pkg,profile,played,line.CLUB,line.TRACK_S,tmp/"lap")
+            require(state["phase"] in (4,5), "the test driver did not finish its lap")
+            build.dump(tmp/"drift-track.json",line.replay(presses))
             assets.rename(pkg/FOLDER)
             (tmp/MANIFEST).rename(pkg/MANIFEST)
             (tmp/"drift-track.json").rename(pkg/"drift-track.json")

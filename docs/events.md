@@ -56,7 +56,10 @@ traction and hold the key to keep sliding. Link slides by switching sides or
 briefly regaining grip. The countdown and pause consume no time. Straighten for
 1.2 seconds to bank, or finish the event with the chain intact. Touching
 a barrier, colliding with traffic or recovering costs the pending chain.
-Bronze, silver and gold require 500, 1,500 and 3,000 banked points.
+Bronze, silver and gold require 3,000, 8,000 and 16,000 banked points. Up to
+0.14.0 gold took 3,000, which nearly every drive reached. A modelled beginner
+now earns bronze or silver on made-up city roads and a strong driver silver
+or gold.
 
 ## Engineering notes
 
@@ -69,13 +72,18 @@ speed marks a hidden scene slot. The append-only 1 KiB battery page keeps
 the previous 56 bytes of Circuit fields followed by eight timed scores and
 three Track 2 scores. Existing installations and saves stay in their folders.
 
+`drift.json` and `drift-track.json` hold one drive of each event as button
+presses. The builders record them on the finished package with the test
+driver in `src/line.h`, which presses the same keys as a player. Fixed
+presses would miss the bends after every handling change.
+
 Run these checks from the game source directory with a private native build
 in `$pkg` and a fresh output root in `$out`.
 
 ~~~powershell
 python -B scripts/check_track.py $pkg
 python -B scripts/check_drift.py $pkg
-python -B scripts/replay.py $pkg "$out/track" --input drift-track --seconds 20 --film --fps 30
+python -B scripts/replay.py $pkg "$out/track" --input drift-track --seconds 30 --film --fps 30
 python -B scripts/participation.py $pkg "$out/track"
 python -B scripts/replay.py $pkg "$out/knockout" --input knockout --seconds 10
 ~~~
