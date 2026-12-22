@@ -56,7 +56,7 @@ def dump(path, value):
     path.write_text(json.dumps(value,indent=2)+"\n",encoding="utf-8")
 
 
-def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps=15, exe=None):
+def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps=15, exe=None, whole_trace=True):
     package = package.resolve(strict=True)
     output = output.resolve()
     output.mkdir(exist_ok=False,parents=True)
@@ -108,7 +108,8 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     (output/"result.json").write_bytes(p.stdout)
     require(p.returncode==0, f"BootHush exit {p.returncode} in {output}: {p.stderr[:300]}")
     d = json.loads(p.stdout)
-    require(d["status"]=="guest_time_limit" and not d["trace"]["dropped"],"fault, timeout or incomplete trace")
+    require(d["status"]=="guest_time_limit","fault or timeout")
+    require(not whole_trace or not d["trace"]["dropped"],"incomplete trace")
     pieces = [bytes.fromhex(a["bytes"]) for a in d["inspections"]]
     if has_event:
         event=dict(zip(names,struct.unpack(f"<{len(names)}i",pieces.pop()),strict=True))

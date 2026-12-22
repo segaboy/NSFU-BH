@@ -206,7 +206,7 @@ The 0.8.0 build reused a trusted 0.7 garage and its converted headers. For this 
 
 ## Reproduce the tests
 
-Use fresh private destinations. The race test adds a full win and loss. The benchmark alternates activity collection on and off. Film requires FFmpeg and FFprobe on PATH. Every capture larger than 19,800,000 bytes also produces NSFU-BH-19.8MB.mp4 with the same frame count, resolution and AAC stream. A saved film uses the guest timeline and cannot establish interactive performance.
+Use fresh private destinations. The race test adds a full win and loss. The duel drives one Pro win and needs the same ARM compiler as a build. The benchmark alternates activity collection on and off. Film requires FFmpeg and FFprobe on PATH. Every capture larger than 19,800,000 bytes also produces NSFU-BH-19.8MB.mp4 with the same frame count, resolution and AAC stream. A saved film uses the guest timeline and cannot establish interactive performance.
 
 ```powershell
 $env:BOOTHUSH_ROOT = $bh

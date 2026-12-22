@@ -428,6 +428,9 @@ static void snapshot(void) {
 // The display wait is not time spent computing the guest frame.
 static uint32_t publish_at, display_wait;
 #endif
+#ifdef NSFU_LINE
+#include "line.h"
+#endif
 static void render(void) {
     int seq=JOB->frame+1;
     uint32_t start=TIME;
@@ -547,7 +550,11 @@ void boot(void) {
     for(;;) {
         while((int32_t)(TIME-due)<0) IDLE();
         uint32_t start=TIME;
-        update(PORT(ARM60_PLAY_CONTROLS));
+        int keys=PORT(ARM60_PLAY_CONTROLS);
+#ifdef NSFU_LINE
+        keys=line_keys(keys);
+#endif
+        update(keys);
         JOB->sim_us=TIME-start;
         JOB->distance=driver.distance;
         JOB->lateral=driver.lateral;

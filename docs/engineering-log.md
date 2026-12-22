@@ -1,5 +1,42 @@
 # NSFU-BH engineering log
 
+## 2026-12-21 / Checks for the current field
+
+Four checks failed on 0.13.0 and 0.14.0. The game had moved on and the
+expectations had not. The packaged game is unchanged.
+
+| Check | Why it failed | What it expects now |
+| --- | --- | --- |
+| `test_ta_drive.py` | Stopped 28.3 ms into frame 129. V19 publishes at 30 ms | Stops at 4,398 ms, after that frame and before the next |
+| `causal.py` | Stopped 20 or 30 ms into the last frame | Settles for 232 ms on v19 and v20 |
+| `qualify.py --race` | The idle run overflowed the 524,288-row trace. The fixture demanded a rail contact that no longer happens | The idle run alone may drop trace rows, since it reads only the final state. The private course still demands a contact on throttle. The fixture demands none |
+| `qualify.py --duel` | Expected throttle alone to beat the Pro field | A driven run must win Pro, and throttle alone must lose after both splits |
+
+The driven run comes from `scripts/line.py`. It rebuilds the race program
+from the package's own headers, requires it to match the package byte for
+byte, then builds it again with the test driver in `src/line.h`. The driver
+presses the digital buttons once per frame. Those presses replay on the
+untouched package, which must win with the same time, distance and hits.
+A fixed list of presses would go stale with every handling change. If this
+driver stops winning, look at the handling before touching the check.
+
+| 0.14.0, RX7, 1001 | Place | Time |
+| --- | ---: | ---: |
+| Club, throttle alone | 1 | 81.32 s |
+| Club, no input | 4 | Field finishes at 130.02 s |
+| Pro, driven | 1 | 83.70 s |
+| Pro, throttle alone | 4 | Field finishes at 91.55 s |
+
+Each check was also run against a wrong build. A held throttle fails the race
+and the duel. A build that ignores the wheel fails `test_ta_drive.py`.
+`causal.py` rejects an unchanged processor, another processor's result and the
+old stop time. `tests/test_qualify.py` covers the result rules without data.
+
+The processor check passed on the v19 fixture for 15.232 guest seconds. All
+40 entries ran, and holding each one's result changed the picture, sound or
+motion it feeds. 39 run firmware and the PS1 GTE runs commands. The private
+data build was not used for that check.
+
 ## 2026-12-22 / BootHush main
 
 The v19 board now builds from one BootHush checkout that also carries the
@@ -73,10 +110,8 @@ counters and peak body angles vary because halfway poses are gone.
 - Launchers, machine checks, the three Drag cases, Drift Track 2, the brake
   slide, pause, recovery, reverse and restart checks passed. So did the unit
   modules, apart from the tile accelerator count below.
-- Four existing checks fail identically on 0.13.0 source. `qualify.py --race`
-  and `--duel` expect results from before the current field. `causal.py` and
-  `test_ta_drive.py` expect every requested frame to be published when the
-  replay stops, but v19 holds each frame for 30 ms.
+- Four existing checks failed identically on 0.13.0 source. They are corrected
+  in the section above.
 - Not tested: a live window, a physical controller, live audio.
 
 The controls were then joined with the BootHush main and v20 menu work. On

@@ -166,7 +166,7 @@ def build(out, name, opts):
     if opts.boothush:
         args.extend(["--boothush", opts.boothush.resolve()])
     # Preserve the original experiment's v11 default for historical captures.
-    args.append(next((f"--v{n}" for n in range(10, 20) if getattr(opts, f"v{n}", False)), "--v11"))
+    args.append(next((f"--v{n}" for n in range(10, 21) if getattr(opts, f"v{n}", False)), "--v11"))
     for flag in ("ensemble", "music", "crew", "records"):
         if getattr(opts, flag, False):
             args.append("--" + flag)
@@ -741,13 +741,15 @@ def main():
     ap.add_argument("--exe", type=Path, help="use one specific emulator build for all runs")
     ap.add_argument("--parallel", type=int, choices=(1, 2, 3), default=1)
     ap.add_argument("--seconds", type=int, choices=range(5, 60), default=15, metavar="5..59",
-                    help="guest time plus 220 ms to settle (230 ms for v16 through v20 game data)")
+                    help="guest time plus 220 ms to settle (230 ms for v16 through v18 game data, 232 ms for v19 and v20)")
     ap.add_argument("--only", nargs="+", choices=tuple(TARGETS))
     ap.add_argument("--analyze", action="store_true", help="inspect an existing, unreported capture")
     opts = ap.parse_args()
     # Observe the same frame at +30 ms with TA data. +20 ms can land
     # between the ST018 reply and the ARM60 publishing the HUD and car.
-    STOP_US = opts.seconds * 1_000_000 + (230_000 if (opts.v16 or opts.v17 or opts.v18 or opts.v19 or opts.v20) and opts.data else 220_000)
+    # V19 and v20 hold every frame until +30 ms, and the next starts at +33.3.
+    settle = 232_000 if opts.v19 or opts.v20 else 230_000 if (opts.v16 or opts.v17 or opts.v18) and opts.data else 220_000
+    STOP_US = opts.seconds * 1_000_000 + settle
     vector = opts.v13 or opts.v14 or opts.v15 or opts.v16 or opts.v17 or opts.v18 or opts.v19 or opts.v20
     require(not vector or opts.crew, "v13 through v20 require --crew for Jaguar control")
     require(not opts.records or (vector and opts.data), "--records requires --data with v13 through v20")

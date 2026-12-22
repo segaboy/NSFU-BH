@@ -18,9 +18,11 @@ def drive(package, controls, turn):
               for t, v in ((122_000_000, 1), (3_950_000_000, 1 | turn))]
     controls.write_text(json.dumps(dict(schema_version="boothush.input_replay.v1", events=events)),
                         encoding="utf-8")
+    # Frame 129 starts at 4366.7 ms and v19 holds it for 30 ms before it
+    # publishes. Stop after that and before the next frame at 4400 ms.
     args = [package / "boothush.exe", "--machine", "custom", "--board", next(package.glob("*.lock.json")),
             "--images", "nsfu.images.json", "--input", controls, "--ticks", "360000000",
-            "--until-us", "4395000", "--timeout-ms", "60000", "--check-stream",
+            "--until-us", "4398000", "--timeout-ms", "60000", "--check-stream",
             "--inspect-bank", "3do.dram_2m:0x180000:216",
             "--inspect-bank", "dreamcast.vram_8m:0x340000:3072"]
     result = subprocess.run(args, cwd=package, capture_output=True, timeout=70, creationflags=NO_WINDOW)
