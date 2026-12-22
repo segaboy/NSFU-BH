@@ -30,6 +30,7 @@ MARGIN, LEAD = 6, 51  # Quarter m/s above the planned corner speed, and 1/64 s o
 CLUB = [(100, 1)]
 PRO, ATTACK = ([(135, 64), (270, 0), (385, key), (520, 0), (670, 256), (790, 1)] for key in (128, 512))
 ATTACK_S, TRACK_S = 64.5, 40  # From boot to the results of Drift Attack and of a lap of Drift Track 2.
+DRIVES = dict(race=(CLUB, 62), drift=(ATTACK, ATTACK_S))  # What each build records of itself.
 
 
 def compile_race(package, root, out, extra=()):

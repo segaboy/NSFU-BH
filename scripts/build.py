@@ -1,5 +1,6 @@
 """Build two ARM programs, the mailbox firmware and an isolated Windows package."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 import os
@@ -308,10 +309,10 @@ def build(args):
         dump(out/"knockout.json",schedule([(64,2),(0,2),(512,2),(0,2),(512,2),(0,2),(256,1),(1,6000)]))
     dump(out/"gas.json",schedule([*start,(1,1800)]))
     dump(out/"idle.json",schedule([*start,(0,1800)]))
-    finish(bh, exe, out, manifest, args.records, args.shortcut)
+    finish(bh, exe, out, manifest, args.records, args.shortcut, not getattr(args,"skip_drives",False))
 
 
-def finish(bh, exe, out, manifest, records, shortcut=None):
+def finish(bh, exe, out, manifest, records, shortcut=None, drives=True):
     board = manifest["board_id"]
     inventory = None
     if board in machine.PINS:
@@ -325,13 +326,17 @@ def finish(bh, exe, out, manifest, records, shortcut=None):
     documents(bh, out)
     if os.name == "nt":
         launcher(out, shortcut or out.with_name(out.name+"-shortcut"), manifest, records)
-    if (out/"diagnostics"/"drift.json").is_file():
-        # The test driver slides through a minute of Drift Attack on this very build.
+    if drives and (out/"diagnostics"/"drift.json").is_file():
+        # The test driver plays a minute of a Club race and of Drift Attack on this very build.
         import line
-        with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
-            presses, state = line.record(out, bh, Path(scratch)/"attack", line.ATTACK_S, start=line.ATTACK)
-        dump(out/"drift.json", line.replay(presses))
-        print("Drift Attack test drive:", state["event"]["score"], "points")
+        with tempfile.TemporaryDirectory(dir=out.parent) as scratch, ThreadPoolExecutor(2) as pool:
+            jobs = {name: pool.submit(line.record, out, bh, Path(scratch)/name, seconds, start=start)
+                    for name, (start, seconds) in line.DRIVES.items()}
+            for name, job in jobs.items():
+                presses, state = job.result()
+                dump(out/(name+".json"), line.replay(presses))
+                print(f"Recorded {name}: place {state['place']}, {state['hits']} hits,",
+                      state["event"]["score"], "drift points")
     checksums(out)
     print(out/("Play-NSFU-BH.cmd" if os.name == "nt" else machine.CLI))
 
@@ -371,6 +376,8 @@ if __name__ == "__main__":
     p.add_argument("--exe",type=Path)
     p.add_argument("--tune",type=int,choices=range(4),default=0)
     p.add_argument("--shortcut",type=Path)
+    p.add_argument("--skip-drives",action="store_true",
+                   help="do not record race.json and drift.json, for a quick test build")
     p.add_argument("--hold",choices=["throttle","view",*workers.HOLD,*music.HOLD,*crew.HOLD,*workers.EXTRA_HOLD,*workers.VECTOR_HOLD,"beam","skyline_cut"])
     p.add_argument("--short-wait",action="store_true",help="use default 64-cycle processor standby")
     p.add_argument("--no-poll-wait",action="store_true")

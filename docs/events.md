@@ -72,10 +72,12 @@ speed marks a hidden scene slot. The append-only 1 KiB battery page keeps
 the previous 56 bytes of Circuit fields followed by eight timed scores and
 three Track 2 scores. Existing installations and saves stay in their folders.
 
-`drift.json` and `drift-track.json` hold one drive of each event as button
-presses. The builders record them on the finished package with the test
+`race.json`, `drift.json` and `drift-track.json` hold one drive each as button
+presses: the first minute of a Club race, a whole Drift Attack and a lap of
+Drift Track 2. The builders record them on the finished package with the test
 driver in `src/line.h`, which presses the same keys as a player. Fixed
-presses would miss the bends after every handling change.
+presses would miss the bends after every handling change. `build.py
+--skip-drives` leaves out the first two.
 
 Run these checks from the game source directory with a private native build
 in `$pkg` and a fresh output root in `$out`.

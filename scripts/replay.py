@@ -206,7 +206,7 @@ if __name__=="__main__":
     p.add_argument("package",type=Path)
     p.add_argument("output",type=Path)
     p.add_argument("--seconds",type=float,default=10)
-    p.add_argument("--input",choices=["gas","idle","drive","drift","knockout","drift-track","drag"],default="drive")
+    p.add_argument("--input",choices=["gas","idle","drive","race","drift","knockout","drift-track","drag"],default="drive")
     p.add_argument("--fps",type=int,choices=[10,15,30],default=15)
     comparison=p.add_mutually_exclusive_group()
     comparison.add_argument("--compare-exe",type=Path)
