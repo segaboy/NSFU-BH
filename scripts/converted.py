@@ -15,13 +15,15 @@ from convert import require
 
 
 class Previous:
-    def __init__(self,root):
+    def __init__(self,root,data=None,cache=None):
+        """With game data, the streets are converted again and kept in the folder cache."""
         self.root=Path(root).resolve(strict=True)
+        self.data,self.cache=data,cache
         self.checks=json.loads((self.root/"checksums.json").read_bytes())
         self.index=json.loads((self.root/"garage/index.json").read_bytes())
         require(self.index["board"]=="idea0002-full-v16","need a complete local v16 garage")
         self.catalog={}
-        for f in (self.root.parent/"art-cache").glob("*.dat"):
+        for f in [] if data else (self.root.parent/"art-cache").glob("*.dat"):
             if f.is_symlink() or not 2555904<f.stat().st_size<3605000:
                 continue
             blob=f.read_bytes()
@@ -60,6 +62,8 @@ class Previous:
         polygons.optics(tmp/"optics.h")
 
     def course(self,track):
+        if self.data:
+            return visuals.Library(self.data,self.cache,ta=True,vdp2=True).course(track)
         def old(name):
             item=self.index["courses"][str(track)][name]
             return self.read(Path("garage")/item["path"],item["sha256"])

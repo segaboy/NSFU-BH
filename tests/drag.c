@@ -20,7 +20,7 @@ static volatile Records records;
 #define RECORDS (&records)
 
 #define COURSE_COUNT 201
-#define LENGTH (COURSE_COUNT*2048)
+#include "street.h"
 static struct { int bend,width; } course[COURSE_COUNT];
 static const int drag_closures[][3]={{740,820,8},{1100,1160,1}};
 #define NSFU_GEARS 5

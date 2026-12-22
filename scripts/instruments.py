@@ -11,10 +11,12 @@ import struct
 from PIL import Image, ImageDraw, ImageFilter
 
 if __package__:
-    from .convert import MAX_BYTES, TRACKS, centreline, drag_centreline, chunks, require, solid_key, unpack
+    from .convert import (COURSES, MAX_BYTES, centreline, chunks, course_line, drag_centreline, require, solid_key,
+                          source, tangents, unpack)
     from .textures import TextureIndex
 else:
-    from convert import MAX_BYTES, TRACKS, centreline, drag_centreline, chunks, require, solid_key, unpack
+    from convert import (COURSES, MAX_BYTES, centreline, chunks, course_line, drag_centreline, require, solid_key,
+                         source, tangents, unpack)
     from textures import TextureIndex
 
 LETTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/:."
@@ -120,13 +122,18 @@ def _instrument(idx, face):
 
 
 def _projection(root, track):
-    """Use exactly the resampled, start-line-rotated path exported by convert.py."""
-    require(type(track) is int and track in TRACKS + (1201, 1302), "unknown circuit for instruments")
-    raw = (root / f"Tracks/TRACKB{track}.lzc").resolve(strict=True)
+    """Use exactly the resampled, start-line-rotated path exported by convert.py.
+
+    Returns its nodes, the size of the map, and what the converter says about it.
+    """
+    require(type(track) is int and track in COURSES + (1201, 1302), "unknown course for instruments")
+    raw = (root / f"Tracks/TRACKB{source(track)[0]}.lzc").resolve(strict=True)
     require(raw.is_relative_to(root) and raw.is_file() and raw.stat().st_size <= MAX_BYTES,
             "invalid track file")
-    path = drag_centreline if track == 1201 else centreline
-    return fit(path(unpack(raw.read_bytes()), {}))
+    raw, meta = unpack(raw.read_bytes()), {}
+    pts = (drag_centreline(raw, meta) if track == 1201 else centreline(raw, meta) if track == 1302 else
+           course_line(raw, track, meta))
+    return *fit(pts), meta
 
 
 def fit(pts):
@@ -145,16 +152,20 @@ def fit(pts):
 
 def radar(data, track, path):
     """Write a private, guest-readable table; the game selects nodes every frame."""
-    write_radar(_projection(Path(data).resolve(strict=True), track)[0], path, strip=track == 1201)
+    nodes, _, meta = _projection(Path(data).resolve(strict=True), track)
+    write_radar(nodes, path, strip=track == 1201, seam=meta.get("seam"))
 
 
-def write_radar(nodes, path, strip=False):
+def write_radar(nodes, path, strip=False, seam=None):
     count = len(nodes)
+    ways = tangents(nodes, seam) if seam else None
     rows = ["/* Local PC route conversion. Keep private. */",
             "static const struct RadarPoint { unsigned char x,y; signed char dx,dy; }",
             f"radar_nodes[{count}]={{"]
     for j, p in enumerate(nodes):
-        if strip:
+        if ways:
+            v = ways[j]
+        elif strip:
             v = nodes[min(j+1,count-1)] - nodes[max(0,j-1)]
         else:
             v = nodes[(j+1) % count] - nodes[j-1]
@@ -167,23 +178,23 @@ def write_radar(nodes, path, strip=False):
     target.write_text("\n".join(rows)+"\n", encoding="ascii")
 
 
-def _radar(idx, nodes, span, track):
+def _radar(idx, nodes, span, track, finish):
     # Clear the painted route from the PC overview before plotting the actual
     # simulation spline. Some overviews omit chicanes or include a side street.
-    source = idx.require(f"TRACK{track}_MAP").convert("RGB")
-    require(source.size == (256, 256), "unexpected map size")
-    image = Image.new("RGB", source.size)
+    drawn = idx.require(f"TRACK{source(track)[0]}_MAP").convert("RGB")
+    require(drawn.size == (256, 256), "unexpected map size")
+    image = Image.new("RGB", drawn.size)
     image.putdata([(9, 28, 43) if b > 138 and b > r + 40 else (r, g, b)
-                   for r, g, b in struct.iter_unpack("BBB", source.tobytes())])
+                   for r, g, b in struct.iter_unpack("BBB", drawn.tobytes())])
     s = max(1, round(span*4))
     im = Image.new("RGBA", (432, 432), (5, 17, 32, 255))
     im.paste(image.resize((s, s), SMOOTH), ((432-s)//2, (432-s)//2))
     dr = ImageDraw.Draw(im)
-    path = nodes if track == 1201 else nodes + nodes[:1]
+    path = nodes[:finish+1] if finish else nodes + nodes[:1]
     points = [(round(p.real*4), round(p.imag*4)) for p in path]
     for color, line in [((4, 15, 30), 15), ((62, 145, 213), 11), ((217, 244, 255), 6)]:
         dr.line(points, color, line, joint="curve")
-    if track == 1201:
+    if finish:
         x, y = points[-1]
         for i in range(3):
             for j in range(4):
@@ -201,7 +212,7 @@ def _radar(idx, nodes, span, track):
 
 
 def _track_name(language, track):
-    key = solid_key(f"TRACK_NAME_{track}".encode("ascii"))
+    key = solid_key(f"TRACK_NAME_{source(track)[0]}".encode("ascii"))
     for tag, start, end in chunks(language):
         if tag != 0x39000:
             continue
@@ -211,23 +222,28 @@ def _track_name(language, track):
         for entry, offset in struct.iter_unpack("<II", language[start+table:start+table+8*count]):
             if entry == key:
                 p = start + text + offset
-                stop = language.find(b"\0", p, min(end, p+(64 if track == 1201 else 19)))
+                stop = language.find(b"\0", p, min(end, p+64))
                 require(p < stop, "bad PC circuit name")
-                name = language[p:stop].decode("ascii").upper()
-                if track == 1201:
-                    name = name.removesuffix(" CONSTRUCTION")
-                require(0 < len(name) <= 18 and all(c in LETTERS+" " for c in name), "unsupported PC circuit name")
+                name = language[p:stop].decode("latin-1").upper().removesuffix(" CONSTRUCTION")
+                # The sheet has no other characters and 200 pixels for the name.
+                name = "".join(c for c in name.replace("&", "AND") if c in LETTERS+" ")
+                while len(name) > 19 and " " in name:
+                    name = name.rpartition(" ")[0]
+                require(0 < len(name) <= 19, "unsupported PC circuit name")
                 return name
     raise ValueError("missing PC circuit name")
 
 
-def atlas(idx, face, lcd, name, nodes, span, track):
-    """Draw the sheet from two sets of glyph masks and the circuit's name."""
+def atlas(idx, face, lcd, name, nodes, span, track, finish=None):
+    """Draw the sheet from two sets of glyph masks and the course's name.
+
+    An open course ends at the node with the number finish.
+    """
     sheet = Image.new("RGBA", (256, 256))
     dial, tank = _instrument(idx, face)
     sheet.paste(dial)
     sheet.paste(tank, (0, 136))
-    sheet.paste(_radar(idx, nodes, span, track), (148, 0))
+    sheet.paste(_radar(idx, nodes, span, track, finish), (148, 0))
     corner = idx.require("3RDPERSON_BOXCORNER").crop((7, 5, 163, 53))
     sheet.paste(_ink(corner.resize((108, 28), SMOOTH).getchannel("A"), (2, 10, 26)), (148, 108))
     needle = idx.require("3RDPERSON_RPMDIAL").crop((0, 57, 16, 127))
@@ -296,7 +312,8 @@ def bake(data, track=1001):
     """Return PS1 8-bit indices (256x256) and the little-endian 256-word CLUT."""
     root = Path(data).resolve(strict=True)
     language = _language(root)
-    nodes, span = _projection(root, track)
-    idx = TextureIndex(root, (*SOURCES, f"Tracks/TEX{track}TRACK.BIN"))
+    nodes, span, meta = _projection(root, track)
+    idx = TextureIndex(root, (*SOURCES, f"Tracks/TEX{source(track)[0]}TRACK.BIN"))
     face, lcd = (_font(language, name, idx.require(name)) for name in (LARGE, LCD))
-    return _pack(atlas(idx, face, lcd, _track_name(language, track), nodes, span, track))
+    finish = len(nodes)-1 if track == 1201 else meta.get("finish")
+    return _pack(atlas(idx, face, lcd, _track_name(language, track), nodes, span, track, finish))

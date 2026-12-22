@@ -66,6 +66,9 @@ class GarageTests(unittest.TestCase):
         self.assertIn(f"((const struct Face *){garage.BODY + 16})", code)
         self.assertIn(f"((const int *){garage.TUNE + 32})", code)
         self.assertIn("#define COURSE_COUNT 128", code)
+        self.assertNotIn("COURSE_FINISH", code)
+        code = garage.guest_header(road, dict(course="1102", split1_q24=100, split2_q24=200, finish=90, seam=110))
+        self.assertIn("#define COURSE_FINISH 90\n#define COURSE_SEAM 110\n", code)
         with self.assertRaises(ValueError):
             garage.body_image("unknown", faces)
 

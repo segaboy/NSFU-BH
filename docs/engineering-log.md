@@ -1,8 +1,85 @@
 # NSFU-BH engineering log
 
-## 2026-12-22 / After 0.15.0
+## 2026-12-22 / 0.16.0
 
-### Holding the throttle no longer wins Club
+### Sprints and reversed tracks
+
+The game has eight sprints and lets every circuit and sprint run in both
+directions. Those are 24 courses more than the port had. `scripts/courses.py`
+converts them and the menu of board v20 offers them.
+
+Every part of the guest treats a course as a loop: the road samples, the
+rivals' view of the bends, the distances between cars, the mirror. A sprint
+is not one. There were two ways out.
+
+| Design | Why it was or was not chosen |
+| --- | --- |
+| A check for the end of the street wherever the course is read | Many places on two processors, one of them the ST018, whose street program has little room left |
+| A loop that nobody can close | The street behind the finish leads to the street before the start. The seam lies out of sight of both lines. Only the race length, the split gates and the cars behind the finish know about it |
+
+The second one changed no line of the street renderer. `src/street.h` now
+keeps two lengths apart: `LOOP` for places on the course and `LENGTH` for the
+race. On a circuit they are equal, so nothing changes there.
+
+A chequered line crosses the road where a lap ends. The PS1 GPU paints it with
+the sector samples and the camera of the street renderer, and hides it behind
+the crest of a hill or a bend.
+
+`check_hub.py` drives a sprint to its finish line with the test driver's keys.
+Holding only the throttle does not get there: the three rivals finish first and
+end the race.
+
+With the game's own data the test driver won seven of the new courses from start
+to finish without a late frame. The films of these drives showed faults that no
+check had seen:
+
+| Fault | Cause | Now |
+| --- | --- | --- |
+| Shop fronts read backwards | The converter turned the picture on the wrong side of the street. 0.15.0 has this fault too | It turns the picture on the right |
+| Signs and billboards seen from behind read backwards | The source draws both sides. The conversion dropped the plate at their back | The plate is kept. A sign without one is turned around |
+| Red arrows before right-hand bends pointed left | They were turned around like letters | Only writing is turned |
+| A billboard far from the street, shop fronts and buses still read backwards | The converter judged them from 24 m away, when they have left the picture, and knew only the names of signs | It judges from farther away and knows the names of what carries writing |
+| The eight circuits kept their mirrored signs, and 1008 a flat backdrop | A build from the 0.7 package took their streets from an old cache | `--scenery` converts them again |
+| Concrete slabs hung over the road, and a pillar ended in the air | Upright cards of a viaduct along the street | Only what crosses the whole street is kept, as one beam on two posts |
+| The finish line came into view 12 to 23 m before the car | It lies flat on the road | A gate with a chequered board stands over it. It can be made out from about 100 m |
+| Barriers began as a blunt grey slab or ended in a spike | They started and stopped at full height | Both ends slope over 8 m |
+| The clock and the course's name got lost before the moon, a white wall or the gate | They had no backing | A dark plate lies behind them |
+| Distances had leading zeros, a sprint had laps, and the map ran into the length | | As many digits as needed, ONE WAY, and a smaller map |
+
+The barriers' new ends took 164 bytes of the ST018, whose street program now has
+13,772 of its 15,360 bytes.
+
+### The release build
+
+Built from the game's own data, the package passes `check_machine.py`, the 13
+cases of `check_hub.py`, the three of `check_drag.py` and `check_track.py`. The
+drag strip takes 1,685 steps with four Perfect shifts, the barrier ends a drive
+after 986 and the blown engine after 369, as in 0.15.0. The roads of the eight
+circuits are row for row those of the old cache. Only their scenery is new.
+
+The test driver won eight full races on the new courses and a lap of each circuit.
+No frame came late, and a frame has 33.3 ms:
+
+| Circuit | 95 % of the frames, ms | Slowest, ms |
+| --- | ---: | ---: |
+| 1001 | 25.6 | 26.6 |
+| 1002 | 25.5 | 26.7 |
+| 1003 | 25.7 | 26.6 |
+| 1004 | 25.5 | 26.9 |
+| 1005 | 25.6 | 26.8 |
+| 1006 | 25.6 | 27.4 |
+| 1007 | 25.7 | 26.8 |
+| 1008 | 25.5 | 26.9 |
+
+`causal.py` proves all 40 processors on the fixture, and 32 of them on the full
+game. Holding back the workers for rivals, pace, lanes, turns and avoidance changes
+the race itself, and the check wants the same race with one output missing. The
+drive of 15 seconds never gets near a split gate, which three more workers need.
+
+One fault is left on 1003: the narrow walls between two shop fronts still show their
+sign mirrored.
+
+### Holding the throttle seldom wins Club
 
 A driver who only held the throttle won 134 of 320 Club races on the eight
 circuits, with all 20 cars stock and fully tuned. Without a key the car lines

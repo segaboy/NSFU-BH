@@ -30,12 +30,19 @@ static void ground_pass(const Ground *prior) {
 
 // Runs of 32 m on alternating sides. Both ends of a run fall on a sector.
 static int barrier(int id,int side) {
-    return ((((unsigned)id>>2)*5+(side>0?3:0))&7)<2;
+    return id<(JOB->count&~3) && ((((unsigned)id>>2)*5+(side>0?3:0))&7)<2;
+}
+// Its height in eighths, f metres into a sector. Both ends of a run slope
+// down to the pavement, as they do on a real street.
+static int barrier_height(int id,int side,int f) {
+    if(!barrier(id,side)) return 0;
+    return (id&3)==0?f:(id&3)==3?8-f:8;
 }
 // A concrete barrier follows the kerb from row to row, so a street that
-// narrows can never leave it standing on the asphalt.
-static void barrier_strip(int x,int z,int ay,int by,int as,int bs,int side,int v0,int v1) {
-    int ah=(as*3)>>10,bh=(bs*3)>>10,aw=(as>>9)*side,bw=(bs>>9)*side;
+// narrows can never leave it standing on the asphalt. The heights at its near
+// and far end are in eighths.
+static void barrier_strip(int x,int z,int ay,int by,int as,int bs,int side,int v0,int v1,int high) {
+    int ah=(as*3*(high&15))>>13,bh=(bs*3*(high>>4))>>13,aw=(as>>9)*side,bw=(bs>>9)*side;
     face(0x2cffffff,0x8a,500,pt(x,ay-ah),pt(z,by-bh),pt(x,ay),pt(z,by),
          UV(40,v0),UV(40,v1),UV(100,v0),UV(100,v1));
     quad(pt(x,ay-ah),pt(z,by-bh),pt(x+aw,ay-ah),pt(z+bw,by-bh),0x8d9096);
@@ -57,7 +64,7 @@ static void roadside(const Ground *g,int street) {
     for(int side=-1;side<=1;side+=2) {
         unsigned n=((unsigned)g->id*5+(side>0?3:0))&15;
         if(barrier(g->id,side)) {
-            block(g,side,0,45,85,0x74777c);
+            if(g->id&3) block(g,side,0,45,85,0x74777c);
             block(g,side,-2,9,70,0xffa030);
         } else if(n==8) block(g,side,60,70,125,0x3f6858);
         else if(n&1) block(g,side,30,14,95,0xb4b8c0);

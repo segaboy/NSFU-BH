@@ -5,6 +5,7 @@ Layout reference: Michael Malura's re-nfsu (Apache-2.0). Adapted for bounded
 Python parsing, offline route sampling, texture atlases and PS1 quad packing.
 """
 from collections import Counter
+import math
 from pathlib import Path
 import struct
 
@@ -12,10 +13,12 @@ import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
 if __package__:
-    from .convert import MAX_BYTES, TRACKS, aligned, centreline, drag_centreline, chunks, ground_and_walls, require, unpack
+    from .convert import (COURSES, MAX_BYTES, SPRINTS, aligned, along, centreline, chunks, course_line, drag_centreline,
+                          ground_and_walls, require, source, tangents, unpack)
     from .textures import TextureIndex
 else:
-    from convert import MAX_BYTES, TRACKS, aligned, centreline, drag_centreline, chunks, ground_and_walls, require, unpack
+    from convert import (COURSES, MAX_BYTES, SPRINTS, aligned, along, centreline, chunks, course_line, drag_centreline,
+                         ground_and_walls, require, source, tangents, unpack)
     from textures import TextureIndex
 
 
@@ -173,6 +176,87 @@ def _panels(tris, keys, buildings):
     return [x[use] for x in (start, end, bottom, top, uv0, uv1, swapped, keys, buildings)]
 
 
+def _is_sign(name):
+    return name.startswith(("SGN_", "ANM_")) or "SIGN" in name
+
+
+def _is_back(name):
+    """The plate behind a sign has a picture of its own."""
+    return _is_sign(name) and ("BACK" in name or name.endswith("_B"))
+
+
+# Parts of the names of walls and objects with writing: shop fronts, notices, buses, trucks and crates.
+WRITING = ("SHOP", "STORE", "PAWN", "CANOPY", "SHACK", "GARAGE", "PARKING", "PAYPARK", "PUB_PAY", "TRESPASS",
+           "VIOLATORS", "JUNKSIDE", "PULPMILL", "_BUS", "TRUCK", "BOXCAR", "TANKER_CRATE", "PINBALL", "_STWN",
+           "_STWL16", "_WDWL03", "_BUILD_20", "_BUILD_21", "WALLBRKGREY", "EARTHY")
+# Signs that only point somewhere.
+POINTING = "ARROW", "CHEVRON", "TURN", "MEDIAN"
+
+
+def _readable(name):
+    """Whether a picture has to be the right way round for the driver."""
+    return (_is_sign(name) or any(part in name for part in WRITING)) and not any(part in name for part in POINTING)
+
+
+def _face_driver(route, forward, panels, textures):
+    """Signs as this direction of the course sees them.
+
+    The source draws both sides of a polygon, so its letters read backwards
+    from behind. Most signs hide that with a plate. Show the plate when the
+    driver comes from behind and the sign when he does not. Where a sign has no
+    plate, turn its picture around, and do so with the writing on walls. An
+    arrow has to go on pointing the same way.
+    """
+    start, end, bottom, top, uv0, uv1, swapped, keys, buildings = panels
+    kinds = {k: (_is_sign(textures[k].name), _is_back(textures[k].name), _readable(textures[k].name))
+             for k in map(int, set(keys.tolist()))}
+    sign, back, letters = (np.array([kinds[int(k)][j] for k in keys], dtype=bool) for j in range(3))
+    rows = np.flatnonzero(sign | letters)
+    keep = np.ones(len(keys), dtype=bool)
+    keep[back] = False
+    if not len(rows):
+        return panels
+    middle, half = (start + end) / 2, np.abs(end - start) / 2
+    near = np.concatenate([np.abs(middle[part, None] - route).argmin(axis=1)
+                           for part in np.array_split(rows, len(rows) // 512 + 1)])
+    # Three sectors before a sign, its letters have to be readable. One that stands far from
+    # the street leaves the picture earlier.
+    aside = np.abs(((middle[rows] - route[near]) * np.conj(np.asarray(forward)[near])).imag)
+    eye = route[(near - np.ceil(np.clip(2 * aside, 24, 120) / 8).astype(int)) % len(route)]
+    leftward = ((start[rows] - eye).conj() * (end[rows] - eye)).imag > 0
+    level = np.where(swapped[rows], 1, 0)
+    across = uv1[rows, level] - uv0[rows, level]
+    down = uv0[rows, 1 - level] - uv1[rows, 1 - level]
+    mirrored = (across * down < 0) ^ leftward ^ swapped[rows].astype(bool)
+    fronts, plates = rows[mirrored & ~back[rows]], rows[back[rows]]
+    signs = fronts[sign[fronts]]
+    hidden = np.zeros(len(keys), dtype=bool)
+    height = (bottom + top) / 2
+    for plate in plates:
+        along = (middle[signs] - middle[plate]) * (end[plate] - start[plate]).conjugate() / (2 * half[plate])
+        on = ((np.abs(along.imag) < 1.5) & (np.abs(along.real) < half[plate] + 1)
+              & (height[signs] > bottom[plate] - 1) & (height[signs] < top[plate] + 1))
+        hidden[signs[on]] = True
+        keep[plate] = on.any()
+    keep[hidden] = False
+    uv0, uv1 = uv0.copy(), uv1.copy()
+    turned = {}
+    for row in fronts[letters[fronts] & ~hidden[fronts]].tolist():
+        turned.setdefault((int(keys[row]), int(swapped[row])), []).append(row)
+    for (_, axis), waiting in turned.items():
+        while waiting:
+            # One picture can stretch over several panels. Turn all of them about its middle.
+            group = [waiting.pop()]
+            for row in group:
+                near = np.abs(middle[waiting] - middle[row]) < half[waiting] + half[row] + .4
+                group += [other for other, close in zip(waiting, near) if close]
+                waiting = [other for other, close in zip(waiting, near) if not close]
+            ends = np.concatenate([uv0[group, axis], uv1[group, axis]])
+            total = ends.min() + ends.max()
+            uv0[group, axis], uv1[group, axis] = total - uv0[group, axis], total - uv1[group, axis]
+    return [x[keep] for x in (start, end, bottom, top, uv0, uv1, swapped, keys, buildings)]
+
+
 def _spans(a, b, count):
     """Split at whole UV repetitions and along long walls. Preserve cropped UVs."""
     lo, hi = sorted((a, b))
@@ -192,7 +276,7 @@ def _spans(a, b, count):
 
 
 def _route_cards(route, forward, altitude, widths, panels, textures):
-    start, end, bottom, top, uv0, uv1, swapped, keys, buildings = panels
+    start, end, bottom, top, uv0, uv1, swapped, keys, buildings = _face_driver(route, forward, panels, textures)
     middle = (start + end) / 2
     sectors = [[] for _ in route]
     seen = set()
@@ -219,8 +303,8 @@ def _route_cards(route, forward, altitude, widths, panels, textures):
                 continue
             seen.add(identity)
             material = textures[key].name
-            sign = material.startswith(("SGN_", "ANM_")) or "SIGN" in material
-            if material.endswith("SHINGLES") or (sign and ("BACK" in material or material.endswith("_B"))):
+            sign, back = _is_sign(material), _is_back(material)
+            if material.endswith("SHINGLES"):
                 continue
             tree = material.startswith("ORG_")
             if tree:
@@ -275,7 +359,7 @@ def _route_cards(route, forward, altitude, widths, panels, textures):
                     score = area / (depth * depth + (2 * max(h0, 0)) ** 2)
                     kind = "detail"
                     if sign:
-                        score *= 16
+                        score *= 4 if back else 16
                         kind = "sign"
                     elif buildings[row] and h1 > 6 and h1 - h0 > 3 and span > 1.5:
                         kind = "building"
@@ -292,9 +376,50 @@ def _route_cards(route, forward, altitude, widths, panels, textures):
                         for pt, u in ((left, u0), (right, u1)):
                             coords.append((-pt.imag, h, pt.real, v if swap else u, u if swap else v))
                     sectors[sector].append((score, lateral > 0, key, coords, kind))
+    sectors = [_overhead(cards, width * .01) for cards, width in zip(sectors, widths, strict=True)]
     _frontage(sectors, widths, False)
     _frontage(sectors, widths, True)
     return sectors
+
+
+def _overhead(cards, edge):
+    """Keep what hangs over a street only where it reaches from one side to the other.
+
+    The guest draws upright cards. Of a bridge or a viaduct along the street
+    they show loose slabs without a deck or a pillar. One beam in two halves
+    stands for whatever crosses, on a post at either side of the street.
+    """
+    hanging = [card for card in cards if card[4] == "detail" and card[3][-1][1] > 2]
+    if not hanging:
+        return cards
+    cards = [card for card in cards if card not in hanging]
+    spans = sorted((*sorted((points[0][0], points[1][0])), points[-1][1], points[0][1], points, key, score)
+                   for score, _, key, points, _ in hanging if points[-1][1] >= 4.4)
+    reach, run = -math.inf, []
+    for span in spans:
+        if span[0] > reach + 1:
+            if reach >= edge:
+                break
+            run = []
+        run.append(span)
+        reach = max(reach, span[1])
+    if not run or run[0][0] > -edge or reach < edge:
+        return cards
+    widest = max(run, key=lambda span: (span[1] - span[0]) * (span[3] - span[2]))
+    left, right, low, high, points, key, _ = widest
+    first, last = max(run[0][0], -40.), min(reach, 40.)
+    # The beam keeps the slant of its widest piece.
+    slope = (points[1][2] - points[0][2]) / (points[1][0] - points[0][0]) if right - left > 1 else 0.
+    middle = (points[0][2] + points[1][2]) / 2 - slope * (left + right) / 2
+    for a, b in ((first, 0.), (0., last)):
+        corners = [(x, h, min(12., max(-12., middle + slope * x)), u, v)
+                   for h, v in ((high, 0.), (low, 1.)) for x, u in ((a, 0.), (b, 1.))]
+        cards.append((2., a >= 0, key, corners, "beam"))
+    for x in (max(first + .8, -edge - 1.5), min(last - .8, edge + 1.5)):
+        depth = min(12., max(-12., middle + slope * x))
+        corners = [(x + aside, h, depth, u, v) for h, v in ((low + .2, 0.), (-.4, 1.)) for aside, u in ((-.7, 0.), (.7, .2))]
+        cards.append((1.5, x >= 0, key, corners, "post"))
+    return cards
 
 
 def _frontage(sectors, widths, highrise):
@@ -336,7 +461,8 @@ def _frontage(sectors, widths, highrise):
             count = 2 if height > 14 else 1
             u0 = (tile_phase % count) / count
             u1 = u0 + 1 / count
-            if not side:
+            # The far edge of a wall on the right is to the left on the screen.
+            if side:
                 u0, u1 = 1 - u0, 1 - u1
             tile_phase += 1
             coords = []
@@ -586,19 +712,23 @@ def _pack(sectors, locations):
 
 def bake(data, track=1001, *, ta=False, urban=False):
     """Return three 8bpp pages, three 256-color CLUTs and sector records."""
-    require(type(track) is int and track in TRACKS + (1201, 1302), "unknown circuit")
+    require(type(track) is int and track in COURSES + (1201, 1302), "unknown course")
     root = Path(data).resolve(strict=True)
-    path = (root / f"Tracks/TRACKB{track}.lzc").resolve(strict=True)
+    path = (root / f"Tracks/TRACKB{source(track)[0]}.lzc").resolve(strict=True)
     require(path.is_relative_to(root) and path.is_file(), "invalid route path")
     with path.open("rb") as stream:
         raw = unpack(stream.read(MAX_BYTES + 1))
     meta = {}
-    route = np.array(drag_centreline(raw, meta) if track == 1201 else centreline(raw, meta))
+    route = np.array(drag_centreline(raw, meta) if track == 1201 else centreline(raw, meta) if track == 1302 else
+                     course_line(raw, track, meta))
     require(len(route) * STRIDE <= 1024 * 1024, "city exceeds Saturn low work RAM")
-    forward = np.gradient(route) if track == 1201 else np.roll(route, -1) - np.roll(route, 1)
-    require(np.all(np.abs(forward) > .001), "degenerate route tangent")
-    forward /= np.abs(forward)
-    heights, widths = ground_and_walls(raw, route, forward, meta)
+    if source(track)[0] in SPRINTS:
+        forward = np.array(tangents(route, meta["seam"]))
+    else:
+        forward = np.gradient(route) if track == 1201 else np.roll(route, -1) - np.roll(route, 1)
+        require(np.all(np.abs(forward) > .001), "degenerate route tangent")
+        forward /= np.abs(forward)
+    heights, widths = along(lambda p, d: ground_and_walls(raw, p, d, meta), route, forward, meta.get("seam"))
     if track == 1201:
         widths = [700] * len(route)  # Four 3.5 m lanes. Barriers are separate hazards.
     # Scenery instances live in RB, with additional materials in its satellite.

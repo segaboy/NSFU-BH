@@ -7,11 +7,11 @@ import numpy as np
 from PIL import Image, ImageOps
 
 if __package__:
-    from .convert import TRACKS, require
+    from .convert import COURSES, require, source
     from .nightscape import _skyline
     from .textures import TextureIndex
 else:
-    from convert import TRACKS, require
+    from convert import COURSES, require, source
     from nightscape import _skyline
     from textures import TextureIndex
 
@@ -44,7 +44,8 @@ def _art(index, track):
 
 def bake(data, track, path):
     """Write rear_art.h in the guest compiler's private include directory."""
-    require(type(track) is int and track in TRACKS + (1201, 1302), "unknown circuit")
+    require(type(track) is int and track in COURSES + (1201, 1302), "unknown course")
+    track = source(track)[0]
     root = Path(data).resolve(strict=True)
     path = Path(path)
     require(path.suffix == ".h" and not path.is_symlink() and

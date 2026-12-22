@@ -20,18 +20,28 @@ ARM = shutil.which("clang", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN") or os.e
 
 
 class Streets(unittest.TestCase):
-    def test_every_street_is_closed_except_the_strip(self):
+    def test_only_the_strip_and_the_sprint_are_open(self):
         for row in demo.STREETS:
             street = demo.Street(*row)
-            with self.subTest(street=street.name):
-                ends = [] if street.strip else street.points[:1]
-                steps = [abs(b-a) for a, b in zip(street.points, street.points[1:]+ends)]
+            with self.subTest(number=street.number, street=street.name):
+                points = street.points
+                steps = [abs(b-a) for a, b in zip(points, points[1:]+points[:1])]
+                # The strip ends. A sprint goes on with the way to its start line.
+                gap = len(points) if street.strip else street.seam
+                if gap:
+                    self.assertGreater(steps.pop(gap-1), 100)
                 self.assertTrue(all(7.5 < step < 8.1 for step in steps), (min(steps), max(steps)))
-                self.assertAlmostEqual(abs(sum(bend for bend, _, _, _ in street.road)), 0 if street.strip else 6283,
+                self.assertAlmostEqual(abs(sum(bend for bend, _, _, _ in street.road)), 0 if gap else 6283,
                                        delta=len(steps))
                 self.assertAlmostEqual(sum(slope for _, slope, _, _ in street.road), 0, delta=100 if street.strip else 0)
                 self.assertTrue(all(abs(bend) < 230 and abs(slope) < 55 and 600 < width < 1200
                                     for bend, slope, width, _ in street.road))
+
+    def test_a_reversed_street_has_the_same_bends_backwards(self):
+        ahead, back = (demo.Street(*next(row for row in demo.STREETS if row[0] == number)) for number in (1001, 2001))
+        self.assertEqual(ahead.points[0], back.points[0])
+        for one, other in zip(ahead.road, reversed(back.road), strict=True):
+            self.assertAlmostEqual(one[0], -other[0], delta=1)
 
 
 class Images(unittest.TestCase):

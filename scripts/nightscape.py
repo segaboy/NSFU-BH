@@ -7,10 +7,10 @@ import sys
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 if __package__:
-    from .convert import TRACKS, require
+    from .convert import COURSES, require, source
     from .textures import TextureIndex
 else:
-    from convert import TRACKS, require
+    from convert import COURSES, require, source
     from textures import TextureIndex
 
 
@@ -173,14 +173,17 @@ def _rgb565(image):
     return out.tobytes()
 
 
+def _open(data, course):
+    """The textures and the number of a course. Both directions have the same skyline."""
+    require(type(course) is int and course in COURSES, "unknown course")
+    track = source(course)[0]
+    return TextureIndex(data, [f"Tracks/TEX{track}TRACK.BIN", "Tracks/STREAML1RA.BUN"]), track
+
+
 def split_planes(data, track):
-    require(type(track) is int and track in TRACKS, "unknown circuit")
-    index = TextureIndex(data, [f"Tracks/TEX{track}TRACK.BIN", "Tracks/STREAML1RA.BUN"])
-    return _skyline(index, track, True)
+    return _skyline(*_open(data, track), True)
 
 
 def panorama(data, track=1001):
     """Return 1024 x 480 little-endian RGB565 bytes for the PVR2 plane."""
-    require(type(track) is int and track in TRACKS, "unknown circuit")
-    index = TextureIndex(data, [f"Tracks/TEX{track}TRACK.BIN", "Tracks/STREAML1RA.BUN"])
-    return _rgb565(_skyline(index, track))
+    return _rgb565(_skyline(*_open(data, track)))

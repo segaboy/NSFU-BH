@@ -7,6 +7,11 @@
 #error The indexed instrument page requires native 640x480 output.
 #endif
 
+#ifdef COURSE_FINISH
+#define H_BEST "BEST TIME"
+#else
+#define H_BEST "BEST LAP"
+#endif
 /* Blue-gray, white and amber modulation. PS1 texture unity is 128. */
 enum { H_COOL=0x4e7180, H_WHITE=0x808080, H_GOLD=0x806729, H_HOT=0x802b1f,
        H_TEX=0x009e, H_CLUT=(511u*64u)<<16 };
@@ -35,6 +40,12 @@ static void h_number(int right,int y,unsigned value,int digits,unsigned ink) {
         h_char(right-2,y,'0'+value%10,ink);
         value/=10;
     }
+}
+
+/* As many digits as the number has, up to four. */
+static void h_metres(int right,int y,int metres,unsigned ink) {
+    metres=bound(metres,0,9999);
+    h_number(right,y,metres,1+(metres>9)+(metres>99)+(metres>999),ink);
 }
 
 static void h_clock(int x,int y,int ticks,unsigned ink) {
@@ -154,9 +165,7 @@ static void h_standings(void) {
         if(id==3) {
             h_text(131,y,"YOU",0x328080);
         } else {
-            int metres=bound((mag(dist[id]-player)+128)>>8,0,9999);
-            int digits=1+(metres>=10)+(metres>=100)+(metres>=1000);
-            h_number(153,y,metres,digits,H_COOL);
+            h_metres(153,y,(mag(dist[id]-player)+128)>>8,H_COOL);
             h_char(153,y,'M',H_COOL);
         }
     }
@@ -184,7 +193,7 @@ static void h_markers(void) {
 #endif
     int x=16+p->x, y=356+p->y, dx=p->dx, dy=p->dy;
     int gx=bound(JOB->marker,1,3);
-    int dst=gx==3?0:drive_fraction(LENGTH,gx==1?COURSE_SPLIT1_Q24:COURSE_SPLIT2_Q24);
+    int dst=gx==3?LENGTH:drive_fraction(LENGTH,gx==1?COURSE_SPLIT1_Q24:COURSE_SPLIT2_Q24);
     const struct RadarPoint *g=h_point(dst);
     if(JOB->marker) h_line(14+g->x,354+g->y,5,5,0xa0ef5d);
 #ifdef NSFU_PACK
@@ -338,12 +347,22 @@ static void h_stats(void) {
 #else
     h_text(75,21,"/2",H_WHITE);
 #endif
+#ifdef COURSE_FINISH
+    // A flag and the metres to it.
+    for(int i=0;i<12;i++) h_line(106+4*(i&3),22+4*(i>>2),4,4,(i^(i>>2))&1?0x14222e:0xe8fdff);
+    h_metres(167,21,(LENGTH-JOB->distance+255)>>8,H_WHITE);
+    h_char(168,21,'M',H_COOL);
+#else
     h_sprite(100,19,92,188,34,16,H_COOL);
     h_big(136,16,bound(JOB->lap+1,1,JOB->laps),H_WHITE);
     h_char(153,21,'/',H_WHITE);
     h_char(163,21,'0'+JOB->laps,H_WHITE);
+#endif
     h_line(21,41,149,1,0x739eb8);
 
+    // The moon, a lit wall or the finish gate can stand right behind the clock and the course's name.
+    h_shade(478,16,146,JOB->marker?70:46);
+    h_shade(236,14,168,32);
     h_corner(477,148,1);
     h_sprite(482,19,128,188,44,16,H_COOL);
     h_clock(541,19,JOB->elapsed,H_WHITE);
@@ -438,6 +457,11 @@ static void h_start(void) {
         h_text(190,250+dy,"STRAIGHTEN TO BANK POINTS",H_COOL);
         return;
     }
+    if(mode==SPRINT) {
+        h_text(290,210+dy,"SPRINT",H_GOLD);
+        h_text(203,230+dy,"FIRST TO THE FINISH LINE",H_WHITE);
+        return;
+    }
 #endif
     h_text(214,210+dy,"W  THROTTLE     E  RACE MENU",H_WHITE);
 }
@@ -479,13 +503,13 @@ static void h_menu(void) {
     } else {
         h_text(192,93,"TIME",H_WHITE);
         h_clock(372,93,JOB->elapsed,H_WHITE);
-        h_text(192,116,"BEST LAP",H_COOL);
+        h_text(192,116,H_BEST,H_COOL);
         if(JOB->best) h_clock(372,116,JOB->best,H_COOL);
         else h_text(372,116,"--:--.--",H_COOL);
         h_text(192,148,"R  RACE AGAIN",H_GOLD);
     }
 #ifdef NSFU_RECORDS
-    if(circuit>=0) {
+    if((unsigned)circuit<RECORD_CIRCUITS) {
         h_line(190,172,260,1,0x43617c);
         h_text(192,178,"CIRCUIT",H_COOL);
         h_char(267,178,'0'+trophies(RECORDS->beaten),H_GOLD);

@@ -22,14 +22,14 @@ static unsigned pack_random(void) {
 static int pack_edge(int sector) {
     return bound(((course[sector].width-90)*655)>>8,320,5632);
 }
-// Arc-length comparisons use the shortest gap. Standings, pursuit and
-// checkpoints still use signed, unwrapped progress.
+// Arc-length comparisons use the shortest gap around the whole course.
+// Standings, pursuit and checkpoints still use signed, unwrapped progress.
 static inline int pack_gap(int delta) {
 #ifdef NSFU_DRAG_COURSE
     if(mode==DRAG) return delta;
 #endif
-    while(delta>LENGTH/2) delta-=LENGTH;
-    while(delta<-(LENGTH/2)) delta+=LENGTH;
+    while(delta>LOOP/2) delta-=LOOP;
+    while(delta<-(LOOP/2)) delta+=LOOP;
     return delta;
 }
 static void pack_publish(void) {
@@ -63,13 +63,13 @@ static void pack_publish(void) {
     JOB->opponent=pack_cars[lead].distance;
     JOB->rival_lane=pack_cars[lead].lateral;
     // Give the original single-object traffic sensor the next civilian.
-    int nearest=LENGTH;
+    int nearest=LOOP;
     for(int i=PACK_TRAFFIC;i<PACK_PLAYER;++i) {
         int gap=pack_gap(pack_cars[i].distance-driver.distance);
 #ifdef NSFU_DRAG_COURSE
         if(mode==DRAG && (gap<0 || pack_cars[i].done)) continue;
 #endif
-        if(gap<0) gap+=LENGTH;
+        if(gap<0) gap+=LOOP;
         if(gap<nearest) nearest=gap;
     }
     JOB->traffic=driver.distance+nearest;
@@ -238,6 +238,9 @@ static void pack_plan(void) {
         }
         c->lane=bound(lane,-edge,edge);
         c->goal=bound(goal,3*256,pro?81*256:75*256);
+#ifdef COURSE_FINISH
+        if(c->done) c->goal=0; // Roll out behind the finish line.
+#endif
     }
 }
 

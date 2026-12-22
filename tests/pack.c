@@ -13,7 +13,7 @@
 static volatile RaceBus bus;
 #define JOB (&bus)
 #define COURSE_COUNT 128
-#define LENGTH (COURSE_COUNT*2048)
+#include "street.h"
 static struct { int bend,width; } course[COURSE_COUNT];
 #include "driving.h"
 #include "rival.h"
@@ -388,6 +388,38 @@ static void ranking(void) {
     CHECK(pack_cars[3].speed==15*256);
 }
 
+#ifdef COURSE_FINISH
+/* The race ends at a line. The street behind it leads on to the start. */
+static void sprint(void) {
+    start(0);
+    int open=drive_ai_plan(50*256,COURSE_FINISH-4,0);
+    for(int i=COURSE_FINISH;i<COURSE_COUNT;i++) course[i].bend=160;
+    CHECK(drive_ai_plan(50*256,COURSE_FINISH-4,0)==open);
+    CHECK(drive_ai_plan(50*256,COURSE_FINISH+4,0)<open);
+    CHECK(mag(pack_gap(LENGTH))==mag(LOOP-LENGTH) && !pack_gap(LOOP));
+    for(int win=0;win<2;win++) {
+        start(0);
+        driver.distance=win*60*256; // A head start, or no throttle.
+        for(int f=0;f<3000 && !driver.finish;f++) {
+            pack_plan();
+            for(int j=0;j<4 && !driver.finish;j++) tick(win,win);
+            pack_publish();
+        }
+        CHECK(driver.finish==(win?1:2) && driver.place==(win?1:4));
+        CHECK(win?driver.lap==1 && driver.distance-LENGTH<2*256:driver.distance<40*256);
+    }
+    // The others finish too. They stop before the street of the start.
+    for(int f=0;f<900;f++) {
+        pack_plan();
+        for(int j=0;j<4;j++) { pack_step(); pack_rank(); }
+    }
+    for(int i=0;i<PACK_RIVALS;i++) {
+        CHECK(pack_cars[i].done && !pack_cars[i].speed);
+        CHECK(pack_cars[i].distance>=LENGTH && pack_cars[i].distance<COURSE_SEAM*2048);
+    }
+}
+#endif
+
 static void knockout_rules(void) {
     // The upstream synthetic drivers run at 40, 50, 45 and 35 m/s.
     // Local player in this harness is the fastest driver (slot 3).
@@ -437,6 +469,9 @@ int main(int argc,char **argv) {
     else if(!strcmp(argv[1],"lapped")) lapped();
     else if(!strcmp(argv[1],"corner")) corner();
     else if(!strcmp(argv[1],"knockout")) knockout_rules();
+#ifdef COURSE_FINISH
+    else if(!strcmp(argv[1],"sprint")) sprint();
+#endif
     else return 2;
     return 0;
 }

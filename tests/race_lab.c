@@ -16,7 +16,7 @@
 static volatile RaceBus bus;
 #define JOB (&bus)
 #include "course.h"
-#define LENGTH (COURSE_COUNT*2048)
+#include "street.h"
 #include "driving.h"
 #include "rival.h"
 #include "drift_event.h"

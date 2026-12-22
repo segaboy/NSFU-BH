@@ -1,4 +1,6 @@
 """Public checks for persistent guest progression and coverage reporting."""
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import shutil
@@ -9,7 +11,7 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts"))
-from participation import classify
+from participation import audit, classify, machine
 
 
 class Progress(unittest.TestCase):
@@ -35,6 +37,34 @@ class Progress(unittest.TestCase):
         data["masters"]["test"]=dict(instructions=42)
         chip["backend_kind"]="unimplemented"
         self.assertEqual(classify(chip,data)[0],"unsupported")
+
+    def test_film_of_another_course(self):
+        board="idea0002-full-v19"
+        with tempfile.TemporaryDirectory() as folder:
+            package, film=Path(folder)/"package", Path(folder)/"film"
+            (package/"courses").mkdir(parents=True)
+            film.mkdir()
+            files={machine.CLI:b"program","shared.bin":b"board","courses/street.bin":b"street"}
+            for name,raw in files.items():
+                (package/name).write_bytes(raw)
+            keys={name:sha256(raw).hexdigest() for name,raw in files.items()}
+            (package/(board+".lock.json")).write_text(json.dumps(dict(board_id=board,lock_sha256="lock",instances=[
+                dict(instance_id=f"chip{i}",role="",backend_kind="unimplemented") for i in range(254)])))
+            (package/"courses/1102.json").write_text(json.dumps(dict(board_id=board,board_lock_sha256="lock",images=[
+                dict(target_id="street",path="street.bin"),dict(target_id="shared",offset=8,path="../shared.bin")])))
+            segments=[dict(target_id="street",offset=0,sha256=keys["courses/street.bin"]),
+                      dict(target_id="shared",offset=8,sha256=keys["shared.bin"])]
+            (film/"result.json").write_text(json.dumps(dict(
+                status="guest_time_limit",trace=dict(dropped=0),board_id=board,lock_sha256="lock",
+                guest_image_segments=segments,audio=dict(mix=dict(nonzero_samples=1),stems={}),
+                video=dict(published_frames=1),masters={},devices={},memory_banks={},input_accounting={})))
+            summary=dict(manifest="courses/1102.json",host_sha256=keys[machine.CLI])
+            (film/"summary.json").write_text(json.dumps(summary))
+            audit(package,film)
+            self.assertEqual(json.loads((film/"participation.json").read_bytes())["counts"],{"unsupported":254})
+            (film/"summary.json").write_text(json.dumps(dict(summary,manifest="../1102.json")))
+            with self.assertRaises(ValueError):
+                audit(package,film)
 
     def test_sprite_visibility(self):
         chip=dict(instance_id="saturn.vdp1",backend_kind="saturn_vdp1")

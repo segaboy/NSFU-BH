@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 import replay
@@ -68,6 +69,22 @@ class TextureTests(unittest.TestCase):
             self.assertEqual(lib.cached("x",key,lambda:(b"fixed",{})),b"fixed")
             (p/"sample").write_bytes(b"changed")
             self.assertNotEqual(visuals.Library(p,p/"cache").key(["sample"]),key)
+
+
+@unittest.skipUnless(visuals,"retail asset tools require NumPy and Pillow")
+class SceneryTests(unittest.TestCase):
+    def test_streets_of_a_reused_package_can_be_converted_again(self):
+        import converted
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            (root/"garage").mkdir()
+            (root/"checksums.json").write_text("{}")
+            (root/"garage/index.json").write_text(json.dumps(dict(board="idea0002-full-v16")))
+            with mock.patch.object(visuals,"Library") as library:
+                streets=converted.Previous(root,"data","cache").course(1008)
+            library.assert_called_once_with("data","cache",ta=True,vdp2=True)
+            library.return_value.course.assert_called_once_with(1008)
+            self.assertIs(streets,library.return_value.course.return_value)
 
 
 @unittest.skipUnless(os.environ.get("NSFU_TEST_V15"),"requires local v15 package")

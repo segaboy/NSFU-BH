@@ -15,7 +15,7 @@
 #define HUB_MAGIC 0x3142484eu      /* "NHB1" */
 #define HUB_DRIVE(reg) PORT(0x1a000000u+(reg))
 
-enum { HUB_PARTS=5, HUB_COURSES=12, HUB_CARS=24, HUB_TUNES=4, HUB_POINTS=96,
+enum { HUB_PARTS=5, HUB_COURSES=48, HUB_CARS=24, HUB_TUNES=4, HUB_POINTS=96,
        HUB_BODY_BYTES=8192, HUB_TUNE_BYTES=1024, HUB_PENDING=8, HUB_ANY=255 };
 
 /* A run of sectors and the memory that it belongs in. */

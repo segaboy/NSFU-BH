@@ -7,8 +7,11 @@ int main(void) {
     record_open(&p);
     assert(!p.beaten && p.laps==1 && !p.paint && paint_count(p.beaten)==2);
     assert(record_index("1001")==0 && record_index("1008")==7);
-    assert(record_index("0")==-1 && record_index("10010")==-1 && record_index("1000")==-1);
-    record_finish(&p,8,1);
+    assert(record_index("2001")==8 && record_index("2008")==15 && record_index("1102")==16);
+    assert(record_index("1109")==23 && record_index("2102")==24 && record_index("2109")==31);
+    static const char *const others[]={"","0","1","10010","1000","1009","1101","1110","1201","1302","3001","TRAINING"};
+    for (unsigned i=0;i<sizeof others/sizeof *others;i++) assert(record_index(others[i])==-1);
+    record_finish(&p,32,1);
     record_finish(&p,-1,1);
     record_finish(&p,0,0);
     assert(p.finishes==0);
@@ -27,7 +30,7 @@ int main(void) {
     record_open(&p);
     assert(p.wins==16 && p.finishes==17 && p.beaten==255 && p.paint==3 && p.laps==3);
     for (int i=0;i<8;i++) assert(p.best[i]==6000u+i);
-    assert(!record_drift(&p,-1,42) && !record_drift(&p,8,42));
+    assert(!record_drift(&p,-1,42) && !record_drift(&p,16,42));
     assert(!record_drift(&p,0,486001));
     assert(record_drift(&p,0,500) && !record_drift(&p,0,499));
     assert(record_drift(&p,7,3300) && !record_drift(&p,7,3300));
@@ -37,5 +40,28 @@ int main(void) {
     record_open(&p);
     assert(!p.paint && p.laps==1 && !p.best[0] && p.best[1]==6001);
     assert(p.drift_best[0]==500 && p.drift_best[1]==0 && p.drift_best[7]==3300);
+
+    // The other courses keep their own page and do not count for the paint.
+    unsigned beaten=p.beaten, wins=p.wins;
+    for (int i=8;i<32;i++) {
+        assert(!record_won(&p,i) && !*record_best(&p,i));
+        record_lap(&p,i,5000+i);
+        record_finish(&p,i,1);
+        assert(record_won(&p,i) && *record_best(&p,i)==5000u+i && record_drift(&p,i,700u+i)==(i<16));
+    }
+    assert(p.beaten==beaten && p.wins==wins+24 && p.best[7]==6007 && p.more_beaten==0xffffff);
+    assert(p.more_best[0]==5008 && p.more_best[23]==5031 && p.more_drift[7]==715);
+    *record_best(&p,31)=~0u;
+    p.more_beaten=~0u;
+    record_open(&p);
+    assert(!p.more_best[23] && p.more_best[22]==5030 && p.more_beaten==0xffffff);
+
+    // A page from before these courses has zeroes behind its last word.
+    Records old={0};
+    old.magic=RECORD_MAGIC;
+    old.laps=2;
+    old.best[3]=4000;
+    record_open(&old);
+    assert(old.laps==2 && *record_best(&old,3)==4000 && !record_won(&old,20) && !*record_best(&old,20));
     return 0;
 }

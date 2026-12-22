@@ -7,6 +7,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
+import convert
 import race_lab
 
 ROADS = 6
@@ -44,6 +45,16 @@ class Balance(unittest.TestCase):
             for row in self.rows("Good", pro):
                 self.assertLess(abs(row["time"]-min(row["rival1"], row["rival2"], row["rival3"])), 10)
                 self.assertLess(row["rails"], 4)
+
+    def test_a_sprint_ends_at_its_finish_line(self):
+        ends = convert.open_street(dict(finish=300, seam=340))
+        course = race_lab.course_header(race_lab.road(2), ends=ends)
+        for sprint, lap in zip(race_lab.race(course), self.races[1], strict=True):
+            self.assertEqual(sprint["driver"], lap["driver"])
+            for name in ("alone", "rival1", "rival2", "rival3"):
+                self.assertTrue(.6 < sprint[name]/lap[name] < .75, (sprint, lap))
+            if sprint["driver"] == "Good" and not sprint["pro"]:
+                self.assertEqual(sprint["place"], 1)
 
     def test_rails_do_not_replace_the_brakes(self):
         for held, driven in zip(self.rows("Throttle alone", 0), self.rows("Average", 0), strict=True):

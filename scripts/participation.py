@@ -4,6 +4,7 @@ from collections import Counter
 from pathlib import Path
 import argparse
 import json
+import re
 from replay import require, dump, sha
 import nsfu_machine as machine
 
@@ -96,14 +97,15 @@ def audit(pkg,film):
     data=read(film/"result.json")
     summary=read(film/"summary.json")
     manifest=summary.get("manifest","nsfu.images.json")
-    require(manifest in ("nsfu.images.json","DriftCourse.images.json","DragCourse.images.json"), "unknown race manifest")
-    images=read(pkg/manifest)
+    require(re.fullmatch(r"nsfu\.images\.json|Dr(ift|ag)Course\.images\.json|courses/\d{4}\.json",manifest),
+            "unknown race manifest")
+    images,folder=read(pkg/manifest),(pkg/manifest).parent
     lock=read(pkg/(images["board_id"]+".lock.json"))
     require(data["status"]=="guest_time_limit" and not data["trace"]["dropped"],"incomplete run")
     require(data["board_id"]==images["board_id"]==lock["board_id"] and
             data["lock_sha256"]==images["board_lock_sha256"]==lock["lock_sha256"],"board mismatch")
     require(summary["host_sha256"]==sha(pkg/machine.CLI),"different executable")
-    expect=Counter((x["target_id"],x.get("offset",0),sha(pkg/x["path"])) for x in images["images"])
+    expect=Counter((x["target_id"],x.get("offset",0),sha(folder/x["path"])) for x in images["images"])
     found=Counter((x["target_id"],x["offset"],x["sha256"]) for x in data["guest_image_segments"])
     require(expect==found, "film and package segments differ")
     require(data["audio"]["mix"]["nonzero_samples"] and data["video"]["published_frames"],

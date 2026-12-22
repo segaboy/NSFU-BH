@@ -19,7 +19,7 @@ extern volatile uint32_t bss_start[], bss_end[];
 #endif
 
 #include "inverse.h"
-#define LENGTH (COURSE_COUNT*2048)
+#include "street.h"
 #ifdef NSFU_DISC
 _Static_assert(SEGMENT_M == 8, "unexpected road scale");
 #else
@@ -45,7 +45,7 @@ static int circuit;
 #include "drift_event.h"
 #include "knockout.h"
 static DriftEvent event;
-enum { CIRCUIT, ATTACK, KNOCKOUT, DRIFT_COURSE, DRAG };
+enum { CIRCUIT, ATTACK, KNOCKOUT, DRIFT_COURSE, DRAG, SPRINT };
 static Knockout knockout;
 static int mode, queued, personal, new_record;
 #ifdef NSFU_HUB
@@ -291,7 +291,7 @@ static void update(int keys) {
         if(hub_live()) { front_paused(down); return; }
 #endif
 #ifdef NSFU_DRIFT
-        if(mode!=DRAG && !solo && (down&512)) queued=queued==KNOCKOUT?CIRCUIT:queued+1;
+        if(mode<=KNOCKOUT && (down&512)) queued=queued==KNOCKOUT?CIRCUIT:queued+1;
 #endif
 #ifdef NSFU_MIRROR
         if(down&128) JOB->next_pro^=1;
@@ -388,6 +388,12 @@ static void update(int keys) {
             }
         }
 #endif
+#ifdef COURSE_FINISH
+        if(driver.distance<-BACKSTOP) {
+            driver.distance=-BACKSTOP;
+            if(driver.speed<0) driver.speed=0;
+        }
+#endif
         if(driver.finish) break;
 #else
         drive_step(&driver,gas,brake,turn,r->bend,!!(down&512) && !i,
@@ -457,7 +463,7 @@ static void snapshot(void) {
     int circuit_win=driver.finish==1;
 #ifdef NSFU_DRIFT
     if(attack || solo) circuit_win=0;
-    if(mode==DRAG && driver.lap) circuit_win=1;
+    if((mode==DRAG || mode==SPRINT) && driver.lap) circuit_win=1;
 #endif
     JOB->progress=circuit_win?133:(m*133)/(LENGTH>>8);
 }
@@ -474,6 +480,9 @@ static uint32_t publish_at, display_wait;
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 #include "foreground.h"
+#ifndef NSFU_DRAG_COURSE
+#include "finish.h"
+#endif
 #endif
 static void render(void) {
     int seq=JOB->frame+1;
@@ -495,6 +504,9 @@ static void render(void) {
 #endif
     JOB->render_us=TIME-start;
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
+#ifndef NSFU_DRAG_COURSE
+    finish_draw(); // drag_hud.h has a wider one.
+#endif
     foreground_draw();
 #endif
     draw_car();
@@ -538,10 +550,12 @@ static const HubProgram about={{'N','F','B','H','-','P','R','G'},COURSE_NAME,
     DRIFT_COURSE,
 #elif defined(NSFU_DRAG_COURSE)
     DRAG,
+#elif defined(COURSE_FINISH)
+    SPRINT,
 #else
     CIRCUIT,
 #endif
-    COURSE_COUNT,(unsigned)radar_nodes};
+    LENGTH/2048,(unsigned)radar_nodes};
 #endif
 
 __attribute__((section(".boot"),noreturn))
@@ -585,7 +599,7 @@ void boot(void) {
     circuit=record_index(COURSE_NAME);
     JOB->selection=RECORDS->laps;
     JOB->style=RECORDS->paint;
-    if(circuit>=0) JOB->best=RECORDS->best[circuit];
+    if(circuit>=0) JOB->best=*record_best(RECORDS,circuit);
 #else
     JOB->selection=1;
 #endif
@@ -596,12 +610,15 @@ void boot(void) {
 #elif defined(NSFU_DRAG_COURSE)
     queued=DRAG;
     JOB->selection=1;
+#elif defined(COURSE_FINISH)
+    queued=SPRINT;
+    JOB->selection=1;
 #else
     unsigned preference=PORT(DRIFT_BOOT);
     queued=preference==DRIFT_TAG?ATTACK:preference==0x214f4b4cu?KNOCKOUT:CIRCUIT;
 #endif
 #ifdef NSFU_RECORDS
-    if(circuit>=0) personal=RECORDS->drift_best[circuit];
+    if((unsigned)circuit<RECORD_DRIFTS) personal=*record_drifts(RECORDS,circuit);
 #endif
 #endif
     uint32_t due=100000;

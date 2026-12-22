@@ -88,7 +88,7 @@ class PrivateMedia(unittest.TestCase):
                     self.assertTrue(pixels.crop((56, 240, 256, 256)).getbbox())
                     seen.add(pixels.crop((148, 0, 256, 108)).tobytes())
                     radar(root, track, header)
-                    nodes, _ = _projection(root, track)
+                    nodes, *_ = _projection(root, track)
                     rows = re.findall(r"\{(\d+),(\d+),(-?\d+),(-?\d+)\}", header.read_text())
                     self.assertEqual(len(nodes), len(rows))
                     for z, row in zip(nodes, rows):

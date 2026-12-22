@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compile the private board's texture pages, display data and Saturn assets."""
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import struct
 import tempfile
@@ -216,15 +219,16 @@ class Library:
         return self.cached("mesh-"+car,key,build)
 
     def course(self,track):
-        require(track in convert.TRACKS,"unrecognized circuit")
+        require(track in convert.COURSES,"unrecognized course")
         if self.common is None:
             variants = [] if self.ta else [self.vehicle(c) for c in ("SKYLINE","GOLF")]
             self.common = self.key(["rear.py","city.py","nightscape.py","instruments.py","markers.py",
                 STREAM,"Global/INGAMEB.BUN","Languages/LanguageTextures.bin","Languages/English.bin"])
             self.common += ("vdp2" if self.vdp2 else "")+("urban" if self.ta else "")+"".join(sha256(v).hexdigest() for v in variants)
             self.variants = variants
-        key = sha256((self.common+self.key([f"Tracks/TRACKB{track}.lzc",
-                         f"Tracks/TEX{track}TRACK.BIN"])).encode()).hexdigest()
+        number,backward = convert.source(track)
+        key = sha256((self.common+self.key([f"Tracks/TRACKB{number}.lzc",
+                         f"Tracks/TEX{number}TRACK.BIN"])+"backward"*backward).encode()).hexdigest()
         def build():
             import instruments, nightscape, city
             idx = TextureIndex(self.root,[STREAM])
@@ -246,6 +250,16 @@ class Library:
             blobs["sky.vdp2"]=result[2031616:2555904]
         blobs["city.bin"]=result[2555904 if self.vdp2 else 2031616:]
         return blobs
+
+
+def _fill(data,cache,track):
+    Library(data,cache,ta=True,vdp2=True).course(track)
+
+
+def fill(data,cache,tracks):
+    """Convert the scenery of some courses into the cache. Each one takes a while and has its own process."""
+    with ProcessPoolExecutor(min(6,os.cpu_count())) as pool:
+        list(pool.map(partial(_fill,data,cache),tracks))
 
 
 def headers(data,track,diagnostics,ta=False):

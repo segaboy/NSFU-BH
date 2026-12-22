@@ -19,13 +19,14 @@ class Pack(unittest.TestCase):
             raise unittest.SkipTest("requires a host C compiler")
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
-        cls.exe = Path(tmp.name)/"pack.exe"
-        subprocess.run([cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        "-I", ROOT/"src", ROOT/"tests/pack.c", "-o", cls.exe],
-                       cwd=tmp.name, timeout=30, check=True)
+        cls.exe, cls.sprint = Path(tmp.name)/"pack.exe", Path(tmp.name)/"sprint.exe"
+        for exe, ends in (cls.exe, []), (cls.sprint, ["-DCOURSE_FINISH=88", "-DCOURSE_SEAM=120"]):
+            subprocess.run([cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", *ends,
+                            "-I", ROOT/"src", ROOT/"tests/pack.c", "-o", exe],
+                           cwd=tmp.name, timeout=30, check=True)
 
-    def check_case(self, scenario):
-        subprocess.run([self.exe, scenario], cwd=self.exe.parent, timeout=10, check=True)
+    def check_case(self, scenario, exe=None):
+        subprocess.run([exe or self.exe, scenario], cwd=self.exe.parent, timeout=10, check=True)
 
     def test_grid_qualifiers_and_restart(self):
         self.check_case("grid")
@@ -53,6 +54,9 @@ class Pack(unittest.TestCase):
 
     def test_order_and_finish(self):
         self.check_case("ranking")
+
+    def test_a_sprint_ends_at_its_finish_line(self):
+        self.check_case("sprint", self.sprint)
 
 
 if __name__ == "__main__":

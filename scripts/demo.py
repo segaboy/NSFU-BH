@@ -172,12 +172,14 @@ class Materials:
 
 # -------------------------------------------------------------------- roads
 
-def _loop(corners, radii):
-    """Points every 8 m on a closed street with rounded corners."""
+def _plan(corners, radii, closed):
+    """Points every 8 m on a street with rounded corners."""
     parts, count = [], len(corners)
     cuts = []
     for i, p in enumerate(corners):
         a, b = p-corners[i-1], corners[(i+1) % count]-p
+        if not closed and i in (0, count-1):
+            a = b = a if i else b  # Straight at its ends.
         turn = math.atan2((b/a).imag, (b/a).real)
         cuts.append((turn, radii[i]*math.tan(abs(turn)/2), a/abs(a), b/abs(b)))
     for i, p in enumerate(corners):
@@ -187,7 +189,7 @@ def _loop(corners, radii):
         require(length > 0, "the corners of the made-up street overlap")
         parts.append((radii[i]*abs(turn), p-into*cut, into, turn))
         parts.append((length, p+out*cut, out, 0))
-    parts = parts[1:]+parts[:1]  # Start on the first straight.
+    parts = parts[1:]+parts[:1] if closed else parts[:-1]  # Start on the first straight.
     total = sum(p[0] for p in parts)
     segments = round(total/8)
     points, index, walked = [], 0, 0.
@@ -211,16 +213,26 @@ class Street:
     def __init__(self, number, name, corners, radii, hill):
         self.number, self.name = number, name
         self.strip = number == STRIP  # Straight and open, for the drag race.
-        self.points = ([complex(8*i, 0) for i in range(200)] if self.strip else
-                       _loop([complex(*c) for c in corners], radii))
+        self.finish = self.seam = None
+        track, backward = convert.source(number)
+        if self.strip:
+            self.points = [complex(8*i, 0) for i in range(200)]
+        else:
+            self.points = _plan([complex(*c) for c in corners], radii, track not in convert.SPRINTS)
+        if track in convert.SPRINTS:
+            # In the order of convert.sprint_line: the race, the run-out and the way to the start line.
+            self.finish, self.seam = len(self.points)-RUN_IN-RUN_OUT, len(self.points)-RUN_IN
+            self.points = self.points[RUN_IN:]+self.points[:RUN_IN]
+        if backward:
+            self.points = self.points[:1]+self.points[:0:-1]
         n = len(self.points)
         height = [hill*math.sin(2*math.pi*i/n)+.3*hill*math.sin(6*math.pi*i/n) for i in range(n)]
-        ahead = [1+0j]*n if self.strip else [self.points[(i+1) % n]-self.points[i-1] for i in range(n)]
+        ahead = [1+0j]*n if self.strip else convert.tangents(self.points, self.seam)
         self.widths = [700]*n if self.strip else [round(800+110*math.sin(2*math.pi*i*3/n)) for i in range(n)]
         self.road = []
         for i in range(n):
             k = min(i+1, n-1) if self.strip else (i+1) % n
-            turn = ahead[i]*ahead[k].conjugate()
+            turn = 1+0j if k == self.seam else ahead[i]*ahead[k].conjugate()
             lamps = (3 if i % 4 == 1 else 0) | (4 if i % 3 == 0 else 0) | (8 if i % 5 == 0 else 0)
             self.road.append((round(1000*math.atan2(turn.imag, turn.real)),
                               round(100*height[k])-round(100*height[i]), self.widths[i], lamps))
@@ -229,6 +241,8 @@ class Street:
 # The numbers are those of the game's streets, since the guest keeps its
 # records and picks its rules by them. Nothing else is alike.
 CIRCUITS, ARENA, STRIP = (1001, 1002, 1003), 1302, 1201
+MORE = (1102, 2001)  # A sprint, and the first circuit in reverse.
+RUN_IN, RUN_OUT = 20, 24  # Sectors of a sprint before its start line and behind its finish line.
 STREETS = (
     (1001, "SOUTH LOOP", ((0, 0), (520, 0), (520, 190), (330, 190), (330, 380), (120, 380), (-90, 300), (-90, 90)),
      (60, 45, 40, 48, 60, 80, 70, 60), 4),
@@ -238,7 +252,9 @@ STREETS = (
     (ARENA, "DRIFT YARD", ((0, 0), (260, 0), (260, 130), (130, 130), (130, 280), (-60, 280), (-60, 120)),
      (45, 40, 42, 45, 50, 45, 50), 0),
     (STRIP, "TEST MILE", (), (), 3),
+    (1102, "RIVER RUN", ((0, 0), (430, 0), (430, 250), (760, 250), (760, 60), (1080, 60)), (0, 50, 60, 45, 70, 0), 5),
 )
+STREETS += ((2001, *STREETS[0][1:]),)
 
 
 def _blocks(street):
@@ -405,6 +421,8 @@ class Source:
         self.meta = dict(fixture=False, made_up=True, course=str(number), title=self.street.name, car=CAR,
                          split1_q24=1 << 22 if self.street.strip else 5536481,
                          split2_q24=1 << 23 if self.street.strip else 11072963)
+        if self.street.finish:
+            self.meta.update(finish=self.street.finish, seam=self.street.seam)
 
     def headers(self, tmp, data=None):
         street, meta = self.street, self.meta
@@ -422,7 +440,7 @@ class Source:
     def course_headers(self, tmp):
         """What a race program compiles in besides its road."""
         polygons.optics(tmp/"optics.h")
-        instruments.write_radar(self.nodes, tmp/"radar.h", strip=self.street.strip)
+        instruments.write_radar(self.nodes, tmp/"radar.h", strip=self.street.strip, seam=self.street.seam)
         rear.write(rear._art(self.index, self.street.number), tmp/"rear_art.h")
         length = 8*len(self.street.road)
         if self.street.number == ARENA:
@@ -445,7 +463,8 @@ class Source:
         pages, cluts, places = city._atlas(sectors, pictures, ta=True, urban=True)
         face = {c: self.glyph(c, 29) for c in instruments.LETTERS}
         lcd = {c: self.glyph(c, 40) for c in "0123456789"}
-        sheet = instruments.atlas(idx, face, lcd, street.name, self.nodes, self.span, street.number)
+        finish = len(self.nodes)-1 if street.strip else street.finish
+        sheet = instruments.atlas(idx, face, lcd, street.name, self.nodes, self.span, street.number, finish)
         back, sky = nightscape._skyline(idx, street.number, True)
         return {"night.rgb565": back, "sky.vdp2": sky, "city.bin": city._pack(sectors, places),
                 "surface.vram": visuals.surface([visuals.road(idx), *zip(pages, cluts),
@@ -480,8 +499,10 @@ class Source:
 
 def garage(package, boothush):
     """Give a --demo package every made-up street, car and tuning level, in the layout of garage.py."""
-    import build  # Both import this module or the builders of the real courses.
+    import build  # These import this module or the builders of the real courses.
+    import courses
     import drift_course
+    import line
     package = Path(package).resolve(strict=True)
     base = g.local(package, "nsfu.images.json").read_bytes()
     manifest = json.loads(base)
@@ -531,3 +552,9 @@ def garage(package, boothush):
                 build.dump(package/"drift-track.json", presses)
             assets.rename(package/name)
             (package/f"{name}.images.json").write_bytes(g.encoded(profile))
+        courses.write(package, {number: (streets[number].street.name,
+                                         {"race.arm": programs[number].result(), **streets[number].scenery()})
+                                for number in MORE})
+        if (package/"race.json").is_file():
+            for name, number in zip(("sprint", "lap"), MORE):
+                courses.record(package, name, number, program(number, tmp/str(number), *line.driver_flags()))

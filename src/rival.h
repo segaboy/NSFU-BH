@@ -36,6 +36,9 @@ static inline int drive_plan(int speed, int sector, int pro, int lateral) {
     for (int x = 0; x <= 216 && gain*x <= limit; x += 8) {
         int braking = (gain*16)*x;
         if (braking >= allowed) break;
+#ifdef COURSE_FINISH
+        if (sector == COURSE_FINISH) break; /* The race is over before the next bend. */
+#endif
         int bend = drive_mag(course[sector].bend);
         if (++sector >= COURSE_COUNT) sector = 0;
         if ((allowed - braking)*bend <= lateral*16) continue;

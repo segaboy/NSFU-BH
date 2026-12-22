@@ -5,10 +5,8 @@ Both drives are the ones that the v19 package recorded of itself. The tour
 only moves them to the time at which the menu starts the race, so the car
 takes the same line. The board's own clock says when that is.
 """
-import json
-
 from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, PAUSE, RIGHT, SPACE, UP, Game, Run, dump,
-                       moment, require, schedule, started)
+                       moment, recorded, require, schedule, started)
 import line
 
 DRIVES = ("race.json", "drift-track.json")
@@ -22,14 +20,8 @@ def press(key, times=1, rest=11):
 
 GARAGE = (BOOT+[(0, 30)]+press(DOWN)+press(SPACE, rest=30)+press(RIGHT, 2, 30)+press(LEFT, 2, 20) +
           press(DOWN, 2)+press(RIGHT, rest=25)+press(DOWN)+press(SPACE, rest=30)+[(SPACE, 3)])
-AGAIN = (press(PAUSE, rest=25)+press(SPACE, rest=20)+press(UP, 4, 6)+press(RIGHT, 3, 15)+[(0, 20)]+press(DOWN, 4, 6) +
+AGAIN = (press(PAUSE, rest=25)+press(SPACE, rest=20)+press(UP, 5, 6)+press(RIGHT, 3, 15)+[(0, 20)]+press(DOWN, 5, 6) +
          [(SPACE, 3), (0, 1)])
-
-
-def drive(path, began, seconds):
-    """A recorded drive as it runs in a race that began at another time."""
-    events = [(began+event["time_ns"]/1000-FIRST, event["value"]) for event in json.loads(path.read_bytes())["events"]]
-    return [(us, value) for us, value in events if us < began+seconds*1e6]
 
 
 def write(package, original, folder):
@@ -46,7 +38,7 @@ def write(package, original, folder):
     keys, frame = schedule(GARAGE)
     # The race must run before it tells when it began.
     _, began = started(run([*keys, (moment(frame)-15000, GAS)], frame+COUNTDOWN+15, "race"))
-    keys += drive(game.original/DRIVES[0], began, RACE_S)
+    keys += recorded(game.original/DRIVES[0], began, RACE_S)
     frame = round((began+RACE_S*1e6-FIRST)*3/1e5)+1
     more, frame = schedule(AGAIN, frame)
     keys += more
@@ -55,6 +47,6 @@ def write(package, original, folder):
     result = run(keys, stop, "drift track")
     require(result.session["boots"] == 1 and result.state["phase"] == 1, "the drift track did not load")
     began = result.stamps[0]-LEAD
-    keys += drive(game.original/DRIVES[1], began, DRIFT_S)
+    keys += recorded(game.original/DRIVES[1], began, DRIFT_S)
     dump(game.root/"menu.json", line.replay([(us/1000, value) for us, value in keys]))
     return round(began/1e6+DRIFT_S, 1)

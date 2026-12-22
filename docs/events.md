@@ -24,6 +24,27 @@ interaction, blinks for two seconds, then vanishes. The local player sees
 results immediately on elimination. Upstream can continue simulating
 the rest of the field. A win counts toward the course challenge.
 
+## Sprint
+
+Four cars race from one end of a street to the other. The event is in the
+[menu](menu.md) of board v20, and `scripts/courses.py` adds its courses. They
+are the tracks 1102 to 1109 of the game, 2.9 to 8.2 km long, in both
+directions. A chequered line crosses the road at the start and at the finish.
+The display shows the metres to the finish instead of the laps, and the best
+time of each sprint is kept.
+
+The first car over the line wins, as on a circuit, and the race ends when the
+player or all three rivals have finished. A rival behind the line slows down
+and stops. Two splits at a third and two thirds of the way stand in for the
+circuits' gates where a track has no markers of its own.
+
+## Reversed tracks
+
+Circuits, Drift Attack, Lap Knockout and sprints also run in the other
+direction. A reversed track is a course of its own, with its own number, best
+lap and drift score: 2001 is 1001 backwards. The road, its walls, the lamps and
+the buildings are converted once more for the drive in that direction.
+
 ## Drift Track 2
 
 The private converter reads the player's PC 1302 route, RB city stream,

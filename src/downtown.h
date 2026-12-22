@@ -168,7 +168,8 @@ static int street_at(const struct Route *path,int id) {
 // Bit 0 when the rail continues toward the driver, bit 1 when it does ahead.
 static int ramp(int full,int f) { return full==3?8:full==2?f:full?8-f:0; }
 #endif
-// The street word also holds the rail height at both ends, in eighths.
+// The street word also holds the heights of the rail and of the barrier at
+// both ends, in eighths.
 static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,int street) {
     int ax=a.x+side*a.w,bx=b.x+side*b.w;
     if((a.x<0 && b.x<0 && ax<0 && bx<0)||(a.x>=640 && b.x>=640 && ax>=640 && bx>=640)) return;
@@ -207,7 +208,7 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,in
     }
     if((ax<-100 && bx<-100) || (ax>740 && bx>740)) return;
 #ifdef NSFU_PACK
-    int rail=street>>4;
+    int rail=(street>>4)&255,wall=street>>12;
     street&=15;
     // At openings in the curb, widen the asphalt and stop the sidewalk.
     // Normal sidewalk depth is 2.2 m with a 16 cm raised curb.
@@ -223,16 +224,15 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,in
          pt(ax+side*aw,a.y-ah),pt(bx+side*bw,b.y-bh),
          UV(0,192),UV(127,192),UV(0,255),UV(127,255));
     quad(pt(ax,a.y-ah),pt(bx,b.y-bh),pt(ax,a.y),pt(bx,b.y),0x4b5160);
-#ifdef NSFU_AUX19
-    int wall=street&4;
-#endif
     if(rail) {
         int far=bx+side*bw,near=ax+side*aw;
         face(0x2c988c83,0x9a,504,pt(near,a.y-ah-((ah*(rail&15)*5)>>3)),pt(far,b.y-bh-((bh*(rail>>4)*5)>>3)),
              pt(near,a.y-ah),pt(far,b.y-bh),UV(0,128),UV(127,128),UV(0,191),UV(127,191));
     }
 #ifdef NSFU_AUX19
-    if(wall) barrier_strip(ax,bx,a.y-ah,b.y-bh,a.s,b.s,side,v0,v1);
+    if(wall) barrier_strip(ax,bx,a.y-ah,b.y-bh,a.s,b.s,side,v0,v1,wall);
+#else
+    (void)wall;
 #endif
     ++JOB->sidewalks;
 #else
@@ -480,8 +480,10 @@ static void project(void) {
                 street=(street&3)|(ramp(full,f)|ramp(full,f+step)<<4)<<4;
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-                for(int side=-1;side<=1;side+=2)
-                    road(a,b,v,u,side,tint,street|(street!=1 && barrier(g->id,side)?4:0));
+                for(int side=-1;side<=1;side+=2) {
+                    int wall=street==1?0:barrier_height(g->id,side,f)|barrier_height(g->id,side,f+step)<<4;
+                    road(a,b,v,u,side,tint,street|wall<<12);
+                }
 #else
                 road(a,b,v,u,-1,tint,street); road(a,b,v,u,1,tint,street);
 #endif
