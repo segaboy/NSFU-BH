@@ -1,5 +1,34 @@
 # NSFU-BH engineering log
 
+## 2026-12-22 / All circuits
+
+The first 24 s of all eight circuits, the drag strip and the drift course,
+filmed on the real board, showed these faults. Each now has a check in
+`tests/test_street.py`.
+
+| Fault | Cause | Now |
+| --- | --- | --- |
+| Black strip in the bottom corners | The clamp moved one corner of a quad alone | The ground is cut at the lower edge |
+| Barrier vanished beside the car | The sector behind the lens carried the wrong number | It uses the number of its own sector |
+| Rails ended at full height | A rail stopped with its sector | They slope to the pavement over 8 m |
+| Warm lamps cast a blue streak and no pool | Their mark was read as a shop sign | They light the road in their own colour |
+| Light of far shops hung in front of the rail | It followed the shop, not the road | It lies on the road |
+
+The black strip shrank from 937 to 16 pixels per frame on the drag strip and
+from 218 to 13 on 1002. All ten courses kept their distance and hits, with
+no late frame. Frame work p95 stayed within 0.1 ms, at 25.4 ms or less. The
+slowest frame was 28.3 ms, on 1008, where it was 27.3 ms before. The drag,
+drift and brake-slide checks gave the same results.
+
+The ST018 has 16 bytes left, so a compiler that packs the code less tightly
+may not fit it. New street work has to free space first.
+
+Still open: the ground beyond the pavement ends after 40 m and turns black.
+Drawing it to 64 m removed only about 5 % of the black pixels on four
+circuits and slowed the slowest frames, so it was dropped. The top edge of a
+barrier close to the camera can stop short of the lower edge of the picture.
+Not tested: a live window, a controller and live audio.
+
 ## 2026-12-21 / World depth
 
 Sixteen views of 0.14.0 on 1001, the drag strip and the drift course showed
