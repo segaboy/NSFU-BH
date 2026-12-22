@@ -15,7 +15,7 @@
 #define HUB_MAGIC 0x3142484eu      /* "NHB1" */
 #define HUB_DRIVE(reg) PORT(0x1a000000u+(reg))
 
-enum { HUB_PARTS=5, HUB_COURSES=48, HUB_CARS=24, HUB_TUNES=4, HUB_POINTS=96,
+enum { HUB_PARTS=5, HUB_COURSES=64, HUB_CARS=24, HUB_TUNES=4, HUB_POINTS=96,
        HUB_BODY_BYTES=8192, HUB_TUNE_BYTES=1024, HUB_PENDING=8, HUB_ANY=255 };
 
 /* A run of sectors and the memory that it belongs in. */
@@ -23,7 +23,6 @@ typedef struct { unsigned lba,sectors,target,offset; } HubLoad;
 typedef struct {
     char name[8], title[24];
     unsigned event;                /* The first event of race.c that it carries. */
-    unsigned car;                  /* The only car that it takes, or HUB_ANY. */
     unsigned metres, points;
     HubLoad part[HUB_PARTS];       /* The race program, then its scenery. */
     uint8_t map[HUB_POINTS][2];
@@ -55,7 +54,7 @@ typedef struct {
 
 #define HUB ((volatile HubSession *)HUB_SESSION)
 #define HUB_DISC ((const HubCatalogue *)HUB_CATALOGUE)
-_Static_assert(sizeof(HubCourse)==320 && sizeof(HubCar)==48,"catalogue layout");
+_Static_assert(sizeof(HubCourse)==316 && sizeof(HubCar)==48,"catalogue layout");
 _Static_assert(sizeof(HubCatalogue)<=0xe000,"catalogue reaches the kit");
 
 /* What a finished race program says about itself. The builder reads it. */

@@ -15,6 +15,7 @@ from PIL import Image
 
 import convert
 from convert import require
+import nightscape
 from textures import TextureIndex
 
 STREAM = "Tracks/STREAML1RA.BUN"
@@ -45,6 +46,12 @@ def indexed(picture):
     pixels = np.where(np.asarray(picture.convert("RGBA"))[:,:,3] >= 96,
                       np.asarray(art)+1, 0).astype(np.uint8)
     return pixels.tobytes(),table.tobytes()
+
+
+def asphalt(idx):
+    """The road of a drift track, which has no lanes."""
+    layer = idx.require("RDP_ROADSTRIP_DRIFT_MA").convert("RGB").resize((256,256),Image.Resampling.LANCZOS)
+    return indexed(nightscape._grade(layer,(.73,.79,.89)))
 
 
 def road(idx):
@@ -227,14 +234,17 @@ class Library:
             self.common += ("vdp2" if self.vdp2 else "")+("urban" if self.ta else "")+"".join(sha256(v).hexdigest() for v in variants)
             self.variants = variants
         number,backward = convert.source(track)
-        key = sha256((self.common+self.key([f"Tracks/TRACKB{number}.lzc",
-                         f"Tracks/TEX{number}TRACK.BIN"])+"backward"*backward).encode()).hexdigest()
+        files = convert.textures(number)
+        key = sha256((self.common+self.key(["strip.py",f"Tracks/TRACKB{number}.lzc",*files])
+                      +"backward"*backward).encode()).hexdigest()
         def build():
-            import instruments, nightscape, city
-            idx = TextureIndex(self.root,[STREAM])
+            import instruments, city
+            # The road of the circuits and sprints comes from their part of the city alone.
+            idx = TextureIndex(self.root,files if number in convert.REGIONS else [STREAM])
             pages,pal,data = city.bake(self.root,track,ta=self.ta,urban=self.ta)
             require(0<len(data)<=1048576 and not len(data)%580,"invalid city size")
-            video = surface([road(idx),*zip(pages,pal),effects(idx,self.variants),instruments.bake(self.root,track)])
+            video = surface([asphalt(idx) if number in convert.DRIFTS else road(idx),*zip(pages,pal),
+                             effects(idx,self.variants),instruments.bake(self.root,track)])
             if self.vdp2:
                 back,sky = nightscape.split_planes(self.root,track)
                 require(len(sky)==524288,"invalid skyline bank")

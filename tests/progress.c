@@ -11,6 +11,12 @@ int main(void) {
     assert(record_index("1109")==23 && record_index("2102")==24 && record_index("2109")==31);
     static const char *const others[]={"","0","1","10010","1000","1009","1101","1110","1201","1302","3001","TRAINING"};
     for (unsigned i=0;i<sizeof others/sizeof *others;i++) assert(record_index(others[i])==-1);
+    assert(record_strip("1201")==0 && record_strip("1206")==2 && record_strip("1214")==5);
+    assert(record_strip("2201")==6 && record_strip("2214")==11);
+    static const char *const no_strips[]={"","1","12","120","1203","12011","1301","3201","1001"};
+    for (unsigned i=0;i<sizeof no_strips/sizeof *no_strips;i++) assert(record_strip(no_strips[i])==-1);
+    assert(record_yard("1301")==0 && record_yard("1302")==1 && record_yard("1308")==7);
+    assert(record_yard("1309")==-1 && record_yard("2301")==-1 && record_yard("13")==-1 && record_yard("13021")==-1);
     record_finish(&p,32,1);
     record_finish(&p,-1,1);
     record_finish(&p,0,0);
@@ -55,6 +61,24 @@ int main(void) {
     p.more_beaten=~0u;
     record_open(&p);
     assert(!p.more_best[23] && p.more_best[22]==5030 && p.more_beaten==0xffffff);
+
+    // Every strip and drift track has a place of its own.
+    for (int i=0;i<12;i++) for (int pro=0;pro<2;pro++) {
+        assert(!*record_run(&p,i,pro));
+        *record_run(&p,i,pro)=1500+2*i+pro;
+    }
+    for (int i=0;i<8;i++) for (int laps=1;laps<4;laps++) {
+        assert(!*record_points(&p,i,laps));
+        *record_points(&p,i,laps)=100*i+laps;
+    }
+    record_open(&p);
+    assert(p.drag_best[0]==1500 && p.drag_best[1]==1501 && p.track_1302[2]==103 && !p.menu_car);
+    for (int i=0;i<12;i++) for (int pro=0;pro<2;pro++) assert(*record_run(&p,i,pro)==1500u+2*i+pro);
+    for (int i=0;i<8;i++) for (int laps=1;laps<4;laps++) assert(*record_points(&p,i,laps)==100u*i+laps);
+    *record_run(&p,11,1)=*record_points(&p,7,3)=*record_points(&p,1,1)=~0u;
+    record_open(&p);
+    assert(!*record_run(&p,11,1) && !*record_points(&p,7,3) && !p.track_1302[0] && p.track_1302[1]==102);
+    assert(p.more_best[0]==5008 && p.more_beaten==0xffffff);
 
     // A page from before these courses has zeroes behind its last word.
     Records old={0};

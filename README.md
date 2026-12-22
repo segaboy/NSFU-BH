@@ -17,16 +17,17 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.16.0
+## Play 0.17.0
 
 **One menu for the whole garage.** The package for board v20 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
 runs. A new track loads in under a second. See [the menu](docs/menu.md). The
 v19 package with its launchers stays the regular game.
 
-**Eight sprints, and every road track in both directions.** A sprint runs from
-line to line across the city. Circuits, Drift Attack, Lap Knockout and sprints
-can also run backwards. That makes 34 courses. They are in the menu.
+**All tracks of the PC game's quick race.** The menu has eight circuits, eight
+sprints, six [drag strips](docs/drag.md) and eight [drift tracks](docs/events.md#drift-tracks).
+All but the drift tracks also run in the other direction. That makes 52 courses,
+each with its own records, and every car and tune can race on each of them.
 
 **A barrier no longer steers for you.** A car that leans on it outside a bend
 stays there and loses speed until you steer off. Holding the throttle all the
@@ -54,7 +55,8 @@ Attack now take 3,000, 8,000 and 16,000 points.
 The game reads the controls on every displayed frame. The
 [engineering log](docs/engineering-log.md) has the measurements.
 
-Open **Drag-NSFU-BH.cmd** for the stock RX7 on **14th and Vine Construction**.
+Open **Drag-NSFU-BH.cmd** for the stock RX7 on **14th and Vine Construction**, or
+pick any strip, direction and car in the menu of board v20.
 Build revs with **W** in the final countdown second. Aim for the green band
 at launch. First gear engages automatically. Tap **Space** to shift up,
 **S + Space** to shift down and **A** or **D** to move one lane. Hold **F**
@@ -76,6 +78,7 @@ about a quarter second, then change to **W** and keep the steering key held.
 The slide lasts until you let go. The opposite key swings the car over into
 the next one. Keep moving forward and straighten out to bank the slide. The four scoring zones advance the
 Focus, Civic and Eclipse scores. On this course the RX7 has the road to itself.
+The menu of board v20 has all eight drift tracks for every car.
 
 **Knockout-NSFU-BH.cmd** starts a four-car Lap Knockout. Third across the line
 at the end of lap one eliminates fourth. The next lap cuts the field to two.
@@ -126,7 +129,7 @@ The controller uses digital thresholds. Release a button before pressing it agai
 
 ## Eight-circuit challenge
 
-The records build keeps paint, selected lap count, wins and a best lap for each circuit in **Circuit.sav** beside Play. Close the game normally to save. Win on any course for a third paint option and win four different circuits for a fourth. The pause and result screens show eight boxes in track order. The underline marks the current track. Each box fills after a win in any car at any tune. This is an original quick-race challenge. It does not import the PC career. The one-kilobyte RAM slice and checksum are private to the package. All native game launchers share the save. The two drift modes store their own high scores. The dedicated Drift course keeps separate records for one, two and three laps. Checks and replays use clean RAM. If the battery file is damaged the emulator refuses to load it. Preserve a copy before moving it out of the folder for a fresh profile.
+The records build keeps paint, selected lap count, wins and a best lap for each circuit in **Circuit.sav** beside Play. Close the game normally to save. Win on any course for a third paint option and win four different circuits for a fourth. The pause and result screens show eight boxes in track order. The underline marks the current track. Each box fills after a win in any car at any tune. This is an original quick-race challenge. It does not import the PC career. The one-kilobyte RAM slice and checksum are private to the package. All native game launchers share the save. The two drift modes store their own high scores. Each drift track keeps separate records for one, two and three laps, and each drag strip one time for Club and one for Pro. Checks and replays use clean RAM. If the battery file is damaged the emulator refuses to load it. Preserve a copy before moving it out of the folder for a fresh profile.
 
 ## What runs
 
@@ -182,7 +185,7 @@ A fresh build can replace `--reuse $old --chassis $data --scenery $data` with `-
 
 ### The v20 board
 
-Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the eight sprints and the other direction of every circuit and sprint. The v19 package stays the regular game. The drive needs BootHush revision `ce9dcd9` or newer.
+Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the sprints, the other drag strips and drift tracks, and the other direction of every track that has one. The v19 package stays the regular game. The drive needs BootHush revision `ce9dcd9` or newer.
 
 ```powershell
 python -B scripts/courses.py --package $pkg --data $data --boothush $bh

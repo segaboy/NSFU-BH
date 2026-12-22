@@ -26,14 +26,14 @@ class Streets(unittest.TestCase):
             with self.subTest(number=street.number, street=street.name):
                 points = street.points
                 steps = [abs(b-a) for a, b in zip(points, points[1:]+points[:1])]
-                # The strip ends. A sprint goes on with the way to its start line.
-                gap = len(points) if street.strip else street.seam
+                # The strip and the sprint go on with the way to their start line.
+                gap = street.seam
                 if gap:
                     self.assertGreater(steps.pop(gap-1), 100)
                 self.assertTrue(all(7.5 < step < 8.1 for step in steps), (min(steps), max(steps)))
                 self.assertAlmostEqual(abs(sum(bend for bend, _, _, _ in street.road)), 0 if gap else 6283,
                                        delta=len(steps))
-                self.assertAlmostEqual(sum(slope for _, slope, _, _ in street.road), 0, delta=100 if street.strip else 0)
+                self.assertEqual(sum(slope for _, slope, _, _ in street.road), 0)
                 self.assertTrue(all(abs(bend) < 230 and abs(slope) < 55 and 600 < width < 1200
                                     for bend, slope, width, _ in street.road))
 

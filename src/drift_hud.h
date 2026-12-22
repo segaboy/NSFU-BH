@@ -43,9 +43,7 @@ static void h_attack(void) {
     h_number(610,49,personal,6,H_WHITE);
 
     // The track banner and turn cues keep their existing safe area.
-    h_sprite(220,18,56,240,200,16,H_WHITE);
-    h_line(253,40,133,2,0x2c475f);
-    if(JOB->progress) h_line(253,40,JOB->progress,2,0x66cfed);
+    h_title();
     h_line(252+JOB->progress,38,3,6,0xf2fcff);
     if(tier<3) {
         int target=tier==0?DRIFT_BRONZE:tier==1?DRIFT_SILVER:DRIFT_GOLD;
@@ -96,7 +94,7 @@ static void h_event_menu(void) {
         h_line(164,95,312,23,0x194256);
         h_line(164,95,3,23,stripe);
         h_text(172,98,solo?"DRIFT":queued==SPRINT?"EVENT":"SPACE  EVENT",H_WHITE);
-        h_text(330,98,solo?"TRACK 2":queued==ATTACK?"DRIFT ATTACK":queued==KNOCKOUT?"LAP KNOCKOUT":
+        h_text(330,98,solo?"TRACK":queued==ATTACK?"DRIFT ATTACK":queued==KNOCKOUT?"LAP KNOCKOUT":
                queued==SPRINT?"SPRINT":"CIRCUIT",H_GOLD);
         h_text(172,122,"F  RIVALS",H_COOL);
         h_text(316,122,JOB->next_pro?"PRO":"CLUB",H_WHITE);
@@ -219,9 +217,7 @@ static void h_track(void) {
     h_shade(462,44,162,26);
     h_text(471,48,"BEST",H_COOL);
     h_number(611,48,personal,6,H_WHITE);
-    h_sprite(220,18,56,240,200,16,H_WHITE);
-    h_line(253,40,133,2,0x2c475f);
-    if(JOB->progress) h_line(253,40,JOB->progress,2,0x66cfed);
+    h_title();
     if(JOB->phase!=2) return;
     if(slide.grace || slide.flash) {
         int live=slide.grace>0, bank=slide.message==1;

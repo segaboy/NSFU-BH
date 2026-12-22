@@ -60,8 +60,8 @@ class Fake:
             for i, track in enumerate(tracks):
                 for tune in (0, 1):
                     self.add(f"garage/{car}-{track}-{tune}.json", b"%d" % track, 0, bytes([i]), car, tune)
-        for folder, event in hub.SIDES:
-            self.add(f"{folder}.images.json", b"1302" if event == hub.DRIFT else b"1201", event, folder.encode(), "COUPE", 0)
+        for number, folder in hub.SIDES.items():
+            self.add(f"{folder}.images.json", b"%d" % number, hub.event_of(number), folder.encode(), "COUPE", 0)
             (root/f"{folder}.images.json").write_text("{}")
             (root/folder).mkdir()
             (root/folder/"course.json").write_text(json.dumps(dict(title=f"{folder[:5].upper()} PLACE")))
@@ -100,7 +100,7 @@ class Layout(unittest.TestCase):
         most, session = hub.MOST, 4*len(check_hub.SESSION)
         at = {name: 4*i for i, name in enumerate(check_hub.SESSION)}
         self.assertEqual(seen, dict(
-            course=[hub.COURSE.size, 8, 32, 48, 48+16*most["PARTS"]],
+            course=[hub.COURSE.size, 8, 32, 44, 44+16*most["PARTS"]],
             car=[hub.CAR.size, 12, 16, 32],
             disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size],
             session=[session+4*most["PARTS"], at["mesh"], at["kit_car"], at["error"], session],
@@ -120,16 +120,17 @@ class Layout(unittest.TestCase):
             self.assertTrue(hub.INDEX <= lba*2048 and count and (lba+count)*2048 <= len(raw))
             return raw[lba*2048:(lba+count)*2048], self.targets[target], offset
 
-        names = ["garage/COUPE-1001-0.json", "garage/COUPE-1002-0.json", "DriftCourse.images.json",
-                 "DragCourse.images.json", "courses/1102.json", "courses/2001.json"]
-        titles = [b"SOUTH LOOP", b"CIRCUIT 1002", b"DRIFT PLACE", b"DRAGC PLACE", b"RIVER RUN", b"SOUTH LOOP"]
+        # In the order of their numbers.
+        names = ["garage/COUPE-1001-0.json", "garage/COUPE-1002-0.json", "courses/1102.json",
+                 "DragCourse.images.json", "DriftCourse.images.json", "courses/2001.json"]
+        titles = [b"SOUTH LOOP", b"CIRCUIT 1002", b"RIVER RUN", b"DRAGC PLACE", b"DRIFT PLACE", b"SOUTH LOOP"]
         for i, (name, title) in enumerate(zip(names, titles)):
             row = hub.COURSE.unpack_from(raw, 16+i*hub.COURSE.size)
-            self.assertEqual((row[1].rstrip(b"\0"), row[2], row[3], row[4], row[5]),
-                             (title, (0, 0, 3, 4, 5, 0)[i], 0 if i == 3 else 255, 8*len(CIRCLE), hub.MOST["POINTS"]))
+            self.assertEqual((row[1].rstrip(b"\0"), row[2], row[3], row[4]),
+                             (title, (0, 0, 5, 4, 3, 0)[i], 8*len(CIRCLE), hub.MOST["POINTS"]))
             for k, part in enumerate(hub.PARTS):
                 image = package.images[name][part]
-                blob, target, offset = sector(row[6][16*k:16*k+16])
+                blob, target, offset = sector(row[5][16*k:16*k+16])
                 self.assertEqual((blob.rstrip(b"\0"), target, offset),
                                  (image["raw"].rstrip(b"\0"), image["target_id"], image["offset"]))
         for i, name in enumerate(("COUPE", "HATCH")):
@@ -144,8 +145,8 @@ class Layout(unittest.TestCase):
                 part = blob[hub.MOST["BODY_BYTES"]+tune*hub.MOST["TUNE_BYTES"]:][:hub.MOST["TUNE_BYTES"]]
                 self.assertEqual(part.rstrip(b"\0"), b"%s %d" % (name.encode(), tune))
         # The session names the sectors of the first course. Equal images share theirs.
-        self.assertEqual(have, [struct.unpack_from("<I", raw, 16+48+16*k)[0] for k in range(5)])
-        self.assertEqual(have[1], struct.unpack_from("<I", raw, 16+hub.COURSE.size+48+16)[0])
+        self.assertEqual(have, [struct.unpack_from("<I", raw, 16+44+16*k)[0] for k in range(5)])
+        self.assertEqual(have[1], struct.unpack_from("<I", raw, 16+hub.COURSE.size+44+16)[0])
         self.assertIs(first, package.images[names[0]])
 
     def test_unsuitable_packages_are_refused(self):
@@ -162,11 +163,7 @@ class Layout(unittest.TestCase):
         def other_sprint(package):
             package.images["courses/1102.json"]["race.arm"] = package.images["courses/2001.json"]["race.arm"]
 
-        def other_car(package):
-            package.images["DragCourse.images.json"]["body.bin"] = package.images["garage/HATCH-1001-0.json"]["body.bin"]
-
         refused("another event", other_event)
-        refused("another car", other_car)
         refused("another event", other_sprint)
         refused("too many courses", lambda package: None, tracks=range(1001, 1001+hub.MOST["COURSES"]-3))
         refused("cannot hold", lambda package: package.index.update(tunes=[0, 2]))

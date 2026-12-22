@@ -46,7 +46,7 @@ static void pack_publish(void) {
         // Racing opponents never reverse. A negative speed suppresses the
         // draw on both video processors without changing the bus layout.
 #ifdef NSFU_DRAG_COURSE
-        if(c->done) JOB->field[i].speed=-1;
+        if(c->distance>=RUNOUT) JOB->field[i].speed=-1;
 #endif
         if(solo || (elimination && i<PACK_RIVALS && !ko_visible(&knockout,i)))
             JOB->field[i].speed=-1;

@@ -314,6 +314,14 @@ static void h_map(void) {
     if(JOB->closing) glow(15,163,JOB->closing*6,2,0xff7429);
 }
 
+/* The course's name and how much of it is done. The finish gate, the moon or a
+ * lit wall can stand behind them. */
+static void h_title(void) {
+    h_shade(236,14,168,32);
+    h_sprite(220,18,56,240,200,16,H_WHITE);
+    h_line(253,40,133,2,0x2c475f);
+    if(JOB->progress) h_line(253,40,JOB->progress,2,0x66cfed);
+}
 static void h_corner(int x,int w,int flip) {
     int l=flip?255:148, r=flip?148:255;
     GP0=0x2e000000|RGB(H_WHITE);
@@ -360,9 +368,8 @@ static void h_stats(void) {
 #endif
     h_line(21,41,149,1,0x739eb8);
 
-    // The moon, a lit wall or the finish gate can stand right behind the clock and the course's name.
+    // The moon or a lit wall can stand right behind the clock.
     h_shade(478,16,146,JOB->marker?70:46);
-    h_shade(236,14,168,32);
     h_corner(477,148,1);
     h_sprite(482,19,128,188,44,16,H_COOL);
     h_clock(541,19,JOB->elapsed,H_WHITE);
@@ -380,9 +387,7 @@ static void h_stats(void) {
     if(JOB->pro) h_text(122,44,"PRO",H_GOLD);
 #endif
 #endif
-    h_sprite(220,18,56,240,200,16,H_WHITE);
-    h_line(253,40,133,2,0x2c475f);
-    if(JOB->progress) h_line(253,40,JOB->progress,2,0x66cfed);
+    h_title();
     h_line(252+JOB->progress,38,3,6,0xf2fcff);
     if(JOB->marker) {
         h_text(506,65,"GATE",H_COOL);
@@ -430,7 +435,7 @@ static void h_start(void) {
     for(int i=0;i<3;i++)
         h_sprite(292+20*i,185+dy,188,188,16,16,i<JOB->launch?H_HOT:0x292d32);
 #ifdef NSFU_DRIFT
-    if(mode!=CIRCUIT) h_shade(160,152,320,76);
+    if(mode!=CIRCUIT) h_shade(160,152,320,mode==DRAG?66:76);
 #ifdef NSFU_DRAG_COURSE
     if(mode==DRAG) {
         h_text(225,157,"W THROTTLE    F NITROUS",H_WHITE);
@@ -440,7 +445,7 @@ static void h_start(void) {
     }
 #endif
     if(solo) {
-        h_text(257,210+dy,"DRIFT TRACK 2",H_GOLD);
+        h_text(264,210+dy,"DRIFT TRACK",H_GOLD);
         h_text(185,230+dy,"SLIDE THROUGH THE CORNERS",H_WHITE);
         h_text(196,250+dy,"BEAT THREE RIVAL SCORES",H_COOL);
         return;

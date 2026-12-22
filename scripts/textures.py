@@ -140,6 +140,8 @@ class TextureIndex:
         for source in sources:
             path = (root / source).resolve(strict=True)
             require(path.is_relative_to(root) and path.is_file(), "invalid texture source")
+            if not path.stat().st_size:
+                continue  # The game has empty files for tracks without textures of their own.
             with path.open("rb") as stream:
                 raw = unpack(stream.read(MAX_BYTES + 1))
             for tag, start, end in chunks(raw, recursive=True):

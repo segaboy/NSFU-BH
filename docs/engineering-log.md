@@ -1,5 +1,43 @@
 # NSFU-BH engineering log
 
+## 2026-12-22 / 0.17.0
+
+### All drag strips and drift tracks
+
+The port had one of six drag strips and one of eight drift tracks, each for one
+car. The menu of board v20 now has all of them for every car: twelve strips,
+counting both directions, and eight drift tracks.
+
+A drift track is a loop like a circuit, so little had to change beyond the
+other parts of the city and tracks of only 30 sectors. A strip raised more questions.
+
+| Question | Answer |
+| --- | --- |
+| Where does the course run? | In the middle of the four lanes that its cars start in. The lanes belong to the road network and wander to either side of the route |
+| Which lanes are closed? | The converter measures it. It lays every wall of the collision data that stands on the road across the lanes, 2 m by 2 m. The first strip had two closures that somebody had read off the screen |
+| What about a wall between two lanes? | It parts them. The guest draws concrete there and refuses a change into it |
+| What if the walls leave no way through? | They are coarser than what they stand for. The converter then tries a narrower car, and gives up on a strip that stays blocked |
+| How does every car get its shift points? | From its torque curve at each tune level. They are part of the tune, and so is the class that sets how exact a shift has to be |
+
+The rivals used to follow a script made for the first strip. They now drive the
+player's own car under the player's rules, look 240 m ahead in their lane and in
+the lanes beside it, and let one another in where a lane ends.
+
+The race lab knows drag races too. Each modelled driver reacts and shifts as
+late or early as people of its kind do. On the strips of the made-up city:
+
+| Driver | Club wins | Pro wins | Runs that ended in a barrier or a blown engine |
+| --- | ---: | ---: | ---: |
+| Beginner | 44 % | 5 % | 7 % |
+| Average | 74 % | 12 % | 13 % |
+| Good | 91 % | 57 % | 14 % |
+| Strong | 92 % | 73 % | 12 % |
+| Test driver | 92 % | 92 % | 8 % |
+
+The finish gate, the barriers and the walls are painted by the ARM60 on the
+finished street. All three now ask one table, `src/ahead.h`, where the next 16
+sectors of the road lie on the screen.
+
 ## 2026-12-22 / 0.16.0
 
 ### Sprints and reversed tracks

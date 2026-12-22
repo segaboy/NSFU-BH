@@ -21,14 +21,14 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.16.0 status |
+| Feature | 0.17.0 status |
 | --- | --- |
-| Drag | Stock RX7 on 1201 with manual shifts, four lanes, construction closures and best times. See [source map and limits](drag.md) |
+| Drag | All six strips in both directions for every car, with manual shifts, four lanes of the road network, barriers and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
 | Lap Knockout | Four starters, three cuts, flashing and collision removal. The local race ends at player elimination |
 | Sprint | Tracks 1102 to 1109 from line to line against three rivals, in the menu of board v20. See [events](events.md#sprint) |
 | Other direction | All circuits and sprints backwards, each converted as a course of its own |
-| Drift | RX7 on 1302. Guest fixed-point scoring, off-screen rivals and four projected zones. See [events](events.md) for approximations |
+| Drift | All eight drift tracks for every car. Guest fixed-point scoring, off-screen rivals and two to four projected zones. See [events](events.md) for approximations |
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
 | Cartridge | Stock RX7 / 1001 machine and guest verified with the cartridge SDK. Other profiles require the native folder |
 | Port instrumentation | Steering, shift and pedal lights, course cues, 21 histories, start sounds and two-way lamp reflections on board v19 |
@@ -114,7 +114,7 @@ rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
 The board port also lacks the complete frontend, all PC race settings,
-PC career progression and save compatibility, drag, the other drift tracks, full garage customization, full
+PC career progression and save compatibility, full garage customization, full
 traffic, movies and the original audio library.
 
 ## Additions on the board

@@ -1,13 +1,16 @@
-# Drag on 14th and Vine Construction
+# Drag strips
 
-Open **Drag-NSFU-BH.cmd** in a native v19 folder with the Drag profile.
-The stock RX7 starts in the rightmost lane against three rivals. The first
-car across the forward finish line wins. The shift grade affects acceleration.
-The perfect-shift counter includes the launch, and it does not decide place.
+The in-game [menu](menu.md) has all six strips of the game, each in both
+directions, for every car and every tune. A v19 folder with the Drag profile also
+has **Drag-NSFU-BH.cmd**. It starts the stock RX7 on 14th and Vine
+Construction, course 1201. The first car across the finish line wins. The
+shift grade affects acceleration. The perfect-shift counter includes the
+launch, and it does not decide place.
 
 ## Driving the strip
 
-During the countdown, watch the RPM bar. Apply throttle late enough to reach
+You start in the rightmost of four lanes against three rivals. During the
+countdown, watch the RPM bar. Apply throttle late enough to reach
 the green band as the countdown ends. Lift if the indicator goes red. First
 gear engages automatically at the start. The AUTO GEAR readout shows the NES gearbox suggestion. From there, press and release
 **Space** once per upshift. An early shift costs acceleration. Staying at
@@ -26,40 +29,59 @@ redline can blow the engine even if the car has stopped gaining speed.
 | Change paint while paused | A / D | D-pad left / right |
 | Restart with the selected settings | R | Back |
 
-The lower-left strip shows the four lanes, nearby cars, closed lanes and
-the finish. The cyan arrow marks your position. A tap selects one adjacent
-lane once the car reaches 2 m/s. Holding the control repeats every 0.4 s.
-Allow time to move across. A closure checks where the car actually is,
-even when the requested lane is clear. Space operates the transmission
-throughout this event. To recover from a crash, restart with **R**.
+The lower-left strip shows the four lanes, nearby cars, closed lanes, walls
+between lanes and the finish. The cyan arrow marks your position. A tap selects
+one adjacent lane once the car reaches 2 m/s. Holding the control repeats
+every 0.4 s. Allow time to move across. The car refuses a lane behind a wall
+that it would reach within three quarters of a second. A closure checks where
+the car actually is, even when the requested lane is clear. Space operates the
+transmission throughout this event. To recover from a crash, restart with **R**.
 
 ## From the PC data to the guest
 
-This profile adapts Michael Malura's [pinned re-nfsu source](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e/engine)
+The strips adapt Michael Malura's [pinned re-nfsu source](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e/engine)
 under [Apache-2.0](../LICENSE). See [NOTICE](../NOTICE) and the
 [upstream notes](upstream.md). Source paths in the first column are
 relative to that revision's `engine/` directory.
 
 | Upstream | NSFU-BH | What changes on the board |
 | --- | --- | --- |
-| `assets/track_data.cpp`, `game/route.cpp` | [convert.py](../scripts/convert.py), [drag_course.py](../scripts/drag_course.py) | Validate the open 1201 path and its forward gates. Exclude staging and runoff. Project the straight strip onto 8 m sectors and use quarter and halfway splits. The timed distance rounds to a whole sector. |
-| `physics/car_info.cpp`, `physics/vehicle.cpp`, `physics/dynamics_tables.h` | [powertrain.py](../scripts/powertrain.py), [drag_tuning.py](../scripts/drag_tuning.py) | Read the stock drivetrain and effective torque curve. Compute RPM targets and performance class before boot. Pass integer RPM and fixed-point wheel force to the guest. |
+| `assets/track_data.cpp`, `game/route.cpp`, `game/drag_lanes.cpp` | [convert.py](../scripts/convert.py), [strip.py](../scripts/strip.py) | Cut the open path at the start and finish markers of its direction. Follow four lanes of the game's road network from the start places on. The course runs in the middle of them, in 8 m sectors, with quarter and halfway splits. |
+| `physics/car_info.cpp`, `physics/vehicle.cpp`, `physics/dynamics_tables.h` | [powertrain.py](../scripts/powertrain.py) | Read the drivetrain and effective torque curve at each tune level. Compute RPM targets and performance class before boot. They are part of the car's [tune image](garage.md). |
 | `physics/drag_shift.cpp`, `game/drag_race.cpp` | [drag.h](../src/drag.h), [driving.h](../src/driving.h) | Grade the launch and upshifts, adjust thrust, accumulate heat and check retirement. Club and Pro use the first two human timing scales. |
-| `game/drag_race.cpp`, `game/traffic.cpp` | [drag.h](../src/drag.h), [pack.h](../src/pack.h) | Use four fixed lanes, two measured closure intervals, three rivals and three moving civilian cars. Passed traffic stays behind. Finished vehicles leave the visible field. |
-| `game/race_simulation.cpp` | [race.c](../src/race.c), [drag_hud.h](../src/drag_hud.h), [profile.h](../src/profile.h) | The ARM60 advances the event and sends the RPM band, lane display, barrier warnings and results to the PS1 GPU. Records-enabled packages keep separate Club and Pro best times. |
+| `game/drag_race.cpp`, `game/traffic.cpp` | [drag.h](../src/drag.h), [lanes.h](../src/lanes.h), [pack.h](../src/pack.h) | Use four lanes, measured closures and walls, three rivals and three slow cars. Passed traffic stays behind. Finished vehicles leave the visible field. |
+| `game/race_simulation.cpp` | [race.c](../src/race.c), [drag_hud.h](../src/drag_hud.h), [profile.h](../src/profile.h) | The ARM60 advances the event and sends the RPM band, lane display, warnings and results to the PS1 GPU. Every strip and direction keeps a best time for Club and one for Pro. |
 
-The converter reads the owner's PC track, collision polygons, city stream,
-materials, car geometry and global car table. It checks the stock RX7
-selection and shared source hashes against the base package. Two distinct
-outer-lane barrier faces become distance ranges and lane masks. The guest
-projects barricades onto the road and uses those same ranges for contact.
-The course images, generated headers and tuning metadata stay private.
+### Lanes and walls
+
+A strip is an open street with other streets beside it, above it and below it.
+`scripts/strip.py` measures what a car can use.
+
+1. The four start places give the four lanes. From there on the converter
+   follows the lanes of the road network, each time the ones that go on from the
+   last. A lane that the network leaves out runs on beside its neighbour. Extra
+   lanes that begin and end along the street stay unused.
+2. The walls of the game's collision data that stand on this road become spans
+   across the lanes, one for every 2 m.
+3. A lane is closed where a wall leaves too little of it, and wherever a car
+   cannot get into it any more. Two lanes are parted where a wall stands between
+   them. A car needs 16 m of open road beside a lane to change into it.
+4. The walls are coarser than what they stand for. If they leave no way through
+   for half a car's width of 0.9 m, the converter tries 0.5 m and then 0.2 m.
+   It refuses a strip that stays blocked.
+
+The guest projects barricades across closed lanes and concrete between parted
+ones, and uses the same ranges for contact. The course images, generated
+headers and metadata stay private.
+
+### The dedicated launcher
 
 For a fresh stock RX7 v19 native build under `Builds/org.segaboy.nsfu-bh/`,
 set `$pkg` to the package folder, `$data` to the original game data directory
 and `$bh` to the compatible BootHush checkout. Run from the game source
 directory. The first command checks conversion in temporary storage. The
 second adds the profile to a build that does not already contain it.
+`scripts/courses.py` adds the other strips for the menu.
 
 ~~~powershell
 python -B scripts/drag_course.py --package $pkg --data $data --boothush $bh --convert-only
@@ -70,6 +92,23 @@ The profile uses `DragCourse.images.json`. A Windows build with the Play
 launcher also gets the Drag launcher. `DragCourse/course.json` records
 conversion details. The separate `drag.json` replay supplies switch changes.
 The guest calculates the race outcome.
+
+## Rivals and traffic
+
+The rivals drive your own car with its tune, under your own rules. They have
+its gearbox, its shift bonus and two seconds of nitrous, which they use from third
+gear on. They give 96% throttle and shift up to 1,200 RPM early on Club and
+up to 300 RPM early on Pro. Your launch decides how the dice fall, so the
+same start brings the same race.
+
+Ten times a second each rival looks 240 m ahead in its lane and in the lanes
+beside it. It takes the one with more room and brakes for a car that it cannot
+pass. Where a lane ends, the car behind lifts and lets the other one in. You go
+first in a tie. Three slow cars roll along at 14, 16 and 18 m/s from 500, 825 and
+1,150 m on, each in a lane that stays open until everybody has passed.
+
+`scripts/race_lab.py --event drag` races modelled drivers against them on
+every strip. Each driver reacts and shifts as late or early as people of its kind do.
 
 ## Timing and limits
 
@@ -98,16 +137,10 @@ Either failure records a DNF and leaves the best time intact. Any completed
 run can improve the time for its difficulty, even if a rival wins.
 
 The collision test approximates the upstream impulse with relative speed.
-Rivals check adjacent lanes and braking room at 10 Hz. Their acceleration
-and line choices use a simplified controller. They lack the full upstream
-clutch, heat, nitrous and driver skill simulation. The guest starts three civilian
-cars at fixed speeds, beginning 500 m down the road. The PC profile can
-request up to ten. The board retains the six existing field drawing slots. The
-strip has four continuous lane centres and a straight road projection.
-It omits the extra left lane that ends near 800 m. The 1,609 m marker
-interval becomes 201 sectors of 8 m, or 1,608 m. The full road
-graph, free-body crashes, reverse courses, career events and other Drag
-cars and tunes remain outside this profile.
+Rivals know no heat and no driver skill beyond Club and Pro. The PC game can
+request up to ten slow cars. The board retains the six existing field drawing
+slots. The length of a strip rounds to whole sectors of 8 m, so 1,609 m become
+1,608 m. Free-body crashes and career events are not part of this event.
 
 ## Verification
 
@@ -120,22 +153,20 @@ class comes from the net acceleration integral after resampling the
 
 For all **20 stock cars**, a separate in-memory calculation using
 single-precision arithmetic matched the converter's rounded launch RPM,
-all gear targets and performance class. The four synthetic tuning tests
-also passed. This comparison covers the offline calculations. It does
-not measure wheel slip, elapsed race times, input latency or visual parity
-with the PC game. The playable profile selects only the stock RX7.
+all gear targets and performance class. This comparison covers the offline
+calculations. It does not measure wheel slip, elapsed race times, input
+latency or visual parity with the PC game.
 
 Run the synthetic checks without game media from the game source directory.
 
 ~~~powershell
-python -B -m unittest discover -s tests -p "test_drag*.py" -v
+python -B -m unittest tests.test_strip tests.test_drag tests.test_drag_tuning -v
 ~~~
 
-The course cases check open-path direction, marker bounds and barrier
-selection. The C harness exercises shift edges, heat, nitrous, traffic
-sensors, lane repeat, impacts and finish records on a synthetic strip.
-It needs a host C compiler. The barrier tests need the art converter's
-Python dependencies. Check the test output for skips.
+The strip cases convert a made-up street with bends, an extra lane, an island
+and closed lanes. The C harness exercises shift edges, heat, nitrous, rivals,
+traffic, lane repeat, impacts and finish records on a synthetic strip.
+It needs a host C compiler. Check the test output for skips.
 
 For a private native replay, choose a fresh output folder in `$out`.
 

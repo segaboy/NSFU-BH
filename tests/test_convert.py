@@ -193,7 +193,7 @@ class Conversion(unittest.TestCase):
             cv.centreline(street(), {})
         self.assertEqual(cv.source(1003), (1003, False))
         self.assertEqual(cv.source(2109), (1109, True))
-        self.assertEqual(len(set(cv.COURSES)), 32)
+        self.assertEqual(len(set(cv.COURSES)), 2*(8+8+6)+8)
 
     def test_car_index_bounds(self):
         with self.assertRaisesRegex(ValueError, "vertex index"):

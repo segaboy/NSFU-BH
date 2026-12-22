@@ -125,11 +125,18 @@ class Converted:
 
 
 def tuning(image, record, level):
-    """Append the chassis to a 0.7 tune image, which has the engine only."""
+    """Append what a 0.7 tune image lacks. It has the engine only."""
     require(len(image) == 4*(len(g.PARAMS)+sum(n for _,n in g.TABLES)), "unrecognized 0.7 tune image")
     if record is None:
+        # The synthetic chassis, and for the drag strip a middling class with
+        # the automatic upshifts and a launch at half of the engine's range.
+        gears, idle, redline = struct.unpack_from("<3i", image)
+        tables = struct.unpack_from("<12i", image, 4*len(g.PARAMS))
+        rpm = [round(kmh*spin/32/3.6) for kmh, spin in zip(tables[:gears-1], tables[6:])]
+        targets = [(idle+redline)//2, *rpm]+[redline]*(g.TARGETS-gears)
         values = chassis.synthetic()
-        return image + struct.pack(f"<{len(chassis.FIELDS)}i", *(values[k] for k in chassis.FIELDS))
+        return image + struct.pack(f"<{len(chassis.FIELDS)+1+g.TARGETS}i", *(values[k] for k in chassis.FIELDS),
+                                   2, *targets)
     fresh = g.tune_image(powertrain.compile_record(record, level)[0])
     require(fresh.startswith(image), "the game data does not match the cache")
     return fresh

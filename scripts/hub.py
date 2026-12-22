@@ -24,13 +24,14 @@ DISC = "NSFU-BH.disc"
 PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2")
 SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=1024)
 CIRCUIT, DRIFT, DRAG, SPRINT = 0, 3, 4, 5  # The events of src/race.c.
-SIDES = (("DriftCourse", DRIFT), ("DragCourse", DRAG))
 COURSES = "courses"  # The folder of courses.py.
+SIDES = {1302: "DriftCourse", 1201: "DragCourse"}  # Its two courses with a launcher of their own.
 HEADER = (g.SRC/"hub.h").read_text("utf-8")
 AT = {name: int(value, 16) for name, value in re.findall(r"#define HUB_(\w+) (0x[0-9a-f]+)u", HEADER)}
 MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADER)}
-COURSE = struct.Struct(f"<8s24s4I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
+COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
 CAR = struct.Struct("<12sI16s16s")
+SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
 INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]
 
 
@@ -77,12 +78,19 @@ def read(image):
     return raw
 
 
+def event_of(number):
+    """The event that a course was made for."""
+    track = convert.source(number)[0]
+    return (SPRINT if track in convert.SPRINTS else DRAG if track in convert.DRAGS else
+            DRIFT if track in convert.DRIFTS else CIRCUIT)
+
+
 def about(raw):
     """What a race program says about itself: its name, its event and its route."""
     start = raw.find(b"NFBH-PRG")
     require(start >= 0 and raw.find(b"NFBH-PRG", start+1) < 0, "build the v19 package again, its programs have no menu")
     name, event, count, radar = struct.unpack_from("<8s3I", raw, start+8)
-    require(32 <= count <= 4096 and radar+4*count <= len(raw), "invalid route in a race program")
+    require(SHORTEST <= count <= 4096 and radar+4*count <= len(raw), "invalid route in a race program")
     return name.rstrip(b"\0").decode("ascii"), event, [struct.unpack_from("<BB", raw, radar+4*i) for i in range(count)]
 
 
@@ -131,29 +139,25 @@ def fill(disc, package):
             "the menu cannot hold this garage")
     first = package.profile(f"garage/{cars[0]}-{index['tracks'][0]}-0.json")
     titles = index.get("titles", {})
-    courses = [(package.profile(f"garage/{cars[0]}-{track}-0.json"), titles.get(str(track), f"CIRCUIT {track}"),
-                CIRCUIT, MOST["ANY"]) for track in index["tracks"]]
-    for folder, event in SIDES:
+    courses = {track: (package.profile(f"garage/{cars[0]}-{track}-0.json"), titles.get(str(track), f"CIRCUIT {track}"))
+               for track in index["tracks"]}
+    for number, folder in SIDES.items():
         if (package.root/f"{folder}.images.json").is_file():
-            images = package.profile(f"{folder}.images.json")
-            require(all(images[name]["sha256"] == first[name]["sha256"] for name in ("body.bin", "tune.bin")),
-                    f"{folder} was built for another car")
             title = machine.read(local(package.root, folder+"/course.json")).get("title", folder[:-6].upper())
-            # The shift targets of the drag strip fit one car only.
-            courses.append((images, title, event, 0 if event == DRAG else MOST["ANY"]))
+            courses[number] = package.profile(f"{folder}.images.json"), title
     for number, title in package.more["titles"].items():
-        event = SPRINT if convert.source(int(number))[0] in convert.SPRINTS else CIRCUIT
-        courses.append((package.profile(f"{COURSES}/{number}.json"), title, event, MOST["ANY"]))
+        courses[int(number)] = package.profile(f"{COURSES}/{number}.json"), title
     require(len(courses) <= MOST["COURSES"], "too many courses for the menu")
 
     rows = b""
-    for images, title, event, car in courses:
-        name, kind, nodes = about(read(images["race.arm"]))
-        require(kind == event, f"{title} carries another event")
+    # The images start with the first circuit. The menu goes through the others in this order.
+    for number, (images, title) in sorted(courses.items()):
+        name, event, nodes = about(read(images["race.arm"]))
+        require(name == str(number) and event == event_of(number), f"{title} carries another event")
         points = route(nodes, event not in (DRAG, SPRINT))
         parts = b"".join(disc.load(read(images[part]), images[part]["target_id"], images[part].get("offset", 0))
                          for part in PARTS)
-        rows += COURSE.pack(text(name, 8), text(title, 24), event, car, 8*len(nodes), len(points), parts,
+        rows += COURSE.pack(text(name, 8), text(title, 24), event, 8*len(nodes), len(points), parts,
                             bytes(v for point in points for v in point))
     rows = rows.ljust(COURSE.size*MOST["COURSES"], b"\0")
     for car in cars:
@@ -215,7 +219,7 @@ def prepare(package, out, boothush, exe=None, shortcut=None):
         with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
             seconds = tour.write(out, package.root, Path(tmp))
         build.checksums(out)
-    sides = sum((package.root/f"{folder}.images.json").is_file() for folder, _ in SIDES)
+    sides = sum((package.root/f"{folder}.images.json").is_file() for folder in SIDES.values())
     return dict(courses=len(package.index["tracks"])+sides+len(package.more["titles"]),
                 cars=len(package.index["cars"]), disc_bytes=len(disc.data), tour_seconds=seconds,
                 manifest=str(out/"nsfu.images.json"))

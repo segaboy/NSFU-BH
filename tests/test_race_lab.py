@@ -47,7 +47,7 @@ class Balance(unittest.TestCase):
                 self.assertLess(row["rails"], 4)
 
     def test_a_sprint_ends_at_its_finish_line(self):
-        ends = convert.open_street(dict(finish=300, seam=340))
+        ends = convert.extras(dict(finish=300, seam=340))
         course = race_lab.course_header(race_lab.road(2), ends=ends)
         for sprint, lap in zip(race_lab.race(course), self.races[1], strict=True):
             self.assertEqual(sprint["driver"], lap["driver"])

@@ -42,6 +42,12 @@ class Drag(unittest.TestCase):
     def test_lane_tap_repeat_and_reverse(self):
         self.check_case("lanes")
 
+    def test_lanes_follow_the_street_between_walls(self):
+        self.check_case("street")
+
+    def test_cars_merge_where_a_lane_ends(self):
+        self.check_case("merge")
+
     def test_closure_and_traffic_totals(self):
         self.check_case("total")
 

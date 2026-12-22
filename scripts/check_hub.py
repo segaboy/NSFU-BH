@@ -29,7 +29,7 @@ CIRCUIT, ATTACK, KNOCKOUT, DRIFT, DRAG, SPRINT = range(6)
 STATE = FIELDS+METRO_FIELDS
 SESSION = """magic boots frames late racing course wanted event pro car tune mesh mesh_car kit_car fitted
 error""".split()
-RECORDS = 64
+RECORDS = 128
 # What a dedicated build may show otherwise: times in microseconds, and the
 # wind streaks, whose generator runs freely from power on.
 CLOCKS = {"render_us", "max_us", "sim_us", "wind"}
@@ -90,9 +90,9 @@ class Game:
 
         self.courses, self.cars = [], []
         for i in range(courses):
-            name, title, event, car, metres, _, parts, _ = hub.COURSE.unpack_from(raw, 16+i*hub.COURSE.size)
+            name, title, event, metres, _, parts, _ = hub.COURSE.unpack_from(raw, 16+i*hub.COURSE.size)
             self.courses.append(dict(name=name.rstrip(b"\0").decode(), title=title.rstrip(b"\0").decode(),
-                                     event=event, car=car, metres=metres, parts=loads(parts)))
+                                     event=event, metres=metres, parts=loads(parts)))
         for i in range(cars):
             at = 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size
             name, tunes, mesh, kit = hub.CAR.unpack_from(raw, at)
@@ -125,9 +125,9 @@ class Game:
     def dedicated(self, course, car=0, tune=0):
         """The manifest of the same race in the v19 package."""
         row = self.courses[course]
-        for folder, event in hub.SIDES:
-            if row["event"] == event:
-                return folder+".images.json"
+        side = hub.SIDES.get(int(row["name"]))
+        if side:
+            return side+".images.json"
         name = f"{hub.COURSES}/{row['name']}.json"
         return name if (self.original/name).is_file() else f"garage/{self.cars[car]['name']}-{row['name']}-{tune}.json"
 
@@ -235,14 +235,14 @@ def on_course(game, run, course, mode, car=0, tune=0, phases=(RACING,)):
     entry, state = game.courses[course], run.state
     metres = 8*state["count"]
     require(run.missing == [], f"{entry['title']} is not in memory: {run.missing[:4]}")
-    # The street of a sprint goes on behind its finish line.
-    require(metres > entry["metres"] if mode == SPRINT else metres == entry["metres"],
+    # A street that does not come back goes on behind its finish line.
+    require(metres > entry["metres"] if mode in (SPRINT, DRAG) else metres == entry["metres"],
             f"{metres} m of street for {entry['title']}")
     require(run.session["course"] == course and state["phase"] in phases and run.event[13] == mode,
             f"not racing on {entry['title']}: {run.session} mode {run.event[13]}")
     require(run.session["fitted"] == car*hub.MOST["TUNES"]+tune and run.session["mesh_car"] == car and
             run.session["error"] == 0, f"wrong car: {run.session}")
-    # The drift track has no rivals.
+    # The drift tracks have no rivals.
     require(state["distance"] > 10*256 and (mode == DRIFT or all(state[f"{name}_frames"] for name in FIELD_NAMES[:3])),
             f"nobody races on {entry['title']}")
     result = dict(title=entry["title"], frames=state["frame"], metres=state["distance"]//256, place=state["place"],
@@ -314,12 +314,14 @@ def fitted(game, folder, seconds, car=1, tune=2):
     return dict(result, car=entry["name"], gear=run.state["gear"])
 
 
-def event(game, folder, seconds, mode):
+def event(game, folder, seconds, mode, tracks=0, turn=0):
     """An event of its own course, or another event on the first circuit."""
-    course = next((i for i, row in enumerate(game.courses) if row["event"] == mode), 0)
+    course = (game.forward(mode) or [0])[tracks]
+    if turn:
+        course = [row["name"] for row in game.courses].index("2"+game.courses[course]["name"][1:])
     # Full throttle from the start blows the engine on the drag strip. Launch late and shift once.
     drive = [(0, 110), (GAS, 55), (GAS | SPACE, 1), (GAS, 45)] if mode == DRAG else [(GAS, 30*seconds+120)]
-    run = play(game, BOOT+OPEN_RACE+start(events=mode)+drive, folder/"run", game.scenery(course))
+    run = play(game, BOOT+OPEN_RACE+start(mode, tracks, turn)+drive, folder/"run", game.scenery(course))
     result = on_course(game, run, course, mode)
     if game.original and game.courses[course]["event"] == mode:
         twin(game, run, game.dedicated(course), folder/"twin")
@@ -394,7 +396,7 @@ def lap(game, folder, seconds):
 def damaged(game, folder, seconds):
     """A course and a car that cannot be read, and a disc without its catalogue."""
     past = struct.pack("<I", game.sectors)
-    course = 16+hub.COURSE.size+48+16*2                                            # The surface of the second course.
+    course = 16+hub.COURSE.size+44+16*2                                            # The surface of the second course.
     car = 16+hub.MOST["COURSES"]*hub.COURSE.size+hub.CAR.size+16                   # The mesh of the second car.
 
     def spoil(at, value):
@@ -430,6 +432,9 @@ def cases(game, other=1):
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
         if game.forward(mode):
             found[name] = partial(event, mode=mode)
+        if len(game.forward(mode)) > 1:
+            # One step to the left of the first one is the last one. The strips run both ways.
+            found["last "+name] = partial(event, mode=mode, tracks=-1, turn=int(mode == DRAG))
     if game.forward(SPRINT):
         found["sprint"] = partial(there, other=game.forward(SPRINT)[0], events=-1)
     if game.original and (game.original/DRIVES).is_file():

@@ -13,16 +13,13 @@ import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
 if __package__:
-    from .convert import (COURSES, MAX_BYTES, SPRINTS, aligned, along, centreline, chunks, course_line, drag_centreline,
-                          ground_and_walls, require, source, tangents, unpack)
+    from .convert import COURSES, MAX_BYTES, aligned, chunks, require, source, survey, unpack, world
     from .textures import TextureIndex
 else:
-    from convert import (COURSES, MAX_BYTES, SPRINTS, aligned, along, centreline, chunks, course_line, drag_centreline,
-                         ground_and_walls, require, source, tangents, unpack)
+    from convert import COURSES, MAX_BYTES, aligned, chunks, require, source, survey, unpack, world
     from textures import TextureIndex
 
 
-STREAM = "Tracks/STREAML1RA.BUN"
 QUADS = 16
 QUAD = struct.Struct("<I" + "hhhBB" * 4)
 STRIDE = 4 + QUADS * QUAD.size
@@ -712,31 +709,20 @@ def _pack(sectors, locations):
 
 def bake(data, track=1001, *, ta=False, urban=False):
     """Return three 8bpp pages, three 256-color CLUTs and sector records."""
-    require(type(track) is int and track in COURSES + (1201, 1302), "unknown course")
+    require(type(track) is int and track in COURSES, "unknown course")
     root = Path(data).resolve(strict=True)
     path = (root / f"Tracks/TRACKB{source(track)[0]}.lzc").resolve(strict=True)
     require(path.is_relative_to(root) and path.is_file(), "invalid route path")
     with path.open("rb") as stream:
         raw = unpack(stream.read(MAX_BYTES + 1))
-    meta = {}
-    route = np.array(drag_centreline(raw, meta) if track == 1201 else centreline(raw, meta) if track == 1302 else
-                     course_line(raw, track, meta))
+    route, forward, heights, widths = survey(raw, track, {})
+    route, forward = np.array(route), np.array(forward)
     require(len(route) * STRIDE <= 1024 * 1024, "city exceeds Saturn low work RAM")
-    if source(track)[0] in SPRINTS:
-        forward = np.array(tangents(route, meta["seam"]))
-    else:
-        forward = np.gradient(route) if track == 1201 else np.roll(route, -1) - np.roll(route, 1)
-        require(np.all(np.abs(forward) > .001), "degenerate route tangent")
-        forward /= np.abs(forward)
-    heights, widths = along(lambda p, d: ground_and_walls(raw, p, d, meta), route, forward, meta.get("seam"))
-    if track == 1201:
-        widths = [700] * len(route)  # Four 3.5 m lanes. Barriers are separate hazards.
-    # Scenery instances live in RB, with additional materials in its satellite.
-    streams = ["Tracks/STREAML1RB.BUN", f"Tracks/STREAML1RB_{track}.BUN"] if track in (1201, 1302) else [STREAM]
-    textures = TextureIndex(root, streams).by_hash
+    # The first file has the scenery. A second one has more materials.
+    textures = TextureIndex(root, world(source(track)[0])).by_hash
     require(textures, "missing track texture pack")
-    world = _world(next(iter(textures.values())).raw, route, textures)
-    candidates = _route_cards(route, forward, heights, widths, _panels(*world), textures)
+    scene = _world(next(iter(textures.values())).raw, route, textures)
+    candidates = _route_cards(route, forward, heights, widths, _panels(*scene), textures)
     sectors = _layered(candidates) if ta else _select(candidates)
     require(any(sectors), "no roadside panels on route")
     if urban:

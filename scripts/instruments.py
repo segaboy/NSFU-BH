@@ -11,12 +11,10 @@ import struct
 from PIL import Image, ImageDraw, ImageFilter
 
 if __package__:
-    from .convert import (COURSES, MAX_BYTES, centreline, chunks, course_line, drag_centreline, require, solid_key,
-                          source, tangents, unpack)
+    from .convert import COURSES, MAX_BYTES, chunks, course_line, require, solid_key, source, tangents, unpack
     from .textures import TextureIndex
 else:
-    from convert import (COURSES, MAX_BYTES, centreline, chunks, course_line, drag_centreline, require, solid_key,
-                         source, tangents, unpack)
+    from convert import COURSES, MAX_BYTES, chunks, course_line, require, solid_key, source, tangents, unpack
     from textures import TextureIndex
 
 LETTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/:."
@@ -126,14 +124,12 @@ def _projection(root, track):
 
     Returns its nodes, the size of the map, and what the converter says about it.
     """
-    require(type(track) is int and track in COURSES + (1201, 1302), "unknown course for instruments")
+    require(type(track) is int and track in COURSES, "unknown course for instruments")
     raw = (root / f"Tracks/TRACKB{source(track)[0]}.lzc").resolve(strict=True)
     require(raw.is_relative_to(root) and raw.is_file() and raw.stat().st_size <= MAX_BYTES,
             "invalid track file")
     raw, meta = unpack(raw.read_bytes()), {}
-    pts = (drag_centreline(raw, meta) if track == 1201 else centreline(raw, meta) if track == 1302 else
-           course_line(raw, track, meta))
-    return *fit(pts), meta
+    return *fit(course_line(raw, track, meta)), meta
 
 
 def fit(pts):
@@ -153,22 +149,17 @@ def fit(pts):
 def radar(data, track, path):
     """Write a private, guest-readable table; the game selects nodes every frame."""
     nodes, _, meta = _projection(Path(data).resolve(strict=True), track)
-    write_radar(nodes, path, strip=track == 1201, seam=meta.get("seam"))
+    write_radar(nodes, path, seam=meta.get("seam"))
 
 
-def write_radar(nodes, path, strip=False, seam=None):
+def write_radar(nodes, path, seam=None):
     count = len(nodes)
     ways = tangents(nodes, seam) if seam else None
     rows = ["/* Local PC route conversion. Keep private. */",
             "static const struct RadarPoint { unsigned char x,y; signed char dx,dy; }",
             f"radar_nodes[{count}]={{"]
     for j, p in enumerate(nodes):
-        if ways:
-            v = ways[j]
-        elif strip:
-            v = nodes[min(j+1,count-1)] - nodes[max(0,j-1)]
-        else:
-            v = nodes[(j+1) % count] - nodes[j-1]
+        v = ways[j] if ways else nodes[(j+1) % count] - nodes[j-1]
         require(abs(v) > 0, "degenerate radar tangent")
         tip = 7 * v / abs(v)
         rows.append(f"    {{{round(p.real)},{round(p.imag)},{round(tip.real)},{round(tip.imag)}}},")
@@ -315,5 +306,4 @@ def bake(data, track=1001):
     nodes, span, meta = _projection(root, track)
     idx = TextureIndex(root, (*SOURCES, f"Tracks/TEX{source(track)[0]}TRACK.BIN"))
     face, lcd = (_font(language, name, idx.require(name)) for name in (LARGE, LCD))
-    finish = len(nodes)-1 if track == 1201 else meta.get("finish")
-    return _pack(atlas(idx, face, lcd, _track_name(language, track), nodes, span, track, finish))
+    return _pack(atlas(idx, face, lcd, _track_name(language, track), nodes, span, track, meta.get("finish")))

@@ -100,15 +100,20 @@ The 8,192-byte little-endian tile uses red in the low five bits and preserves
 opaque black with the PS1 mask bit. The returned metadata includes the source
 and output digests. Only a fixture build uses generated asphalt.
 
-## Sprints and the other direction
+## More courses and the other direction
 
 `scripts/courses.py` converts more than the eight circuits. Tracks 1102 to 1109
-are sprints. A course number from 2000 on is a track in the other direction:
-2001 is 1001 backwards.
+are sprints. 1201, 1202, 1206, 1207, 1210 and 1214 are drag strips, and 1301 to
+1308 are drift tracks. A course number from 2000 on is a track in the other
+direction: 2001 is 1001 backwards. The strips and drift tracks lie in other parts
+of the city, each with its own stream file and textures.
 
-A sprint starts at its own start line and ends at its finish line. The guest
-treats every course as a loop of sectors, so a sprint is stored in three
-pieces.
+A drift track is a loop like a circuit. A strip has [lanes and walls](drag.md#lanes-and-walls)
+on top of what a sprint has.
+
+A sprint or a strip starts at its own start line and ends at its finish line. The
+guest treats every course as a loop of sectors, so such a street is stored in
+three pieces.
 
 | Sectors | Street |
 | --- | --- |

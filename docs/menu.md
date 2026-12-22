@@ -12,15 +12,15 @@ in memory behind it.
 
 | Page | Choices |
 | --- | --- |
-| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold. A sprint and the strip have no laps, so their row reads ONE WAY, and Drift Attack lasts 60 seconds |
+| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold. Sprints and drag strips have no laps, so their row reads ONE WAY, and Drift Attack lasts 60 seconds |
 | Garage | Car, tune and paint, with the measured power, grip and stopping distance of that choice |
-| Records | Best laps and times, drift scores and drag times. **A** and **D** turn from the circuits to the circuits in reverse, the sprints and the sprints in reverse |
+| Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks |
 | Controls | The keys |
 
 **W** and **S** pick a row, **A** and **D** change it, **Space** confirms and
 **E** goes back. In a race **E** pauses. From there the race can go on, start
-again or return to the menu. The Drag strip always takes the first car of the
-garage, because its shift targets fit that car only.
+again or return to the menu. Every car and tune races on every track. The drift
+tracks have no other direction, because the game has no start line for it.
 
 Records, paint, laps and the last car are kept in **Circuit.sav** beside the
 launcher. It has the format of the v19 package, so a copy of that file brings
@@ -28,12 +28,14 @@ its records along.
 
 ## Build
 
-The menu package is made from a finished v19 package with its garage. Add the
-drift and drag courses first if they should be in the menu.
+The menu package is made from a finished v19 package with its garage. Drift
+Track 2 and drag strip 1201 come from the profiles that have a launcher of their
+own. Add them first if they should be in the menu.
 
-`courses.py` adds the eight sprints and the other direction of all 16 tracks.
-It reads the game data and draws the scenery of 24 courses, so it takes a
-while. `--courses 1102 2001` picks some of them. It also records two drives,
+`courses.py` adds 42 more courses: the eight sprints, the other direction of the
+circuits and sprints, the other five drag strips, all six strips in reverse and
+the other seven drift tracks. It reads the game data and draws their scenery,
+so it takes a while. `--courses 1102 2001` picks some of them. It also records two drives,
 `sprint.json` along the shortest sprint and `lap.json`, a lap of the shortest
 circuit in reverse.
 
@@ -104,6 +106,7 @@ the memories with the disc.
 | another circuit, back again | All images of the chosen course are in memory, the field races, no picture is missing and none is late |
 | another car | Mesh, body, tune and shift points belong to the car |
 | drift attack, knockout, drift track, drag | The right event runs on the right course |
+| last drift track, last drag | The same at the other end of the list, and for a strip in reverse |
 | sprint, reverse | The same for an open street and for a circuit in the other direction |
 | a lap, finish line | A finish changes the best time of its own course only, and the save file has it. These are the recorded drives of `courses.py`, so they need `--original` |
 | save file | The next boot brings back the car and its tune |

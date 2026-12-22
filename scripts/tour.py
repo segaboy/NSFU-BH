@@ -20,14 +20,20 @@ def press(key, times=1, rest=11):
 
 GARAGE = (BOOT+[(0, 30)]+press(DOWN)+press(SPACE, rest=30)+press(RIGHT, 2, 30)+press(LEFT, 2, 20) +
           press(DOWN, 2)+press(RIGHT, rest=25)+press(DOWN)+press(SPACE, rest=30)+[(SPACE, 3)])
-AGAIN = (press(PAUSE, rest=25)+press(SPACE, rest=20)+press(UP, 5, 6)+press(RIGHT, 3, 15)+[(0, 20)]+press(DOWN, 5, 6) +
-         [(SPACE, 3), (0, 1)])
+TRACK = "1302"  # Where the drift drive was recorded.
+
+
+def again(tracks):
+    """From the race to the drift track that stands some places behind the first one."""
+    return (press(PAUSE, rest=25)+press(SPACE, rest=20)+press(UP, 5, 6)+press(RIGHT, 3, 15)+[(0, 20)]+press(DOWN, rest=6) +
+            press(RIGHT, tracks, 15)+press(DOWN, 4, 6)+[(SPACE, 3), (0, 1)])
 
 
 def write(package, original, folder):
     """Returns the length of the tour in seconds."""
     game = Game(package, original)
-    require(any(row["event"] == DRIFT for row in game.courses), "the tour needs the drift track")
+    yards = [game.courses[i]["name"] for i in game.forward(DRIFT)]
+    require(TRACK in yards, "the tour needs the drift track")
 
     def run(events, frame, name):
         (folder/name).mkdir()
@@ -40,7 +46,7 @@ def write(package, original, folder):
     _, began = started(run([*keys, (moment(frame)-15000, GAS)], frame+COUNTDOWN+15, "race"))
     keys += recorded(game.original/DRIVES[0], began, RACE_S)
     frame = round((began+RACE_S*1e6-FIRST)*3/1e5)+1
-    more, frame = schedule(AGAIN, frame)
+    more, frame = schedule(again(yards.index(TRACK)), frame)
     keys += more
     # The first picture of the new race program tells when it started.
     stop = frame+40

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Add the sprints and the reversed tracks to a v19 package, for the in-game menu.
+"""Add the sprints, the drag strips, the drift tracks and the reversed tracks to a v19 package, for the in-game menu.
 
-The launchers of the v19 package keep their eight circuits. scripts/hub.py
-puts these courses on the disc of its v20 package as well. Each one is a
-manifest with the first car of the garage, so v19 can run it on its own.
-sprint.json is a recorded drive along the shortest sprint and lap.json one lap
-of the shortest circuit in reverse.
+The launchers of the v19 package keep their eight circuits, one drift track and
+one strip. scripts/hub.py puts these courses on the disc of its v20 package as
+well. Each one is a manifest with the first car of the garage, so v19 can run
+it on its own. sprint.json is a recorded drive along the shortest sprint and
+lap.json one lap of the shortest circuit in reverse.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -16,14 +16,17 @@ import struct
 import subprocess
 import tempfile
 
+import build
 import garage as g
-from garage import convert, digest, encoded, local, machine, require
+from garage import convert, digest, encoded, local, machine, powertrain, require
 import hub
 import instruments
 import line
 import visuals
 
-COURSES = tuple(number for number in convert.COURSES if number not in convert.TRACKS)
+# The drift track and the strip that the stock car of a v19 package has launchers for.
+STOCK = {1302: "DriftCourse", 1201: "DragCourse"}
+COURSES = tuple(number for number in convert.COURSES if number not in (*convert.TRACKS, *STOCK))
 DRIVES = hub.COURSES+"/drives.json"  # The course of each recorded drive and its length in seconds.
 
 
@@ -80,23 +83,29 @@ def record(package, name, number, driver):
     return dict(course=number, place=state["place"], hits=state["hits"], seconds=round(state["elapsed"]/60, 2))
 
 
-def convert_course(number, data, cache, abi, inverse, scratch):
-    """The title and the images of one course, and its program with the test driver.
+def convert_course(number, data, cache, abi, inverse, scratch, records=True):
+    """What the game's files say about a course: its facts, its images, and its program with the test driver.
 
     Its scenery takes a while, so each course has a process of its own.
     """
     tmp = Path(scratch)/str(number)
     tmp.mkdir()
+    track = convert.source(number)[0]
     route, stream = (convert.unpack(local(data, name).read_bytes())
-                     for name in (f"Tracks/TRACKB{convert.source(number)[0]}.lzc", visuals.STREAM))
-    meta = dict(course=str(number))
+                     for name in (f"Tracks/TRACKB{track}.lzc", convert.world(track)[0]))
+    meta = dict(course=str(number), title=instruments.title(data, number))
     road = convert.road_geometry(route, stream, meta, number)
     visuals.headers(data, number, tmp, ta=True)
-    race = g.course_image(tmp, abi, road, meta, inverse, True, True)
-    driver = g.course_image(tmp, abi, road, meta, inverse, True, True, extra=line.driver_flags())
-    art = visuals.Library(data, cache, ta=True, vdp2=True).course(number)
+    race = g.course_image(tmp, abi, road, meta, inverse, True, records)
+    # The test driver knows no gears.
+    driver = track not in convert.DRAGS and g.course_image(tmp, abi, road, meta, inverse, True, records,
+                                                           extra=line.driver_flags())
+    library = visuals.Library(data, cache, ta=True, vdp2=True)
+    art = library.course(number)
     require(len(art["city.bin"]) == 580*len(road), f"the scenery of {number} does not fit its road")
-    return instruments.title(data, number), {"race.arm": race, **art}, driver
+    meta["sha256"] = {name: key for name, key in library.dependencies.items() if not name.endswith(".py")}
+    meta.update(library.metadata[str(number)])
+    return meta, {"race.arm": race, **art}, driver
 
 
 def prepare(package, data, boothush, numbers=COURSES, jobs=None):
@@ -113,7 +122,7 @@ def prepare(package, data, boothush, numbers=COURSES, jobs=None):
         made = {number: pool.submit(convert_course, number, data, source.root.parent/"art-cache",
                                     contract["guest_abi"], inverse, scratch) for number in numbers}
         made = {number: course.result() for number, course in made.items()}
-    write(source.root, {number: (title, images) for number, (title, images, _) in made.items()})
+    write(source.root, {number: (meta["title"], images) for number, (meta, images, _) in made.items()})
     result = dict(courses=len(numbers), folder=str(source.root/hub.COURSES))
     for name, group in (("sprint", convert.SPRINTS), ("lap", [convert.BACKWARD+track for track in convert.TRACKS])):
         found = [number for number in numbers if number in group]
@@ -123,13 +132,88 @@ def prepare(package, data, boothush, numbers=COURSES, jobs=None):
     return result
 
 
+def stock(package, data, boothush, number, launcher, replay, drive, inspect, controls="", convert_only=False):
+    """Put the stock RX7 of a v19 package on a drift track or a drag strip, with a launcher and a recorded drive.
+
+    drive(root, profile, race, driver, tmp) returns the presses for replay. The check of the launcher prints the
+    first inspect bytes of the event status.
+    """
+    root, data = (Path(p).resolve(strict=True) for p in (package, data))
+    require(not root.is_relative_to(data) and not any((p/".git").exists() for p in (root, *root.parents))
+            and any(p.name == "org.segaboy.nsfu-bh" and p.parent.name == "Builds" for p in root.parents),
+            "keep the package under Builds/org.segaboy.nsfu-bh outside Git and original media")
+    folder = STOCK[number]
+    names = folder+".images.json", folder, launcher, replay
+    require(convert_only or not any((root/name).exists() or (root/name).is_symlink() for name in names),
+            "use a fresh profile destination")
+    lock = machine.lock_data(local(root, machine.BOARD19+".lock.json"), machine.BOARD19)
+    manifest = machine.read(local(root, "nsfu.images.json"))
+    contract = machine.contract(Path(boothush).resolve(strict=True), machine.BOARD19)
+    require(manifest["board_id"] == machine.BOARD19 and contract["guest_abi"] == lock["guest_abi"] and
+            manifest["board_lock_sha256"] == lock["lock_sha256"] == contract["board_lock_sha256"],
+            "expected the pinned v19 machine")
+    base, power = (machine.read(local(root, f"diagnostics/{name}.json")) for name in ("course.manifest", "powertrain"))
+    model, engine = "Cars/RX7/GEOMETRY.BIN", "Global/GLOBALB.BUN"
+    files = {name: local(data, name).read_bytes() for name in (model, engine, visuals.STREAM)}
+    tune, shifts = powertrain.compile_record(powertrain.find_record(convert.unpack(files[engine]), "RX7"), 0)
+    require(not base["fixture"] and base["car"] == power["car"] == "RX7" and power["tune"] == 0 and
+            list(shifts) == power["shifts"] and digest(files[engine]) == power["source_sha256"] and
+            all(digest(files[name]) == base["sha256"][name] for name in (model, visuals.STREAM)),
+            "select the stock RX7 package and its original game data")
+    body = g.body_image("RX7", convert.car_shell(convert.unpack(files[model]), {}, "RX7"))
+    with tempfile.TemporaryDirectory(dir=root.parent if convert_only else root) as scratch:
+        tmp = Path(scratch)
+        meta, images, driver = convert_course(
+            number, data, root.parent/"art-cache", contract["guest_abi"],
+            local(root, "diagnostics/inverse.h").read_bytes(), tmp, (root/"diagnostics/records.json").is_file())
+        meta.update(car="RX7", tune=0)
+        if not convert_only:
+            race = images.pop("race.arm")
+            require(images.keys() | {"race.arm", "gear.bin", "damage.bin"} <= {row["path"] for row in manifest["images"]},
+                    "missing v19 game images")
+            assets = tmp/folder
+            assets.mkdir()
+            profile = g.course_profile(assets, root, manifest, race, body, g.tune_image(tune), images)
+            (assets/"course.json").write_bytes(encoded(meta))
+            (tmp/names[0]).write_bytes(encoded(profile))
+            build.dump(tmp/replay, drive(root, profile, race, driver, tmp))
+            if (root/"Play-NSFU-BH.cmd").is_file():
+                text = (root/"Play-NSFU-BH.cmd").read_text(encoding="ascii").replace("nsfu.images.json", names[0]).replace(
+                    "--check-stream", f"--check-stream --inspect-bank 3do.dram_2m:0x187000:{inspect}")
+                text = "\n".join(controls if controls and row.startswith("echo NSFU-BH ") else row
+                                 for row in text.splitlines())+"\n"
+                (tmp/launcher).write_text(text, encoding="ascii", newline="\r\n")
+            for name in names:
+                if (tmp/name).exists():
+                    (tmp/name).rename(root/name)
+            build.checksums(root)
+    keep = "sectors", "panels", "closures", "walls", "zones"
+    return dict(course=number, **{key: meta[key] for key in keep if key in meta},
+                manifest=None if convert_only else str(root/names[0]))
+
+
+def main(description, prepare):
+    """The command line of drift_course.py and drag_course.py."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--package", required=True, type=Path)
+    parser.add_argument("--data", required=True, type=Path)
+    parser.add_argument("--boothush", type=Path, default=machine.default_root())
+    parser.add_argument("--convert-only", action="store_true")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(prepare(args.package, args.data, args.boothush, args.convert_only), indent=2))
+    except (OSError, KeyError, ValueError, struct.error, subprocess.SubprocessError) as exc:
+        parser.error(str(exc))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", required=True, type=Path, help="a v19 package with its garage")
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--boothush", type=Path, default=machine.default_root())
     parser.add_argument("--courses", nargs="+", type=int, choices=COURSES, default=COURSES, metavar="NUMBER",
-                        help="1102 to 1109 are sprints, and 1000 more is the same track in reverse")
+                        help="1102 to 1109 are sprints, 1201 to 1214 strips and 1301 to 1308 drift tracks. "
+                             "1000 more is the same track in reverse")
     parser.add_argument("--jobs", type=int, help="courses to convert at a time")
     args = parser.parse_args()
     try:

@@ -23,7 +23,8 @@ extern volatile uint32_t bss_start[], bss_end[];
 #ifdef NSFU_DISC
 _Static_assert(SEGMENT_M == 8, "unexpected road scale");
 #else
-_Static_assert(COURSE_COUNT >= 32 && COURSE_COUNT <= 4096 && SEGMENT_M == 8, "unexpected road scale");
+// The street in view and the mirror reach 17 sectors, so an index wraps around at most once.
+_Static_assert(COURSE_COUNT >= 24 && COURSE_COUNT <= 4096 && SEGMENT_M == 8, "unexpected road scale");
 #endif
 static Drive driver;
 static Workers w;
@@ -38,7 +39,7 @@ static int ai_speed,ai_rem,other_rem;
 #endif
 #ifdef NSFU_RECORDS
 #include "profile.h"
-static int circuit;
+static int circuit; // The place of this course among the records of its kind.
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 #define NSFU_DRIFT
@@ -450,7 +451,7 @@ static void snapshot(void) {
     status[28]=drag.perfect; status[29]=drag.heat; status[30]=drag.critical;
     status[31]=drag.status; status[32]=drag.top; status[33]=drag.lane;
     status[34]=drag.lanes; status[35]=drag.launch; status[36]=drag.dodges;
-    status[37]=drag.best; status[38]=drag.winner; status[39]=drag.quality;
+    status[37]=drag.best; status[38]=drag.winner; status[39]=drag.push.quality;
 #endif
 
     JOB->speed=drive_kmh(&driver); JOB->hits=driver.hits;
@@ -480,8 +481,10 @@ static uint32_t publish_at, display_wait;
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 #include "foreground.h"
-#ifndef NSFU_DRAG_COURSE
+#include "ahead.h"
 #include "finish.h"
+#ifdef NSFU_DRAG_COURSE
+#include "barrier.h"
 #endif
 #endif
 static void render(void) {
@@ -504,8 +507,9 @@ static void render(void) {
 #endif
     JOB->render_us=TIME-start;
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-#ifndef NSFU_DRAG_COURSE
-    finish_draw(); // drag_hud.h has a wider one.
+    finish_draw();
+#ifdef NSFU_DRAG_COURSE
+    barrier_draw();
 #endif
     foreground_draw();
 #endif
@@ -596,10 +600,16 @@ void boot(void) {
 #endif
 #ifdef NSFU_RECORDS
     record_open(RECORDS);
+#ifdef NSFU_DRAG_COURSE
+    circuit=record_strip(COURSE_NAME);
+#elif defined(NSFU_DRIFT_COURSE)
+    circuit=record_yard(COURSE_NAME);
+#else
     circuit=record_index(COURSE_NAME);
+    if(circuit>=0) JOB->best=*record_best(RECORDS,circuit);
+#endif
     JOB->selection=RECORDS->laps;
     JOB->style=RECORDS->paint;
-    if(circuit>=0) JOB->best=*record_best(RECORDS,circuit);
 #else
     JOB->selection=1;
 #endif
@@ -617,7 +627,7 @@ void boot(void) {
     unsigned preference=PORT(DRIFT_BOOT);
     queued=preference==DRIFT_TAG?ATTACK:preference==0x214f4b4cu?KNOCKOUT:CIRCUIT;
 #endif
-#ifdef NSFU_RECORDS
+#if defined(NSFU_RECORDS) && !defined(NSFU_DRAG_COURSE) && !defined(NSFU_DRIFT_COURSE)
     if((unsigned)circuit<RECORD_DRIFTS) personal=*record_drifts(RECORDS,circuit);
 #endif
 #endif

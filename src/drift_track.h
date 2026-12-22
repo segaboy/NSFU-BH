@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Drift Track 2. ARM60 score-only opponents, using the type 6 zones from
+ * The drift tracks. ARM60 score-only opponents, using the type 6 zones from
  * the owner's route. See Michael Malura's re-nfsu, RaceSimulation and NOTICE.
  */
 #pragma once
@@ -11,7 +11,7 @@ static void track_reset(void) {
     zone_count=points[0]=points[1]=points[2]=0;
     personal=0;
 #ifdef NSFU_RECORDS
-    personal=RECORDS->track_1302[JOB->laps-1];
+    if(circuit>=0) personal=*record_points(RECORDS,circuit,JOB->laps);
 #endif
 }
 
@@ -39,7 +39,7 @@ static void track_step(int foul) {
             personal=slide.score;
             new_record=1;
 #ifdef NSFU_RECORDS
-            RECORDS->track_1302[JOB->laps-1]=personal;
+            if(circuit>=0) *record_points(RECORDS,circuit,JOB->laps)=personal;
 #endif
         }
     }

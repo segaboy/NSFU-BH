@@ -7,10 +7,10 @@ import sys
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 if __package__:
-    from .convert import COURSES, require, source
+    from .convert import COURSES, require, source, textures
     from .textures import TextureIndex
 else:
-    from convert import COURSES, require, source
+    from convert import COURSES, require, source, textures
     from textures import TextureIndex
 
 
@@ -177,7 +177,7 @@ def _open(data, course):
     """The textures and the number of a course. Both directions have the same skyline."""
     require(type(course) is int and course in COURSES, "unknown course")
     track = source(course)[0]
-    return TextureIndex(data, [f"Tracks/TEX{track}TRACK.BIN", "Tracks/STREAML1RA.BUN"]), track
+    return TextureIndex(data, textures(track)), track
 
 
 def split_planes(data, track):
