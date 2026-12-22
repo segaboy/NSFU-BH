@@ -8,14 +8,21 @@ typedef struct { unsigned count; Panel panels[16]; } Sector;
 _Static_assert(sizeof(Sector)==580,"city layout");
 typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 typedef struct { int x,y,w,s; } Projected;
+// NEAREST is for things beside the road, in steps of 12.5 cm. The road itself
+// goes on to CLOSEST cm. Its last strip begins at least UNDER cm from the lens.
 #ifdef NSFU_PACK
-#define LENS_Z 670
-#define EYE 260
+static const View *view=view_of;
+#define LENS_Z view->lens
+#define EYE view->eye
 #define NEAREST 22
+#define CLOSEST view->near
+#define UNDER bound(CLOSEST,0,200)
 #else
 #define LENS_Z 800
 #define EYE 300
 #define NEAREST 31
+#define CLOSEST (NEAREST*25/2+1)
+#define UNDER 300
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 // The fleet samples sectors 0..15 and the following endpoint. Reclaim the
@@ -46,7 +53,7 @@ static inline Projected point(int x,int z,int h,int w) {
 #ifdef NSFU_TA
     // Interpolate the reciprocal table near the lens. A single 12.5 cm
     // lookup step otherwise moves a foreground stripe six screen pixels.
-    if(z>=NEAREST*25/2+1 && z<1800) {
+    if(z>=CLOSEST && z<1800) {
         int q=z*41, k=q>>9, f=q&511;
         s=((inv[k]+(((inv[k+1]-inv[k])*f)>>9))*400)>>5;
     }
@@ -356,6 +363,9 @@ static void patch(int x,int drift,int y,int w,int h,unsigned color,int kind) {
 
 static void project(void) {
     const struct Route *path=(const struct Route *)(BASE+JOB->road);
+#ifdef NSFU_PACK
+    view=VIEW;
+#endif
     inv=(const int *)(BASE+JOB->inverse);
     int start=JOB->segment,n=JOB->count,relative=JOB->lateral;
     int steer=bound(JOB->steer>>8,-17,17);
@@ -445,7 +455,7 @@ static void project(void) {
         int step=i<1?1:i<3?2:i<5?4:8;
         for(int f=8-step;f>=0;f-=step) {
             int near=g->z+100*f;
-            if(b.y>=480 || near<(NEAREST==22?200:300)) break;
+            if(b.y>=480 || near<UNDER) break;
             Projected a=point(g->x+(((next->x-g->x)*f)>>3),near,
                 g->h+(((next->h-g->h)*f)>>3),g->w+(((next->w-g->w)*f)>>3));
             if(a.y>b.y) {

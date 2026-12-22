@@ -4,11 +4,12 @@
 menu.json         the garage, a race and the drift track. Both drives are the ones that the v19 package recorded
                   of itself. The tour only moves them to the time at which the menu starts the race, so the
                   car takes the same line. The board's own clock says when that is
+options.json      manual gears, mph, the close camera and the keys, then a race with them
 new-career.json   a new career: its first car, its events, and the beginning of a race
 career-race.json  a drag race of a career that is under way, its purse and the parts shop. career-race.sav is
                   the save file that it begins with
 
-In the career the test driver races in a copy of the package first. The tour repeats its buttons.
+In all but the first one the test driver races in a copy of the package. The tour repeats its buttons.
 """
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -16,14 +17,15 @@ import shutil
 import subprocess
 
 import career as story
-from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, PAUSE, RESULTS, RIGHT, SPACE, UP, Game, Run,
-                       car_and_cash, chauffeur, dump, moment, recorded, require, save_career, schedule, started)
+from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE, UP,
+                       Game, Run, car_and_cash, chauffeur, dump, moment, recorded, require, save_career, schedule, started)
 import line
 import nsfu_machine as machine
 
 DRIVES = ("race.json", "drift-track.json")
 RACE_S, DRIFT_S = 13, 20  # Countdown and drive.
 LOAD_S = 2.5              # More than a course takes to load.
+CHOSEN_S = 30             # Countdown and drive of the race with manual gears.
 FIRST_S = 34              # Countdown and drive of the first race of a career.
 MILE_S = 48               # A slow car has reached the end of a strip by then.
 LONGEST_S = 60            # The limit of replay.py for a film.
@@ -103,6 +105,30 @@ def race(game, folder, steps, number, seconds, save=None):
     return keys+[(began+1000*ms-FIRST, value) for ms, value in line.presses(drive.pressed[before:])], began, drive
 
 
+def repeat(game, folder, keys, until, drive, save=None):
+    """Play the whole tour on the package itself. It has to show the race that the test driver drove."""
+    film = run(game, folder, "film", keys, until, save)
+    # The program with the test driver is a bit longer, so its race began some milliseconds later.
+    require(film.state["phase"] == drive.state["phase"] and
+            abs(film.state["distance"]-drive.state["distance"]) < 5*256 and
+            abs(film.state["lateral"]-drive.state["lateral"]) < 128, "the film shows another race than the rehearsal")
+    return film
+
+
+def choices(game, folder):
+    """Write options.json. Returns its length in seconds."""
+    # The first three rows are the gears, the speed and the camera, and the last one has the keys.
+    # There the nitrous takes the key of another action and gets its own back.
+    steps = (BOOT+[(0, 30)]+press(UP, rest=20)+press(SPACE, rest=35)+press(SPACE, rest=30) +
+             (press(DOWN)+press(SPACE, rest=30))*2+press(DOWN, 4, 6)+press(SPACE, rest=45)+press(DOWN, 4, 6) +
+             press(RIGHT, rest=35)+press(LEFT, rest=25)+press(PAUSE, rest=20)*2+press(UP, 3, 6)+press(SPACE, rest=30) +
+             [(SPACE, 3)])
+    keys, began, drive = race(game, folder, steps, int(game.courses[0]["name"]), CHOSEN_S)
+    film = repeat(game, folder, keys, began+1e6*CHOSEN_S, drive)
+    require(film.records[OPTIONS:OPTIONS+2] == (1 | 2 | 32, 0) and film.state["gear"] > 1, "the race has other options")
+    return keep(game, "options", keys, film.until)
+
+
 def beginning(game, folder):
     """Write new-career.json. Returns its length in seconds."""
     me = story.Career(machine.read(game.original/story.FILE))
@@ -117,11 +143,8 @@ def beginning(game, folder):
     steps = (BOOT+[(0, 30)]+press(SPACE, rest=45)+press(RIGHT, choice, 45)+press(DOWN, rest=15)+press(SPACE, rest=60) +
              press(SPACE, rest=110)+[(SPACE, 3)])
     keys, began, drive = race(game, folder, steps, course, FIRST_S)
-    film = run(game, folder, "film", keys, began+1e6*FIRST_S)
-    # The program with the test driver is a bit longer, so its race began some milliseconds later.
-    require(film.career["event"] == number and film.state["phase"] == drive.state["phase"] and
-            abs(film.state["distance"]-drive.state["distance"]) < 5*256 and
-            abs(film.state["lateral"]-drive.state["lateral"]) < 128, "the film shows another race than the rehearsal")
+    film = repeat(game, folder, keys, began+1e6*FIRST_S, drive)
+    require(film.career["event"] == number, "the film shows another event")
     return keep(game, "new-career", keys, film.until)
 
 
@@ -204,8 +227,10 @@ def record(package, original, folder):
     if not all((game.original/name).is_file() for name in DRIVES):
         return {}  # It was built with --skip-drives.
     jobs = dict(menu=write)
-    if game.career["sectors"] and (game.original/line.DRIVERS).is_dir():
-        jobs.update({"new-career": beginning, "career-race": evening})
+    if (game.original/line.DRIVERS).is_dir():
+        jobs["options"] = choices
+        if game.career["sectors"]:
+            jobs.update({"new-career": beginning, "career-race": evening})
 
     def tour(name):
         (folder/name).mkdir()

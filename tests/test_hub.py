@@ -237,8 +237,8 @@ class Menu(unittest.TestCase):
         cls.game = check_hub.Game(cls.root/"v20", cls.root/"v19")
 
     def test_menu(self):
-        names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "damaged disc",
-                 "first event", "lost event"]
+        names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "options",
+                 "damaged disc", "first event", "lost event"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))

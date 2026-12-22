@@ -91,7 +91,7 @@ static void rear_field(volatile uint16_t *fb,const int *offset) {
 #include "rear.h"
 #else
 static void rear_view(void) {
-    if(JOB->phase!=2 || JOB->wrong || driver.missed || JOB->elapsed<=45) {
+    if(JOB->phase!=2 || JOB->wrong || driver.missed || JOB->elapsed<=45 || option(OPTION_NO_MIRROR)) {
         VDP_WORD(0)=0;
         return;
     }

@@ -121,6 +121,19 @@ static int line_drag(void) {
     return keys;
 }
 #endif
+#ifndef has_lever
+#define has_lever 0 /* The labs have no options page. */
+#endif
+#if defined(NSFU_GEARS) && !defined(NSFU_DRAG_COURSE)
+// With manual gears it shifts up where the car would, and down a little later.
+static int line_lever(void) {
+    static int pressed;
+    int kmh=mag(drive_kmh(&driver)), gear=bound(driver.gear,1,NSFU_GEARS), key=0;
+    if(gear<NSFU_GEARS && kmh>=drive_shift_kmh[gear-1]) key=32;
+    else if(gear>1 && 8*kmh<7*drive_shift_kmh[gear-2]) key=16;
+    return pressed=pressed?0:key; // Each press moves the lever once.
+}
+#endif
 static int line_keys(int pressed) {
     int keys=1, slide=driver.drifting;
 #ifdef NSFU_DRIFT
@@ -136,6 +149,9 @@ static int line_keys(int pressed) {
     if(JOB->phase==2) {
         int over=driver.speed-line_speed(&driver)-LINE_MARGIN*64;
         keys=slide?line_slide(over):line_race(over);
+#ifdef NSFU_GEARS
+        if(has_lever) keys|=line_lever();
+#endif
     }
 #endif
     // Somebody else has to find the way through the menu.

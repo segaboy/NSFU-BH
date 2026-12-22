@@ -26,7 +26,7 @@ static void tread_draw(unsigned head,int haze,int yaw) {
     current->ink=haze>14 && JOB->speed>=35;
     if(!current->ink) return;
     int last_x=0,last_y=0,last_s=0,last_tilt=0;
-    int baseline=526+((JOB->camera_z*100)>>10);
+    int baseline=VIEW->lens-144+((JOB->camera_z*100)>>10);
     // Reuse the middle of the 8-bit mist texture as a feathered tyre mask.
     for(int age=0;age<8;age++) {
         const Tread *sample=tread+((head-age)&7);
@@ -36,7 +36,7 @@ static void tread_draw(unsigned head,int haze,int yaw) {
         int s=(inverse[z]*400)>>8;
         int offset=((sample->lateral-current->lateral)*100>>8)-sample->yaw*2;
         int x=JOB->camera_x+((offset*s)>>8);
-        int y=JOB->horizon+((260*s)>>8);
+        int y=JOB->horizon+((VIEW->eye*s)>>8);
         if(age && y>last_y) for(int sign=-1;sign<=1;sign+=2) {
             int x1=last_x+sign*((last_s*69)>>8),x2=x+sign*((s*69)>>8);
             int y1=last_y+((sign*last_tilt)>>2),y2=y+((sign*sample->yaw)>>2);
@@ -96,7 +96,8 @@ static void spray_draw(void) {
     // Use ST018's own axle and contact shadow projection in native pixels.
     int steer=JOB->body_yaw>>8;
     int rear=JOB->camera_x-((steer*7)>>2);
-    int floor=JOB->horizon+198-(JOB->camera_z>>5);
+    const View *v=VIEW;
+    int floor=AXLE_ROW(v)+ZOOM(v,3);
     int slip=JOB->slip_angle;
     // Cornering without a slide takes up to 4 degrees and leaves no haze.
     int haze=bound((JOB->drift+(mag(slip)>>4)-80)>>2,0,112);
@@ -125,18 +126,18 @@ static void spray_draw(void) {
         unsigned tint=light*0x010101u+(light>>2)*(q->braking?0x020001u:0x000102u);
         for(int side=-1;side<=1;side+=2) {
             unsigned n=(q->seed>>(side>0?4:0))&15;
-            int x=q->x+side*(49+t*7)+q->sweep*t;
+            int x=q->x+side*ZOOM(v,49+t*7)+q->sweep*t;
             int y=q->y+((side*q->tilt)>>2)-t*(3+(int)(n&3));
-            spray_patch(x,y,15+4*t,9+3*t,side*(5+t),tint,n&4);
+            spray_patch(x,y,ZOOM(v,15+4*t),ZOOM(v,9+3*t),side*(5+t),tint,n&4);
         }
     }
     // Low, elongated water fans beneath the higher, drifting mist.
     if(jet>4) {
         for(int side=-1;side<=1;side+=2) {
-            int x=rear+side*48, y=floor+((side*steer)>>2);
+            int x=rear+side*ZOOM(v,48), y=floor+((side*steer)>>2);
             int tail=6+(int)((seed>>(side>0?18:22))&7)+(haze>>4);
             unsigned tint=jet*0x010101u+(jet>>1)*0x000001u;
-            spray_patch(x,y+5,6+(jet>>4),tail,side*tail,tint,seed&1);
+            spray_patch(x,y+5,ZOOM(v,6+(jet>>4)),ZOOM(v,tail),side*tail,tint,seed&1);
         }
     }
     GP0=0xe1000000;

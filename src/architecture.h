@@ -52,7 +52,7 @@ static void urban_city(const Ground *g,int budget) {
            g->z+v[1].z-((v[1].x*g->dir)>>10)<240) continue;
         CityRay a=city_ray(g,v[0].x,v[0].z), b=city_ray(g,v[1].x,v[1].z);
         if((a.x<0 && b.x<0)||(a.x>=640 && b.x>=640)) continue;
-        int above=260-g->h;
+        int above=EYE-g->h;
         int floor0=row(above-v[2].y,a.s),floor1=row(above-v[3].y,b.s);
         if(floor0<0 && floor1<0) continue;
         int t=row(above-v[0].y,a.s),r=row(above-v[1].y,b.s);

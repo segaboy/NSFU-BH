@@ -87,5 +87,35 @@ int main(void) {
     old.best[3]=4000;
     record_open(&old);
     assert(old.laps==2 && *record_best(&old,3)==4000 && !record_won(&old,20) && !*record_best(&old,20));
+    assert(!old.options && !old.keys);
+
+    // The options stay, except for what no version of the game writes.
+    old.options=~0u;
+    old.keys=0x76543201;
+    record_open(&old);
+    assert(old.options==OPTION_ALL && old.keys==0x76543201);
+    old.keys=0x76543211; // One key twice, and one not at all.
+    record_open(&old);
+    assert(!old.keys);
+
+    // The usual keys mean what they are, and each action can take any key from another one.
+    for (int pressed=0;pressed<1024;pressed++) assert(keys_mean(0,pressed)==pressed && keys_mean(KEYS_USUAL,pressed)==pressed);
+    for (int action=0;action<KEYS;action++) for (int key=0;key<KEYS;key++) {
+        unsigned map=key_give(0,action,key);
+        assert(keys_valid(map) && key_for(map,action)==key && key_for(map,key)==action && !map==(action==key));
+        for (int i=0;i<KEYS;i++) assert(i==action || i==key || key_for(map,i)==i);
+        assert(!key_give(map,key,key) && !key_give(map,action,action)); // Back to the usual ones.
+        assert(keys_mean(map,key_button[key])==key_button[action] && keys_mean(map,key_button[action])==key_button[key]);
+        for (int pressed=0;pressed<1024;pressed++) {
+            int means=keys_mean(map,pressed);
+            assert(keys_mean(map,means)==pressed && !((means^pressed)&(64|256))); // E and R stay where they are.
+        }
+    }
+    unsigned map=key_give(key_give(0,KEY_GAS,KEY_RESCUE),KEY_BRAKE,KEY_RESCUE);
+    assert(key_for(map,KEY_BRAKE)==KEY_RESCUE && key_for(map,KEY_GAS)==KEY_BRAKE && key_for(map,KEY_RESCUE)==KEY_GAS);
+    assert(keys_mean(map,1|2|512)==(1|2|512) && keys_mean(map,2|8)==(1|8));
+    assert(!keys_valid(0x76543218) && !keys_valid(1) && keys_valid(0));
+
+    assert(!in_miles(0) && in_miles(1)==1 && in_miles(100)==62 && in_miles(161)==100 && in_miles(322)==200);
     return 0;
 }

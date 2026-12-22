@@ -15,13 +15,13 @@ static RoadCut road_cut(int x,int z,int h,int width) {
     // Between two entries of the table, or things would jump near the car.
     int q=z*41, k=q>>9;
     int scale=((inverse[k]+(((inverse[k+1]-inverse[k])*(q&511))>>9))*400)>>5;
-    return (RoadCut){JOB->camera_x+boost_px(x,scale),JOB->camera_y+boost_px(260-h,scale),boost_px(width,scale),scale};
+    return (RoadCut){JOB->camera_x+boost_px(x,scale),JOB->camera_y+boost_px(VIEW->eye-h,scale),boost_px(width,scale),scale};
 }
 static void ahead_update(void) {
     int j=JOB->segment, f=JOB->distance&2047;
     int bend=bound(course[j].bend,-220,220), dir=-((bend*f)>>11);
     RoadRow row={-((JOB->lateral*100)>>8)-((((2*dir+bend)*400)>>10)*f>>11),
-                 670-((f*100)>>8)+((JOB->camera_z*100)>>10),
+                 VIEW->lens-((f*100)>>8)+((JOB->camera_z*100)>>10),
                  -((bound(course[j].slope,-55,55)*f)>>11),0,640,480};
     for(int i=0;i<AHEAD;i++) {
         const struct Road *r=course+j;

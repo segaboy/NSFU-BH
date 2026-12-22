@@ -88,6 +88,7 @@ static int center=320,horizon=190,inv[2048];
 static int quads,faces,lights;
 static struct { unsigned returns; } logbook;
 #define JOB (&logbook)
+#define EYE 260
 static Sector data[2];
 #define SATURN_LOW_BASE data
 static int bound(int x,int l,int r) {return x<l?l:x>r?r:x;}

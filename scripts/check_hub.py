@@ -27,7 +27,7 @@ import parts
 from chassis import Levels
 from replay import FIELD_NAMES, FIELDS, METRO_FIELDS, METRO_NAMES, NO_WINDOW, dump, require
 
-GAS, BRAKE, LEFT, RIGHT, PAUSE, NITRO, RESTART, SPACE = 1, 2, 4, 8, 64, 128, 256, 512
+GAS, BRAKE, LEFT, RIGHT, SHIFT_UP, PAUSE, NITRO, RESTART, SPACE = 1, 2, 4, 8, 32, 64, 128, 256, 512
 UP, DOWN = GAS, BRAKE
 CIRCUIT, ATTACK, KNOCKOUT, DRIFT, DRAG, SPRINT = range(6)
 STATE = FIELDS+METRO_FIELDS
@@ -36,6 +36,7 @@ error""".split()
 RECORDS = 256
 CAREER = 130  # The first word of the career on the save page. The order is that of Career in src/career.h.
 CAREER_WORDS = 13
+OPTIONS = CAREER+CAREER_WORDS  # What the options page has set, and after it the keys, as in src/options.h.
 RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
 # wind streaks, whose generator runs freely from power on.
@@ -155,7 +156,9 @@ class Game:
 class Run:
     """One boot of the board, stopped after its keys. With log, it also reads what the test driver pressed."""
     def __init__(self, package, manifest, events, until, folder, expected=(), save=None, log=False):
-        board_id = machine.read(package/manifest)["board_id"]
+        images = machine.read(package/manifest)
+        board_id = images["board_id"]
+        keep = ["--save-file"] if "save" in images else ["--battery", f"3do.dram_2m:0x1a0000:{4*RECORDS}", "--battery-file"]
         dump(folder/"keys.json", dict(schema_version="boothush.input_replay.v1", events=[
             dict(device_id="board.play_controls", pin="buttons", time_ns=round(1000*us), value=value)
             for us, value in events]))
@@ -167,7 +170,7 @@ class Run:
         cmd = [package/machine.CLI, "--machine", "custom", "--board", machine.board_file(package, board_id+".lock.json"),
                *machine.strict_args(board_id), "--images", package/manifest, "--input", folder/"keys.json",
                "--ticks", str(round(80*until)+10**7), "--until-us", str(round(until)), "--timeout-ms", "900000",
-               "--check-stream", *(["--save-file", save] if save else [])]
+               "--check-stream", *([*keep, save] if save else [])]
         for bank, at, size in inspect:
             cmd += ["--inspect-bank", f"{bank}:0x{at:x}:{size}"]
         began = perf_counter()
@@ -247,13 +250,14 @@ def started(run):
     return before, run.stamps[0]-LEAD+round(before*1e5/3)
 
 
-def twin(game, run, manifest, folder):
+def twin(game, run, manifest, folder, save=None):
     """The same drive in a dedicated v19 build must give the same race, to the last bit."""
     before, began = started(run)
     held = [value & ~SPACE for us, value in run.events if us <= began]
     events = [(0, held[-1])]+[(us-began+FIRST, value) for us, value in run.events if us > began]
     folder.mkdir()
-    other = Run(game.original, manifest, events, run.until-began+FIRST, folder)
+    save = save and shutil.copy(save, folder)
+    other = Run(game.original, manifest, events, run.until-began+FIRST, folder, save=save)
     free = CLOCKS | (TOTALS | STEPS if before else set())
     # A hit shakes the camera up on even frames of the program and down on odd ones.
     if before % 2 and run.state["shake"]:
@@ -415,6 +419,27 @@ def kept(game, folder, seconds):
     require((again.session["car"], again.session["tune"], again.session["mesh_car"], again.session["fitted"]) ==
             (car, tune, car, car*hub.MOST["TUNES"]+tune), f"the car did not come back: {again.session}")
     return dict(car=game.cars[car]["name"], tune=tune)
+
+
+def chosen(game, folder, seconds):
+    """Every switch of the options page, SPACE for the throttle and a race with the gear lever. The save file keeps it all."""
+    save, words = folder/"Test.sav", (63, 0x76043215)
+    switches = tap(UP)+tap(SPACE)+(tap(SPACE)+tap(DOWN))*6+tap(SPACE)+step(5)+tap(PAUSE)*2
+    pull = (30*seconds+120)//4
+    lever = [(0, 10), (SPACE, pull), *[(SPACE | SHIFT_UP, 2), (SPACE, pull-2)]*3]
+    run = play(game, BOOT+switches+tap(UP, 3)+tap(SPACE)+start()+lever, folder/"run", game.scenery(0), save)
+    result = on_course(game, run, 0, CIRCUIT)
+    page = struct.pack(f"<{RECORDS}I", *run.records)
+    require(run.records[OPTIONS:OPTIONS+2] == words and page in save.read_bytes(), f"not saved: {run.records[OPTIONS:OPTIONS+2]}")
+    require((run.state["gear"], run.state["keys"], run.state["view"]) == (4, GAS, 1),
+            f"gear {run.state['gear']}, keys {run.state['keys']}, view {run.state['view']}")
+    if game.original:
+        twin(game, run, game.dedicated(0), folder/"twin", save)
+    # The next boot reads the file, and a car whose lever nobody touches stays in its first gear.
+    again = play(game, BOOT+OPEN_RACE+start()+[(0, 10), (SPACE, 4*pull)], folder/"again", game.scenery(0), save)
+    on_course(game, again, 0, CIRCUIT)
+    require((again.state["gear"], again.state["keys"]) == (1, GAS), f"gear {again.state['gear']}, keys {again.state['keys']}")
+    return dict(result, gear=run.state["gear"], kmh=run.state["speed"], first_gear_kmh=again.state["speed"])
 
 
 def car_and_cash(run):
@@ -635,7 +660,7 @@ def cases(game, other=1):
     and left of Circuit comes the last one."""
     found = {"another circuit": partial(there, other=other, tracks=other), "back again": partial(back, other=other),
              "another car": fitted, "drift attack": partial(event, mode=ATTACK), "knockout": partial(event, mode=KNOCKOUT),
-             "save file": kept, "damaged disc": damaged}
+             "save file": kept, "options": chosen, "damaged disc": damaged}
     if game.cars[0]["mixes"]["sectors"]:
         found["own parts"] = own_parts
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):

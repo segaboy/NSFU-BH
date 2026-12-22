@@ -88,7 +88,7 @@ shadows while preserving highlights and sign colors.
 
 ## V17 skyline and streets
 
-The ST018 projects the city from a 2.60 m eye height and a 6.70 m trail before camera motion. The ground pass chooses crossings from width, curvature and sample spacing. Their widened asphalt and striped approaches are visual detail only. The guest keeps collision widths from the course. It queues colored shop highlights and lamp reflections until the road has been drawn, then projects vehicles with a shared 400 px lens. The grade and bend replies are described in [road jobs](road-jobs.md).
+The ST018 projects the city from a 2.60 m eye height and a 6.70 m trail before camera motion, or from 2.10 m and 5.40 m with the [close camera](menu.md#options). The ground pass chooses crossings from width, curvature and sample spacing. Their widened asphalt and striped approaches are visual detail only. The guest keeps collision widths from the course. It queues colored shop highlights and lamp reflections until the road has been drawn, then projects vehicles with a shared 400 px lens. The grade and bend replies are described in [road jobs](road-jobs.md).
 
 The new VDP2 bitmap is 1024 by 256, one little-endian direct-color word per pixel. Bit 15 selects opaque color. The ST018 writes a wrapped heading offset and a small vertical camera offset into the Saturn registers. A slower Dreamcast plane supplies the clouds and moon. In the incremental package the eighth course uses a transparent Saturn plane, its previous panorama and guest-side wall depth.
 

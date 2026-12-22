@@ -37,7 +37,7 @@ static void fx(int x,int y,int w,int h,unsigned color,int mode,int streak) {
     source_y[lights++]=y-h;
 }
 static Projected point(int x,int z,int h,int w) {
-    return (Projected){center+400*x/z,horizon+400*(260-h)/z,w,1024000/z};
+    return (Projected){center+400*x/z,horizon+400*(VIEW->eye-h)/z,w,1024000/z};
 }
 #include "pursuit.h"
 
@@ -56,7 +56,7 @@ int main(void) {
     JOB->count=551;
     JOB->phase=2;
     JOB->distance=551*2048;
-    for(int degrees=-24;degrees<=24;degrees+=8) {
+    for(JOB->view=0;JOB->view<VIEWS;++JOB->view) for(int degrees=-24;degrees<=24;degrees+=8) {
         JOB->camera_x=center=320-degrees;
         JOB->camera_y=horizon=207+(degrees>>2);
         JOB->camera_z=(degrees+24)*16;
@@ -72,8 +72,8 @@ int main(void) {
             CHECK(lights==2 && source_x[0]>source_x[1]);
             if(!degrees) {
                 // Mock rear bumper is two metres behind the mesh origin.
-                int z=670+((JOB->camera_z*100)>>10)-200;
-                CHECK(source_y[0]==horizon+400*260/z && source_y[1]==source_y[0]);
+                int z=VIEW->lens+((JOB->camera_z*100)>>10)-200;
+                CHECK(source_y[0]==horizon+400*VIEW->eye/z && source_y[1]==source_y[0]);
                 CHECK(source_x[0]+source_x[1]==2*center);
             } else {
                 // Yaw brings the outside lamp closer to the ground edge.
@@ -89,14 +89,26 @@ int main(void) {
         CHECK(JOB->visible==63);
         pvr_field();
     }
-    for(int i=0;i<6;++i) CHECK(JOB->draws[i]==7);
+    for(int i=0;i<6;++i) CHECK(JOB->draws[i]==7*VIEWS);
     // The nose can still be visible after both rear lights have left the
     // bottom of the view. No wet-road streak should survive this pass.
-    JOB->camera_z=0;
+    JOB->camera_z=JOB->view=0;
     JOB->scene[0].distance=JOB->distance-3*256;
     JOB->scene[0].yaw=0;
     lights=0;
     vehicle3d(0);
-    CHECK(lights==0);
+    CHECK(lights==0 && (JOB->visible&1));
+    // A little farther back it has left the picture, and earlier for the close camera.
+    JOB->visible=0;
+    JOB->scene[0].distance-=16;
+    vehicle3d(0);
+    CHECK(!JOB->visible);
+    JOB->view=VIEW_CLOSE;
+    JOB->scene[0].distance=JOB->distance-2*256;
+    vehicle3d(0);
+    CHECK(!JOB->visible);
+    JOB->scene[0].distance+=128;
+    vehicle3d(0);
+    CHECK(JOB->visible==1);
     return 0;
 }

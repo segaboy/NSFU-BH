@@ -25,6 +25,7 @@ static uint8_t sensors[4];
 // The clutch is open at the tree. Use actual engine revs even at zero mph.
 static unsigned manual_rpm;
 #endif
+static unsigned manual_gear; // Of a player who shifts, or zero.
 #ifdef NSFU_CREW
 #include "crew.h"
 #endif
@@ -158,7 +159,7 @@ static inline unsigned workers_tick(Workers *out, unsigned speed_kmh,
     uint8_t cmd[16] = {0};
     if (!reset) {
         /* The clutch follows the preceding committed gear for one step. */
-        unsigned gear = out->gear >= 1 && out->gear <= 6 ? out->gear : 1;
+        unsigned gear = manual_gear ? manual_gear : out->gear >= 1 && out->gear <= 6 ? out->gear : 1;
         unsigned speed = speed_kmh > 366 ? 366 : speed_kmh;
 #ifdef NSFU_GEARS
         /* drive_spin_q5 in 1/32 RPM per m/s. Round m/s to Q8. */

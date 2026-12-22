@@ -3,6 +3,7 @@
  * The optional board battery supplies 1024 persisted bytes at 0x1a0000. */
 #pragma once
 #include "career.h"
+#include "options.h"
 #define RECORD_MAGIC 0x0142484eU
 /* The circuits, the same in reverse, the sprints and those in reverse. A
  * course that crosses its line again has a Drift Attack too. */
@@ -27,6 +28,7 @@ typedef struct {
     // The player's own mix of parts for every car of the menu, two bits for each part.
     unsigned mix[24];
     Career career;
+    unsigned options, keys; // Of options.h.
 } Records;
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
@@ -91,6 +93,7 @@ static inline void record_open(volatile Records *p) {
         for (int i=0;i<RECORD_YARDS;i++) for (int laps=1;laps<4;laps++) *record_points(p,i,laps)=0;
         for (int i=0;i<24;i++) p->mix[i]=0;
         for (unsigned i=0;i<sizeof(Career)/4;i++) ((volatile unsigned *)&p->career)[i]=0;
+        p->options=p->keys=0;
         p->magic=RECORD_MAGIC;
     }
     for (int i=0;i<2*RECORD_STRIPS;i++)
@@ -102,6 +105,8 @@ static inline void record_open(volatile Records *p) {
     if (p->menu_tune>4) p->menu_tune=0;
     for (int i=0;i<24;i++) p->mix[i] &= 0x3ffff;
     p->menu_pro &= 1;
+    p->options &= OPTION_ALL;
+    if (!keys_valid(p->keys)) p->keys=0;
     if (!p->laps || p->laps>3) p->laps=1;
     if (p->paint>=paint_count(p->beaten)) p->paint=0;
     for (int i=0;i<RECORD_COURSES;i++) {

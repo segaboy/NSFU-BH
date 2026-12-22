@@ -37,6 +37,10 @@ See [the career](docs/career.md).
 the engine to the brakes, and shows at once what it does for the car. The
 suspension now counts too.
 
+**Options.** Shift by hand, read the speed in mph, follow the car from closer behind,
+switch the map, the places or the mirror off, and give every action the key you
+like. See [the options page](docs/menu.md#options).
+
 **A barrier no longer steers for you.** A car that leans on it outside a bend
 stays there and loses speed until you steer off. Holding the throttle all the
 way now seldom wins a Club race.
@@ -121,6 +125,7 @@ Open **Play-NSFU-BH.cmd** for a stock RX7. **Garage-NSFU-BH.cmd** selects one of
 | Steer | A / D or left / right | Stick or D-pad left / right |
 | Nitrous while accelerating | F | A |
 | Recover outside Drag | Space | B |
+| Shift, with the manual gears of the menu's options | Right / left arrow | Right / left shoulder |
 | Pause or resume | E | Start |
 | Choose Club or Pro while paused, then restart | F, then R | A, then Back |
 | Change paint while paused | A or D | D-pad left or right |

@@ -116,6 +116,11 @@ static void h_dash(void) {
     h_text(x-17,y+71,"N2O",JOB->boosting?H_WHITE:0x397662);
     h_needle(x+82,y+70);
     int speed=bound(mag(JOB->speed),0,999);
+    if(option(OPTION_MILES)) {
+        speed=in_miles(speed);
+        h_line(x+101,y+107,38,13,0x0b1420); // The dial has KM/H painted on it.
+        h_text(x+104,y+106,"MPH",H_COOL);
+    }
     for(int j=0;j<3;j++) {
         h_sprite(x+122-j*19,y+80,56+20*(speed%10),136,20,28,speed || !j?H_WHITE:0x263136);
         speed/=10;
@@ -142,7 +147,7 @@ static void h_dash(void) {
 static const unsigned h_paint[4]={0x73abff,0xabf334,0xff852b,0x50eaff};
 static void h_standings(void) {
     int order[3],dist[3],cars=1+lineup.rivals,slot=bound(JOB->place,1,cars)-1;
-    if(cars==1) return;
+    if(cars==1 || option(OPTION_NO_PLACES)) return;
     for(int id=0;id<cars-1;id++) {
         int j=id;
         dist[id]=JOB->field[id].distance;
@@ -318,8 +323,10 @@ static void h_markers(void) {
 #endif
 
 static void h_map(void) {
-    h_sprite(16,356,148,0,108,108,H_WHITE);
-    h_markers();
+    if(!option(OPTION_NO_MAP)) {
+        h_sprite(16,356,148,0,108,108,H_WHITE);
+        h_markers();
+    }
     if(JOB->damage) {
         h_text(21,335,"DMG",H_HOT);
         h_line(59,342,JOB->damage*4,3,0xff6540);
@@ -433,17 +440,19 @@ static void h_stats(void) {
     }
     if(JOB->corner_light) glow(10,(bend_y+15)>>1,37,2,JOB->corner_light*0x451809);
     if(JOB->danger) h_text(128,bend_y,"SLOW",JOB->danger>=2?H_HOT:H_GOLD);
+    // Below the car, or to its right for the close camera.
+    const int x=JOB->view?398:288, y=JOB->view?443:435;
 #ifdef NSFU_PACK
     if(JOB->drift>=16 && JOB->phase==2) {
         int strength=bound(JOB->drift,16,256);
-        h_text(295,435,"DRIFT",strength>=192?H_HOT:H_GOLD);
-        h_line(288,453,64,3,0x212b40);
-        h_line(288,453,strength>>2,3,strength>=192?0xff603c:0xffca45);
+        h_text(x+7,y,"DRIFT",strength>=192?H_HOT:H_GOLD);
+        h_line(x,y+(JOB->view?14:18),64,3,0x212b40);
+        h_line(x,y+(JOB->view?14:18),strength>>2,3,strength>=192?0xff603c:0xffca45);
         return;
     }
 #endif
-    if(JOB->slip && JOB->speed>0) h_text(288,435,"DRAFT",H_COOL);
-    if(JOB->delta) h_line(294,454,JOB->delta*7,2,0x7cefff);
+    if(JOB->slip && JOB->speed>0) h_text(x,y,"DRAFT",H_COOL);
+    if(JOB->delta) h_line(x+6,y+(JOB->view?14:19),JOB->delta*7,2,0x7cefff);
 }
 
 /* The 32X mirror is disabled until the start signal has cleared. */
@@ -470,6 +479,10 @@ static void h_start(void) {
 #ifdef NSFU_DRIFT
     if(mode!=CIRCUIT) h_shade(160,152,320,mode==DRAG?66:76);
 #ifdef NSFU_DRAG_COURSE
+    if(mode==DRAG && own_keys) {
+        h_text(239,177,"SHIFT IN THE GREEN",H_WHITE); // The player knows the keys.
+        return;
+    }
     if(mode==DRAG) {
         h_text(225,157,"W THROTTLE    F NITROUS",H_WHITE);
         h_text(207,177,"A/D LANE    SPACE SHIFT UP",H_COOL);
@@ -501,6 +514,7 @@ static void h_start(void) {
         return;
     }
 #endif
+    if(own_keys) { h_text(274,210+dy,"E  RACE MENU",H_WHITE); return; }
     h_text(214,210+dy,"W  THROTTLE     E  RACE MENU",H_WHITE);
 }
 

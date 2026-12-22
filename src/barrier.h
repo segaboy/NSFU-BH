@@ -13,13 +13,14 @@ static int barrier_row(int at,RoadRow *row) {
     row->x+=((a[1].x-a->x)*f)>>11;
     row->z+=((a[1].z-a->z)*f)>>11;
     row->h+=((a[1].h-a->h)*f)>>11;
-    return row->z>=390;
+    return row->z>=VIEW->wall-26;
 }
+// Up to here behind the car the lens still sees the road beside it, in 1/256 m.
+static int barrier_behind(void) { return ((VIEW->lens-VIEW->wall)*656)>>8; }
 static unsigned barrier_point(int x,int y) { return rawxy(bound(x,-185,830),bound(y,-12,498)); }
 
 static void barrier_wall(int lane,int from,int to) {
-    // From 3 m behind the car, where the lens still sees the road beside it.
-    from=bound(from,JOB->distance-650,to);
+    from=bound(from,JOB->distance-barrier_behind(),to);
     to=bound(to,from,JOB->distance+(AHEAD-2)*2048);
     int seen=0, top=0;
     RoadCut far={0};
@@ -62,7 +63,7 @@ static void barrier_draw(void) {
     int near=JOB->distance, sight=near+(AHEAD-1)*2048, walked=0;
     for(unsigned j=0;j<sizeof(drag_walls)/sizeof(*drag_walls);j++) {
         const short *z=drag_walls[j];
-        if(!z[2] || z[0]*256>=sight || z[1]*256<=near-650) continue;
+        if(!z[2] || z[0]*256>=sight || z[1]*256<=near-barrier_behind()) continue;
         if(!walked++) ahead_update();
         for(int k=0;k<3;k++) if(z[2]>>k&1) barrier_wall(k,z[0]*256,z[1]*256);
     }

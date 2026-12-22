@@ -52,11 +52,14 @@ int main(int argc,char **argv) {
     struct Route *path=(struct Route *)(BASE+0x1000);
     int *table=(int *)(BASE+0x2000);
     for(int i=0;i<2048;i++) table[i]=65536/(i?i:1);
-    // A bend, a crest and a street that narrows by a third in one sector.
-    for(int i=0;i<64;i++) path[i]=(struct Route){i>20&&i<34?90:0,i>40?30:-10,i%9<5?1000:660,3};
+    // A bend, a crest and a street that narrows by a third in one sector. Or steep hills.
+    const char *steep=getenv("STEEP");
+    for(int i=0;i<64;i++) path[i]=(struct Route){i>20&&i<34?90:0,steep?atoi(steep):i>40?30:-10,i%9<5?1000:660,3};
     JOB->road=0x1000; JOB->inverse=0x2000; JOB->count=64; JOB->phase=2;
     JOB->distance=atoi(argv[1]); JOB->segment=(JOB->distance>>11)&63;
-    JOB->lateral=atoi(argv[2]); JOB->camera_x=320; JOB->camera_y=207;
+    JOB->lateral=atoi(argv[2]); JOB->camera_x=320; JOB->camera_y=steep?190:207;
+    if(getenv("VIEW")) JOB->view=atoi(getenv("VIEW"));
+    if(getenv("BACK")) JOB->camera_z=atoi(getenv("BACK"));
     for(int i=0;i<6;i++) JOB->scene[i].speed=-1;
     project();
     for(unsigned i=0;i<words;i++) printf("%08x\n",cmds[i]);
@@ -93,9 +96,9 @@ class Street(unittest.TestCase):
         cls.scenes = [cls.scene(step*2048+step*331, (step % 5-2)*400) for step in range(48)]
 
     @classmethod
-    def scene(cls, distance, lateral):
-        out = subprocess.run([cls.exe, str(distance), str(lateral)], check=True, capture_output=True,
-                             text=True, timeout=10).stdout
+    def scene(cls, distance, lateral, **setting):
+        out = subprocess.run([cls.exe, str(distance), str(lateral)], check=True, capture_output=True, text=True, timeout=10,
+                             env={**os.environ, **{name: str(value) for name, value in setting.items()}}).stdout
         return list(packets([int(w, 16) for w in out.split()]))
 
     def test_lane_dash_always_lies_on_an_edge(self):
@@ -201,6 +204,30 @@ class Street(unittest.TestCase):
             for p, bottom in zip(ground, near):
                 if bottom == 480:
                     self.assertEqual((xy(p[1])[1], xy(p[5])[1]), (480, 480))
+
+    def rows(self, distance, **setting):
+        """The rows where strips of the road begin, on hills with the horizon as high as it gets."""
+        return {xy(p[k])[1] for p in self.scene(distance, 0, **setting) for k in (1, 3) if p[0] >> 24 == 0x2c
+                and p[4] >> 16 == ROAD and p[0] & 0xffffff not in (BARRIER, SIDE_STREET)}
+
+    def test_road_reaches_the_lower_edge(self):
+        for view in (0, 1):
+            for steep in (-55, 0, 55):
+                for back in (0, 1100):
+                    for step in range(0, 2048, 97):
+                        rows = self.rows(10*2048+step, VIEW=view, STEEP=steep, BACK=back)
+                        self.assertEqual(max(rows), 480, (view, steep, back, step))
+
+    def test_close_camera(self):
+        """It stands 1.3 m nearer and half a metre lower, so the car's own row does not move."""
+        for step in range(0, 2048, 97):
+            far, close = ([eye*400/(row-190) for row in self.rows(5*2048+step, VIEW=view, STEEP=0) if 230 < row < 480]
+                          for view, eye in ((0, 260), (1, 210)))
+            far = [z for z in far if 500 < z < 2000]  # What both of them see from near enough.
+            self.assertGreater(len(far), 6)
+            for z in far:
+                self.assertLess(min(abs(z-130-other) for other in close), .02*z)
+        self.assertEqual(260*400//670, 210*400//540)
 
     def wall(self, z, flags, base):
         out = subprocess.run([self.exe, *map(str, (z, flags, base))], check=True, capture_output=True,

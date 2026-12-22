@@ -175,6 +175,19 @@ static inline int drive_force(const Drive *d, int gas, int boost) {
 #endif
 }
 
+/* The gear lever of a player who shifts. A lower gear has to wait until the
+ * engine can take it, and an engine at its limit just stops pulling. */
+static inline void drive_lever(Drive *d, int up, int down) {
+#ifdef NSFU_GEARS
+    int gear = drive_clamp(d->gear, 1, NSFU_GEARS);
+    if (up && gear < NSFU_GEARS) ++gear;
+    if (down && gear > 1 && ((drive_mag(d->speed)*drive_spin_q5[gear-2] + 4096) >> 13) <= NSFU_REDLINE) --gear;
+    d->gear = gear;
+#else
+    (void)d; (void)up; (void)down;
+#endif
+}
+
 /* Resistance of the air in Q8 m/s per second. */
 static inline int drive_air(int v) {
 #ifdef NSFU_GEARS

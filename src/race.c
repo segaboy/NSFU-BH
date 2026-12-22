@@ -37,9 +37,20 @@ static int half, tapped, batch, boost_batch;
 #ifndef NSFU_PACK
 static int ai_speed,ai_rem,other_rem;
 #endif
+#include "options.h"
 #ifdef NSFU_RECORDS
 #include "profile.h"
 static int circuit; // The place of this course among the records of its kind.
+#define option(flag) (RECORDS->options&(flag))
+#define own_keys RECORDS->keys
+#else
+#define option(flag) 0
+#define own_keys 0u
+#endif
+#if defined(NSFU_PACK) && defined(NSFU_GEARS)
+#define has_lever option(OPTION_LEVER)
+#else
+#define has_lever 0
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 #define NSFU_DRIFT
@@ -188,6 +199,13 @@ static void course_bind(void) {
     JOB->best=0;
 }
 #endif
+static void lever(int down) {
+#ifdef NSFU_DRAG_COURSE
+    if(!driver.countdown && (down&48)) drag_shift(down&16);
+#else
+    drive_lever(&driver,down&32,down&16);
+#endif
+}
 // Fifteen exchanges a second with the rest of the board.
 static void worker_batch(int nitro,int gas,int brake,int turn) {
     batch=1;
@@ -223,6 +241,7 @@ static void worker_batch(int nitro,int gas,int brake,int turn) {
 #endif
     tyres=driver.drift>64?2:mag(driver.slip_angle)>640;
 #endif
+    manual_gear=has_lever?driver.gear:0;
     unsigned err=workers_tick(&w,mag(drive_kmh(&driver)),gas,brake,tyres,nitro,crash,
                               driver.distance>JOB->opponent,0);
     if(err) fault(err);
@@ -263,7 +282,7 @@ static void worker_batch(int nitro,int gas,int brake,int turn) {
         return;
     }
 #endif
-    driver.gear=w.gear;
+    if(!manual_gear) driver.gear=w.gear;
     boost_batch=nitro && w.boost;
 #ifdef NSFU_PACK
     if(JOB->phase) pack_plan();
@@ -275,6 +294,11 @@ static void worker_batch(int nitro,int gas,int brake,int turn) {
 static void update(int keys) {
     int down=keys&~previous;
     previous=keys;
+    // In a race a key means what the player chose. The menus read the usual ones.
+    if(JOB->phase==1 || JOB->phase==2) {
+        keys=keys_mean(own_keys,keys);
+        down=keys_mean(own_keys,down);
+    }
     JOB->keys=keys;
     batch=0;
 #ifdef NSFU_HUB
@@ -332,7 +356,12 @@ static void update(int keys) {
         return;
     }
     tapped|=down;
+    // The arrow keys steer too, unless they shift.
     int turn=!!(keys&40)-!!(keys&20), gas=keys&1, brake=!!(keys&2), nitro=(keys|tapped)&128;
+    if(has_lever) {
+        turn=!!(keys&8)-!!(keys&4);
+        lever(down);
+    }
 #ifdef NSFU_PACK
     if(lineup.dry) nitro=0;
 #endif
@@ -458,7 +487,7 @@ static void snapshot(void) {
 #endif
     JOB->flame=w.flame; JOB->warning=w.warning; JOB->turn=w.turn;
     JOB->gate=w.gate; JOB->shift=w.shift; JOB->slip=w.slip;
-    JOB->gear=w.gear; JOB->rpm=w.rpm; JOB->boost=w.boost; JOB->shake=w.shake;
+    JOB->gear=manual_gear?manual_gear:w.gear; JOB->rpm=w.rpm; JOB->boost=w.boost; JOB->shake=w.shake;
 #ifdef NSFU_PACK
     if(lineup.dry) JOB->boost=0;
 #endif

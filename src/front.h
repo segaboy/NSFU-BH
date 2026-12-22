@@ -5,10 +5,11 @@
  * Another course needs the loader. Another car loads while this one drives. */
 #pragma once
 
-enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_CONTROLS, PAGE_PARTS,
+enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_OPTIONS, PAGE_PARTS, PAGE_CONTROLS,
        PAGE_CAREER, PAGE_EVENT, PAGE_SHOP, PAGE_BEGIN }; /* The last four are in career_menu.h. */
 enum { RACE_EVENT, RACE_TRACK, RACE_DIRECTION, RACE_LAPS, RACE_RIVALS, RACE_START, RACE_ROWS };
 enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PARTS, GARAGE_PAINT, GARAGE_DONE, GARAGE_ROWS };
+enum { SET_GEARS, SET_SPEED, SET_CAMERA, SET_MAP, SET_PLACES, SET_MIRROR, SET_KEYS, SET_ROWS };
 enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW, READ_TEXT };
 enum { LAUNCH_NOT, LAUNCH_FITTING, LAUNCH_LOADING };
 
@@ -285,7 +286,7 @@ static void front_cruise(void) {
 
 static int front_change(int down) { return !!(down&40)-!!(down&20); }
 /* The career comes first if the disc has one. */
-static const uint8_t front_pages[]={PAGE_CAREER,PAGE_RACE,PAGE_GARAGE,PAGE_RECORDS,PAGE_CONTROLS};
+static const uint8_t front_pages[]={PAGE_CAREER,PAGE_RACE,PAGE_GARAGE,PAGE_RECORDS,PAGE_OPTIONS};
 static int front_first(void) { return !career_here(); }
 static void front_main(int down) {
     if(!(down&512)) return;
@@ -364,8 +365,25 @@ static void front_records(int down) {
     int step=front_change(down);
     if(step) do front_group=front_wrap(front_group+step,GROUPS); while(!front_group_size(front_group));
 }
+static void front_options(int down) {
+    static const uint8_t flag[]={OPTION_LEVER,OPTION_MILES,OPTION_CLOSE,OPTION_NO_MAP,OPTION_NO_PLACES,OPTION_NO_MIRROR};
+    if(front_row<SET_KEYS) {
+        if((down&512) || front_change(down)) RECORDS->options^=flag[front_row];
+    } else if(down&512) {
+        front_page=PAGE_CONTROLS;
+        front_row=0;
+    }
+}
+static void front_controls(int down) {
+    /* While the player tries keys for one action, each of the others gets its own back. */
+    static unsigned before;
+    static int row=-1;
+    int step=down&512?1:front_change(down);
+    if(row!=front_row) { row=front_row; before=RECORDS->keys; }
+    if(step) RECORDS->keys=key_give(before,front_row,front_wrap(key_for(RECORDS->keys,front_row)+step,KEYS));
+}
 static void front_update(int down) {
-    static const uint8_t rows[]={5,RACE_ROWS,GARAGE_ROWS,1,1,PARTS};
+    static const uint8_t rows[]={5,RACE_ROWS,GARAGE_ROWS,1,SET_ROWS,PARTS,KEYS};
     int career=front_page>=PAGE_CAREER;
     front_cruise();
     front_fetch();
@@ -391,6 +409,10 @@ static void front_update(int down) {
         front_page=PAGE_GARAGE;
         front_row=GARAGE_PARTS;
         unsaved=1;
+    } else if((down&64) && front_page==PAGE_CONTROLS) {
+        front_page=PAGE_OPTIONS;
+        front_row=SET_KEYS;
+        unsaved=1;
     } else if((down&64) && front_page!=PAGE_MAIN) {
         front_row=front_page-front_first();
         front_page=PAGE_MAIN;
@@ -400,6 +422,8 @@ static void front_update(int down) {
     else if(front_page==PAGE_GARAGE) front_garage(down);
     else if(front_page==PAGE_RECORDS) front_records(down);
     else if(front_page==PAGE_PARTS) front_fit_parts(down);
+    else if(front_page==PAGE_OPTIONS) front_options(down);
+    else front_controls(down);
 }
 /* The car would cover the wide pages, and must not stand below another one's name. */
 static void front_hide(void) {
@@ -542,7 +566,8 @@ static void front_draw_race(void) {
 }
 static void front_draw_facts(void) {
     h_shade(392,32,224,152);
-    front_bar(42,"TOP SPEED",((facts.top_kmh-120)*237)>>8,facts.top_kmh,0,"KM/H");
+    int miles=option(OPTION_MILES);
+    front_bar(42,"TOP SPEED",((facts.top_kmh-120)*237)>>8,miles?in_miles(facts.top_kmh):facts.top_kmh,0,miles?"MPH":"KM/H");
     front_bar(78,"0 TO 100",((11000-facts.sprint_ms)*6)>>8,facts.sprint_ms/100,1,"S");
     front_bar(114,"GRIP",(facts.grip_cg-60)*2,facts.grip_cg,2,"G");
     front_bar(150,"100 TO 0",(75-facts.stop_m)*4,facts.stop_m,0,"M");
@@ -597,20 +622,32 @@ static void front_draw_records(void) {
     h_text(300,y+6,"FINISHES",H_COOL);
     h_number(450,y+6,RECORDS->finishes,6,H_WHITE);
 }
+static void front_draw_options(void) {
+    static const char *const hint[]={"","","HOW NEAR YOU FOLLOW THE CAR","YOUR PLACE ON THE COURSE","WHO DRIVES WHERE",
+                                     "WHO IS BEHIND YOU","CHOOSE YOUR KEYS"};
+    front_line(SET_GEARS,"GEARS",option(OPTION_LEVER)?"MANUAL":"AUTOMATIC",0);
+    front_line(SET_SPEED,"SPEED",option(OPTION_MILES)?"MPH":"KM/H",0);
+    front_line(SET_CAMERA,"CAMERA",option(OPTION_CLOSE)?"CLOSE":"FAR",0);
+    front_line(SET_MAP,"MAP",option(OPTION_NO_MAP)?"OFF":"ON",0);
+    front_line(SET_PLACES,"PLACES",option(OPTION_NO_PLACES)?"OFF":"ON",0);
+    front_line(SET_MIRROR,"MIRROR",option(OPTION_NO_MIRROR)?"OFF":"ON",0);
+    front_line(SET_KEYS,"CONTROLS",0,0);
+    h_text(46,342,front_row!=SET_GEARS?hint[front_row]:option(OPTION_LEVER)?"SHIFT WITH THE ARROW KEYS":"THE CAR SHIFTS",H_COOL);
+}
 static void front_draw_controls(void) {
-    static const char *const keys[][2]={{"W","THROTTLE"},{"S","BRAKE AND REVERSE"},{"A D","STEER"},
-        {"F","NITROUS"},{"E","PAUSE"},{"R","START AGAIN"},{"SPACE","BACK TO THE ROAD"},
-        {"DRAG","SPACE SHIFTS UP  S AND SPACE DOWN"}};
-    h_shade(24,104,420,176);
-    for(int i=0;i<8;i++) {
-        h_text(40,112+20*i,keys[i][0],H_GOLD);
-        h_text(110,112+20*i,keys[i][1],H_WHITE);
-    }
+    static const char *const action[KEYS]={"THROTTLE","BRAKE","LEFT","RIGHT","NITROUS","BACK TO ROAD","SHIFT UP","SHIFT DOWN"};
+    static const char *const key[KEYS]={"W","S","A","D","F","SPACE","RIGHT ARROW","LEFT ARROW"};
+    for(int i=0;i<KEYS;i++) front_line(i,action[i],key[key_for(RECORDS->keys,i)],0);
+    h_shade(392,104,224,92);
+    h_text(404,112,"E",H_GOLD);  h_text(434,112,"PAUSE",H_WHITE);
+    h_text(404,132,"R",H_GOLD);  h_text(434,132,"START AGAIN",H_WHITE);
+    h_text(404,156,"IN DRAG  BACK TO ROAD",H_COOL);
+    h_text(404,174,"SHIFTS UP",H_COOL);
 }
 #include "career_menu.h"
 static void front_draw(void) {
-    static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","CONTROLS","PARTS","CAREER","","SHOP","CAREER"};
-    static const short high[]={200,230,206,0,0,284,0,0,314,184};
+    static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","OPTIONS","PARTS","CONTROLS","CAREER","","SHOP","CAREER"};
+    static const short high[]={200,230,206,0,260,284,254,0,0,314,184};
     const HubCar *car=HUB_DISC->car+HUB->car;
     int wide=!high[front_page];
     h_slash(20,34,8,34,0x55eafa);
@@ -627,6 +664,7 @@ static void front_draw(void) {
     else if(front_page==PAGE_GARAGE) front_draw_garage();
     else if(front_page==PAGE_PARTS) front_draw_parts();
     else if(front_page==PAGE_RECORDS) front_draw_records();
+    else if(front_page==PAGE_OPTIONS) front_draw_options();
     else front_draw_controls();
     if(front_page<PAGE_GARAGE) {
         h_text(596-front_width(car->name),418,car->name,H_WHITE);

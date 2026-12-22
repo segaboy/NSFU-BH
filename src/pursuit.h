@@ -11,8 +11,9 @@ static void vehicle3d(int index) {
     if(car->speed<0) return;
 #endif
     int gap=physical_gap(car->distance,JOB->distance);
-    if(gap < -3*256 || gap>122*256 || JOB->phase>=3) return;
-    int z=670+((gap*100)>>8)+((JOB->camera_z*100)>>10);
+    // Up to 3.7 m from the lens, where a car beside the player's leaves the picture.
+    if(gap < (((370-VIEW->lens)*655)>>8) || gap>122*256 || JOB->phase>=3) return;
+    int z=VIEW->lens+((gap*100)>>8)+((JOB->camera_z*100)>>10);
     int k=bound((gap+front)>>11,0,15), f=gap+front-k*2048;
     Ground *g=&line[k];
     int x=g->x+(((g[1].x-g->x)*f)>>11)+((car->lateral*100)>>8);
@@ -28,7 +29,7 @@ static void vehicle3d(int index) {
     const volatile int *m=(const volatile int *)FLEET_MEM(base);
     int count=m[0],triangles=m[1];
     m+=4;
-    int floor=260-h;
+    int floor=VIEW->eye-h;
     // Attach shadows below the tires and cast red streaks into the road
     // material. Draw those in the PS1 pass before the PVR2 depth pass.
     Projected p=point(x,z,h,0);

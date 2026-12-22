@@ -86,6 +86,25 @@ nobody could write down in advance, because its rivals and its car depend on the
 events before it. So the test driver races it in a copy of the package, and the
 tour repeats its buttons in the real one.
 
+### Options and a second camera
+
+The PC game lets the player shift, choose a camera and move the keys. The port had
+none of it. The menu's page with the keys is now a page of [options](menu.md#options).
+
+| Question | Answer |
+| --- | --- |
+| Who shifts? | The NES chose the gear, and the engine sound and the shift light follow its choice. With manual gears the player's gear goes to all processors in its place |
+| What if two actions want one key? | They swap. While the player tries the keys for one action, each of the others gets its own back |
+| Why is the close camera lower too? | At the old height the car would have slid down to the instruments. With both numbers cut by the same ratio its wheels stay on their row |
+| What else knew the camera? | The shadows, the headlights on the road, the spray, the tyre marks, the light streaks, the barriers on the strips, the finish gate and the other cars. They now read it from one table, `src/view.h` |
+
+The test driver can use the gear lever too. `hub.py` lets it race with manual gears
+and the close camera for a fourth tour, `options`.
+
+The pictures of the far camera are the same as before, apart from single drops of
+rain, whose generator runs freely. The street program of the ST018 grew by 152
+bytes to 13,972 of 15,360.
+
 ### Checks
 
 `check_courses.py` is new. It lets the test driver race every course to its finish

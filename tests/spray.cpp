@@ -50,8 +50,10 @@ int main() {
     spray_draw();
     CHECK(ram==clean);
     bus.phase=2;
-    for(int run=0;run<2;run++) {
+    for(int run=0;run<4;run++) {
         spray_reset();
+        bus.view=run>>1; // The car and its spray are larger for the close camera.
+        const int out=run<2?0:44;
         for(int frame=0;frame<19;frame++) {
             std::copy(clean.begin(),clean.end(),ram.begin());
             bus.frame=frame;
@@ -65,13 +67,13 @@ int main() {
             for(int p=0;p<1024*512;p++) {
                 if(ram[2*p]==clean[2*p] && ram[2*p+1]==clean[2*p+1]) continue;
                 int x=p%1024,y=p/1024;
-                CHECK(x>=128 && x<500 && y>290 && y<480);
+                CHECK(x>=128-out && x<500+out && y>290 && y<480);
                 if(y>=450) { CHECK(x<300 || x>335); track++; }
                 changed++;
             }
             if(frame==8) {
                 CHECK(track>120);
-                if(!run) reference=ram;
+                if(!(run&1)) reference=ram;
                 else CHECK(reference==ram);
             }
             if(frame<13) CHECK(changed>120);

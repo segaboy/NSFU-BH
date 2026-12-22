@@ -20,7 +20,7 @@ else:
 FIELDS = """tick phase request reply keys distance lateral speed gear rpm boost shake rival
 lights skid hits opponent place elapsed checkpoint lap wrong late fault frame render_us
 max_us sim_us boosting steer segment countdown road count inverse progress hz_ticks laps
-traffic collisions best mode selection rival_lane road_y pitch horizon style flame warning
+traffic collisions best mode selection rival_lane view pitch horizon style flame warning
 turn gate shift slip""".split()
 FIELD_NAMES = ["skyline","eclipse","supra","golf"]
 PACK_FIELDS = ("""damage pace lane street launch wake backup rescue marker danger wind delta heat

@@ -64,6 +64,7 @@ int main(void) {
         bus.camera_x=303+t/2;
         bus.camera_y=197+t/4;
         bus.camera_z=(t*13)&~31;
+        bus.view=t&1;
         course[bus.segment].bend=t*10-320;
         draw();
     }

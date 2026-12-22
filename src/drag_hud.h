@@ -175,8 +175,9 @@ static void h_drag_results(void) {
         if(drag.best) h_clock(372,115,drag.best,H_WHITE);
         else h_text(372,115,"--:--.--",H_WHITE);
         h_text(192,140,"TOP SPEED",H_COOL);
-        h_number(394,140,drag.top,3,H_WHITE);
-        h_text(403,140,"KM/H",H_WHITE);
+        int miles=option(OPTION_MILES);
+        h_number(394,140,miles?in_miles(drag.top):drag.top,3,H_WHITE);
+        h_text(403,140,miles?"MPH":"KM/H",H_WHITE);
         h_text(192,161,"PERFECT SHIFTS",H_COOL);
         h_number(410,161,drag.perfect,2,H_GREEN);
         h_char(411,161,'/',H_COOL);
