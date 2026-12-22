@@ -42,7 +42,8 @@ int main(int argc,char **argv) {
         int base=atoi(argv[3]);
         for(int k=0;k<4;k++) p->v[k]=(Vertex){900,k<2?base+1200:base,k&1?445:-445,UV(k&1?63:0,k<2?0:63)};
         p->v[2].z=-30000; p->v[3].z=1200;
-        if(argc>4) { p->v[0].x=p->v[1].x=2500; p->v[2].x=p->v[3].x=2615; }  // a shop behind the pavement
+        if(argc>4 && *argv[4]=='s') { p->v[0].x=p->v[1].x=2500; p->v[2].x=p->v[3].x=2615; }  // a shop behind the pavement
+        if(argc>4 && *argv[4]=='l') { for(int k=0;k<4;k++) p->v[k].x=-900; p->v[3].z=-1200; }  // on the left
         urban_city(&(Ground){0,atoi(argv[1]),0,800,0,0,atoi(argv[2])},10);
         reflections();
         for(unsigned i=0;i<words;i++) printf("%08x\n",cmds[i]);
@@ -220,6 +221,21 @@ class Street(unittest.TestCase):
         self.assertTrue(all(brightness(a) > brightness(b) for a, b in zip(lit, dark)))
         self.assertEqual({brightness(p) for p in tier}, {brightness(dark[0])})
         self.assertEqual(len(self.wall(9000, 0, 0)), 1)
+
+    def test_side_walls_read_like_the_street_wall(self):
+        """Their picture used to fold back at the corner, so the name of a shop read backwards there."""
+        def rightward(p):
+            return (xy(p[1])[0] < xy(p[3])[0]) == (p[2] & 255 < p[4] & 255)
+        for place in ("right", "left"):
+            out = subprocess.run([self.exe, "6000", "0", "0", place], check=True, capture_output=True,
+                                 text=True, timeout=10).stdout
+            walls = [p for p in packets([int(w, 16) for w in out.split()])
+                     if p[0] >> 24 == 0x2c and p[4] >> 16 == 0x8c]
+            sides = [p for p in walls if p[0] & 0xffffff == 0x60483e]
+            self.assertEqual((len(sides), len(walls)), (1, 5))
+            self.assertEqual(len(set(map(rightward, walls))), 1, place)
+            # The upper and the lower edge show the same part of the picture.
+            self.assertEqual([sides[0][k] & 255 for k in (2, 4)], [sides[0][k] & 255 for k in (6, 8)])
 
     def lights(self, scene):
         """Added light: streak or pool, colour, then the middle, top and half width."""

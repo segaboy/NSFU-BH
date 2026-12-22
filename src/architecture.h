@@ -93,12 +93,13 @@ static void urban_city(const Ground *g,int budget) {
             CityRay end=city_ray(g,back,v[0].z);
             int top=row(above-v[0].y,end.s);
             int base=row(above-v[2].y,end.s);
-            // Only the approaching corner faces the camera.
+            // Only the approaching corner faces the camera. Its picture ends where
+            // the one of the street wall begins, so writing reads the same way on both.
             if((v[0].x>0?end.x>a.x:end.x<a.x) && a.x>=0 && a.x<640) {
                 ++JOB->returns;
                 face(0x2c60483e,tex,clut,pt(a.x,t),pt(end.x,top),pt(a.x,floor0),pt(end.x,base),
-                     roof_uv(t,floor0,v[0].uv,v[2].uv),roof_uv(top,base,v[1].uv,v[3].uv),
-                     v[2].uv,v[3].uv);
+                     roof_uv(t,floor0,v[1].uv,v[3].uv),roof_uv(top,base,v[0].uv,v[2].uv),
+                     v[3].uv,v[2].uv);
             }
         }
         if((t>0 || r>0) && g->z<8200) {
