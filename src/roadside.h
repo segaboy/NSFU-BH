@@ -6,13 +6,19 @@
 #pragma once
 
 // Fill the black gap beyond the pavement close to the camera. Farther out
-// the lit skyline must stay visible past the edge of the hill.
-static void ground_pass(void) {
-    for(int i=4;i>=0;i--) {
-        const Ground *g=line+i;
-        Projected b=point(g[1].x,g[1].z,g[1].h,g[1].w);
-        Projected a=point(g->x,g->z<240?240:g->z,g->h,g->w);
+// the lit skyline must stay visible past the edge of the hill. The packet
+// clamp cannot trim a quad at the bottom edge: it moves a corner by itself.
+static void ground_pass(const Ground *prior) {
+    Projected b=point(line[5].x,line[5].z,line[5].h,line[5].w),a;
+    for(int i=4;i>=-1;i--,b=a) {
+        const Ground *g=i<0?prior:line+i,*next=line+i+1;
+        // Cut the sector under the camera ahead of the lens.
+        int cut=g->z<240?(240-g->z)*41:0;
+        a=point(g->x+(((next->x-g->x)*cut)>>15),cut?240:g->z,g->h,
+                g->w+(((next->w-g->w)*cut)>>15));
+        if(b.y>=480) break;
         if(a.y<=b.y) continue;
+        if(a.y>480) lower_edge(&a,&b);
         for(int side=-1;side<=1;side+=2) {
             int p=a.x+side*a.w,q=b.x+side*b.w;
             face(0x2c3c3d42,0x9a,504,pt(p,a.y),pt(q,b.y),
@@ -40,10 +46,10 @@ static void block(const Ground *g,int side,int in,int size,int high,unsigned col
     int x=side*(g->w+in);
     CityRay a=city_ray(g,x,0),b=city_ray(g,x+side*size,0),c=city_ray(g,x,size);
     if((unsigned)a.x>=640) return;
-    int up=EYE-g->h-high,down=horizon+px(EYE-g->h-16,a.s);
-    int t=horizon+px(up,a.s),r=horizon+px(up,c.s);
+    int up=EYE-g->h-high,down=row(EYE-g->h-16,a.s);
+    int t=row(up,a.s),r=row(up,c.s);
     unsigned half=(color>>1)&0x7f7f7f;
-    quad(pt(a.x,t),pt(c.x,r),pt(a.x,down),pt(c.x,horizon+px(EYE-g->h-16,c.s)),color);
+    quad(pt(a.x,t),pt(c.x,r),pt(a.x,down),pt(c.x,row(EYE-g->h-16,c.s)),color);
     quad(pt(a.x,t),pt(b.x,t),pt(a.x,down),pt(b.x,down),half);
 }
 static void roadside(const Ground *g,int street) {

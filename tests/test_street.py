@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SIZES = {0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1}
 # Packet words hold blue, green and red.
 ROAD, KERB, BARRIER, SIDE_STREET, GROUND = 0x8a, 0x817977, 0xffffff, 0x615d60, 0x3c3d42
+RAIL = 0x988c83
 
 HARNESS = r"""
 #include <stdint.h>
@@ -41,7 +42,9 @@ int main(int argc,char **argv) {
         int base=atoi(argv[3]);
         for(int k=0;k<4;k++) p->v[k]=(Vertex){900,k<2?base+1200:base,k&1?445:-445,UV(k&1?63:0,k<2?0:63)};
         p->v[2].z=-30000; p->v[3].z=1200;
+        if(argc>4) { p->v[0].x=p->v[1].x=2500; p->v[2].x=p->v[3].x=2615; }  // a shop behind the pavement
         urban_city(&(Ground){0,atoi(argv[1]),0,800,0,0,atoi(argv[2])},10);
+        reflections();
         for(unsigned i=0;i<words;i++) printf("%08x\n",cmds[i]);
         return 0;
     }
@@ -86,11 +89,13 @@ class Street(unittest.TestCase):
         source.write_text(HARNESS, encoding="ascii")
         subprocess.run([cc, "-std=gnu11", "-O1", "-DNSFU_PACK", "-DNSFU_AUX19", "-DNSFU_TA", "-DNSFU_CITY",
                         "-DNATIVE_480", "-I", ROOT/"src", source, "-o", cls.exe], check=True, timeout=60)
-        cls.scenes = []
-        for step in range(48):
-            out = subprocess.run([cls.exe, str(step*2048+step*331), str((step % 5-2)*400)],
-                                 check=True, capture_output=True, text=True, timeout=10).stdout
-            cls.scenes.append(list(packets([int(w, 16) for w in out.split()])))
+        cls.scenes = [cls.scene(step*2048+step*331, (step % 5-2)*400) for step in range(48)]
+
+    @classmethod
+    def scene(cls, distance, lateral):
+        out = subprocess.run([cls.exe, str(distance), str(lateral)], check=True, capture_output=True,
+                             text=True, timeout=10).stdout
+        return list(packets([int(w, 16) for w in out.split()]))
 
     def test_lane_dash_always_lies_on_an_edge(self):
         checked = 0
@@ -118,11 +123,61 @@ class Street(unittest.TestCase):
                 seen += 1
         self.assertGreater(seen, 40)
 
+    def test_barrier_runs_on_past_the_camera(self):
+        """The sector behind the lens must carry on the barrier it belongs to."""
+        checked = 0
+        for step in range(128):
+            # Drive close to one kerb, just past the start of a sector.
+            scene, sector = self.scene((step >> 1)*2048+300, 1700 if step & 1 else -1700), ((step >> 1)-1) & 63
+            if sector & ~1 in (8, 40):  # a side street has none
+                continue
+            kerbs = [i for i, p in enumerate(scene) if p[0] & 0xffffff == KERB]
+            for i in kerbs[-2:]:
+                if xy(scene[i][1])[1] < 455:  # this side has left the picture
+                    continue
+                side = 1 if xy(scene[i][5])[0] > xy(scene[i][1])[0] else -1
+                end = next((k for k in kerbs if k > i), len(scene))
+                found = any(p[0] & 0xffffff == BARRIER for p in scene[i:min(end, i+8)])
+                self.assertEqual(found, ((sector >> 2)*5+(3 if side > 0 else 0)) & 7 < 2, (step, sector, side))
+                checked += 1
+        self.assertGreater(checked, 50)
+
+    def test_rails_rise_and_fall_to_the_pavement(self):
+        """A rail used to stop dead at full height where the street widens."""
+        ends = 0
+        for scene in self.scenes:
+            for side in (-1, 1):
+                last = None
+                for p in scene:
+                    if p[0] & 0xffffff == KERB:
+                        kerb = 1 if xy(p[5])[0] > xy(p[1])[0] else -1
+                    if p[0] & 0xffffff != RAIL or kerb != side:
+                        continue
+                    near, far = (p[1], p[5]), (p[3], p[7])
+                    # A crest hides the pieces between two others.
+                    if last and last != far and xy(far[1])[1] > xy(last[1])[1]:
+                        for top, base in (last, far):
+                            if 0 <= xy(base)[0] < 640:
+                                self.assertEqual(top, base)
+                                ends += 1
+                    last = near
+        self.assertGreater(ends, 40)
+
     def test_ground_stays_below_the_distant_skyline(self):
         for scene in self.scenes:
             ground = [p for p in scene if p[0] & 0xffffff == GROUND]
-            self.assertTrue(0 < len(ground) <= 10)
+            self.assertTrue(0 < len(ground) <= 12)
             self.assertTrue(all(xy(v)[1] > 207 for p in ground for v in p[1::2]))
+
+    def test_ground_fills_the_bottom_corners(self):
+        """A clamped corner used to leave a black strip beside the pavement."""
+        for scene in self.scenes:
+            ground = [p for p in scene if p[0] & 0xffffff == GROUND]
+            near = [max(xy(v)[1] for v in p[1::2]) for p in ground]
+            self.assertEqual(max(near), 480)
+            for p, bottom in zip(ground, near):
+                if bottom == 480:
+                    self.assertEqual((xy(p[1])[1], xy(p[5])[1]), (480, 480))
 
     def wall(self, z, flags, base):
         out = subprocess.run([self.exe, *map(str, (z, flags, base))], check=True, capture_output=True,
@@ -143,6 +198,37 @@ class Street(unittest.TestCase):
         self.assertTrue(all(brightness(a) > brightness(b) for a, b in zip(lit, dark)))
         self.assertEqual({brightness(p) for p in tier}, {brightness(dark[0])})
         self.assertEqual(len(self.wall(9000, 0, 0)), 1)
+
+    def lights(self, scene):
+        """Added light: streak or pool, colour, then the middle, top and half width."""
+        for p in scene:
+            if p[0] >> 24 == 0x2e:
+                a, b = xy(p[1]), xy(p[3])
+                yield p[2] & 255 == 128, p[0] & 0xffffff, (a[0]+b[0])/2, a[1], (b[0]-a[0])/2
+
+    def test_signs_shine_on_the_road(self):
+        """Their light used to hang in front of the rail behind the pavement."""
+        for z in (3400, 3800, 4600, 5600):
+            out = subprocess.run([self.exe, str(z), "0", "0", "shop"], check=True, capture_output=True,
+                                 text=True, timeout=10).stdout
+            streaks = [s for s in self.lights(packets([int(w, 16) for w in out.split()])) if s[0]]
+            self.assertEqual(len(streaks), 1)
+            _, _, x, top, half = streaks[0]
+            self.assertAlmostEqual(x, 320+1000*400/z, delta=4)
+            # Even its outer edge starts below the foot of the rail.
+            self.assertGreater(top, 207+(x+half-320)*260/(800+220))
+
+    def test_warm_lamps_shine_warm(self):
+        """A warm lamp was read as a sign: a blue streak and no pool of light."""
+        pools, streaks = set(), set()
+        for scene in self.scenes:
+            for streak, colour, _, _, _ in self.lights(scene):
+                if streak:
+                    streaks.add(colour)
+                elif colour in (0x305880, 0x7c6756):
+                    pools.add(colour)
+        self.assertEqual(streaks, {0x305880, 0x7c6756})
+        self.assertEqual(pools, streaks)
 
     def test_packet_budget(self):
         self.assertLess(max(sum(map(len, scene)) for scene in self.scenes), 6000)
