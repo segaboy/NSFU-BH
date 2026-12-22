@@ -4,26 +4,33 @@
 
 ### Holding the throttle no longer wins Club
 
-A driver who only held the throttle won 36 of 80 Club races on the eight
-circuits. Without a key the car lines itself up with the road, and that help
-also took it off a barrier. So such a driver went round every bend as fast as
-a careful one who brakes for 8 m/s². Now a barrier on the outside of a bend
-carries the car until the driver steers off it, and rubbing along it takes
-over a third of the speed in a second as before. Drift events keep the help.
+A driver who only held the throttle won 134 of 320 Club races on the eight
+circuits, with all 20 cars stock and fully tuned. Without a key the car lines
+itself up with the road, and that help also took it off a barrier, so the
+barrier did the steering. Now a barrier on the outside of a bend carries the
+car until the driver steers off it or it has slowed to 54 km/h. It takes three
+quarters of the speed in a second, twice as much as from any other car that
+rubs along a rail. Drift events keep the help.
 
-| 12 made-up roads, before and after | Club wins | Pro wins | Seconds on an empty road |
+`scripts/race_lab.py` raced its modelled drivers on the PC, before and after:
+
+| 20 cars on 8 circuits | Club wins of 160, stock | Club wins of 160, tuned | Seconds on an empty road, tuned |
 | --- | ---: | ---: | ---: |
-| Throttle alone | 0, 0 | 0, 0 | 102.4, 139.1 |
-| Careful, 8 m/s² | 8, 8 | 0, 0 | 102.7, 102.7 |
-| Average, 11 m/s² | 12, 12 | 4, 4 | 93.0, 93.0 |
-| Good, 13 m/s² | 12, 12 | 9, 9 | 88.5, 88.5 |
-| Strong, 14 m/s² | 11, 11 | 11, 11 | 84.8, 84.8 |
-| Test driver | 11, 11 | 11, 11 | 82.4, 82.4 |
+| Throttle alone | 26, 0 | 108, 16 | 82.1, 101.2 |
+| Careful, 8 m/s² | 41, 31 | 50, 45 | 95.3, 95.4 |
+| Average, 11 m/s² | 119, 110 | 138, 127 | 86.5, 86.6 |
+| Good, 13 m/s² | 133, 129 | 142, 140 | 82.9, 83.1 |
+| Strong, 14 m/s² | 141, 143 | 151, 145 | 79.9, 80.2 |
+| Test driver | 146, 147 | 151, 151 | 73.8, 73.9 |
 
-Two other rules were tried first: a barrier that takes up to three times as
-much speed, and Club rivals who go faster in a tuned car. On the real circuits
-they left the throttle 41 of 160 wins with tuned cars and cost the careful
-driver 36 of 50.
+A barrier that takes less was tried too. With half and two thirds of this loss
+the throttle still won 47 and 41 races in tuned cars, as many as the careful
+driver. Club rivals who go faster in a tuned car were worse: they cost the
+careful driver 36 of 50 wins. On 1008 the throttle alone still wins in 12 of
+the 20 tuned cars.
+
+Five of 1,920 laps used to end at a standstill, because a modelled driver
+turned into a barrier and never pressed the throttle again. It now does.
 
 ### In-game menu on board v20
 

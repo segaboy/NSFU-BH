@@ -316,8 +316,8 @@ def lap(game, folder, seconds):
     short = min(range(len(circuits)), key=lambda i: circuits[i]["metres"])
     elsewhere = 0 if short else 1
     save = folder/"Test.sav"
-    # Throttle alone needs 28 to 40 m/s for a lap. The results wait for a key.
-    racing = 30*(circuits[short]["metres"]//25+12)
+    # Throttle alone leans on the barriers and can be as slow as 15 m/s. The results wait for a key.
+    racing = 30*(circuits[short]["metres"]//14+12)
     steps = BOOT+OPEN_RACE+start(tracks=short)+[(GAS, racing), (0, 4)]+tap(SPACE)+[(0, 10)]
     run = play(game, steps+start(tracks=elsewhere-short)+[(GAS, 150)], folder/"run", game.scenery(elsewhere), save)
     result = on_course(game, run, elsewhere, CIRCUIT)

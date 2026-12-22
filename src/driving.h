@@ -290,7 +290,7 @@ enum {
 #define DRIVE_HOLD (15*256)
 #endif
 #ifndef DRIVE_LEAN
-#define DRIVE_LEAN 48
+#define DRIVE_LEAN 96
 #endif
 
 /* Seconds per metre in Q16 over 5 m/s bands. The first entry is capped so
