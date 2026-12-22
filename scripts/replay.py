@@ -80,7 +80,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     timing_pages=ceil(min(4096,seconds*30)/1024)
     for i in range(timing_pages):
         args += ["--inspect-bank",f"3do.dram_2m:0x{0x181000+i*4096:x}:4096"]
-    if board==machine.BOARD19:
+    if board in machine.AUX_BOARDS:
         for i in range(timing_pages):
             args += ["--inspect-bank",f"3do.dram_2m:0x{0x18a000+i*4096:x}:4096"]
     has_event=(package/"diagnostics"/"drift.json").is_file()
@@ -131,7 +131,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     if has_event:
         stat["event"]=event
         stat["manifest"]=manifest
-    if board==machine.BOARD19:
+    if board in machine.AUX_BOARDS:
         raw=b"".join(pieces[1+timing_pages:])
         stamps=[v for (v,) in struct.iter_unpack("<I",raw)][:min(frames,4096)]
         gaps=[b-a for a,b in zip(stamps,stamps[1:])]

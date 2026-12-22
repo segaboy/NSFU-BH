@@ -704,24 +704,35 @@ def fixture():
     return road, shell(rows), {"fixture": True, "course": "TRAINING", "car": "TEST GT"}
 
 
-def header(road, faces, meta):
+def header(road, faces, meta, disc=False):
+    """Write the car and the road, or with disc only the road's type."""
     lines = ["/* Generated locally by scripts/convert.py. Keep private. */",
-             "#pragma once", f"#define COURSE_COUNT {len(road)}",
-             "#define SEGMENT_M 8", f"#define COURSE_NAME \"{meta['course']}\"",
-             f"#define CAR_NAME \"{meta['car']}\"", f"#define COURSE_FIXTURE {int(meta['fixture'])}"]
-    if "split1_q24" in meta:
+             "#pragma once"]
+    if not disc:
+        lines.append(f"#define COURSE_COUNT {len(road)}")
+    lines.append("#define SEGMENT_M 8")
+    if not disc:
+        lines.append(f"#define COURSE_NAME \"{meta['course']}\"")
+    lines.append(f"#define CAR_NAME \"{meta['car']}\"")
+    if not disc:
+        lines.append(f"#define COURSE_FIXTURE {int(meta['fixture'])}")
+    if "split1_q24" in meta and not disc:
         lines.extend([f"#define COURSE_SPLIT1_Q24 {meta['split1_q24']}",
                       f"#define COURSE_SPLIT2_Q24 {meta['split2_q24']}"])
-    lines.append("static const struct Road { short bend,slope,width; unsigned short scenery; } course[COURSE_COUNT] = {")
-    lines.extend("    {%d,%d,%d,%d}," % row for row in road)
-    lines.extend(["};", f"#define CAR_FACES {len(faces)}",
+    if disc:
+        lines.append("struct Road { short bend,slope,width; unsigned short scenery; };")
+    else:
+        lines.append("static const struct Road { short bend,slope,width; unsigned short scenery; } course[COURSE_COUNT] = {")
+        lines.extend("    {%d,%d,%d,%d}," % row for row in road)
+        lines.append("};")
+    lines.extend([f"#define CAR_FACES {len(faces)}",
                   "static const struct Face { short xyz[9]; unsigned short color; } car_faces[CAR_FACES] = {"])
     lines.extend("    {{%s},%d}," % (",".join(map(str, pts)), color) for pts, color in faces)
     lines.append("};")
     return ("\n".join(lines) + "\n").encode("ascii")
 
 
-def convert(out, data=None, track=1001, car="RX7"):
+def convert(out, data=None, track=1001, car="RX7", disc=False):
     out = Path(out).absolute()
     manifest = out.with_suffix(".manifest.json")
     require(out.suffix == ".h" and not out.is_symlink() and not manifest.is_symlink(),
@@ -732,7 +743,7 @@ def convert(out, data=None, track=1001, car="RX7"):
         require(not out.resolve().is_relative_to(repo) or out.resolve().is_relative_to(repo / "out"),
                 "write private game headers outside the checkout or under ignored out/")
     road, faces, meta = fixture() if data is None else from_game(data, track, car)
-    raw = header(road, faces, meta)
+    raw = header(road, faces, meta, disc)
     out.parent.mkdir(parents=True, exist_ok=True)
     meta.update(segments=len(road), faces=len(faces), guest_sha256=hashlib.sha256(raw).hexdigest(),
                 converter_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),

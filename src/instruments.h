@@ -557,6 +557,9 @@ static void hud(void) {
 #endif
     h_map();
     h_dash();
+#ifdef NSFU_DISC
+    if(!JOB->phase || JOB->phase==3) { GP0=0xe1000000; return; } // menu.h draws these.
+#endif
     if(JOB->phase==1) h_start();
     else if(JOB->phase>=3 && JOB->phase<=5) h_menu();
     else if(driver.missed) h_text(276,144,"MISS GATE",H_GOLD);

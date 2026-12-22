@@ -43,7 +43,7 @@ def launcher(out, shortcut, manifest, records=False):
     strict = " --strict-full" if machine.strict_args(manifest["board_id"]) else ""
     board = machine.board_file(out, lock).name
     check = ["boothush.exe", lock, *([board] if board != lock else []), "nsfu.images.json", "dashboard.json", "processors.json",
-             *[i["path"] for i in manifest["images"]]]
+             *([manifest["media"]["path"]] if "media" in manifest else []), *[i["path"] for i in manifest["images"]]]
     cmd = ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
            'pushd "%~dp0" || exit /b 2']
     cmd += [f'if not exist "{f}" goto error' for f in check]
@@ -76,7 +76,7 @@ def launcher(out, shortcut, manifest, records=False):
 
 
 def build(args):
-    version = next((n for n in range(10, 20) if getattr(args, f"v{n}", False)), None)
+    version = next((n for n in range(10, 21) if getattr(args, f"v{n}", False)), None)
     if version is None:
         version = 17
         args.crew = args.ensemble = True
@@ -89,7 +89,7 @@ def build(args):
     if (abi != lock["guest_abi"] or abi["version"] != version
             or contract["board_lock_sha256"] != lock["lock_sha256"]
             or lock["lock_sha256"] != getattr(roster, f"V{version}_HASH")):
-        raise ValueError("Use the matching BootHush v10 through v19 contract and lock")
+        raise ValueError("Use the matching BootHush v10 through v20 contract and lock")
     exe = machine.executable(bh, args.exe)
     if not exe.is_file():
         raise FileNotFoundError(exe)
@@ -100,15 +100,17 @@ def build(args):
     tmp = out/"diagnostics"
     tmp.mkdir()
     reuse=getattr(args,"reuse",None)
+    # Converted game data still compiles one course into the firmware.
+    on_disc = version >= 20 and not args.data and not reuse
     if reuse:
         if board not in machine.PINS or (args.track,args.car,args.tune)!=(1001,"RX7",0):
-            raise ValueError("--reuse requires a v17 through v19 stock RX7 base")
+            raise ValueError("--reuse requires a v17 through v20 stock RX7 base")
         import converted
         source=converted.Previous(reuse)
         source.headers(tmp)
         args.data=reuse
     else:
-        convert.convert(tmp/"course.h",args.data,args.track,args.car)
+        convert.convert(tmp/"course.h",args.data,args.track,args.car,disc=on_disc)
     shifts = None
     defines = ["-D"+k.upper()+"="+str(abi[k]) for k in (
         "ps1_gpu_base","arm60_timer_us","arm60_play_controls","arm60_frame_publish",
@@ -126,7 +128,13 @@ def build(args):
         raise FileNotFoundError("Set BOOTHUSH_ARM_LLVM_BIN to LLVM-MinGW's bin directory")
     manifest = dict(schema_version="boothush.guest_images.v1", board_id=board,
                     board_lock_sha256=lock["lock_sha256"], images=[])
-    if version == 19:
+    if on_disc:
+        import disc
+        raw = disc.build(disc.fixtures())
+        (out/"courses.disc").write_bytes(raw)
+        manifest["media"] = dict(path="courses.disc", sha256=sha256(raw).hexdigest())
+        defines.append("-DNSFU_DISC")
+    if version >= 19:
         import cart19
         defines.extend(machine.aux_flags(abi))
         cart19.add_images(out, manifest)
@@ -212,7 +220,7 @@ def build(args):
                    "saturn.cpu_sh2_slave":512, "sega32x.cpu_sh2_slave":512,
                    "saturn.cpu_sh2_master":1024, "sega32x.cpu_sh2_master":1024,
                    "ps1.cpu_r3000a":2048, "n64.cpu_vr4300":4096}
-        if version == 19:
+        if version >= 19:
             periods.update({"saturn.cpu_sh2_slave":2048, "sega32x.cpu_sh2_slave":2048,
                             "dreamcast.aica_arm7":1024})
         for image in manifest["images"]:
@@ -222,13 +230,13 @@ def build(args):
                 image["standby_cycles"]=4096
     if not args.v10 and not args.no_poll_wait:
         poll_hz = 40000
-        if version == 19:
+        if version >= 19:
             poll_hz = max(500, min(40000, int(os.environ.get("NSFU_POLL_HZ", "4000"))))
         clocks = {row["instance_id"]:row["clock_hz"] for row in lock["instances"] if "clock_hz" in row}
         sampled = {j.cpu for j in (*workers.JOBS,*crew.JOBS)
                    if j.name in ("rpm","boost","shake","rival","lights","skid","tires","impact","flame",
                                  "slip","damage","street","wake","backup","rescue","marker","heat")}
-        if version == 19:
+        if version >= 19:
             sampled.update({"jaguar.cpu_m68000", "saturn.cpu_m68ec000",
                             "segacd.cpu_m68000_sub", "neogeo.cpu_m68000"})
         for image in manifest["images"]:
@@ -281,14 +289,15 @@ def build(args):
              simulation="3do.dram_2m:0x180000:4",phase="3do.dram_2m:0x180004:1",
              phase_names=["Menu","Countdown","Racing","Paused","Victory","Defeat","Fault"])
     dump(out/"dashboard.json",labels)
+    start = [(512,1)] if on_disc else []
     if version>=16 and args.data:
         # The demonstration launches, boosts, taps the brake into a right
         # bend and countersteers under power before the next boost.
         dump(out/"drive.json",schedule([(1,76),(129,18),(10,4),(0,2),(5,2),(1,8),(129,21),
                                         (1,24),(2,9),(1,100)]))
     else:
-        dump(out/"drive.json",schedule([(1,76),(129,21),(5,4),(9,3),(1,27),(2,9),(1,100)]))
-    if version==19 and args.data:
+        dump(out/"drive.json",schedule([*start,(1,76),(129,21),(5,4),(9,3),(1,27),(2,9),(1,100)]))
+    if version>=19 and args.data:
         dump(tmp/"drift.json",dict(event="Drift Attack",duration_ticks=3600,rate_hz=60,
              status_offset=0x187000,fields="active selected ticks score chain multiplier best_chain grace banked lost medal personal new_record".split()))
         dump(tmp/"events.json",dict(version=1,status_offset=0x187000,
@@ -298,8 +307,8 @@ def build(args):
         # Real button presses in the setup menu, then alternating brake slides.
         dump(out/"drift.json",schedule([(64,2),(0,2),(512,2),(0,2),(256,1),(1,87),
                                       (10,3),(1,12),(6,3),(1,12),(10,3),(1,2000)]))
-    dump(out/"gas.json",schedule([(1,1800)]))
-    dump(out/"idle.json",schedule([(0,1800)]))
+    dump(out/"gas.json",schedule([*start,(1,1800)]))
+    dump(out/"idle.json",schedule([*start,(0,1800)]))
     finish(bh, exe, out, manifest, args.records, args.shortcut)
 
 
@@ -366,6 +375,7 @@ if __name__ == "__main__":
     versions.add_argument("--v17",action="store_true")
     versions.add_argument("--v18",action="store_true",help="full raster board, requires --crew")
     versions.add_argument("--v19",action="store_true",help="full auxiliary board, requires --crew")
+    versions.add_argument("--v20",action="store_true",help="full board with the media drive, requires --crew")
     versions.add_argument("--v15",action="store_true")
     versions.add_argument("--v14",action="store_true")
     versions.add_argument("--v13",action="store_true")
