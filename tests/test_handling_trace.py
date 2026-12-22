@@ -26,7 +26,7 @@ class Trace(unittest.TestCase):
         self.assertTrue(14 < min(corners) <= max(corners) < 15.5, corners)
         self.assertLess(found["Cornering on full power, 100 m bend, m/s²"], min(corners))
         self.assertGreater(found["Key held into the rail for 1 s on power, km/h lost"], 30)
-        self.assertAlmostEqual(found["Club rival, 100 m bend, m/s²"], 9, delta=.1)
+        self.assertAlmostEqual(found["Club rival, 100 m bend, m/s²"], 6.75, delta=.1)
         self.assertLess(found["Pro rival, 100 m bend, m/s²"], min(corners))
 
 

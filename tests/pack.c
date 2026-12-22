@@ -133,8 +133,8 @@ static void rivals(void) {
         for(int i=0;i<COURSE_COUNT;i++) course[i].bend=i<2?0:80;
         CHECK(drive_ai_plan(50*256,0,pro)>reached[pro]);
     }
-    CHECK(reached[0]>29*256 && reached[0]<31*256);
-    CHECK(reached[1]>35*256 && reached[1]<37*256);
+    CHECK(reached[0]>25*256 && reached[0]<27*256);
+    CHECK(reached[1]>31*256 && reached[1]<33*256);
 }
 
 static void isolate(void) {

@@ -161,14 +161,14 @@ static void speed_tests(void) {
 static void rival_tests(void) {
     CHECK(drive_ai_target(35*256,0)==41*256);
     course[1].bend=125;
-    /* A radius of 64m at 9 m/s² yields exactly 24m/s.
-     * Two sectors before the turn the braking envelope is sqrt(576+320). */
-    CHECK(drive_ai_target(35*256,1)==24*256);
-    CHECK(abs(drive_ai_target(35*256,63)-7663)<=2);
+    /* A radius of 64m at 6.75 m/s² yields sqrt(432) = 20.8m/s.
+     * Two sectors before the turn the braking envelope is sqrt(432+320). */
+    CHECK(abs(drive_ai_target(35*256,1)-5321)<=2);
+    CHECK(abs(drive_ai_target(35*256,63)-7020)<=2);
     course[1].bend=-125;
-    CHECK(drive_ai_target(35*256,1)==24*256);
-    CHECK(drive_ai_speed(24*256,3,1,0)>24*256);
-    CHECK(drive_ai_speed(24*256,0,1,10)<24*256);
+    CHECK(abs(drive_ai_target(35*256,1)-5321)<=2);
+    CHECK(drive_ai_speed(21*256,3,1,0)>21*256);
+    CHECK(drive_ai_speed(21*256,0,1,10)<21*256);
     CHECK(drive_ai_speed(0,0,1,0)==17);
 }
 
