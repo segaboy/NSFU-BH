@@ -16,7 +16,8 @@ other parts of the city and tracks of only 30 sectors. A strip raised more quest
 | Where does the course run? | In the middle of the four lanes that its cars start in. The lanes belong to the road network and wander to either side of the route |
 | Which lanes are closed? | The converter measures it. It lays every wall of the collision data that stands on the road across the lanes, 2 m by 2 m. The first strip had two closures that somebody had read off the screen |
 | What about a wall between two lanes? | It parts them. The guest draws concrete there and refuses a change into it |
-| What if the walls leave no way through? | They are coarser than what they stand for. The converter then tries a narrower car, and gives up on a strip that stays blocked |
+| What if the walls leave no way through? | They are coarser than what they stand for. The converter then tries a narrower car. Where a street is closed from side to side, the outer lanes take the streets beside it. A strip that stays blocked is refused |
+| What if one lane of the road network ends in another? | The four lanes go on together, by the smallest move that keeps them apart. At first each one picked its next piece by itself, and seven of the twelve strips did not convert |
 | How does every car get its shift points? | From its torque curve at each tune level. They are part of the tune, and so is the class that sets how exact a shift has to be |
 
 The rivals used to follow a script made for the first strip. They now drive the
@@ -121,6 +122,11 @@ between two frames.
 | --- | --- | --- |
 | The narrow walls between two shop fronts showed the sign mirrored | Their picture began at the corner, where the one of the street wall begins, and folded back there | It ends at the corner, on both sides of the street |
 | A build with `--reuse` and `--chassis` refused its own old package | The class of a car's drag shifts stood in front of the old lines of its header. Such a build compares the beginning | The new line follows the old ones |
+| `garage.py --reuse` stopped at an unknown name | The check of an old package lacked an import | The import is there, and a test looks for unknown names in every script |
+| The career was not found in the game data | The converter looked in the wrong folder, and not inside the containers of the file | It does both. A test reads a made-up career from files like those of the PC game |
+| Five of the six strips had no course map | The PC game draws a map of one strip only | Their route lies on a plain ground |
+| One of the eight drift tracks was refused | The middle of a scoring zone lies on the start line | It is the last zone of the lap |
+| `replay.py --input` did not know the tour `options` | It had a list of its own | One list, which `tour.py` uses too |
 
 ## 2026-12-22 / 0.16.0
 

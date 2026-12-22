@@ -309,7 +309,8 @@ static void report(void) {
 }
 
 /* A player who shifts. The engine stops pulling at its limit, and a lower
- * gear waits until the engine can take it. */
+ * gear waits until the engine can take it. In first gear one step at full power
+ * can be worth more than the last 100 revolutions. */
 static void lever(void) {
 #ifdef NSFU_GEARS
     Drive d;
@@ -321,7 +322,7 @@ static void lever(void) {
         CHECK(d.gear == gear);
         for (int i=0; i<900; ++i) step(&d,1,0,0,0);
         top[gear] = d.speed;
-        CHECK(((d.speed*drive_spin_q5[gear-1] + 4096) >> 13) <= NSFU_REDLINE+100);
+        CHECK(((d.speed*drive_spin_q5[gear-1] + 4096) >> 13) <= NSFU_REDLINE+150);
         CHECK(gear == 1 || gear == NSFU_GEARS || top[gear] > top[gear-1]);
         drive_lever(&d,1,0);
     }

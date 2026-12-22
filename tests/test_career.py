@@ -198,11 +198,73 @@ class Table(unittest.TestCase):
                 career.check(events)
 
 
+def chunk(tag, payload):
+    return struct.pack("<II", tag, len(payload))+payload
+
+
+def stored(event, cars):
+    """An event as the PC game has it."""
+    raw = bytearray(0x14c)
+
+    def put(offset, form, *values):
+        struct.pack_into("<"+form, raw, offset, *values)
+
+    put(0, "3I", event["id"], event["kind"], career.MODES.index(event["mode"]))
+    for name, offset in (("limit", 0x1c), ("purse", 0x28), ("factor", 0x13c)):
+        put(offset, "3f", *event[name])
+    for i, (what, value, *level) in enumerate(event["rewards"]):
+        put(0x38+12*i, "3I", *((0, career.CATEGORIES[value], *level) if what == "part" else (2, cars[value], 0)))
+    for i, (track, laps) in enumerate(event["stages"]):
+        put(0x78+4*i, "hBB", track%convert.BACKWARD+1000, laps, track >= 2000)
+    put(0x74, "I", len(event["rewards"]))
+    put(0x98, "I", len(event["stages"]))
+    put(0x9c, f"{len(event['needs'])}h", *event["needs"])
+    put(0xa8, "HH", event["any"], len(event["needs"]))
+    for i, rival in enumerate(event["rivals"]):
+        put(0xd4+0x1c*i, "8s4x4x3h", rival["name"].encode(), *rival["skill"])
+    put(0x128, "IfxxxxI", len(event["rivals"]), event["band"], event["traffic"])
+    return bytes(raw)
+
+
+class Files(unittest.TestCase):
+    def test_the_tables_lie_in_containers(self):
+        """The made-up career goes through files like those of the PC game and comes back the same."""
+        made = demo.career()
+        # The last event of the PC game has a number of its own.
+        for event in made["events"]:
+            event["id"] = {made["final"]: career.FINAL}.get(event["id"], event["id"])
+        made["events"].sort(key=lambda event: event["id"])
+        keys = {car: convert.solid_key(car.encode()) for car in made["cars"]}
+        texts = {f"EVENT_{event['id']}_{name}": event[key].replace("\n", "^") for event in made["events"]
+                 for name, key in (("TITLE", "title"), ("DESCRIPTION", "text"))}
+        words, offsets = b"", []
+        for text in texts.values():
+            offsets.append(len(words))
+            words += text.encode("cp1252")+b"\0"
+        table = b"".join(struct.pack("<II", convert.solid_key(name.encode()), at) for name, at in zip(texts, offsets))
+        cars = b""
+        for car, worth in made["cars"].items():
+            row = bytearray(0xc90)
+            row[:len(car)] = car.encode()
+            struct.pack_into("<i", row, 0xc7c, worth)
+            cars += row
+        prices = b"".join(struct.pack("<4i16x", category, *row) for category, row in zip(career.CATEGORIES, made["prices"]))
+        events = b"".join(stored(event, keys) for event in reversed(made["events"]))
+        with TemporaryDirectory() as folder:
+            for name, raw in {"FrontEnd/FrontB.lzc": chunk(0x1234, bytes(8))+chunk(0x80034a00, chunk(0x34a01, prices)+chunk(0x34a02, events)),
+                              "Global/GLOBALB.BUN": chunk(0x34600, bytes(8)+cars),
+                              "Languages/English.bin": chunk(0x39000, struct.pack("<IIII", 16, len(texts), 16, 16+len(table))+table+words)}.items():
+                path = Path(folder)/name
+                path.parent.mkdir()
+                path.write_bytes(raw)
+            found = career.read(folder, made["cars"])
+        self.assertEqual(found, dict(made, final=career.FINAL))
+
+
 @unittest.skipUnless(os.getenv("NSFU_TEST_DATA"), "private media is optional")
 class Private(unittest.TestCase):
     def test_the_whole_career(self):
-        from garage import CARS
-        events = career.read(os.environ["NSFU_TEST_DATA"], CARS)
+        events = career.read(os.environ["NSFU_TEST_DATA"], convert.CARS)
         self.assertLessEqual({track for event in events["events"] for track, _ in event["stages"]}, set(convert.COURSES))
         for level in range(3):
             me = career.Career(events)

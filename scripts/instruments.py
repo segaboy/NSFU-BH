@@ -11,10 +11,10 @@ import struct
 from PIL import Image, ImageDraw, ImageFilter
 
 if __package__:
-    from .convert import COURSES, MAX_BYTES, chunks, course_line, require, solid_key, source, tangents, unpack
+    from .convert import COURSES, DRAGS, MAX_BYTES, chunks, course_line, require, solid_key, source, tangents, unpack
     from .textures import TextureIndex
 else:
-    from convert import COURSES, MAX_BYTES, chunks, course_line, require, solid_key, source, tangents, unpack
+    from convert import COURSES, DRAGS, MAX_BYTES, chunks, course_line, require, solid_key, source, tangents, unpack
     from textures import TextureIndex
 
 LETTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/:."
@@ -172,13 +172,16 @@ def write_radar(nodes, path, seam=None):
 
 
 def _radar(idx, nodes, span, track, finish):
-    # Clear the painted route from the PC overview before plotting the actual
-    # simulation spline. Some overviews omit chicanes or include a side street.
-    drawn = idx.require(f"TRACK{source(track)[0]}_MAP").convert("RGB")
-    require(drawn.size == (256, 256), "unexpected map size")
-    image = Image.new("RGB", drawn.size)
-    image.putdata([(9, 28, 43) if b > 138 and b > r + 40 else (r, g, b)
-                   for r, g, b in struct.iter_unpack("BBB", drawn.tobytes())])
+    ground, number = (9, 28, 43), source(track)[0]
+    name, image = f"TRACK{number}_MAP", Image.new("RGB", (256, 256), ground)
+    # The PC game has no overview of most drag strips. Their route lies on a plain ground.
+    drawn = idx.get(name) if number in DRAGS else idx.require(name)
+    if drawn:
+        # Clear the painted route from the PC overview before plotting the actual
+        # simulation spline. Some overviews omit chicanes or include a side street.
+        require(drawn.size == image.size, "unexpected map size")
+        image.putdata([ground if b > 138 and b > r + 40 else (r, g, b)
+                       for r, g, b in struct.iter_unpack("BBB", drawn.convert("RGB").tobytes())])
     s = max(1, round(span*4))
     im = Image.new("RGBA", (432, 432), (5, 17, 32, 255))
     im.paste(image.resize((s, s), SMOOTH), ((432-s)//2, (432-s)//2))

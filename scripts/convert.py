@@ -275,7 +275,7 @@ def drift_zones(raw, points):
     start, end = blocks[0]
     require(0 < end - start <= 180 * 256 and (end - start) % 180 == 0, "invalid track zone count")
     distances = [8 * i for i in range(len(points) + 1)]
-    rows = {}
+    lap, rows = 256 * distances[-1], {}
     for pos in range(start, end, 180):
         kind, way = struct.unpack_from("<i20xi", raw, pos)
         if kind != 6 or way > 0:  # Another kind of zone, or one for the other direction.
@@ -286,10 +286,10 @@ def drift_zones(raw, points):
         require(all(abs(v.real) <= 4096 and abs(v.imag) <= 4096 for v in corners), "invalid drift vertex")
         centre = sum(corners) / count
         require(min(abs(centre - p) for p in points) < 32, "drift zone off route")
-        distance = round(256 * project(centre, points, distances))
+        # A zone on the start line is the last one of a lap.
+        distance = round(256 * project(centre, points, distances)) % lap or lap - 1
         first, later = struct.unpack_from("<i12xi", raw, pos + 0x94)
-        require(0 < distance < 256 * distances[-1] and distance not in rows and 0 <= first <= 100000 and
-                0 <= later <= 100000, "invalid drift scoring zone")
+        require(distance not in rows and 0 <= first <= 100000 and 0 <= later <= 100000, "invalid drift scoring zone")
         rows[distance] = first, later
     require(2 <= len(rows) <= 8, "expected two to eight zones on a drift track")
     return [(distance, *rows[distance]) for distance in sorted(rows)]

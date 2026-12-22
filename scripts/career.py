@@ -114,11 +114,11 @@ def read(data, cars):
     """The career of the PC game in the given folder, for the cars of a garage."""
     data = Path(data).resolve(strict=True)
     files = {name: convert.unpack((data/name).resolve(strict=True).read_bytes()) for name in
-             ("Global/FrontB.lzc", "Global/GLOBALB.BUN")}
-    front, language = files["Global/FrontB.lzc"], instruments._language(data)
+             ("FrontEnd/FrontB.lzc", "Global/GLOBALB.BUN")}
+    front, language = files["FrontEnd/FrontB.lzc"], instruments._language(data)
     keys = {convert.solid_key(car.encode("ascii")): car for car in cars}
     events, prices = [], {}
-    for tag, start, end in convert.chunks(front):
+    for tag, start, end in convert.chunks(front, recursive=True):
         if tag == 0x34a02:
             require((end-start) % 0x14c == 0, "bad career events")
             events += [_event(front, at, language, keys) for at in range(start, end, 0x14c)]

@@ -109,6 +109,10 @@ class Materials:
     def lookup(self, name):
         return None
 
+    def get(self, name, mip=0):
+        """The PC game has no map of most drag strips, so the made-up one has none either."""
+        return None if name == f"TRACK{STRIP}_MAP" else self.require(name, mip)
+
     def require(self, name, mip=0):
         if name not in self.made:
             self.made[name] = self.draw(name)

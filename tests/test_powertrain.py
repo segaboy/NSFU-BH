@@ -127,11 +127,11 @@ class TestPowertrain(unittest.TestCase):
             new = [line for line in lines if re.match(f"#define NSFU_({names}) |static const int drive_target_rpm", line)]
             self.assertEqual(len(new), 2+len(chassis.FIELDS))
             old = [line for line in lines if line not in new]
-            path.write_text("".join(old))
+            path.write_text("".join(old), newline="\n")
             package = converted.Previous(root)
             package.headers(out, data)
             self.assertEqual((out/"car.h").read_text(), "".join(old+new))
-            path.write_text("".join(old).replace("NSFU_IDLE 500", "NSFU_IDLE 501"))
+            path.write_text("".join(old).replace("NSFU_IDLE 500", "NSFU_IDLE 501"), newline="\n")
             with self.assertRaisesRegex(ValueError, "does not match the cache"):
                 package.headers(out, data)
 

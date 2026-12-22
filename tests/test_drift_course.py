@@ -32,6 +32,16 @@ class DriftCourse(unittest.TestCase):
             struct.pack_into("<i",raw,8+offset,1)
             self.assertEqual([row[1] for row in convert.drift_zones(raw,self.points)],[10,20,30])
 
+    def test_a_zone_on_the_start_line(self):
+        """It is the last one of the lap, also a little before the line. Behind the line it is the first one."""
+        for x, distance, points in ((0,8*32*256-1,[10,20,30,40]),(-.001,8*32*256-1,[10,20,30,40]),(1,256,[40,10,20,30])):
+            with self.subTest(x=x):
+                raw=bytearray(self.block)
+                struct.pack_into("<8f",raw,8+0x3c,x-2,-2,x-2,2,x+2,2,x+2,-2)
+                rows=convert.drift_zones(raw,self.points)
+                self.assertEqual([row[1] for row in rows],points)
+                self.assertIn(distance,[row[0] for row in rows])
+
     def test_invalid_or_missing_zones(self):
         for offset,fmt,value in [(56,"i",9),(60,"f",float("nan")),(148,"i",-1),(164,"i",100001)]:
             with self.subTest(offset=offset):

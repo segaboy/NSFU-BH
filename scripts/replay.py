@@ -41,6 +41,7 @@ METRO_FIELDS = (PACK_FIELDS[:20]
     +PACK_FIELDS[73:]+["beam","skyline_cut","intersections","wet_lights","sidewalks","returns"])
 assert len(FIELDS+METRO_FIELDS)==164
 COURSE_DRIVES = "sprint","lap","strip","slides"  # Of courses.py.
+TOURS = "menu","options","new-career","career-race"  # Of tour.py.
 NO_WINDOW = getattr(subprocess,"CREATE_NO_WINDOW",0)
 
 
@@ -217,7 +218,7 @@ if __name__=="__main__":
     p.add_argument("package",type=Path)
     p.add_argument("output",type=Path)
     p.add_argument("--seconds",type=float,default=10)
-    p.add_argument("--input",choices=["gas","idle","drive","race","drift","knockout","drift-track","drag",*COURSE_DRIVES,"menu","new-career","career-race"],default="drive")
+    p.add_argument("--input",choices=["gas","idle","drive","race","drift","knockout","drift-track","drag",*COURSE_DRIVES,*TOURS],default="drive")
     p.add_argument("--fps",type=int,choices=[10,15,30],default=15)
     comparison=p.add_mutually_exclusive_group()
     comparison.add_argument("--compare-exe",type=Path)

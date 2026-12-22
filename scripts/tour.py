@@ -21,6 +21,7 @@ from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, OPT
                        Game, Run, car_and_cash, chauffeur, dump, moment, recorded, require, save_career, schedule, started)
 import line
 import nsfu_machine as machine
+from replay import TOURS
 
 DRIVES = ("race.json", "drift-track.json")
 RACE_S, DRIFT_S = 13, 20  # Countdown and drive.
@@ -226,11 +227,11 @@ def record(package, original, folder):
     game = Game(package, original)
     if not all((game.original/name).is_file() for name in DRIVES):
         return {}  # It was built with --skip-drives.
-    jobs = dict(menu=write)
-    if (game.original/line.DRIVERS).is_dir():
-        jobs["options"] = choices
-        if game.career["sectors"]:
-            jobs.update({"new-career": beginning, "career-race": evening})
+    jobs = dict(zip(TOURS, (write, choices, beginning, evening), strict=True))
+    if not (game.original/line.DRIVERS).is_dir():
+        jobs = dict(menu=write)
+    elif not game.career["sectors"]:
+        del jobs["new-career"], jobs["career-race"]
 
     def tour(name):
         (folder/name).mkdir()

@@ -12,7 +12,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from convert import TRACKS, solid_key
-from instruments import LCD, _font, _pack, _projection, _track_name, bake, radar
+from instruments import LCD, _font, _pack, _projection, _radar, _track_name, bake, radar
 
 
 def chunk(tag, payload):
@@ -63,6 +63,31 @@ class InstrumentTests(unittest.TestCase):
         self.assertEqual([words[i] for i in page[:4]], [0, 31, 0x83e0, 0x7c00])
         self.assertTrue(0 < words[page[4]] < 0x8000)
         self.assertEqual(words[page[5]], 0x8000)
+
+    def test_a_strip_without_a_map(self):
+        """The PC game has a map of each circuit, but only of one drag strip."""
+        class Maps:
+            def __init__(self, image=None):
+                self.image = image
+
+            def get(self, name):
+                return self.image
+
+            def require(self, name):
+                if not self.image:
+                    raise ValueError(f"missing texture {name}")
+                return self.image
+
+        route = [complex(54, 20+4*i) for i in range(17)]
+        plain = _radar(Maps(), route, 64, 2202, 16)
+        drawn = _radar(Maps(Image.new("RGBA", (256, 256), (120, 90, 60, 255))), route, 64, 2202, 16)
+        self.assertEqual(plain.size, (108, 108))
+        self.assertEqual(plain.getpixel((40, 60)), (9, 28, 43, 255))
+        self.assertEqual(drawn.getpixel((40, 60)), (120, 90, 60, 255))
+        for picture in (plain, drawn):
+            self.assertGreater(min(picture.getpixel((54, 60))), 200)  # On the route.
+        with self.assertRaisesRegex(ValueError, "missing texture TRACK1001_MAP"):
+            _radar(Maps(), route, 64, 1001, None)
 
     def test_unknown_route(self):
         for n in (True, 999, 1009, "1001"):
