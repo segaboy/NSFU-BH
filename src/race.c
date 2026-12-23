@@ -663,6 +663,7 @@ void boot(void) {
     JOB->selection=1;
 #endif
 #ifdef NSFU_DRIFT
+    spray_open();
 #ifdef NSFU_DRIFT_COURSE
     queued=DRIFT_COURSE;
     JOB->selection=1;

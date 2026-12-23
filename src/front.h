@@ -387,8 +387,7 @@ static void front_controls(int down) {
 static void front_update(int down) {
     static const uint8_t rows[]={5,RACE_ROWS,GARAGE_ROWS,1,SET_ROWS,PARTS,KEYS};
     int career=front_page>=PAGE_CAREER;
-    front_cruise();
-    front_fetch();
+    /* To start is enough work for one frame, so the street behind the menu stands still in it. */
     if(front_launch==LAUNCH_FITTING && front_ready()) {
         /* A course in memory starts at once. One picture says that another
          * one loads, and stays up until its race program draws. */
@@ -399,6 +398,8 @@ static void front_update(int down) {
         restart();
         return;
     }
+    front_cruise();
+    front_fetch();
     if(front_launch) return;
     if(down&3) {
         int count=career?career_rows():rows[front_page]-(front_page==PAGE_MAIN && front_first());

@@ -54,12 +54,9 @@ static void tread_draw(unsigned head,int haze,int yaw) {
 }
 #endif
 
-static void spray_reset(void) {
-    spray_head=0;
-#ifdef NSFU_DRIFT
-    for(int i=0;i<8;i++) tread[i].ink=0;
-#endif
-    for(int i=0;i<8;++i) spray_pairs[i].density=0;
+// Once for each program. It takes some milliseconds, which the frame that
+// starts a race does not have.
+static void spray_open(void) {
     // The first 640 columns below scanout are free past the 256-word
     // city palettes. Build a soft, stippled 32x32 mask in the gap.
     GP0=0xa0000000; GP0=rawxy(256,510); GP0=rawxy(32,1);
@@ -78,6 +75,13 @@ static void spray_reset(void) {
             if(!(x&3)) GP0=packed;
         }
     }
+}
+static void spray_reset(void) {
+    spray_head=0;
+#ifdef NSFU_DRIFT
+    for(int i=0;i<8;i++) tread[i].ink=0;
+#endif
+    for(int i=0;i<8;++i) spray_pairs[i].density=0;
 }
 
 static void spray_patch(int x,int y,int w,int h,int dx,unsigned rgb,unsigned flip) {
