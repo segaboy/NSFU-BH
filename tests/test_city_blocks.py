@@ -49,6 +49,14 @@ class Blocks(unittest.TestCase):
         self.assertEqual(roof[0][0],roof[2][0])
         self.assertEqual(cards[2],sign)
 
+    def test_lit_and_dark_windows_share_a_wall(self):
+        # A front that changes from one picture to the other goes on without a corner.
+        blocks = [[wall(1)], [wall(2)], [wall(2)]]
+        for walls, corners in (({2: 1}, 0), (None, 2)):
+            street = city._architecture(blocks, [800]*3, walls)
+            exposed = [abs(points[3][2]) > abs(points[0][0]) for _, _, _, points in (row[0] for row in street)]
+            self.assertEqual(sum(exposed), corners)
+
     def test_light_preserves_alpha_and_edges(self):
         tile = Image.new("RGBA",(4,4),(8,8,8,0))
         tile.paste((158,120,110,255),(1,1,3,3))
@@ -61,7 +69,7 @@ class Blocks(unittest.TestCase):
         cc = shutil.which("clang",path=os.getenv("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("cc")
         if not cc:
             self.skipTest("requires a C compiler")
-        blob = city._pack(city._architecture([[wall()],[]], [800,800]),{1:(0,0,0,63)})
+        blob = city._pack(city._architecture([[wall()],[]], [800,800]),{1:(1,0,0,63,31)})
         with tempfile.TemporaryDirectory() as folder:
             src = Path(folder) / "city.c"
             exe = Path(folder) / "city.exe"
@@ -86,6 +94,8 @@ typedef struct { unsigned count; Panel panels[16]; } Sector;
 typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 static int center=320,horizon=190,inv[2048];
 static int quads,faces,lights;
+static unsigned command,wrong;
+#define GP0 command
 static struct { unsigned returns; } logbook;
 #define JOB (&logbook)
 #define EYE 260
@@ -98,7 +108,7 @@ static int px(int cm,int s) {return cm*s/25600;}
 static int row(int cm,int s) {return horizon+px(cm,s);}
 #define RGB(x) (x)
 #define pt(x,y) (x)
-#define face(...) (++faces)
+#define face(color,tex,clut,...) (wrong+=command!=0xe2100000||tex!=0x8e||clut!=502,++faces)
 #define quad(...) (++quads)
 static void store_light(int x,int y,int s,int style) {
     assert(x>320 && x<640 && y>190 && s>0 && style==1);
@@ -114,6 +124,7 @@ int main(void) {
     Ground g={0,3000,0,800,0,0,0};
     urban_city(&g,10);
     assert(lights==1 && logbook.returns==1 && faces==3 && quads==5);
+    assert(!wrong && command==0xe2000000);
     g.z=10400;
     urban_city(&g,3);
     assert(lights==1 && logbook.returns==1 && faces==4 && quads==5);

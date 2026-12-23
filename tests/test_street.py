@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SIZES = {0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1}
+SIZES = {0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1, 0xe2: 1}
 # Packet words hold blue, green and red.
 ROAD, KERB, BARRIER, SIDE_STREET, GROUND = 0x8a, 0x817977, 0xffffff, 0x615d60, 0x3c3d42
 RAIL = 0x988c83
@@ -44,6 +44,7 @@ int main(int argc,char **argv) {
         p->v[2].z=-30000; p->v[3].z=1200;
         if(argc>4 && *argv[4]=='s') { p->v[0].x=p->v[1].x=2500; p->v[2].x=p->v[3].x=2615; }  // a shop behind the pavement
         if(argc>4 && *argv[4]=='l') { for(int k=0;k<4;k++) p->v[k].x=-900; p->v[3].z=-1200; }  // on the left
+        if(argc>5) p->page=strtoul(argv[5],0,16);
         urban_city(&(Ground){0,atoi(argv[1]),0,800,0,0,atoi(argv[2])},10);
         reflections();
         for(unsigned i=0;i<words;i++) printf("%08x\n",cmds[i]);
@@ -233,7 +234,7 @@ class Street(unittest.TestCase):
         out = subprocess.run([self.exe, *map(str, (z, flags, base))], check=True, capture_output=True,
                              text=True, timeout=10).stdout
         found = list(packets([int(w, 16) for w in out.split()]))
-        return [p for p in found if p[4] >> 16 == 0x8c and p[0] >> 24 == 0x2c and p[0] & 0xffffff != 0x60483e]
+        return [p for p in found if p[0] >> 24 == 0x2c and p[4] >> 16 == 0x8c and p[0] & 0xffffff != 0x60483e]
 
     def test_street_light_falls_off_with_height(self):
         brightness = lambda p: sum(p[0].to_bytes(4, "little")[:3])
@@ -263,6 +264,33 @@ class Street(unittest.TestCase):
             self.assertEqual(len(set(map(rightward, walls))), 1, place)
             # The upper and the lower edge show the same part of the picture.
             self.assertEqual([sides[0][k] & 255 for k in (2, 4)], [sides[0][k] & 255 for k in (6, 8)])
+
+    def one_wall(self, z, page, place="right"):
+        out = subprocess.run([self.exe, str(z), "0", "0", place, f"{page:x}"], check=True, capture_output=True,
+                             text=True, timeout=10).stdout
+        return list(packets([int(w, 16) for w in out.split()]))
+
+    def test_texture_window_belongs_to_one_wall(self):
+        for page, sent, texpage, clut in ((0, 0xe2000000, 0x8c, 501), (2, 0xe2000000, 0x9c, 503),
+                                          (0xe2120318, 0xe2120318, 0x8e, 502)):
+            found = self.one_wall(6000, page)
+            self.assertEqual(found[0], [sent])
+            # Cars, signs and the road use the whole pages.
+            self.assertEqual([p for p in found if p[0] >> 24 == 0xe2][1:], [[0xe2000000]])
+            faces = [p for p in found if p[0] >> 24 == 0x2c]
+            self.assertEqual(len(faces), 5)
+            self.assertEqual({(p[4] >> 16, p[2] >> 22) for p in faces}, {(texpage, clut)})
+        self.assertEqual(self.one_wall(6000, 0xe2300000), [[0xe2000000]])  # There is no fourth page.
+
+    def test_near_wall_has_a_corner_halfway(self):
+        """The GPU bends a picture along a wall that comes close, and more so when it repeats."""
+        faces = [p for p in self.one_wall(1200, 0, "left") if p[0] >> 24 == 0x2c and p[0] & 0xffffff != 0x60483e]
+        # The lowest storey of either half.
+        near, far = (next(p for p in reversed(faces) if p[2] & 255 == u) for u in (0, 31))
+        self.assertEqual([p[k] & 255 for p in (near, far) for k in (2, 4)], [0, 31, 31, 63])
+        self.assertEqual((near[3], near[7]), (far[1], far[5]))
+        # In perspective the middle of the wall is much closer to its far end.
+        self.assertGreater(abs(xy(near[3])[0]-xy(near[1])[0]), 2*abs(xy(far[3])[0]-xy(far[1])[0]))
 
     def lights(self, scene):
         """Added light: streak or pool, colour, then the middle, top and half width."""

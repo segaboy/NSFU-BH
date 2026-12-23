@@ -18,34 +18,41 @@ static inline unsigned fascia_uv(unsigned top,unsigned bottom,int height) {
     return (bottom&255)|((unsigned)v<<8);
 }
 
-#ifdef NSFU_AUX19
-// Light from the street falls off with height. The PS1 backend has no
-// Gouraud fill, so a near wall is drawn as four storeys of its own texture.
 static unsigned storey_uv(unsigned top,unsigned base,int k) {
+    if(k==4) return base;
     int a=(int)(top>>8),b=(int)(base>>8);
     return (top&255)|((unsigned)(a+(((b-a)*k)>>2))<<8);
 }
-// An upper tier stands above the light (lamp is -1).
-static void lit_wall(int x0,int t0,int b0,int x1,int t1,int b1,const unsigned *uv,
-                     unsigned tex,unsigned clut,int lamp) {
+static unsigned halfway(unsigned a,unsigned b) { return (a&b)+(((a^b)&0xfefe)>>1); }
+typedef struct { int x,top,base; unsigned over,under; } WallEdge;
+// Light from the street falls off with height. The PS1 backend has no
+// Gouraud fill, so a near wall is drawn as four storeys of its own texture.
+// An upper tier stands above the light (lamp is -1). A larger number is
+// the one colour of a wall that is drawn at once.
+static void wall(const WallEdge *a,const WallEdge *b,unsigned tex,unsigned clut,int lamp) {
     static const unsigned level[8]={0x454856,0x5a5c68,0x7c7a80,0xaea49e,
                                     0x505260,0x74706f,0xaa9c8e,0xe6ccac};
-    for(int k=0;k<4;k++) {
-        int y0=t0+(((b0-t0)*k)>>2),z0=t0+(((b0-t0)*(k+1))>>2);
-        int y1=t1+(((b1-t1)*k)>>2),z1=t1+(((b1-t1)*(k+1))>>2);
+    if(a->x==b->x) return;
+    int step=lamp>7?4:1;
+    for(int k=0;k<4;k+=step) {
+        int y0=a->top+(((a->base-a->top)*k)>>2),z0=a->top+(((a->base-a->top)*(k+step))>>2);
+        int y1=b->top+(((b->base-b->top)*k)>>2),z1=b->top+(((b->base-b->top)*(k+step))>>2);
         if(z0<=0 && z1<=0) continue;
-        unsigned l=storey_uv(uv[0],uv[2],k+1),r=storey_uv(uv[1],uv[3],k+1);
-        face(0x2c000000|RGB(level[lamp<0?0:k+lamp]),tex,clut,pt(x0,y0),pt(x1,y1),pt(x0,z0),pt(x1,z1),
-             roof_uv(y0,z0,storey_uv(uv[0],uv[2],k),l),roof_uv(y1,z1,storey_uv(uv[1],uv[3],k),r),l,r);
+        unsigned l=storey_uv(a->over,a->under,k+step),r=storey_uv(b->over,b->under,k+step);
+        unsigned light=step==4?(unsigned)lamp:level[lamp<0?0:k+lamp];
+        face(0x2c000000|RGB(light),tex,clut,pt(a->x,y0),pt(b->x,y1),pt(a->x,z0),pt(b->x,z1),
+             roof_uv(y0,z0,storey_uv(a->over,a->under,k),l),roof_uv(y1,z1,storey_uv(b->over,b->under,k),r),l,r);
     }
 }
-#endif
 static void urban_city(const Ground *g,int budget) {
     const Sector *sector=((const Sector *)SATURN_LOW_BASE)+g->id;
     int count=bound((int)sector->count,0,budget);
     for(int i=count-1;i>=0;--i) {
         const Panel *p=&sector->panels[i];
-        unsigned page=p->page;
+        // A texture window command that also names the page. In the older format only a page.
+        unsigned window=p->page,page=window;
+        if((int)window<0) page=(window>>20)&15;
+        else window=0xe2000000;
         if(page>=3) continue;
         const Vertex *v=p->v;
         if(g->z+v[0].z-((v[0].x*g->dir)>>10)<240 &&
@@ -58,6 +65,7 @@ static void urban_city(const Ground *g,int budget) {
         int t=row(above-v[0].y,a.s),r=row(above-v[1].y,b.s);
         unsigned tex=page==2?0x9c:0x8c+2*page,clut=501+page;
         unsigned tint=g->z<4700?0x908d92:g->z<8400?0x81848f:0x71788a;
+        GP0=window;
         int style=v[2].z+30000;
         int block=(unsigned)style<8;
         // Previous converted garages use the same two 8.90 m wall edges
@@ -75,18 +83,24 @@ static void urban_city(const Ground *g,int budget) {
             base0=row(above-360,a.s);
             base1=row(above-360,b.s);
         }
+        int lamp=(int)tint;
 #ifdef NSFU_AUX19
         // Signs whose texture is turned on its side keep the single quad.
-        if(block && g->z<8400 && a.x!=b.x && (v[0].uv&255)==(l&255) && (v[1].uv&255)==(u&255)) {
-            const unsigned uv[4]={v[0].uv,v[1].uv,l,u};
-            lit_wall(a.x,t,base0,b.x,r,base1,uv,tex,clut,v[2].y>300?-1:(g->flags>>(side>0))&1?4:0);
-        } else
+        if(block && g->z<8400 && (v[0].uv&255)==(l&255) && (v[1].uv&255)==(u&255))
+            lamp=v[2].y>300?-1:(g->flags>>(side>0))&1?4:0;
 #endif
-        if(a.x!=b.x) {
-            face(0x2c000000|RGB(tint),tex,clut,
-                 pt(a.x,t),pt(b.x,r),pt(a.x,base0),pt(b.x,base1),
-                 roof_uv(t,base0,v[0].uv,l),roof_uv(r,base1,v[1].uv,u),l,u);
+        WallEdge near={a.x,t,base0,v[0].uv,l},far={b.x,r,base1,v[1].uv,u};
+        if(mag(a.s-b.s)*5>a.s+b.s) {
+            // The GPU knows no perspective. Its picture bends along a wall
+            // that comes close, so such a wall has a corner halfway.
+            CityRay m=city_ray(g,(v[0].x+v[1].x)>>1,(v[0].z+v[1].z)>>1);
+            WallEdge mid={m.x,row(above-((v[0].y+v[1].y)>>1),m.s),
+                          row(above-(shop?360:(v[2].y+v[3].y)>>1),m.s),
+                          halfway(near.over,far.over),halfway(l,u)};
+            wall(&near,&mid,tex,clut,lamp);
+            near=mid;
         }
+        wall(&near,&far,tex,clut,lamp);
         if(!block) continue;
         int back=old?v[0].x+side*480:v[3].z;
         if(back!=v[0].x && g->z<9800) {
@@ -127,4 +141,5 @@ static void urban_city(const Ground *g,int budget) {
         CityRay wet=city_ray(g,side*(g->w*5>>2),0);
         store_light(wet.x,(floor0+floor1)/2,wet.s>>8,style);
     }
+    GP0=0xe2000000;
 }

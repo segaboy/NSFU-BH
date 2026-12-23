@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Synthetic scenery and optional local PC route checks."""
+import math
 import os
 from pathlib import Path
 import struct
@@ -217,8 +218,203 @@ class SignTests(unittest.TestCase):
         self.assertGreater(ends[3], 8)
 
 
+def picture(name, colour=(90, 90, 90, 255), light=False, key=0):
+    return SimpleNamespace(name=name, key=key, adds_light=light, image=lambda: Image.new("RGBA", (16, 16), colour))
+
+
+def noise(seed):
+    """A picture that loses something at every step down in size."""
+    values = np.random.default_rng(seed).integers(0, 256, (128, 128, 4), dtype=np.uint8)
+    values[:, :, 3] = 255
+    return Image.fromarray(values)
+
+
+class WindowTests(unittest.TestCase):
+    """Pictures that repeat along a wall, in the texture window of the PS1 GPU."""
+
+    @staticmethod
+    def card(across, up, start=0., x=10., key=40, height=8., base=0.):
+        return 1, -1, key, [(x, h, z, u, v) for h, v in ((height, start), (base, start + up))
+                            for z, u in ((-4, 0.), (4, across))]
+
+    def test_first_word_is_the_window_command(self):
+        cards = [self.card(1, 1), self.card(3, 1), self.card(1, 2.5, .25), self.card(4, 8)]
+        blob = city._pack([cards], {40: (2, 64, 160, 63, 31)})
+        found = [city.QUAD.unpack_from(blob, 4 + 36 * i) for i in range(4)]
+        once = 0xe2000000 | 2 << 20
+        across, up = 24 | 8 << 10, 28 << 5 | 20 << 15
+        self.assertEqual([row[0] for row in found], [once, once | across, once | up, once | across | up])
+        for (_, _, _, points), (word, *corners) in zip(cards, found):
+            for k, start, side, shift in ((0, 64, 64, 0), (1, 160, 32, 5)):
+                mask, offset = (word >> shift & 31) * 8, (word >> 10 + shift & 31) * 8
+                ends = [corners[5 * j + 3 + k] for j in range(4)]
+                wanted = [point[3 + k] for point in points]
+                for at in range(min(ends), max(ends) + 1):
+                    texel = at & ~mask | offset & mask
+                    self.assertTrue(start <= texel < start + side, (texel, start, side))
+                    self.assertEqual(texel, start + at % side)
+                for a, b in zip(ends, wanted):
+                    self.assertLessEqual(abs((a - (0 if mask else start)) - b * side), 1)
+
+    def test_old_boards_take_only_the_page(self):
+        blob = city._pack([[self.card(1, 1)]], {40: (2, 64, 128, 31)})
+        self.assertEqual(struct.unpack_from("<II", blob), (1, 2))
+
+    def test_a_whole_panel_keeps_its_repetitions(self):
+        self.assertEqual(list(city._spans(.25, 3.25, 2, True)), [(0, .5, .25, 1.75), (.5, 1, .75, 2.25)])
+        self.assertEqual(list(city._spans(2, -1, 1, True)), [(0, 1, 3, 0)])
+        # A pattern of a few centimetres becomes larger.
+        for _, _, u, v in city._spans(0, 90, 2, True):
+            self.assertEqual((u, v), (0, city.REPEATS))
+
+    def test_fronts_show_their_picture_at_its_own_size(self):
+        names = {1: picture("ARC_BLOCKS"), 2: picture("ARC_STORE")}
+
+        def fronts(*runs, floor=0.):
+            return city._fronts([run and (run[0], 10., (*run[1:], 0.)) for run in runs], [floor] * len(runs), names)
+        # Four metres of picture on three sectors of eight.
+        self.assertEqual(fronts(None, (1, 4., 5.), (1, 4., 5.), (1, 4., 5.)), [None, (0, 2, 5), (2, 4, 5), (4, 6, 5)])
+        # The front begins before the start line.
+        self.assertEqual(fronts((1, 4., 5.), None, None, (1, 4., 5.)), [(2, 4, 5), None, None, (0, 2, 5)])
+        # The same wall all around, and one sector on its own.
+        self.assertEqual(fronts(*[(1, 8., 5.)] * 4), [(i, i + 1, 5) for i in range(4)])
+        self.assertEqual(fronts((1, 7., 5.), None), [(0, 1, 5), None])
+        # A wide picture is cut in halves or quarters. Writing is not.
+        self.assertEqual(fronts((1, 16., 5.), None), [(0, .5, 5), None])
+        self.assertEqual(fronts((2, 16., 5.), None), [(0, 1, 5), None])
+        # At most eight repetitions on a panel. The pattern keeps its proportions.
+        (a, b, up), _ = fronts((1, .5, .5), None)
+        self.assertEqual((b - a, 10 / up), (6, 8))
+
+    def test_facades_repeat_as_in_the_source(self):
+        for side in (False, True):
+            x = 12 if side else -12
+            wall = [(x, h, z, u, v) for h, v in ((9, 0.), (0, 3.)) for z, u in ((-4, 0.), (4, 2.))]
+            sectors = [[(1., side, 7, wall, "building")] for _ in range(8)]
+            city._frontage(sectors, [800] * 8, False, {7: picture("ARC_BRICK")})
+            fronts = [points for cards in sectors for _, _, _, points, kind in cards if kind == "facade"]
+            self.assertEqual(len(fronts), 8)
+            for points in fronts:
+                self.assertEqual({point[3] for point in points}, {0, 2})
+                # The source shows three metres of wall for each repetition. The facade ends lower.
+                self.assertAlmostEqual(points[2][4] - points[0][4], 9.8 / 3)
+                left, right = sorted(points[:2], key=lambda point: point[0] / (point[2] + 24))
+                self.assertLess(left[3], right[3])
+
+    def test_lights_belong_to_the_wall(self):
+        wall = picture("ARC_TOWER", (10, 20, 250, 200), key=1)
+        textures = {1: wall, 2: picture("ARC_TOWER_LIT", (5, 0, 90, 255), light=True), 3: picture("SFX_GLOW", light=True),
+                    4: picture("ARC_SIDEWALK2"), 5: picture("SGN_BAR_NEON", light=True)}
+        found = city._materials(textures)
+        self.assertEqual(set(found), {key | turn << 32 for key in (1, 2, 5) for turn in range(3)})
+        self.assertIs(found[2].wall, wall)
+        self.assertEqual(found[2].image().getpixel((3, 3)), (15, 20, 255, 200))
+
+    def test_pictures_that_lie_on_their_side_are_turned(self):
+        marked = Image.new("RGBA", (4, 2))
+        marked.putpixel((0, 0), (255, 0, 0, 255))
+        textures = {1: SimpleNamespace(name="ARC_X", adds_light=False, image=lambda: marked)}
+        found = city._materials(textures)
+        for turn, corner in ((1, (1, 0)), (2, (0, 3))):
+            image = found[1 | turn << 32].image()
+            self.assertEqual((image.size, image.getpixel(corner)[0]), ((2, 4), 255))
+
+    def test_a_tile_that_repeats_has_no_seam(self):
+        # A single wave from edge to edge.
+        wave = np.uint8(127 + 100 * np.sin((np.arange(64) + 16) / 64 * 2 * np.pi))
+        image = Image.fromarray(np.dstack([np.tile(wave, (64, 1))] * 3 + [np.full((64, 64), 255, dtype=np.uint8)]))
+        texture = SimpleNamespace(name="SGN_WAVE", image=lambda: image)
+        plain = city._curves((1, 1, 1))
+        seam = [np.abs(np.diff(np.asarray(city._tile(texture, {}, (32, 32), plain, False, (wrap, wrap)))[8, :, 0]
+                               .astype(int)[[0, -1]])).item() for wrap in (True, False)]
+        self.assertLess(seam[0], 16)
+        self.assertLessEqual(seam[0], seam[1])
+
+    def test_memory_goes_where_it_is_seen(self):
+        pictures = {key: noise(key) for key in range(60)}
+        names = {key: SimpleNamespace(name="ARC_WALL") for key in pictures}
+        # Picture 0 stands everywhere, 1 repeats six times, 2 is far from the street.
+        sectors = [[self.card(1, 1, key=0), self.card(6, 1, key=1, x=-10.), self.card(1, 1, key=2, x=60., height=2.),
+                    self.card(1, 1, key=3 + i % 57, x=14.)] for i in range(114)]
+        sizes = city._sizes(sectors, names, pictures.get)
+        self.assertEqual(sizes[0], (128, 128))
+        self.assertLessEqual(sizes[1][0], 32)
+        self.assertLess(math.prod(sizes[2]), math.prod(sizes[0]))
+        self.assertLessEqual(sum(w * h for w, h in sizes.values()), 3 * 65536)
+        places = city._places(sizes)
+        used = np.zeros((3, 256, 256), dtype=int)
+        for key, (page, x, y, right, down) in places.items():
+            self.assertEqual((x % (right + 1), y % (down + 1)), (0, 0))
+            self.assertEqual((right + 1, down + 1), sizes[key])
+            used[page, y:y + down + 1, x:x + right + 1] += 1
+        self.assertEqual(used.max(), 1)
+
+    def test_a_tile_without_a_place_becomes_smaller(self):
+        # There is room for all of them, but at the end only in pieces.
+        sizes = {key: (128, 8) if key < 95 else (8, 128) for key in range(192)}
+        places = city._places(sizes)
+        self.assertEqual(set(places), set(sizes))
+        used = np.zeros((3, 256, 256), dtype=int)
+        for page, x, y, right, down in places.values():
+            used[page, y:y + down + 1, x:x + right + 1] += 1
+        self.assertEqual(used.max(), 1)
+        self.assertTrue(any((w + 1, h + 1) != sizes[key] for key, (_, _, _, w, h) in places.items()))
+        with self.assertRaises(ValueError):
+            city._places({key: (8, 8) for key in range(3 * 1024 + 1)})
+
+    def test_view_from_the_road(self):
+        n = 40
+        sectors = [[] for _ in range(n)]
+        sectors[20] = [self.card(2, 1, key=1), self.card(1, 1, key=2, x=-10.)]
+        sectors[2] = [self.card(1, 1, key=3)]
+        route = np.arange(n) * 8 + 0j
+        ahead, level = np.ones(n) + 0j, np.zeros(n)
+        seen = city._views(sectors, (route, ahead, level))
+        # The same wall on both sides. One of them repeats its picture.
+        np.testing.assert_allclose(seen[1][0], seen[2][0])
+        np.testing.assert_allclose(seen[1][1] * 2, seen[2][1])
+        np.testing.assert_allclose(seen[1][2], seen[2][2])
+        # Nobody looks at the third sector from the far end of the road.
+        self.assertEqual(seen[3].shape[1], 1)
+        # From two sectors away a wall is several times as large as from eleven.
+        self.assertGreater(seen[2][2].max(), 5 * seen[2][2].min())
+        # A road that comes from the side does not show it from as far away.
+        bent = np.concatenate([1j * np.arange(-15, 0) * 8 + 120, np.arange(15, n) * 8 + 0j])
+        turn = np.concatenate([np.full(15, 1j), np.ones(n - 15) + 0j])
+        self.assertLess(city._views(sectors, (bent, turn, level))[1].shape[1], seen[1].shape[1])
+
+    def test_a_fence_does_not_make_a_bridge(self):
+        def piece(key, a, b, high):
+            corners = [(x, h, 0., u, v) for h, v in ((high, 0.), (6., 1.)) for x, u in ((a, 0.), (b, 1.))]
+            return 1., a > 0, key, corners, "detail"
+        fence, beam, lamp = piece(1, -14., 14., 12.), piece(2, -14., 14., 7.), piece(3, 1., 2., 7.)
+        self.assertEqual({card[2] for card in city._overhead([fence, beam, lamp], 8., {1}, True)}, {2})
+        self.assertEqual(city._overhead([fence, lamp], 8., {1}, True), [])
+        self.assertEqual({card[2] for card in city._overhead([fence, beam], 8.)}, {1})
+        # The beam shows its picture as large as the piece did, once in 28 m. A post shows a strip of it.
+        for _, _, _, points, kind in city._overhead([beam], 8., (), True):
+            self.assertAlmostEqual(abs(points[1][3] - points[0][3]), .5 if kind == "beam" else .2)
+
+
 @unittest.skipUnless(os.getenv("NSFU_TEST_DATA"), "private media is optional")
 class PrivateCityTests(unittest.TestCase):
+    def test_v19_layout(self):
+        pages, cluts, blob = city.bake(Path(os.environ["NSFU_TEST_DATA"]), 1001, ta=True, urban=True)
+        self.assertEqual(len(blob), 551 * 580)
+        self.assertEqual([len(page) for page in pages], [65536] * 3)
+        self.assertEqual([len(clut) for clut in cluts], [512] * 3)
+        pages, repeated = set(), 0
+        for at in range(0, len(blob), 580):
+            count, = struct.unpack_from("<I", blob, at)
+            self.assertLessEqual(count, 10)
+            for i in range(count):
+                word, = struct.unpack_from("<I", blob, at + 4 + 36 * i)
+                self.assertEqual(word >> 24, 0xe2)
+                pages.add(word >> 20 & 15)
+                repeated += bool(word & 0xfffff)
+        self.assertEqual(pages, {0, 1, 2})
+        self.assertGreater(repeated, 500)
+
     def test_v16_layout(self):
         pages, cluts, blob = city.bake(Path(os.environ["NSFU_TEST_DATA"]), 1001, ta=True)
         self.assertEqual(len(blob), 551 * 580)

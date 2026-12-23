@@ -27,12 +27,12 @@ BLOCK = struct.pack("<HHI", 0xf800, 31, 0xe4e4e4e4)
 
 
 def pack(fmt=b"DXT1", levels=(BLOCK,), palette=b"", compressed=False,
-         name=b"TEST", empty=False):
+         name=b"TEST", empty=False, blend=0):
     """One 4 x 4 top mip. Compression and file-level JDLZ are independent."""
     key = solid_key(name)
     data = b"".join(levels)
-    record = struct.pack("<12x24sI8x5IHH6xB45x", name[:23], key, 0, len(data),
-                         len(data), len(palette), len(levels[0]), 4, 4, len(levels))
+    record = struct.pack("<12x24sI8x5IHH6xB7xB37x", name[:23], key, 0, len(data),
+                         len(data), len(palette), len(levels[0]), 4, 4, len(levels), blend)
     header = chunk(0x33310001, struct.pack("<I28s64xI", 4, b"UNIT", 17))
     header += chunk(0x33310002, b"" if empty else struct.pack("<I4x", key))
     header += chunk(0x33310004, b"" if empty else record)
@@ -98,6 +98,11 @@ class TextureTests(unittest.TestCase):
         for source in (direct, indexed):
             img = self.index(source).require("TEST")
             self.assertEqual(img.getpixel((1, 3)), (33, 22, 11, 44))
+
+    def test_pictures_that_add_light(self):
+        index = self.index(pack(name=b"WALL"), pack(name=b"FENCE", blend=1), pack(name=b"NEON", blend=2))
+        self.assertEqual({name: index.lookup(name).adds_light for name in index.names},
+                         {"WALL": False, "FENCE": False, "NEON": True})
 
     def test_truncated_names_first_source_and_empty_packs(self):
         prefix = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
