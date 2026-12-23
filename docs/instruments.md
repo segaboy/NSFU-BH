@@ -38,7 +38,9 @@ guest table. The build sets `NSFU_INSTRUMENTS` and `NSFU_RADAR` together.
 | x 0–255, y 511 | 256-entry CLUT |
 
 Index zero is transparent. Indices 1–159 are opaque. Indices 160–255 have
-the STP flag and use the GPU's half-blend mode. The atlas packs face art and
+the STP flag and use the GPU's half-blend mode. Every dark opaque color has at
+least one step in each channel. Otherwise an ink could turn it into black, which
+shows the picture behind. The atlas packs face art and
 map across the top, followed by masks, LCD and Conduit numerals, labels, a
 small character set and a centered circuit name. The tick marks and trim are
 new artwork. The face covers 0–10,000 rpm with a fixed warm-colored upper band.

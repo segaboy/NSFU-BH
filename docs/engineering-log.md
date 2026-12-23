@@ -130,6 +130,7 @@ between two frames.
 | Nobody got past a slow car on 1214, where only the outer lanes are open for a while and each has walls on both sides | A slow car only needed a lane that stays open | It also needs an open lane beside it where racers catch up with it. On such strips of the race lab most modelled drivers used to crash into it |
 | The frame that starts a career event took 33.8 ms | It also set the street behind the menu to its start and worked out the car's figures | The street goes on, and only the pages that show the figures work them out, once for each car. On the made-up game the frame takes 18.0 ms instead of 29.5 |
 | The frame that starts a quick race was the slowest of all, 29.0 ms on the made-up game | It also drew the mask of the spray into the picture memory and moved the street behind the menu | The mask is drawn once, when a program begins, and the street stands still in that frame. It takes 22.0 ms, and the slowest frame of all menu checks 25.2 instead of 29.4 |
+| The amber letters of the chosen row in the menu had a smeared edge | The sheet of letters has a dark blue edge around each. Amber ink takes the blue out of it, and black shows the picture behind | Dark colors of the sheet have something in each channel. A test puts them under all inks of the guest |
 
 ## 2026-12-22 / 0.16.0
 
