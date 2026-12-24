@@ -40,7 +40,7 @@ typedef struct {
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
 
-/* What follows in the save of board v20, whose drive keeps more than the battery of v19. */
+/* What follows in the save of board v21, whose drive keeps more than the battery of v19. */
 typedef struct {
     unsigned magic;
     unsigned layer[24][4]; // The vinyls on every car of the menu, and on the one in the career. See livery.h.

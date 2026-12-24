@@ -1,6 +1,6 @@
 # Rival cars and traffic
 
-These are the six cars of the v19 package. The menu of board v20 replaces them with the
+These are the six cars of the v19 package. The menu of board v21 replaces them with the
 [rivals and the traffic of the PC game](rivals.md), which are made and drawn in the same
 way but look different in every race.
 

@@ -90,11 +90,13 @@ static int section(int distance);
 #include "riders.h"
 #include "career_race.h"
 #include "style_race.h"
+#include "sounds.h"
 #else
 #define career_live() 0
 #define career_lineup()
 #define riders_name()
 #define rider_mark(i,first) (first)
+#define sound_tone(tone)
 #endif
 #include "display.h"
 #ifdef NSFU_DRIFT
@@ -164,6 +166,7 @@ static void restart(void) {
     JOB->room=0;
     unsaved=1;
     style_restart();
+    sounds_restart();
 #endif
 #ifdef NSFU_PACK
     crash=0;
@@ -316,7 +319,10 @@ static void update(int keys) {
 #endif
 #ifdef NSFU_HUB
     if(!JOB->phase) { front_update(down); front_hide(); return; }
-    if(driver.finish) down=style_result(down);
+    if(driver.finish) {
+        if(down&(64|512)) sound_tone(TONE_SELECT);
+        down=style_result(down);
+    }
     if(driver.finish && career_live()) { career_result(down); return; }
     if(driver.finish && hub_live() && (down&(64|512))) { front_open(PAGE_RACE,RACE_START); return; }
 #endif
@@ -326,6 +332,7 @@ static void update(int keys) {
 #endif
     if(down&256) { restart(); return; }
     if(down&64) {
+        sound_tone(JOB->phase==3?TONE_BACK:TONE_NOTICE);
         if(JOB->phase==3) JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
         else {
             mute(); JOB->phase=3;
@@ -457,6 +464,7 @@ static void update(int keys) {
 #endif
 #ifdef NSFU_HUB
         style_step(live,nitro);
+        sounds_step();
 #endif
         if(driver.finish) break;
 #else
@@ -751,6 +759,9 @@ void boot(void) {
         snapshot();
 #ifdef NSFU_PACK
         camera_step();
+#endif
+#ifdef NSFU_HUB
+        sounds_play();
 #endif
 #ifdef NSFU_AUX19
         publish_at=due+30000;

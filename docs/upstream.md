@@ -21,21 +21,22 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.21.0 status |
+| Feature | 0.22.0 status |
 | --- | --- |
 | Drag | All six strips in both directions for every car, with manual shifts, four lanes of the road network, barriers and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
 | Lap Knockout | Four starters, three cuts, flashing and collision removal. The local race ends at player elimination |
-| Sprint | Tracks 1102 to 1109 from line to line against three rivals, in the menu of board v20. See [events](events.md#sprint) |
+| Sprint | Tracks 1102 to 1109 from line to line against three rivals, in the menu of board v21. See [events](events.md#sprint) |
 | Other direction | All circuits and sprints backwards, each converted as a course of its own |
 | Drift | All eight drift tracks for every car. Guest fixed-point scoring, off-screen rivals and two to four projected zones. See [events](events.md) for approximations |
-| Career | All events with their purses, difficulties, unlocks, tournaments, time trials and safety races, in the menu of board v20. See [the differences](career.md#differences-from-re-nfsu) |
+| Career | All events with their purses, difficulties, unlocks, tournaments, time trials and safety races, in the menu of board v21. See [the differences](career.md#differences-from-re-nfsu) |
 | Body parts | Bumpers, skirts, hoods, roof scoops, spoilers, lights, rims and exhausts of the player's car, in the garage and in the career's shop. See [the differences](bodywork.md#differences-from-the-pc-game) |
-| Rivals and traffic | All rivals of the PC game in their own cars with their parts, paint, vinyls, stickers, tints and neon lights, and its traffic in all skins, in the menu of board v20. See [the differences](rivals.md#differences-from-the-pc-game) |
+| Rivals and traffic | All rivals of the PC game in their own cars with their parts, paint, vinyls, stickers, tints and neon lights, and its traffic in all skins, in the menu of board v21. See [the differences](rivals.md#differences-from-the-pc-game) |
 | Vinyls | All vinyls of the shop on the player's car, in four layers with their colours. See [the differences](vinyls.md#differences-from-the-pc-game) |
 | Decals | The decals of all makers on the player's car, in every zone and layout. See [the differences](decals.md#differences-from-the-pc-game) |
 | Style points | What a race pays for how it was driven, the vinyls that the points unlock in the career, and the stars for a car's looks, which some tournaments ask for. See [the differences](style.md#differences-from-re-nfsu) |
 | Colours | All paints, window tints and neon lights for the player's car, in the garage and in the career's shop. See [their limits](looks.md#not-there-yet) |
+| Sounds | The recordings of engines, gears, tyres, wind, nitrous, crashes, other cars and menu tones on the Dreamcast's sound chip, in the menu of board v21. See [the differences](sounds.md#differences-from-the-pc-game) |
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
 | Cartridge | Stock RX7 / 1001 machine and guest verified with the cartridge SDK. Other profiles require the native folder |
 | Port instrumentation | Steering, shift and pedal lights, course cues, 21 histories, start sounds and two-way lamp reflections on board v19 |
@@ -84,6 +85,7 @@ Useful source identifiers at this revision include the following Git blobs.
 | assets/car_livery.cpp, gfx/car_skin.cpp, game/livery_shop.cpp | scripts/vinyls.py, scripts/skins.py and src/skin.h | The shop's vinyls of every car, each packed to 16 entries. The guest mixes paint, four layers and the lines of the doors into one texture, once for each change. See [vinyls](vinyls.md). | Made-up vinyls with masks and colours, the guest's picture against the converter's to the last bit |
 | assets/car_livery.cpp, scene/car_model.cpp, game/livery_shop.cpp | scripts/decals.py, scripts/stickers.py, src/sticker.h and src/panes.h | The decal models of every zone become places on the car's skin. The decals on the paint go into the vinyls' texture, and those on the windows into the texture of the body. See [decals](decals.md). | Made-up decal models and makers, the guest's picture against the converter's to the last bit |
 | game/style_points.cpp, race_simulation_style.cpp, car_reputation.cpp, assets/style_rewards.cpp, hud/hud_model.cpp | scripts/style.py, src/style.h and src/style_race.h | All rules but those for jumps, full spins, shortcuts and bonus zones, in fixed point. Close passes need half the difference in speed, and chained drifts two thirds of the angles. See [style points](style.md). | 48 made-up races against the rules in floating point, tables in files like the game's |
+| audio/sound_bank.cpp, pt_header.cpp, ea_xa.cpp, game_sounds.cpp, race_sounds.cpp | scripts/sounds.py, scripts/soundbank.py, src/sounds.h and src/mixer.c | The banks of the game for the Dreamcast's sound chip, and the rules for tyres, wind, hits, gears and other cars in fixed point. All four loops of an engine play instead of the first one, for which the converter finds their speeds. See [sounds](sounds.md). | Made-up banks in files like the game's, calculated engines, the sound memory against the disc |
 | gfx, scene, fx, hud, audio | src/streets.c, src/display.h, workers and music | Board-native geometry, HUD and synthesized sound. Missing original shader passes, music streams and many frontend details. | Guest image and audio comparisons |
 
 The player starts at the line. Progress uses the unwrapped signed distance,

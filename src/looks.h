@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0
  * The colors of the player's car: its paint, its windows and a neon light
- * below it. The disc of board v20 brings the ones of the PC game along, see
+ * below it. The disc of board v21 brings the ones of the PC game along, see
  * scripts/looks.py. The first four paints are part of every race program.
  * Nothing in here touches the board, so tests/looks.c runs it on a PC too.
  * That test includes optics.h before, like chase.h. */

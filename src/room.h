@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * The showroom behind the car on the garage pages of board v20. The PVR2
+ * The showroom behind the car on the garage pages of board v21. The PVR2
  * shows a picture of it from the disc, in the place of the sky. On that the
  * PS1 GPU draws the round plate with the car's shadow and its neon light. The
  * plate turns, the camera stays. JOB->room is the camera plus one. */

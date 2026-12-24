@@ -75,6 +75,18 @@ static void h_big(int x,int y,int digit,unsigned ink) {
     h_sprite(x,y,56+20*bound(digit,0,9),164,20,23,ink);
 }
 
+/* The speed of the engine in hundreds of turns per minute. */
+static int h_revs(void) {
+#ifdef NSFU_HUB
+    /* It is the speed that one hears, so the needle also moves while the car waits for the start. */
+    if(recorded && JOB->phase<4) return (heard.turns*41+8192)>>14;
+#endif
+#ifdef NSFU_REDLINE
+    return (JOB->rpm*NSFU_REDLINE+3000)/6000;
+#else
+    return (JOB->rpm*8+3)/6;
+#endif
+}
 /* Every 100 rpm moves the needle through 1.8 degrees. Rotation uses a 63-pixel
  * vector from the fixed hub to the tip. The 16x70 source points downwards. */
 static void h_needle(int cx,int cy) {
@@ -91,11 +103,7 @@ static void h_needle(int cx,int cy) {
         {29,-56},{30,-55},{32,-54},{34,-53},{35,-52},{37,-51},{39,-50},{40,-49},{42,-47},{43,-46},
         {45,-45},
     };
-#ifdef NSFU_REDLINE
-    int n=bound((JOB->rpm*NSFU_REDLINE+3000)/6000,0,100);
-#else
-    int n=bound((JOB->rpm*8+3)/6,0,100);
-#endif
+    int n=bound(h_revs(),0,100);
     int x=tip[n][0], y=tip[n][1], wx=(y+4)>>3, wy=(4-x)>>3;
     int tx=cx-wx, ty=cy-wy, bx=tx-((x+4)>>3), by=ty-((y+4)>>3);
     GP0=0x2e000000|RGB(0xff573a);

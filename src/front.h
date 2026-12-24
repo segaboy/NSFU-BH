@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * The menu of board v20. The player's car cruises along the street in memory
+ * The menu of board v21. The player's car cruises along the street in memory
  * behind it, as in the original game. This is phase 0 of a race program. W
  * and S pick a row, A and D change it, Space confirms and E goes back.
  * Another course needs the loader. Another car loads while this one drives. */
@@ -12,7 +12,7 @@ enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PARTS, GARAGE_COAT, GARAGE_PAINT, GARAGE_
 enum { SET_GEARS, SET_SPEED, SET_CAMERA, SET_MAP, SET_PLACES, SET_MIRROR, SET_KEYS, SET_ROWS };
 enum { SHOP_CAR, SHOP_PARTS, SHOP_COAT=SHOP_PARTS+PARTS, SHOP_LOOKS, SHOP_VINYLS, SHOP_DECALS }; /* Of career_menu.h. */
 enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW, READ_TEXT, READ_SHAPES, READ_BLOCK, READ_SCENE, READ_RIDE,
-       READ_VINYLS, READ_LAYER, READ_PANE };
+       READ_VINYLS, READ_LAYER, READ_PANE, READ_SOUNDS };
 enum { LAUNCH_NOT, LAUNCH_FITTING, LAUNCH_LOADING };
 
 static int front_page, front_row, front_launch;
@@ -27,11 +27,12 @@ static uint32_t coat_view[2];    /* The parts that the car on display wears, wit
 static int front_top=122;        /* Of the first row on a page. */
 static int front_pitch=30;       /* From one row to the next. */
 static int front_left;           /* How far the rows are to the right of their usual place. */
+static int front_turns;          /* The last picture had arrows at the row under the cursor: A and D change it. */
 static unsigned career_mix;      /* The player's parts in the career, with the one that the shop shows. */
 static unsigned career_told;     /* The sector of briefings in memory, counted from one. */
 static void career_enter(void), career_update(int down), career_moved(void), career_back(void), career_paused(int down);
 static void career_shop(int row);
-static int career_rows(void);
+static int career_rows(void), career_refused(void);
 static void look_dress(void), look_open(void), front_looks(int down), front_draw_looks(void);
 static int look_here(void), look_rows(void), look_repeat(int down);
 static void coat_dress(void), coat_open(void), front_coats(int down), front_draw_coats(void);
@@ -233,9 +234,24 @@ static void front_riders(void) {
     hub_start(&load,load.target,load.offset);
 }
 
+/* Start to read the first of so many groups of sounds that is not in memory. */
+static int front_sounds_lack(int groups) {
+    int group=sounds_lack(groups);
+    if(group<0) return 0;
+    if(!sound_free(group)) return 1;
+    const HubBank *bank=sound_bank(group);
+    HubLoad load={bank->lba,bank->sectors,SOUNDS->target,SOUNDS->at[group]};
+    front_coming.slot=(unsigned)group;
+    front_coming.lba=bank->lba;
+    front_reading=READ_SOUNDS;
+    hub_start(&load,load.target,load.offset);
+    return 1;
+}
+
 static int front_complete;       /* The car wears what it should. */
 static int front_ready(void) {
     return !front_reading && front_complete && !front_dark() && HUB->mesh_car==HUB->car && HUB->fitted==front_choice() && riders_lack()<0 &&
+           sounds_lack(SOUND_GROUPS)<0 &&
            !look_left(car_style(),look_get(look_worn,LOOK_TINT),car_skin);
 }
 /* Keeps the drive busy with whatever the car on display still lacks. */
@@ -269,6 +285,8 @@ static void front_fetch(void) {
                 livery.desk[front_coming.slot]=front_coming.lba;
             } else if(front_reading==READ_PANE) {
                 pane.desk=front_coming.lba;
+            } else if(front_reading==READ_SOUNDS) {
+                HUB->sound[front_coming.slot]=front_coming.lba;
             } else {
                 pvr_mesh=pvr_mesh==PVR_MESH?PVR_SPARE:PVR_MESH;
                 HUB->mesh=pvr_mesh;
@@ -298,6 +316,10 @@ static void front_fetch(void) {
             front_tries=0;
             HUB->error=result;
             pane.broken[front_coming.slot]=front_coming.lba; /* The window stays as it is. */
+        } else if(front_tries>=3 && front_reading==READ_SOUNDS) {
+            front_tries=0;
+            HUB->error=result;
+            HUB->sound[front_coming.slot]=front_coming.lba|SOUND_LOST;
         } else if(front_tries>=3 && front_reading==READ_SCENE) {
             /* A damaged picture is better than none. */
             front_tries=0;
@@ -317,6 +339,7 @@ static void front_fetch(void) {
     if(hub_result()==HUB_PENDING) return;
     front_want=car;
     livery_plan();
+    if(front_sounds_lack(GROUP_COMMON+1)) return; /* The keys have tones. */
     if(front_dark()) {
         const HubLoad *scene=front_scene();
         HUB->have[1]=0;
@@ -353,6 +376,8 @@ static void front_fetch(void) {
         front_reading=READ_TEXT;
         return;
     }
+    /* The engine of the player's car can wait until there is a race for it. */
+    if(front_sounds_lack(front_page==PAGE_RACE || front_page==PAGE_EVENT?SOUND_GROUPS:GROUP_ENGINE)) return;
     if(front_complete) front_riders();
 }
 
@@ -383,9 +408,11 @@ static void front_boot(void) {
         if(disc->cast.sectors) hub_read(&disc->cast);
         if(disc->style.sectors) hub_read(&disc->style);
         if(disc->makers.sectors) hub_read(&disc->makers);
+        if(disc->sounds.sectors) hub_read(&disc->sounds);
         LIVERY->held[0][0]=LIVERY->held[1][0]=0;
     }
     JOB->riders=HUB_DISC->cast.sectors && CAST->magic==CAST_MAGIC;
+    sounds_open();
     if(career_live()) career_mix=SAVE->fitted;
     look_dress();
     coat_dress();
@@ -593,30 +620,10 @@ static void front_return(int garage,int shop) {
     front_row=garage;
     unsaved=1;
 }
-static void front_update(int down) {
+/* What the keys do on the page that is open. */
+static void front_keys(int down) {
     static const uint8_t rows[]={5,RACE_ROWS,GARAGE_ROWS,1,SET_ROWS,PARTS,KEYS};
     int career=front_page>=PAGE_CAREER;
-    if(front_page>=PAGE_LOOKS && front_page<PAGE_CAREER) down=look_repeat(down);
-    if(front_page!=PAGE_LOOKS) look_dress();
-    if(front_page!=PAGE_COAT) coat_dress();
-    livery_dress();
-    /* To start is enough work for one frame, so the street behind the menu stands still in it. */
-    if(front_launch==LAUNCH_FITTING && front_ready()) {
-        /* A course in memory starts at once. One picture says that another
-         * one loads, and stays up until its race program draws. */
-        if(front_pick!=HUB->course) { front_launch=LAUNCH_LOADING; mute(); return; }
-        queued=HUB->event;
-        JOB->selection=queued<DRIFT_COURSE?RECORDS->laps:1;
-        JOB->next_pro=HUB->pro;
-        restart();
-        return;
-    }
-    front_cruise();
-    front_fetch();
-    if(!JOB->room) room_enter();
-    JOB->room=front_room();
-    room_turn(front_page==PAGE_COAT?coat_shot[front_row].side:front_page==PAGE_VINYLS?vinyl_side():front_page==PAGE_DECALS?decal_side():-1);
-    if(front_launch) return;
     if(front_page==PAGE_VINYLS) {
         if(!front_liveries(down)) front_return(GARAGE_VINYLS,SHOP_VINYLS);
     } else if(front_page==PAGE_DECALS) {
@@ -655,6 +662,39 @@ static void front_update(int down) {
     else if(front_page==PAGE_COAT) front_coats(down);
     else front_controls(down);
 }
+/* Their tones. page is the one on which they were pressed. */
+static void front_tones(int down,int page) {
+    if(down&3) { if(page!=PAGE_RECORDS) sound_tone(down&1?TONE_UP:TONE_DOWN); }
+    else if(down&64) { if(page!=PAGE_MAIN) sound_tone(TONE_BACK); }
+    else if(down&512) { if(page!=PAGE_RECORDS) sound_tone(page>=PAGE_CAREER && career_refused()?TONE_NOTICE:TONE_SELECT); }
+    else if((down&60) && (front_turns || (page>=PAGE_LOOKS && page<PAGE_CAREER))) sound_tone(down&20?TONE_LEFT:TONE_RIGHT);
+}
+static void front_update(int down) {
+    int page=front_page;
+    if(page>=PAGE_LOOKS && page<PAGE_CAREER) down=look_repeat(down);
+    if(page!=PAGE_LOOKS) look_dress();
+    if(page!=PAGE_COAT) coat_dress();
+    livery_dress();
+    /* To start is enough work for one frame, so the street behind the menu stands still in it. */
+    if(front_launch==LAUNCH_FITTING && front_ready()) {
+        /* A course in memory starts at once. One picture says that another
+         * one loads, and stays up until its race program draws. */
+        if(front_pick!=HUB->course) { front_launch=LAUNCH_LOADING; mute(); return; }
+        queued=HUB->event;
+        JOB->selection=queued<DRIFT_COURSE?RECORDS->laps:1;
+        JOB->next_pro=HUB->pro;
+        restart();
+        return;
+    }
+    front_cruise();
+    front_fetch();
+    if(!JOB->room) room_enter();
+    JOB->room=front_room();
+    room_turn(page==PAGE_COAT?coat_shot[front_row].side:page==PAGE_VINYLS?vinyl_side():page==PAGE_DECALS?decal_side():-1);
+    if(front_launch) return;
+    front_keys(down);
+    front_tones(down,page);
+}
 /* The car would cover the wide pages, and must not stand below another one's name. */
 static void front_hide(void) {
     int page=front_page;
@@ -672,6 +712,7 @@ static void front_leave(void) {
 }
 /* In a pause, Space leaves for the menu. */
 static void front_paused(int down) {
+    if(down&512) sound_tone(TONE_SELECT);
     if((down&60) && JOB->style<LOOK_BASIC && !car_skin) repaint((down&40)?1:-1); /* Only among the first four paints. */
     if(career_live()) career_paused(down);
     else if(down&512) front_open(PAGE_RACE,RACE_START);
@@ -715,6 +756,7 @@ static int front_sum(int right,int y,unsigned value,unsigned ink) {
     return right;
 }
 static void front_arrow(int x,int y,int side,unsigned rgb) {
+    front_turns=1;
     tri(rawxy(x+side*7,y+6),rawxy(x,y),rawxy(x,y+12),rgb);
 }
 static void front_line(int row,const char *label,const char *value,int fixed) {
@@ -907,6 +949,7 @@ static void front_draw(void) {
     static const short high[]={200,230,266,0,260,284,254,344,0,300,0,0,0,314,184};
     const HubCar *car=HUB_DISC->car+HUB->car;
     int coat=front_page==PAGE_COAT, below=coat || front_page==PAGE_DECALS, wide=!high[front_page] && !below;
+    front_turns=0;
     if(front_dark()) h_line(0,0,640,480,0x080808);
     h_slash(20,34,8,34,0x55eafa);
     front_title(44,36,front_page==PAGE_EVENT?career_kind(career_event()):heading[front_page],H_WHITE);

@@ -600,11 +600,13 @@ def garage(package, boothush):
     import demo_car
     import demo_cast
     import demo_decals
+    import demo_sounds
     import demo_vinyls
     import drift_course
     import line
     import parts
     import skins
+    import soundbank
     import stickers
     package = Path(package).resolve(strict=True)
     base = g.local(package, "nsfu.images.json").read_bytes()
@@ -667,6 +669,7 @@ def garage(package, boothush):
         cast.keep(package, g.digest(base), *demo_cast.cars())
         skins.keep(package, g.digest(base), {car: demo_vinyls.layers(car) for car in CARS})
         stickers.keep(package, g.digest(base), demo_decals.makers(), {car: demo_decals.car(car) for car in CARS})
+        soundbank.keep(package, g.digest(base), demo_sounds.banks(), demo_sounds.FAMILY)
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
                 courses.record(package, name, number)

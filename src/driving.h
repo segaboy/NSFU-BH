@@ -35,7 +35,7 @@ typedef struct Drive {
     int loose, scrape;
     int drifting; /* Set in the drift events. Slides reach farther and last. */
     /* How much the hardest hit has changed the speed, in Q8 m/s: any, one by
-     * a car and one by the traffic. The style points read and clear them. */
+     * a car and one by the traffic. sounds.h clears them after each step. */
     int knock[3];
 #endif
 } Drive;

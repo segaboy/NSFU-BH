@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * What the rules of style.h see of a race. The disc of board v20 has their
+ * What the rules of style.h see of a race. The disc of board v21 has their
  * table. Nothing here changes the race, so it is the same without points. */
 #pragma once
 #define STYLE ((const StyleTable *)HUB_STYLE)
@@ -13,7 +13,6 @@ static void style_restart(void) {
     int kind=mode==DRAG?STYLE_DRAG:solo?STYLE_DRIFT:mode==SPRINT?STYLE_SPRINT:STYLE_CIRCUIT;
     style_reset(&style,style_here()?STYLE->item:0,kind);
     style_booked=style_page=0;
-    for(int i=0;i<3;i++) driver.knock[i]=0;
 }
 /* Behind everything else in a step. nitro is the player's key for the nitrous. */
 static void style_step(int live,int nitro) {
@@ -34,7 +33,6 @@ static void style_step(int live,int nitro) {
     f.hit=driver.knock[0];
     f.car_hit=driver.knock[1];
     f.traffic_hit=driver.knock[2];
-    for(int i=0;i<3;i++) driver.knock[i]=0;
     f.back=driver.cooldown==120;
     f.valid=f.gaining=f.chain=f.cars=0;
 #ifdef NSFU_DRIFT_COURSE

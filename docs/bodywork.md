@@ -1,6 +1,6 @@
 # Body parts and rims
 
-The menu of [board v20](menu.md) has the body parts of the PC game's shop: bumpers,
+The menu of [board v21](menu.md) has the body parts of the PC game's shop: bumpers,
 skirts, hoods, roof scoops, spoilers, lights, rims and exhausts. The car turns in a
 showroom and wears the part on display. It wears it in the race too.
 

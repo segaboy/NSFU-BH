@@ -17,9 +17,9 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.21.0
+## Play 0.22.0
 
-**One menu for the whole garage.** The package for board v20 starts in a menu.
+**One menu for the whole garage.** The package for board v21 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
 runs. A new track loads in under a second. See [the menu](docs/menu.md). The
 v19 package with its launchers stays the regular game.
@@ -52,6 +52,10 @@ the colours that you pick, and the car wears them in the race. See
 **Wear the names of the makers.** The doors, wings, windows and hood have up to 26 places
 for the decals of the PC game's tuning makers, in white or black. See
 [the decals](docs/decals.md).
+
+**Hear the engine.** The Dreamcast's sound chip plays the recordings of the PC game: every
+car has its engine, which changes with its parts, and tyres, wind, nitrous, crashes and the
+cars beside you sound from their side. See [the sounds](docs/sounds.md).
 
 **Drive with style.** Clean sections, close passes, slides and drifts earn style points, as
 in the PC game. A page behind the results adds them up, a car with more looks gets more of
@@ -97,7 +101,7 @@ The game reads the controls on every displayed frame. The
 [engineering log](docs/engineering-log.md) has the measurements.
 
 Open **Drag-NSFU-BH.cmd** for the stock RX7 on **14th and Vine Construction**, or
-pick any strip, direction and car in the menu of board v20.
+pick any strip, direction and car in the menu of board v21.
 Build revs with **W** in the final countdown second. Aim for the green band
 at launch. First gear engages automatically. Tap **Space** to shift up,
 **S + Space** to shift down and **A** or **D** to move one lane. Hold **F**
@@ -119,7 +123,7 @@ about a quarter second, then change to **W** and keep the steering key held.
 The slide lasts until you let go. The opposite key swings the car over into
 the next one. Keep moving forward and straighten out to bank the slide. The four scoring zones advance the
 Focus, Civic and Eclipse scores. On this course the RX7 has the road to itself.
-The menu of board v20 has all eight drift tracks for every car.
+The menu of board v21 has all eight drift tracks for every car.
 
 **Knockout-NSFU-BH.cmd** starts a four-car Lap Knockout. Third across the line
 at the end of lap one eliminates fourth. The next lap cuts the field to two.
@@ -179,7 +183,7 @@ The ARM60 runs 60 Hz fixed-point simulation. Every 1/30 second it polls the cont
 
 The default client and capture are **16:9**. The game occupies the left 75% at **4:3**. At 1920×1080 it uses 1440×1080 while the panel uses 480×1080. The overview pins the race CPU, scene CPU and Genesis bridge, ranks the remaining slots by measured recent activity, and reports active processors outside the visible page. CHG counts sampled changes, CMD counts commands. Memory bars measure distinct bytes loaded or written since boot. These are neither heap statistics nor CPU utilization. Host rates are unavailable in offline frames. Use the other pages for jobs, traffic and individual device information.
 
-The original meshes, road, marker and vehicle parameters are reduced offline. Near scenery uses reduced textured panels positioned along the route. The distant skyline rearranges materials from the disc. See the [mesh notes](docs/mesh.md) and [city renderer](docs/city.md) for limitations and the CPU and GPU division of work. Three rivals and three recycling traffic vehicles share a route-relative road model. Contact uses the shortest gap around the circuit, with unwrapped progress for standings. Tight side-by-side contact is approximate. The original game's full physics, world geometry, traffic, visual parts, music recordings, movies and multiplayer remain incomplete, and the career has [its differences](docs/career.md#differences-from-re-nfsu). The current sound is guest synthesis. All 40 processor interfaces are present. All 254 entries showed activity in the recorded drive. Some models implement only the operations needed for these jobs. See the [v19 wiring audit](docs/board-v19.md) and [processor evidence](docs/processors.md).
+The original meshes, road, marker and vehicle parameters are reduced offline. Near scenery uses reduced textured panels positioned along the route. The distant skyline rearranges materials from the disc. See the [mesh notes](docs/mesh.md) and [city renderer](docs/city.md) for limitations and the CPU and GPU division of work. Three rivals and three recycling traffic vehicles share a route-relative road model. Contact uses the shortest gap around the circuit, with unwrapped progress for standings. Tight side-by-side contact is approximate. The original game's full physics, world geometry, traffic, visual parts, music recordings, movies and multiplayer remain incomplete, and the career has [its differences](docs/career.md#differences-from-re-nfsu). The sound of the v19 package is guest synthesis. All 40 processor interfaces are present. All 254 entries showed activity in the recorded drive. Some models implement only the operations needed for these jobs. See the [v19 wiring audit](docs/board-v19.md) and [processor evidence](docs/processors.md).
 
 ## Build on Windows
 
@@ -225,15 +229,18 @@ python -B scripts/qualify.py $pkg "$local\verify-v19" --launch-only
 
 A fresh build can replace `--reuse $old --chassis $data --scenery $data` with `--data $data` in both commands. The v19 revision recompiles the race program for each course. `scripts/upgrade.py` preserves an existing v17 guest and cannot add the new display operations.
 
-### The v20 board
+### The v21 board
 
-Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the sprints, the other drag strips and drift tracks, the other direction of every track that has one, and the [career](docs/career.md). `scripts/kits.py` adds the [body parts and rims](docs/bodywork.md) of every car, and `scripts/rivals.py` the [rivals and the traffic](docs/rivals.md). The v19 package stays the regular game. The drive needs BootHush revision `ce9dcd9` or newer.
+Board v20 added a media drive, and v21 a sample player: the Dreamcast's sound chip with its 64 channels, in stereo. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the sprints, the other drag strips and drift tracks, the other direction of every track that has one, and the [career](docs/career.md). `scripts/kits.py` adds the [body parts and rims](docs/bodywork.md) of every car, `scripts/rivals.py` the [rivals and the traffic](docs/rivals.md), `scripts/vinyls.py` and `scripts/decals.py` the [vinyls](docs/vinyls.md) and the [decals](docs/decals.md), and `scripts/sounds.py` the [recordings](docs/sounds.md). The v19 package stays the regular game. Board v21 needs BootHush revision `f5fad4d` or newer. See its [wiring audit](docs/board-v21.md).
 
 ```powershell
 python -B scripts/courses.py --package $pkg --data $data --boothush $bh
 python -B scripts/check_courses.py $pkg --jobs 4
 python -B scripts/kits.py --package $pkg --data $data
 python -B scripts/rivals.py --package $pkg --data $data
+python -B scripts/vinyls.py --package $pkg --data $data
+python -B scripts/decals.py --package $pkg --data $data
+python -B scripts/sounds.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```

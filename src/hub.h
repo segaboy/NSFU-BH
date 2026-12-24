@@ -1,14 +1,15 @@
 /* SPDX-License-Identifier: Apache-2.0
- * One boot for every course, on board v20. The media drive holds one race
+ * One boot for every course, on board v21. The media drive holds one race
  * program per course, with its scenery, and one mesh per car. A loader and
  * the session below live in race RAM that no race program uses.
  * scripts/hub.py writes the disc and the first session. Without a session,
  * as on board v19, a race program goes straight to its race. */
 #pragma once
+#include "voices.h"
 
 #define HUB_LOADER 0x1b0000u
 #define HUB_SESSION 0x1b1000u
-#define HUB_RUN 0x1b1100u          /* The event of the career on its way. See career_race.h. */
+#define HUB_RUN 0x1b1180u          /* The event of the career on its way. See career_race.h. */
 #define HUB_CATALOGUE 0x1b2000u
 #define HUB_SKIN 0x1a1000u         /* What mixes the picture on the paint of a car with vinyls. See livery.h. */
 #define HUB_VINYLS 0x1a2800u       /* The vinyls and stickers that fit the car on display. */
@@ -20,6 +21,7 @@
 #define HUB_KIT 0x1c0000u          /* The car being fitted: body, then its tunes. */
 #define HUB_ROWS 0x1c3000u         /* Behind them, the sectors with its mix of parts. See parts.h. */
 #define HUB_TEXT 0x1c4000u         /* A sector with the briefings of four events. */
+#define HUB_SOUNDS 0x1c5000u       /* The groups of sounds that the disc has for the cars. */
 #define HUB_STATE_END 0x18f000u    /* Race state that a new program expects to be zero. */
 #define HUB_STACK 0x1ffff0u
 #define HUB_MAGIC 0x3142484eu      /* "NHB1" */
@@ -115,6 +117,18 @@ typedef struct {
 } HubCast;
 #define CAST ((const HubCast *)HUB_CAST)
 #define CAST_MAGIC 0x3146484eu     /* "NHF1" */
+/* The groups of sounds of voices.h to choose from: the one that every race needs, the engines of the others, those of
+ * the player by family and level, the tyres for the road and for a drift in two kinds each, and two kinds of nitrous. */
+enum { HUB_BANKS=24 };
+typedef struct { unsigned lba, sectors; } HubBank;
+typedef struct {
+    unsigned magic, target;        /* The drive's number for the memory of the sound chip. */
+    unsigned at[SOUND_GROUPS];     /* Where each group goes. */
+    HubBank bank[HUB_BANKS];
+    uint8_t family[HUB_CARS];      /* The engine of each car. */
+} HubSounds;
+#define SOUNDS ((const HubSounds *)HUB_SOUNDS)
+#define SOUNDS_MAGIC 0x3141484eu   /* "NHA1" */
 typedef struct {
     unsigned magic, sectors, courses, cars;
     HubCourse course[HUB_COURSES];
@@ -125,6 +139,7 @@ typedef struct {
     HubLoad cast;                  /* Without it, every race has the cars of the first images. */
     HubLoad style;                 /* The table of style.h. Without it, a race pays no points. */
     HubLoad makers;                /* Without them, no car has stickers. */
+    HubLoad sounds;                /* Without them, the sound chips go on as on board v19. */
 } HubCatalogue;
 enum { HUB_INDEX_SECTORS=(sizeof(HubCatalogue)+2047)/2048 };
 typedef struct {
@@ -148,6 +163,7 @@ typedef struct {
     unsigned skin;                 /* Where the picture on the paint lies in the memory of the PVR2, or zero. */
     unsigned swapped;              /* A bit for each kind of block, and behind them the same for the second row: its paint has its places on that picture. */
     unsigned pane[2];              /* What the windshield of the body in each row shows, and above eight bits the rear window. See panes.h. */
+    unsigned sound[SOUND_GROUPS];  /* The first sector of each group in the sound memory, or zero. See sounds.h. */
 } HubSession;
 
 #define HUB ((volatile HubSession *)HUB_SESSION)
@@ -159,6 +175,7 @@ _Static_assert(HUB_SHAPES+sizeof(HubShapes)<=HUB_CAST && HUB_CAST+sizeof(HubCast
 _Static_assert(HUB_SESSION+sizeof(HubSession)<=HUB_RUN,"the session reaches the career");
 _Static_assert(HUB_CATALOGUE+HUB_INDEX_SECTORS*2048<=HUB_CAREER,"the catalogue reaches the career");
 _Static_assert(HUB_KIT+HUB_BODY_BYTES+HUB_TUNES*HUB_TUNE_BYTES<=HUB_ROWS,"the kit reaches the parts");
+_Static_assert(HUB_BANKS==2+ENGINE_FAMILIES*ENGINE_LEVELS+4+2,"the groups of sounds");
 
 /* What a finished race program says about itself. The builder reads it. */
 typedef struct {

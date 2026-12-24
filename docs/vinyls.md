@@ -1,6 +1,6 @@
 # Vinyls
 
-The menu of [board v20](menu.md) puts the vinyls of the PC game on the player's car: up to
+The menu of [board v21](menu.md) puts the vinyls of the PC game on the player's car: up to
 four on top of each other, each in up to three colours. The car wears them in the
 showroom, in the garage and in the race.
 
@@ -94,7 +94,7 @@ A layer in the save page is one word, with the number of its vinyl and three col
 vinyl has the same number on every car. The car goes without a layer that cannot be read,
 and the menu shows the error.
 
-The save page has grown from 1 KiB to 4 KiB for this. Board v20 refuses a file of another
+The save page has grown from 1 KiB to 4 KiB for this. The board refuses a file of another
 size, so `saves.py` carries an old one over:
 
 ```powershell

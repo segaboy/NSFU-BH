@@ -1,7 +1,7 @@
 # Career
 
 The PC game's Underground mode: 116 events that open one another, prize money,
-tournaments, and parts and cars that wins unlock. The menu of [board v20](menu.md)
+tournaments, and parts and cars that wins unlock. The menu of [board v21](menu.md)
 lists it first if the disc has it. Quick races stay as they are, with every car
 and part free.
 

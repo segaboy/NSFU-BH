@@ -23,6 +23,7 @@
 !boards/nsfu-v18.bhm
 !boards/nsfu-v19.bhm
 !boards/nsfu-v20.bhm
+!boards/nsfu-v21.bhm
 !examples/embedded/CMakeLists.txt
 /out/
 /cache/

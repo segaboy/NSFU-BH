@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0
  * The other cars of a race. The images of a package have three rivals and
- * three cars of the traffic, which every board can draw. The disc of v20 has
+ * three cars of the traffic, which every board can draw. The disc of v21 has
  * many more, each with a page of pictures of its own. The menu chooses six of
  * them and loads them in place of the first ones, before the race starts. */
 #pragma once

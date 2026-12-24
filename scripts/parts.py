@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Every mix of a car's performance parts, for the menu of board v20.
+"""Every mix of a car's performance parts, for the menu of board v21.
 
 A race program reads its car's tune from a table of words. The nine parts
 change it in two groups, which share only the weight. So the disc holds one

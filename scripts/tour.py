@@ -10,6 +10,7 @@ body.json         a part of each kind for the body of the car, from bumpers to e
 vinyls.json       vinyls of some kinds, two layers in colours of their own, then the same race with them
 decals.json       stickers of some makers in every zone of the car, then the same race with them
 rivals.json       the beginning of the same race four times, each time against other cars
+sounds.json       the same race in two cars with different engines
 new-career.json   a new career: its first car, its events, and the beginning of a race
 career-race.json  a drag race of a career that is under way, its purse, its style points and the parts shop.
                   career-race.sav is the save file that it begins with
@@ -37,6 +38,7 @@ LOAD_S = 2.5              # More than a course takes to load.
 CHOSEN_S = 30             # Countdown and drive of the race with manual gears.
 PAINTED_S = 16            # The same for the race with a new paint, new parts or vinyls.
 RIVALS_S, RIVALS = 10, 4  # Countdown and drive against other cars, and how often.
+HEARD_S = 18              # Countdown and drive of each race for its sounds.
 FIRST_S = 34              # Countdown and drive of the first race of a career.
 MILE_S = 48               # A slow car has reached the end of a strip by then.
 LONGEST_S = 60            # The limit of replay.py for a film.
@@ -117,16 +119,17 @@ def run(game, folder, name, keys, until, save=None, package=None, log=False):
     return result
 
 
-def race(game, folder, steps, number, seconds, save=None):
-    """Lead the test driver to a race on the course with this number.
+def race(game, folder, steps, number, seconds, save=None, before=(), frame=0):
+    """Lead the test driver to a race on the course with this number. before are the keys up to a frame of the tour.
 
-    Returns the keys of the steps and of the drive, the time at which the race began, and the end of the drive.
+    Returns all keys with those of the drive, the time at which the race began, and the end of the drive.
     """
     # The test driver adds its own buttons to the ones that are held.
-    keys, frame = schedule([*steps, (0, 1)])
-    before, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN)+1e6*LOAD_S, save))
+    more, frame = schedule([*steps, (0, 1)], frame)
+    keys = [*before, *more]
+    first, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN)+1e6*LOAD_S, save))
     drive = run(game, folder, "rehearsal", keys, began+1e6*seconds, save, chauffeur(game, folder, number), True)
-    return keys+[(began+1000*ms-FIRST, value) for ms, value in line.presses(drive.pressed[before:])], began, drive
+    return keys+[(began+1000*ms-FIRST, value) for ms, value in line.presses(drive.pressed[first:])], began, drive
 
 
 def repeat(game, folder, keys, until, drive, save=None):
@@ -258,6 +261,25 @@ def visitors(game, folder):
     return keep(game, "rivals", keys, film.until)
 
 
+def listening(game, folder):
+    """Write sounds.json. Returns its length in seconds."""
+    engines = game.groups()[2]
+    other = next((i for i, engine in enumerate(engines) if engine != engines[0]), min(1, len(engines)-1))
+    number, keys, frame = int(game.courses[0]["name"]), [], 0
+    way = BOOT+[(0, 30)]+press(UP, 3, 6)
+    for name, cars in (("one", 0), ("another", other)):
+        # From the garage with the best parts that the car has.
+        steps = (way+press(SPACE, rest=30)+press(RIGHT, cars, 35)+press(DOWN, rest=8)+press(RIGHT, game.cars[cars]["tunes"]-1, 12) +
+                 press(UP, 2, 8)+press(SPACE, rest=30)+[(SPACE, 3)])
+        (folder/name).mkdir()
+        keys, began, drive = race(game, folder/name, steps, number, HEARD_S, None, keys, frame)
+        frame = round((began+HEARD_S*1e6-FIRST)*3/1e5)+1
+        way = press(PAUSE, rest=20)+press(SPACE, rest=15)+press(PAUSE, rest=10)+press(DOWN, rest=6)
+    film = repeat(game, folder, keys, began+1e6*HEARD_S, drive)
+    require(film.session["mesh_car"] == other and all(film.sounds), "the film has other sounds")
+    return keep(game, "sounds", keys, film.until)
+
+
 def beginning(game, folder):
     """Write new-career.json. Returns its length in seconds."""
     me = game.player()
@@ -359,7 +381,7 @@ def record(package, original, folder):
     jobs = {name: job for name, (job, possible) in zip(TOURS, (
         (write, True), (choices, drivers), (dressing, game.looks["sectors"]), (tailoring, game.cars[0]["shapes"]["sectors"]),
         (decorating, game.cars[0]["vinyls"]["sectors"]), (labelling, "decals" in game.below()), (visitors, game.cast["sectors"]),
-        (beginning, events), (evening, events)),
+        (listening, drivers and game.sounds["sectors"]), (beginning, events), (evening, events)),
         strict=True) if possible}
 
     def tour(name):

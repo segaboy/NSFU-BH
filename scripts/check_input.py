@@ -35,7 +35,7 @@ def drive(package, controls, end_ms, manifest="nsfu.images.json", pictures=False
     board = machine.read(package/"nsfu.images.json")["board_id"]
     meta = package/"diagnostics"/"events.json"
     names = machine.read(meta)["fields"] if meta.is_file() else []
-    if board.endswith("v20"):
+    if board in (machine.BOARD20, machine.BOARD21):
         # This build opens on its menu. Space starts the default race.
         controls = [(120, SPACE), (165, 0), *controls]
     with TemporaryDirectory() as folder:

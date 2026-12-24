@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Write made-up cars into files like those of the PC game, so that the converters can be tested without it."""
 from hashlib import sha256
+from itertools import product
 import json
 from pathlib import Path
 import struct
@@ -13,9 +14,11 @@ import car_art as art
 import convert
 import demo_car
 import demo_decals
+import demo_sounds
 import demo_vinyls
 import kits
 import looks
+import sounds
 import visuals
 
 key = art.key
@@ -456,6 +459,75 @@ def write(folder):
         (folder/name).parent.mkdir(parents=True, exist_ok=True)
         (folder/name).write_bytes(raw)
     return car
+
+
+# ------------------------------------------------------------------ sounds
+
+def packed(pcm):
+    """These samples in EA's ADPCM. Every frame of 28 takes the filter and the step with the smallest error."""
+    raw, last, before = b"", 0., 0.
+    for start in range(0, len(pcm), 28):
+        frame, best = [*map(float, pcm[start:start+28]), *[0.]*28][:28], None
+        for which, shift in product(range(4), range(13)):
+            one, two, codes, error = last, before, [], 0.
+            for wanted in frame:
+                guess = one*sounds.LAST[which]+two*sounds.BEFORE[which]
+                code = min(max(round((wanted-guess)/2**(12-shift)), -8), 7)
+                one, two, error = guess+code*2**(12-shift), one, error+(guess+code*2**(12-shift)-wanted)**2
+                codes.append(code & 15)
+            if best is None or error < best[0]:
+                best = error, which << 4 | shift, codes, one, two
+        _, head, codes, last, before = best
+        raw += bytes([head, *(a << 4 | b for a, b in zip(codes[::2], codes[1::2]))])
+    return raw
+
+
+def tags(**values):
+    """The header of a sound. A name says the number of its tag, such as x85."""
+    raw = b"PT\0\0"
+    for name, value in values.items():
+        size = next(n for n in (1, 2, 3, 4) if -1 << 8*n-1 <= value < 1 << 8*n-1)
+        raw += bytes([int(name[1:], 16), size])+value.to_bytes(size, "big", signed=True)
+    return raw+b"\xff"
+
+
+def sound_bank(clips, small=()):
+    """A .abk with a clip at each place from the first on, or None. The places in small are packed."""
+    table, heads, data, size = [0], b"", b"", 0x14+4*(len(clips)+1)
+    room = size+64*len(clips)     # The samples begin behind all headers.
+    for place, clip in enumerate(clips, 1):
+        if clip is None:
+            table.append(0)
+            continue
+        pcm = np.rint(clip.pcm).astype("<i2")
+        loop = dict(x86=clip.loop[0], x87=clip.loop[1]-1) if clip.loop else {}
+        table.append(size+len(heads)-0x14-4*place)
+        heads += tags(x80=2, x84=int(clip.rate), x85=len(pcm), **loop, x88=room+len(data), **({} if place in small else dict(xa0=8)))
+        data += packed(pcm) if place in small else pcm.tobytes()
+        data += bytes(-len(data) % 4)
+    assert len(heads) <= room-size
+    raw = struct.pack("<4s2HI8x", b"BNKl", 5, len(table), room+len(data))+struct.pack(f"<{len(table)}I", *table)+heads.ljust(room-size, b"\0")+data
+    code = bytes(0x5c)            # The module that plays the sounds of a bank. Nobody here runs it.
+    return struct.pack("<4s12xII8xII8x", b"ABKC", 1, 0x30+len(code)+len(raw), 0x30+len(code), len(raw))+code+raw
+
+
+def write_sounds(folder):
+    """The banks of the game with the made-up sounds of demo_sounds.py. Returns these, for soundbank.BANKS."""
+    found = demo_sounds.banks()
+    common, another = found["common"], found["nitrous"][1]
+    files = {"GLOBAL/FE_COMMON": [*common[:6], *[another]*4, common[6], another], "IG_GLOBAL/WIND_00": common[7:8], "IG_GLOBAL/SCRAPE": common[8:9],
+             "IG_GLOBAL/IMPACT": [*common[9:], another], **{"SKIDS/"+file: found[name] for name, file in sounds.TYRES.items()},
+             **{"NOS/"+file: found[name] for name, file in sounds.NITROUS.items()}}
+    for family, level in product(range(4), range(4)):
+        path, loops = f"CAR_{family}/ENG_UG_{level}/", found[f"engine {family} {level}"]
+        # The four loops of a bank need not be in the order of their speeds.
+        files.update({path+f"C{family}U{level}_M0_ENG": [loops[n] for n in (2, 0, 1, 3)], path+f"C{family}U{level}_M0_EXH": loops[4:8],
+                      path+"SHIFTING_"+sounds.SHIFTS[level]: loops[8:]})
+    for name, clips in files.items():
+        path = Path(folder)/sounds.BANK.format(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(sound_bank(clips, (3, 11) if "FE_COMMON" in name else ()))
+    return found
 
 
 def package(folder):

@@ -1,7 +1,7 @@
 # In-game menu
 
 The v19 game picks its car, circuit and event with a launcher, before the
-board boots. On board v20 one boot holds the whole garage. The menu changes
+board boots. On board v21 one boot holds the whole garage. The menu changes
 the track, the event, the car, its tune and its paint while the game runs.
 The v19 package and its launchers stay as they are.
 
@@ -46,8 +46,9 @@ the events, prices and texts of the [career](career.md). It needs every course.
 `looks.json` gets the paints, window tints and neon lights of the [garage](looks.md),
 and `style.json` the tables of the [style points](style.md).
 `kits.py` then converts the [body parts and rims](bodywork.md) of all cars, `rivals.py`
-the [cars of the rivals and the traffic](rivals.md), and `vinyls.py` and `decals.py` the
-[vinyls](vinyls.md) and the [decals](decals.md) for the player's car.
+the [cars of the rivals and the traffic](rivals.md), `vinyls.py` and `decals.py` the
+[vinyls](vinyls.md) and the [decals](decals.md) for the player's car, and `sounds.py` the
+[recordings](sounds.md) for the sound chip.
 
 It also records four drives of the test driver in `src/line.h`: `sprint.json` along
 the shortest sprint, `lap.json`, a lap of the shortest circuit in reverse,
@@ -62,14 +63,15 @@ python -B scripts/kits.py --package $pkg --data $data
 python -B scripts/rivals.py --package $pkg --data $data
 python -B scripts/vinyls.py --package $pkg --data $data
 python -B scripts/decals.py --package $pkg --data $data
+python -B scripts/sounds.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```
 
-`$bh` must be a BootHush revision with the media drive, `ce9dcd9` or newer.
+`$bh` must be a BootHush revision with board v21, `f5fad4d` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records nine tours and prints how many seconds each one takes.
+`hub.py` also records ten tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -80,6 +82,7 @@ A v19 package from before this menu has to be built again first.
 | `vinyls` | A vinyl of each kind, other colours, four layers that change places, then the same race with them |
 | `decals` | Decals in every zone of the car, then the same race with them |
 | `rivals` | The beginning of a race four times, each time against [other cars](rivals.md) |
+| `sounds` | The same race in two cars with different [engines](sounds.md) |
 | `new-career` | The first car, the first event on the map and the beginning of its race |
 | `career-race` | A drag race of a career that is under way, its purse, its style points and new parts from the shop. `career-race.sav` is the saved game that it begins with |
 
@@ -135,6 +138,7 @@ share.
 | `0x1bf800` | The list of the [rivals and the traffic](rivals.md#memory) |
 | `0x1c0000` | Body and tunes of the car being fitted |
 | `0x1c3000` | Two sectors of the car's table of parts |
+| `0x1c5000` | The list of the [sounds](sounds.md#memory) |
 
 `NSFU-BH.disc` starts with the catalogue. Behind it lie whole sectors of 2 KiB
 for each image. Equal images share their sectors.
@@ -214,6 +218,7 @@ the memories with the disc.
 | vinyls | See [the vinyls](vinyls.md#checks) |
 | decals, locked decals | See [the decals](decals.md#checks) |
 | other cars | See [the rivals and the traffic](rivals.md#checks) |
+| sounds | See [the sounds](sounds.md#checks) |
 | options | All switches and another key for the throttle reach the race, which shifts only when told to. The save file keeps them, and the v19 package drives the same race with that file |
 | first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
@@ -230,5 +235,5 @@ because the memory holds parts of two while the board works on one.
 The cases of the career, but for the first event, put a small career of their own
 on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs thirteen of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs fourteen of
 these cases on the [made-up garage](demo.md).

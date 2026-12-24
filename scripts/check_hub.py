@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Drive the menu of a v20 package and compare what it switches with its disc and the v19 package.
+"""Drive the menu of a v21 package and compare what it switches with its disc and the v19 package.
 
 Each case boots the board, replays keys and stops in the middle of a race or a
 menu page. The board's memories then show whether the claim holds. The player's
@@ -31,6 +31,7 @@ import parts
 import saves
 import shapes
 import skins
+import soundbank
 import stickers
 import style as points
 from chassis import Levels
@@ -44,7 +45,8 @@ SESSION = """magic boots frames late racing course wanted event pro car tune mes
 error""".split()
 BLOCKS = 3+2*hub.MOST["KINDS"]  # Words behind the parts of the course: which blocks are on display, and all in memory.
 RIDERS = 2*hub.MOST["RIDERS"]+1  # Words behind those: the other cars of the next race, those in memory, and a count.
-SKIN = 4  # The last words: where the picture on the paint lies, the blocks that have their places on it, and the windows of two bodies.
+SKIN = 4  # Words behind those: where the picture on the paint lies, the blocks that have their places on it, and the windows of two bodies.
+SOUNDS = len(soundbank.GROUPS)  # The last words: which groups of sounds are in memory.
 RECORDS = 256
 CAREER = 130  # The first word of the career on the save page. The order is that of Career in src/career.h.
 CAREER_WORDS = 13
@@ -53,7 +55,7 @@ LOOK = OPTIONS+2  # The look of every car, as in src/looks.h.
 DRESS = LOOK+24  # The look in the career, and the paints, tints and lights that the player has paid for.
 COAT = DRESS+4  # The parts of the body of every car, as in src/bodywork.h.
 SHELL = COAT+48  # The same for the career, with the level of each part and all that the player owns.
-STYLE = 1+skins.LAYERS*25  # Words behind these records in the save of v20: a mark, the vinyls of 24 cars and of the career, style points,
+STYLE = 1+skins.LAYERS*25  # Words behind these records in the save of v21: a mark, the vinyls of 24 cars and of the career, style points,
 STUCK = STYLE+1  # and the stickers of 24 cars and of the career.
 EXTRAS = STUCK+stickers.WORDS*25
 WINDOWS, NEON = 3, 4  # Groups on the page of looks, behind the finishes of the paint.
@@ -285,12 +287,12 @@ class Labels:
 
 
 class Game:
-    """A v20 package, its disc catalogue and the v19 package that it came from."""
+    """A v21 package, its disc catalogue and the v19 package that it came from."""
     def __init__(self, package, original=None):
         self.root = Path(package).resolve(strict=True)
         self.manifest = machine.read(self.root/"nsfu.images.json")
-        require(self.manifest["board_id"] == machine.BOARD20, "expected a v20 package")
-        lock = machine.lock_data(self.root/(machine.BOARD20+".lock.json"), machine.BOARD20)
+        require(self.manifest["board_id"] == hub.BOARD, "expected a v21 package")
+        lock = machine.lock_data(self.root/(hub.BOARD+".lock.json"), hub.BOARD)
         self.targets = lock["guest_abi"]["media_targets"]
         self.disc = self.root/self.manifest["media"]["path"]
         self.original = original and Path(original).resolve(strict=True)
@@ -311,7 +313,7 @@ class Game:
             name, tunes, *blobs = hub.CAR.unpack_from(raw, at)
             self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes,
                                   **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes", "shapes", "vinyls"), blobs)}))
-        self.career, self.briefings, self.looks, *_, self.cast, self.style, self.brands = loads(raw[hub.behind("career"):hub.INDEX])
+        self.career, self.briefings, self.looks, *_, self.cast, self.style, self.brands, self.sounds = loads(raw[hub.behind("career"):hub.INDEX])
 
     def read(self, lba, sectors):
         with self.disc.open("rb") as file:
@@ -437,6 +439,12 @@ class Game:
         rows = [cast.RIDE.unpack_from(raw, cast.HEAD.size+i*cast.RIDE.size)[0] & 0xffffff for i in range(rivals+traffic)]
         return rows[:rivals], rows[rivals:]
 
+    def groups(self):
+        """The sounds: where each group goes in their memory, the load of each one of soundbank.BANKS, and the engine of each car."""
+        _, target, *words = soundbank.LISTED.unpack(self.read(self.sounds["lba"], self.sounds["sectors"])[:soundbank.LISTED.size])
+        places, rows = words[:SOUNDS], iter(words[SOUNDS:])
+        return places, {name: dict(lba=next(rows), sectors=next(rows), target=target) for name in soundbank.BANKS}, tuple(rows)[:len(self.cars)]
+
     def rider(self, place, lba):
         """Windows for another car in its place. The guest writes a number and an address to its list, and all corners."""
         raw = self.read(lba, cast.SECTORS)
@@ -472,7 +480,7 @@ class Run:
             for us, value in events]))
         inspect = [("3do.dram_2m", 0x180000, 4*len(STATE)), ("3do.dram_2m", 0x18a000, 4096),
                    ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*(RECORDS+EXTRAS)),
-                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS+SKIN)),
+                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS+SKIN+SOUNDS)),
                    ("3do.dram_2m", hub.AT["RUN"], 52),
                    *((bank, at, len(raw)) for bank, at, raw in expected),
                    *(("3do.dram_2m", line.LOG+4096*i, 4096) for i in range(line.FRAMES//2048 if log else 0))]
@@ -503,7 +511,8 @@ class Run:
         self.session["have"] = tuple(islice(words, len(hub.PARTS)))
         worn, self.rows, _, *known = islice(words, BLOCKS)
         self.next, self.rides = (tuple(islice(words, RIDERS//2)) for _ in range(2))
-        _, self.skin, self.swapped, *panes = words
+        _, self.skin, self.swapped, *panes = islice(words, 1+SKIN)
+        self.sounds = tuple(words)
         self.panes = panes[self.rows & 1]  # What the windows of the body on display show.
         # The first sector of each block on display, or zero.
         self.blocks = [(worn >> kind & 1)*known[(self.rows >> kind & 1)*len(known)//2+kind] for kind in range(len(known)//2)]
@@ -621,7 +630,7 @@ def copy(game, folder, change):
     out = folder/"copy"
     out.mkdir()
     images = [row["path"] for row in game.manifest["images"]]
-    for name in (machine.CLI, machine.MACHINE, machine.BOARD20+".lock.json", *images):
+    for name in (machine.CLI, machine.MACHINE, hub.BOARD+".lock.json", *images):
         try:
             os.link(game.root/name, out/name)
         except OSError:
@@ -701,6 +710,32 @@ def fitted(game, folder, seconds, car=1, tune=2):
     if game.original:
         twin(game, run, game.dedicated(0, car, tune), folder/"twin")
     return dict(result, car=entry["name"], gear=run.state["gear"])
+
+
+def sounding(game, folder, seconds, event=ATTACK):
+    """The sounds for a car with another engine and the best parts, at a drift event. The groups in the sound memory are those of
+    the disc, and the chip plays them. One that cannot be read is silent, and the race goes on."""
+    places, groups, engines = game.groups()
+    car = next((i for i, engine in enumerate(engines) if engine != engines[0]), len(engines)-1)
+    tune = game.cars[car]["tunes"]-1
+    wanted = [dict(groups[name], offset=at) for name, at in
+              zip(("common", "rivals", f"engine {engines[car]} {tune}", "drift tyres 2", "nitrous 2"), places)]
+    steps = BOOT+OPEN_GARAGE+fit(car, tune)+start(event)+[(GAS, 30*seconds+120)]
+    run = play(game, steps, folder/"run", [*game.scenery(0), *(window for load in wanted for window in game.windows(load))])
+    result, chip = on_course(game, run, 0, event, car, tune), run.report["devices"][hub.CHIP]
+    require(run.sounds == tuple(load["lba"] for load in wanted), f"other sounds are ready: {run.sounds}")
+    require(chip["key_ons"] > 20 and chip["samples_read"] > 0 and not chip["clipped_samples"], f"the chip has played {chip}")
+
+    def spoil(raw):
+        """The engine of this car lies behind the end of the disc."""
+        at = game.sounds["lba"]*hub.SECTOR+8+4*SOUNDS+8*list(soundbank.BANKS).index(f"engine {engines[car]} {tune}")
+        raw[at:at+4] = struct.pack("<I", game.sectors)
+
+    broken = play(game, steps, folder/"broken", game.scenery(0), package=copy(game, folder, spoil))
+    require(broken.state["phase"] == RACING and not broken.missing, f"no race without an engine: {broken.session}")
+    require(broken.sounds == (*run.sounds[:2], game.sectors | 1 << 31, *run.sounds[3:]) and
+            0 < broken.report["devices"][hub.CHIP]["key_ons"] < chip["key_ons"], f"a group that nobody can read: {broken.sounds}")
+    return dict(result, car=game.cars[car]["name"], sounds=chip["key_ons"], channels=chip["peak_channels"])
 
 
 def own_parts(game, folder, seconds):
@@ -1459,6 +1494,8 @@ def cases(game, other=1):
             found["decals"] = labelled
     if game.cast["sectors"]:
         found["other cars"] = company
+    if game.sounds["sectors"]:
+        found["sounds"] = sounding
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
         if game.forward(mode):
             found[name] = partial(event, mode=mode)

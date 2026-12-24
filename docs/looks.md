@@ -1,6 +1,6 @@
 # Paint, windows and light
 
-The menu of [board v20](menu.md) has a page with the colours of the PC game: 120 paints
+The menu of [board v21](menu.md) has a page with the colours of the PC game: 120 paints
 in three finishes, 18 window tints and 24 neon lights. It opens from the garage and from
 the shop of the [career](career.md).
 

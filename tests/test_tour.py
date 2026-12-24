@@ -108,7 +108,7 @@ class Tours(unittest.TestCase):
             for number in (1001, 1201):
                 (original/line.DRIVERS/f"{number}.arm").write_bytes(b"%d" % number*1000)
             images = [dict(path="race.arm", sha256="")]
-            for name in (check_hub.machine.CLI, check_hub.machine.MACHINE, check_hub.machine.BOARD20+".lock.json", "race.arm"):
+            for name in (check_hub.machine.CLI, check_hub.machine.MACHINE, check_hub.hub.BOARD+".lock.json", "race.arm"):
                 (root/name).write_bytes(b"old")
             disc = bytearray(8*hub.SECTOR)
             struct.pack_into("<I", disc, 4, 8)

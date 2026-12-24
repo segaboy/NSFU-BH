@@ -132,6 +132,7 @@ static void career_update(int down) {
         if(space) unsaved=1;
     }
 }
+static int career_refused(void) { return career_answer!=CAREER_FINE; }
 /* The rows of a page, and what happens to a preview when the player leaves its row. */
 static int career_rows(void) {
     return front_page==PAGE_BEGIN?BEGIN_ROWS:front_page==PAGE_CAREER?career_count+2:front_page==PAGE_EVENT?EVENT_ROWS:

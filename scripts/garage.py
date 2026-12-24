@@ -172,7 +172,7 @@ def course_image(tmp, abi, road, meta, inv, crew, records=False, extra=()):
     if records:
         flags.append("-DNSFU_RECORDS=1")
     if records and abi["version"] >= 19:
-        flags.append("-DNSFU_HUB")  # The menu of board v20. It sleeps on v19.
+        flags.append("-DNSFU_HUB")  # The menu of board v21. It sleeps on v19.
     # Dynamic constants change signedness diagnostics for nonnegative gear counts.
     return compile_guest(tmp, "race", ["-Wno-sign-compare", *flags, *extra], BODY)
 

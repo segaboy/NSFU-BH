@@ -12,14 +12,14 @@ import numpy as np
 if __package__:
     from . import nsfu_machine as machine
     from .replay import require, run, dump, sha
-    from .roster import V15_HASH, V16_HASH, V17_HASH, V18_HASH, V19_HASH, V20_HASH
+    from .roster import V15_HASH, V16_HASH, V17_HASH, V18_HASH, V19_HASH, V20_HASH, V21_HASH
 else:
     import nsfu_machine as machine
     from replay import require, run, dump, sha
-    from roster import V15_HASH, V16_HASH, V17_HASH, V18_HASH, V19_HASH, V20_HASH
+    from roster import V15_HASH, V16_HASH, V17_HASH, V18_HASH, V19_HASH, V20_HASH, V21_HASH
 
 
-BOARDS = {V15_HASH: 15, V16_HASH: 16, V17_HASH: 17, V18_HASH: 18, V19_HASH: 19, V20_HASH: 20}
+BOARDS = {V15_HASH: 15, V16_HASH: 16, V17_HASH: 17, V18_HASH: 18, V19_HASH: 19, V20_HASH: 20, V21_HASH: 21}
 BODY_BYTES = 1024 * 1024 * 2
 LAMP_BYTES = 48 * 24 * 2
 RACE_FIELDS = ("tick","phase","distance","lateral","speed","opponent","keys","countdown")
@@ -77,13 +77,14 @@ def frame(path):
 def check_capture(package,stage,manifest):
     """Check the actual boot segments, including both images in Dreamcast VRAM."""
     capture=json.loads((stage/"movie"/"run_manifest.json").read_bytes())
-    require(capture["lock_sha256"]==manifest["board_lock_sha256"] in (V16_HASH,V17_HASH,V18_HASH,V19_HASH,V20_HASH) and capture["input_sha256"]==sha(package/"drive.json"),
+    version=BOARDS.get(manifest["board_lock_sha256"],0)
+    require(capture["lock_sha256"]==manifest["board_lock_sha256"] and version>=16 and capture["input_sha256"]==sha(package/"drive.json"),
             "incorrect board or replay")
     def identity(i):
         return i["target_id"],i.get("offset",0),i["sha256"]
     require(list(map(identity,manifest["images"]))==list(map(identity,capture["guest_image_segments"])),
             "unexpected guest image segment")
-    if manifest["board_lock_sha256"] in (V17_HASH,V18_HASH,V19_HASH,V20_HASH):
+    if version>=17:
         sky=capture["devices"]["saturn.vdp2"]
         require(sky["enabled"] and sky["register_writes"] and sky["pixels_read"],"missing VDP2 scanout")
     pvr=capture["devices"]["dreamcast.pvr2_clx2"]
@@ -111,7 +112,7 @@ def prove(package,out):
     require(not out.resolve().is_relative_to(package.resolve()),"use a fresh sibling evidence path")
     manifest=json.loads((package/"nsfu.images.json").read_bytes())
     key=manifest["board_lock_sha256"]
-    require(key in BOARDS,"v15 through v20 data package required")
+    require(key in BOARDS,"v15 through v21 data package required")
     version=BOARDS[key]
     if version>=16:
         locations={row["path"]:(row["target_id"],row.get("offset",0)) for row in manifest["images"]}

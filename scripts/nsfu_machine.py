@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Bind NSFU's v17 through v20 guest ABIs to BootHush machine SDK v1."""
+"""Bind NSFU's v17 through v21 guest ABIs to BootHush machine SDK v1."""
 from hashlib import sha256
 import importlib.util
 import json
@@ -23,14 +23,17 @@ PIN = roster.V17_HASH
 BOARD18 = "idea0002-full-v18"
 BOARD19 = "idea0002-full-v19"
 BOARD20 = "idea0002-full-v20"
-# V20 keeps every v19 device and window, and adds the media drive.
-AUX_BOARDS = (BOARD19, BOARD20)
+BOARD21 = "idea0002-full-v21"
+# V20 keeps every v19 device and window, and adds the media drive. V21 adds
+# a sample player, stereo sound and a stick with triggers.
+AUX_BOARDS = (BOARD19, BOARD20, BOARD21)
 PINS = {BOARD: PIN, BOARD18: roster.V18_HASH, BOARD19: roster.V19_HASH,
-        BOARD20: roster.V20_HASH}
+        BOARD20: roster.V20_HASH, BOARD21: roster.V21_HASH}
 TEMPLATES = {BOARD: (MACHINE, "../../boothush/boards"),
              BOARD18: ("nsfu-v18.bhm", "../../boothush/boards/raster-v18"),
              BOARD19: ("nsfu-v19.bhm", "../../boothush/boards"),
-             BOARD20: ("nsfu-v20.bhm", "../../boothush/boards")}
+             BOARD20: ("nsfu-v20.bhm", "../../boothush/boards"),
+             BOARD21: ("nsfu-v21.bhm", "../../boothush/boards")}
 
 
 def strict_args(board):

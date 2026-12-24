@@ -1,5 +1,28 @@
 # NSFU-BH engineering log
 
+## 2026-12-24 / 0.22.0
+
+### The recordings of the PC game
+
+The engine was one voice of a Mega Drive. The menu package now plays the PC game's own
+[sounds](sounds.md) on the Dreamcast's sound chip, which BootHush models as a sample player
+since board v21.
+
+| Question | Answer |
+| --- | --- |
+| Why a new board? | The chip of board v20 was a tone generator with two channels. A frozen board does not change, so v21 has the real registers: 64 channels, plain and packed samples, loops, pitch, level and side. It is the first board with stereo sound |
+| Who plays the sounds? | The ARM7 beside the chip. The ARM60 only says in every picture what should be heard, which takes 0.3 ms on average. Races have the same results as before, value by value |
+| At which speed was each loop of an engine recorded? | The files do not say, and without it the loops cannot play side by side. The converter listens instead. The first attempt looked for lines at equal distances in the spectrum and was off by a simple ratio for four of ten calculated engines. The sound repeats after every ignition but also half between them if it is a multiple, so the second one asks where it does not repeat. 109 of 120 are right now, with noise as loud as the tones |
+| Do 106 banks fit into 2 MiB? | A race needs five groups with 32 sounds. They load one at a time while the page of the race is open |
+| What happens to the tune? | It plays on. The mix has room for both, and the tune is as loud as it was beside the old engine |
+
+A new menu check compares the sound memory with the disc, and `sounds` films two cars with
+different engines. The rev counter follows the engine that one hears, so its needle now
+moves at the start line.
+
+The converter has seen made-up recordings in the PC game's own file formats, and some free
+ones of real engines, but not yet those of the game.
+
 ## 2026-12-23 / 0.21.0
 
 ### Vinyls for the player's car

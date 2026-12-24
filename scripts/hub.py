@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Make the board v20 package with the in-game menu from a finished v19 package.
+"""Make the board v21 package with the in-game menu from a finished v19 package.
 
 Its disc holds a race program with its scenery for every course, and a mesh, a
 body and the tunes of every car. src/hub.h describes the layout. This step
@@ -23,15 +23,20 @@ import looks as wardrobe
 import parts
 import showroom
 import skins
+import soundbank
 import stickers
 import style as points
 from garage import convert, digest, local, machine, require
 
+BOARD = machine.BOARD21
 SECTOR = 2048
 DISC = "NSFU-BH.disc"
 # The order of HubCourse.part.
 PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2")
-VIDEO = "dreamcast.vram_8m"
+VIDEO, AUDIO = "dreamcast.vram_8m", "dreamcast.audio_ram_2m"
+# The sample player of v21 leaves the mix as loud as its sounds are. The tune of v19 gets twice as loud beside them.
+SAMPLER = "dreamcast.aica_arm7"
+CHIP, MIX = "dreamcast.aica_dsp", {"dreamcast.aica_dsp": 192, "master": 2048}
 SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=4096)  # The Records of src/profile.h and the Extras behind them.
 CIRCUIT, DRIFT, DRAG, SPRINT = 0, 3, 4, 5  # The events of src/race.c.
 COURSES = "courses"  # The folder of courses.py.
@@ -42,7 +47,7 @@ MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADE
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
 CAR = struct.Struct("<12sI16s16s16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
-MORE = "career", "briefings", "looks", "room", "room", "room", "cast", "style", "makers"  # The loads behind the cars, as in HubCatalogue.
+MORE = "career", "briefings", "looks", "room", "room", "room", "cast", "style", "makers", "sounds"  # The loads behind the cars, as in HubCatalogue.
 INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+16*len(MORE)
 
 
@@ -74,6 +79,7 @@ class Package:
         require(not self.vinyls or (self.blocks and (self.root/wardrobe.FILE).is_file()), "vinyls need cars of blocks and their inks")
         self.stickers = stickers.load(self.root, digest(base))
         require(not self.stickers or self.vinyls, "stickers need cars with vinyls")
+        self.sounds = soundbank.load(self.root, digest(base))
         self.prizes = points.prizes(self.vinyls) if (self.root/points.FILE).is_file() else []
         self.slots = [row["path"] for row in self.manifest["images"]]
         self.fixed = {row["path"]: row["sha256"] for row in self.manifest["images"]
@@ -214,6 +220,17 @@ def makers(disc, package, cars):
     return disc.load(stickers.listed(package.stickers, cars, disc.targets.index(VIDEO)), g.DRAM, AT["MAKERS"])
 
 
+def sounds(disc, package, cars):
+    """The load of the list of all sounds. It is empty if the package has none."""
+    if not package.sounds:
+        return bytes(16)
+    places, sizes = {}, {}
+    for name, key in package.sounds["banks"].items():
+        raw = read(dict(sha256=key, path=local(package.root, f"{soundbank.FOLDER}/{key}.bin")))
+        places[name], sizes[name] = struct.unpack("<2I8x", disc.load(raw, AUDIO, 0)), len(raw)
+    return disc.load(soundbank.listed(package.sounds, places, sizes, cars, disc.targets.index(AUDIO)), g.DRAM, AT["SOUNDS"])
+
+
 def career(disc, package, courses, cars):
     """The loads of the career's table and briefings. They are empty if the package cannot carry one."""
     path = package.root/story.FILE
@@ -314,7 +331,7 @@ def fill(disc, package):
     rows += career(disc, package, sorted(courses), cars)+looks(disc, package)
     # The garage pages have a room of their own if the car can be seen from all sides.
     rows += b"".join(disc.load(raw, VIDEO, 0) for raw in showroom.pictures()) if package.blocks else bytes(3*16)
-    rows += others(disc, package, cars)+style(disc, package)+makers(disc, package, cars)
+    rows += others(disc, package, cars)+style(disc, package)+makers(disc, package, cars)+sounds(disc, package, cars)
     head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
     require(len(head) == INDEX, "the catalogue has another layout")
     disc.data[:len(head)] = head
@@ -324,30 +341,29 @@ def fill(disc, package):
 def session(sectors):
     """The first HubSession: the first course and car, which the images hold."""
     mesh = 0x100000
-    return struct.pack("<4s62I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
-                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5))
+    return struct.pack("<4s67I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)))
 
 
 def prepare(package, out, boothush, exe=None, shortcut=None):
     package, bh, out = Package(package), Path(boothush).resolve(strict=True), Path(out).resolve()
     require(not out.is_relative_to(package.root) and
             (not out.is_relative_to(g.ROOT) or out.is_relative_to(g.ROOT/"out")), "choose a separate private folder")
-    contract = machine.contract(bh, machine.BOARD20)
-    require(contract["board_lock_sha256"] == machine.PINS[machine.BOARD20], "BootHush has another v20 board")
+    contract = machine.contract(bh, BOARD)
+    require(contract["board_lock_sha256"] == machine.PINS[BOARD], "BootHush has another v21 board")
     out.mkdir(parents=True)
     (out/"diagnostics").mkdir()
     disc = Disc(contract["guest_abi"]["media_targets"])
     images, sectors = fill(disc, package)
-    # Like the race programs, the loader is compiled for v19. V20 only adds the drive.
+    # Like the race programs, the loader is compiled for v19. V21 only adds the drive, the sample player and the stick.
     flags = g.board_flags(machine.contract(bh, machine.BOARD19)["guest_abi"], True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         loader = g.compile_guest(Path(tmp), "loader", flags, AT["SESSION"], AT["LOADER"])
-    manifest = dict(schema_version="boothush.guest_images.v1", board_id=machine.BOARD20,
-                    board_lock_sha256=machine.PINS[machine.BOARD20], images=[])
-    if "mix_q8" in package.manifest:
-        manifest["mix_q8"] = package.manifest["mix_q8"]
-    # The gearbox reads the shift points of the car on display.
-    fresh = {"gear.bin": g.gear_image(contract, None)}
+    mix = package.manifest["mix_q8"]
+    manifest = dict(schema_version="boothush.guest_images.v1", board_id=BOARD, board_lock_sha256=machine.PINS[BOARD],
+                    images=[], mix_q8=mix | MIX)
+    # The gearbox reads the shift points of the car on display. The bass comes from the sample player here.
+    fresh = {"gear.bin": g.gear_image(contract, None), "pulse.bin": soundbank.program(read(images["pulse.bin"]), mix[CHIP]/MIX[CHIP])}
     for name, image in images.items():
         raw = fresh.get(name) or read(image)
         (out/name).write_bytes(raw)
@@ -359,7 +375,10 @@ def prepare(package, out, boothush, exe=None, shortcut=None):
     manifest.update(media=dict(path=DISC, sha256=digest(disc.data)), save=SAVE)
     for name in ("events.json", "drift.json", "metro.json", "records.json"):
         shutil.copyfile(local(package.root, "diagnostics/"+name), out/"diagnostics"/name)
-    shutil.copyfile(local(package.root, "dashboard.json"), out/"dashboard.json")
+    labels = machine.read(local(package.root, "dashboard.json"))
+    if package.sounds:
+        labels[SAMPLER].update(role="Car sounds + bass")
+    (out/"dashboard.json").write_text(json.dumps(labels, indent=2)+"\n", encoding="utf-8")
     build.finish(bh, machine.executable(bh, exe), out, manifest, True, shortcut, drives=False)
     import tour
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
