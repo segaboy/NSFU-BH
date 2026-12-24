@@ -35,13 +35,15 @@ queries as [road conversion](conversion.md). The converter filters duplicate
 placements and selects large, nearly vertical triangles near the track. It fits
 upright rectangles from their long diagonals. Detail geometry such as signs
 and railings keeps the source UV orientation and cropping where possible.
-Long surfaces split at about 10 m. Repeating UVs fold onto individual atlas
-tiles with a limit of six repeats per axis.
+Long surfaces split at about 10 m. For the boards before v19, repeating UVs
+fold onto individual atlas tiles with a limit of six repeats per axis. On v19
+a [texture window](#pictures-that-repeat) repeats them.
 
 At the guest's draw budget, isolated building triangles would leave holes.
 The converter samples street-level facades and high rises separately on each
 side. Facades use the selected model's material, height and lateral distance,
-with adjacent edges joined and textures fitted to one or two sectors.
+with adjacent edges joined and textures fitted to one or two sectors. On v19
+they keep the size that the picture has in the source.
 A street facade can extend up to two sectors from the sample and an upper
 story up to four. Foliage uses complete tree silhouettes at sampled branch
 locations. Palms combine the original bark and frond textures. The renderer
@@ -72,7 +74,8 @@ unused bytes cleared. The converter ranks large and nearby surfaces first,
 boosts signs and alternates ranks from opposite sides. The guest can shorten
 the list at distance. A missing sector has count zero.
 
-A quad starts with the 32-bit page number from 0 through 2. Its four vertices
+A quad starts with the 32-bit page number from 0 through 2, or on v19 with a
+[texture window](#pictures-that-repeat) that also names the page. Its four vertices
 follow in PS1 strip order. Each vertex consists of three signed 16-bit
 centimeter offsets from the sector sample, then two unsigned 8-bit atlas
 coordinates. The axes are right, up and forward along the route tangent.
@@ -83,7 +86,7 @@ Each 256 × 256 page uses 8-bit indices into a separate 512-byte BGR555 palette.
 Entry zero marks transparency. Opaque black uses `0x8000`. A page holds four
 64 × 64 tiles, 24 at 32 × 32 and 96 at 16 × 16. Frequency, visibility and
 material type determine tile size. Lower-ranked materials above the 372-tile
-limit are omitted. The conversion sharpens the reduced textures and cools
+limit are omitted. This is the layout before v19. The conversion sharpens the reduced textures and cools
 shadows while preserving highlights and sign colors.
 
 ## V17 skyline and streets
@@ -132,7 +135,7 @@ the footprint. The shop bays, trim and perpendicular walls are fitted
 geometry. The conversion lifts existing bright window and sign texels
 before palette quantization and preserves transparent cutouts.
 
-The sector stride stays at 580 bytes. The page is still 0, 1 or 2.
+The sector stride stays at 580 bytes. The pages are still 0, 1 and 2.
 Ordinary details, signs and foliage retain the four original vertices.
 For a street block, the top two vertices give the leading and trailing
 outer corners. The lower pair supplies the two recessed glass X positions
@@ -151,6 +154,50 @@ covers the whole elevation. Like the original city pass these are ordered
 PS1 polygons. Overlap on tight curves and sudden detail changes remain
 possible. The layout does not reconstruct the complete PC building mesh.
 
+## Pictures that repeat
+
+The source repeats a small picture along a wall: bricks, windows, a fence. Until
+0.16 a facade showed one copy in every one or two sectors, however large the
+picture is in the source. With `urban=True` the first word of a quad is now the
+texture window command of the PS1 GPU.
+
+| Bits | Meaning |
+| --- | --- |
+| 31 to 24 | `0xe2`, the command. An older city has a page number here, with bit 31 clear. |
+| 23 to 20 | The page. The GPU ignores these bits. |
+| 19 to 15, 14 to 10 | Where the tile begins, V and U, in steps of 8 pixels |
+| 9 to 5, 4 to 0 | Which coordinate bits come from there, V and U. A tile of S pixels has 32 − S / 8. Zero turns the window off for this direction. |
+
+The coordinates of such a quad count from the first copy and end at 255. A
+picture that repeats often can therefore only have a small tile. None repeats
+more than eight times on a panel. Smaller patterns become larger. The [street program](../src/architecture.h)
+sends the window before each wall and turns it off after the last one. A window
+needs its tile at a multiple of the tile's own size. `_places` divides the pages
+in halves until a tile fits, so every tile lies like that. Its edges are scaled
+together with the opposite ones, which hides the seam.
+
+`_fronts` lays the picture of a facade out along the whole of it, at the source's
+metres per repetition. A front ends with a whole copy. With less than three of
+them it may end after a half, and with less than one after a quarter. Writing is
+never cut. The upper and lower storeys keep the part of the picture
+that they show in the source. Pictures that lie on their side are turned in the
+atlas, because the guest lights a wall by the height in its picture.
+
+The game adds lit windows and neon tubes to the wall behind them. The texture
+record says so in its blend byte, and the wall has the same name without the
+ending. The converter adds the two pictures. Glows around lamps are left out.
+Fences and guard rails over the street do not count as a bridge.
+
+Tiles have sides of 8 to 128 pixels, and each direction has its own. `_views`
+looks at every panel from seven places along the real course, with the lens and
+the drawing limits of the street program. `_sizes` then gives the memory of the
+three pages out in steps, each to the picture that gains the most from it. What
+counts is the area on the screen, how far the tile is from the picture, and how
+large its pixels become. Pictures with writing count twice.
+
+The GPU draws without perspective, so a picture bends along a wall that comes
+close to the camera. Such a wall has an extra corner halfway.
+
 ## Roadside
 
 [roadside.h](../src/roadside.h) adds barriers, posts and cabinets behind the
@@ -167,7 +214,9 @@ Run the following synthetic checks from the source root. The command test
 compiles the guest header against a counting harness when a C compiler is
 available. It checks projection, a lit shop corner, distance reduction
 and offscreen rejection. The other tests cover both sides of the street,
-upper-tier setback, material alpha and the packed field offsets.
+upper-tier setback, material alpha and the packed field offsets. They also step
+through every coordinate of a repeating wall the way the GPU does, and check that
+no two tiles share a pixel.
 
 ~~~powershell
 python -B -m unittest discover -s tests -p 'test_city*.py' -v

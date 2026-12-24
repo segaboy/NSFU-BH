@@ -106,6 +106,23 @@ The pictures of the far camera are the same as before, apart from single drops o
 rain, whose generator runs freely. The street program of the ST018 grew by 152
 bytes to 13,972 of 15,360.
 
+### Pictures at their own size
+
+Beside the street, bricks and windows had become blocks of 20 pixels and more.
+The converter laid one copy of a picture over one or two sectors of 8 m, however
+small it is in the PC game.
+
+| Question | Answer |
+| --- | --- |
+| How does a wall show a picture several times? | With the [texture window](city.md#pictures-that-repeat) of the PS1 GPU. The first word of a panel is now the command that sets it. In older cities it is only the number of a page, and the street program still reads them |
+| Where do 192 KB of pictures for a whole course go? | To what a driver sees most. The converter looks at every panel from seven places along the road and gives each step in size to the picture that gains most |
+| Why did many buildings have no lit window? | The PC game adds them to the wall as a second picture. They stood in the street without a wall. Now they are part of its picture |
+| What if a picture repeats along a wall close to the camera? | The GPU knows no perspective and bends it. Such a wall has a corner halfway |
+
+Recorded races on twelve courses of the PC game run exactly as before. Their median
+frame takes up to 1.1 ms longer and the slowest one 27.2 ms of 33.3, and none is late.
+The boards before v19 keep their cities byte for byte.
+
 ### Checks
 
 `check_courses.py` is new. It lets the test driver race every course to its finish

@@ -40,7 +40,13 @@ class Texture:
     offset: int
     palette: int
     compressed: int
+    blend: int
     raw: bytes = field(repr=False, compare=False)
+
+    @property
+    def adds_light(self):
+        """Whether the game adds this picture to what is behind it, as with neon, lit windows and glows."""
+        return self.blend == 2
 
     def image(self, mip=0):
         """Decode one mip into a new top-left-origin RGBA Pillow image."""
@@ -99,6 +105,7 @@ def _pack(raw, start, end):
                 "texture hash table mismatch")
         fmt = raw[g + 32 * i + 20:g + 32 * i + 24]
         width, height, mips = struct.unpack_from("<HH6xB", raw, pos + 68)
+        blend = raw[pos + 86]
         require(0 < width <= 4096 and 0 < height <= 4096 and
                 1 <= mips <= max(width, height).bit_length(), "invalid texture dimensions")
         offset, palette, length, pal_length, first = struct.unpack_from("<5I", raw, pos + 48)
@@ -125,7 +132,7 @@ def _pack(raw, start, end):
             require(not pal_length or palette >= offset + length or palette + pal_length <= offset,
                     "palette overlaps texture")
         require(not pal_length or 0 <= palette <= bound - pal_length, "palette exceeds pack")
-        yield Texture(name, key, pack, width, height, fmt, sizes, offset, palette, compressed, raw)
+        yield Texture(name, key, pack, width, height, fmt, sizes, offset, palette, compressed, blend, raw)
 
 
 class TextureIndex:
