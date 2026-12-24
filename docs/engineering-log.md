@@ -1,5 +1,38 @@
 # NSFU-BH engineering log
 
+## 0.18.0, not released yet
+
+### Wall pictures loaded on the way
+
+All walls of a course used to share three pages of the PS1's memory. A sprint needs
+more than 400 pictures there, and many of them had only 16 × 16 pixels. The pictures of
+the whole course now wait in Dreamcast main RAM. The ST018 sends the GPU those that
+the car comes close to. [city.md](city.md#pictures-loaded-on-the-way) describes the format.
+
+| Question | Answer |
+| --- | --- |
+| Who carries the pictures over? | The ST018. It draws the street, so it knows first which sectors come into view, and it can reach both memories |
+| Is there time for it? | A picture is sent once, when its sector comes into view. At 96 m/s six cells of 1 KiB in a frame would do, and a frame may send eight |
+| What if the car jumps back to the start? | The next four sectors come in the same frame, the rest within the next few. A frame has time for about 80 cells, so the converter leaves those four no more than 72 |
+| Where does a picture go? | The converter decides that for every stretch of road, as it knows the whole course. The guest only compares its notes with the plan of the new sector |
+| What else did the walls lack? | Colours. Up to 150 pictures had one palette. Now each has its own, with 16 or with 256 colours. Bricks and windows lose nothing visible with 16, and then they can have twice as many pixels |
+
+The converter compares each picture on the wall with the one in the game, pixel by
+pixel, and counts a picture more the longer and the larger a driver sees it. On a
+scale from 0 to 255 the average difference on all 52 courses fell from 14.2 to 7.7. A
+picture has almost four times as many pixels as before.
+
+The test driver raced all 52 courses as in 0.17.0, metre for metre. No frame came
+late, and the slowest took 29.8 ms of the 33.3 there are. On the 14 courses that
+were measured with both versions, a frame takes the guest 0.2 ms longer on average.
+The emulator needed about 2 % more time, measured before the corners below were added.
+The street program has 128 of its 15,360 bytes left.
+
+| Fault | Cause | Now |
+| --- | --- | --- |
+| Window bars and rows of bricks on a near wall ran in a zigzag | The GPU draws every panel as two triangles and without perspective | The street program divides a wall that comes close, along it where perspective asks for a corner, and across it where the triangles meet |
+| A frame came late when a race started again on a reversed circuit | The compiler had turned the copy of a picture into a loop with one word at a time | The copy moves four words at a time, and the converter knows how much a frame can take |
+
 ## 2026-12-22 / 0.17.0
 
 ### All drag strips and drift tracks

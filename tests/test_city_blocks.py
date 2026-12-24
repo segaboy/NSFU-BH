@@ -123,14 +123,15 @@ int main(void) {
     assert(fread(data,sizeof(data),1,stdin)==1);
     Ground g={0,3000,0,800,0,0,0};
     urban_city(&g,10);
-    assert(lights==1 && logbook.returns==1 && faces==3 && quads==5);
+    // The front and the glass come in two strips, for their near end is much taller than the other.
+    assert(lights==1 && logbook.returns==1 && faces==5 && quads==5);
     assert(!wrong && command==0xe2000000);
     g.z=10400;
     urban_city(&g,3);
-    assert(lights==1 && logbook.returns==1 && faces==4 && quads==5);
+    assert(lights==1 && logbook.returns==1 && faces==6 && quads==5);
     g.z=3000; g.x=2600;
     urban_city(&g,10);
-    assert(faces==4);
+    assert(faces==6);
     return 0;
 }
 """

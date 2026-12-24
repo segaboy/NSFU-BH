@@ -197,7 +197,12 @@ counts is the area on the screen, how far the tile is from the picture, and how
 large its pixels become. Pictures with writing count twice.
 
 The GPU draws without perspective, so a picture bends along a wall that comes
-close to the camera. Such a wall has an extra corner halfway.
+close to the camera. `wall` in `src/architecture.h` therefore draws the far half of
+such a wall by itself, then half of the rest, and so on, until both ends of a piece
+are about as far away. The corners in between lie where perspective puts them. The
+GPU also draws every panel as two triangles, and a picture bends where they meet. So
+a piece with one end much taller on the screen than the other is cut into two or
+four strips. House fronts, shop windows, side walls and signs all go this way.
 
 ## A palette for each picture
 
