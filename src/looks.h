@@ -81,6 +81,7 @@ enum { LOOK_ROWS=32 };             /* The slopes of the paint and the ones of th
 static unsigned look_mixed;        /* What the table shows once it is complete: a paint and a tint. */
 static int look_next=LOOK_ROWS;    /* It is born with the first paint and clear windows. */
 static unsigned look_changes;      /* Another number for every other state of the table. */
+static inline int look_left(unsigned style,unsigned tint) { return look_next<LOOK_ROWS || (style|tint<<8)!=look_mixed; }
 /* Mix some more slopes of a look into the table. The paint counts from the first of the four. */
 static void look_mix(const LookTable *t,unsigned style,unsigned tint,int rows) {
     static const uint8_t none[]={0,0,0}, even[]={128,128,128};

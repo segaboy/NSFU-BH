@@ -12,6 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
+import bodywork
 import check_hub
 import hub
 import line
@@ -30,11 +31,15 @@ LAYOUT = r'''
 int main(void) {
     printf("{\"course\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubCourse), offsetof(HubCourse, title),
            offsetof(HubCourse, event), offsetof(HubCourse, part), offsetof(HubCourse, map));
-    printf("\"car\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubCar), offsetof(HubCar, tunes), offsetof(HubCar, mesh),
-           offsetof(HubCar, kit), offsetof(HubCar, mixes));
-    printf("\"disc\":[%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car));
-    printf("\"session\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
-           offsetof(HubSession, kit_car), offsetof(HubSession, error), offsetof(HubSession, have));
+    printf("\"car\":[%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCar), offsetof(HubCar, tunes), offsetof(HubCar, mesh),
+           offsetof(HubCar, kit), offsetof(HubCar, mixes), offsetof(HubCar, shapes));
+    printf("\"disc\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car),
+           offsetof(HubCatalogue, career), offsetof(HubCatalogue, room));
+    printf("\"shapes\":[%zu,%zu,%zu,%zu],", sizeof(HubShapes), offsetof(HubShapes, first), offsetof(HubShapes, brand),
+           offsetof(HubShapes, shape));
+    printf("\"session\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
+           offsetof(HubSession, kit_car), offsetof(HubSession, error), offsetof(HubSession, have),
+           offsetof(HubSession, shapes_car), offsetof(HubSession, block));
     printf("\"program\":[%zu,%zu]}", sizeof(HubProgram), offsetof(HubProgram, event));
 }
 '''
@@ -54,7 +59,7 @@ class Fake:
     """What hub.fill() needs of a v19 package: two circuits, a drift track, a drag strip, a sprint, a reversed
     circuit and two cars."""
     def __init__(self, root, tracks=(1001, 1002)):
-        self.root, self.images = root, {}
+        self.root, self.images, self.blocks = root, {}, {}
         self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"},
                           parts={})
         for car in self.index["cars"]:
@@ -101,15 +106,17 @@ class Layout(unittest.TestCase):
             source.write_text(LAYOUT)
             subprocess.run([cc, "-std=c11", "-I", ROOT/"src", source, "-o", exe], check=True, capture_output=True)
             seen = json.loads(subprocess.run([exe], check=True, capture_output=True).stdout)
-        most, session = hub.MOST, 4*len(check_hub.SESSION)
+        most, session, end = hub.MOST, 4*len(check_hub.SESSION), 16+hub.MOST["COURSES"]*hub.COURSE.size+hub.MOST["CARS"]*hub.CAR.size
+        behind = session+4*most["PARTS"]
         at = {name: 4*i for i, name in enumerate(check_hub.SESSION)}
         self.assertEqual(seen, dict(
             course=[hub.COURSE.size, 8, 32, 44, 44+16*most["PARTS"]],
-            car=[hub.CAR.size, 12, 16, 32, 48],
-            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size],
-            session=[session+4*most["PARTS"], at["mesh"], at["kit_car"], at["error"], session],
+            car=[hub.CAR.size, 12, 16, 32, 48, 64],
+            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size, end, end+3*16],
+            shapes=[4096, 8, 8+2*(most["KINDS"]+1), bodywork.HEAD.size],
+            session=[behind+4*(3+2*most["KINDS"]), at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12],
             program=[28, 16]))
-        self.assertEqual(len(hub.session([1, 2, 3, 4, 5])), session+4*most["PARTS"])
+        self.assertEqual(len(hub.session([1, 2, 3, 4, 5])), behind+4*(3+2*most["KINDS"]))
 
     def test_every_image_lies_where_the_catalogue_says(self):
         with TemporaryDirectory() as tmp:
@@ -138,8 +145,8 @@ class Layout(unittest.TestCase):
                 self.assertEqual((blob.rstrip(b"\0"), target, offset),
                                  (image["raw"].rstrip(b"\0"), image["target_id"], image["offset"]))
         for i, name in enumerate(("COUPE", "HATCH")):
-            car, tunes, mesh, kit, mixes = hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)
-            self.assertEqual((car.rstrip(b"\0").decode(), tunes), (name, 2))
+            car, tunes, mesh, kit, mixes, blocks = hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)
+            self.assertEqual((car.rstrip(b"\0").decode(), tunes, blocks), (name, 2, bytes(16)))
             blob, target, offset = sector(mesh)
             self.assertEqual((blob.rstrip(b"\0"), target, offset), (b"mesh of "+name.encode(), self.targets[1], 0x100000))
             blob, target, offset = sector(kit)
@@ -154,6 +161,43 @@ class Layout(unittest.TestCase):
         self.assertEqual(have, [struct.unpack_from("<I", raw, 16+44+16*k)[0] for k in range(5)])
         self.assertEqual(have[1], struct.unpack_from("<I", raw, 16+hub.COURSE.size+44+16)[0])
         self.assertIs(first, package.images[names[0]])
+
+    def test_a_car_of_blocks_has_no_mesh(self):
+        """Every block lies on the disc once, and the car has a list of them. Three pictures of the showroom come along."""
+        targets = [*self.targets, hub.VIDEO]
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(targets)
+            (Path(tmp)/bodywork.FOLDER).mkdir()
+            for car in package.index["cars"]:
+                kinds = [[dict(sha256=None, level=0, brand="")] for _ in range(bodywork.KINDS)]
+                for kind, words in {0: [b"body of "+car.encode()], 2: [b"rear"], 9: [b"rim", b"another rim"]}.items():
+                    kinds[kind] = [dict(sha256=hub.digest(word), level=i, brand="KITE"*i) for i, word in enumerate(words)]
+                    for word in words:
+                        (Path(tmp)/bodywork.FOLDER/f"{hub.digest(word)}.bin").write_bytes(word)
+                package.blocks[car] = kinds, ["", "KITE"]
+            hub.fill(disc, package)
+        raw, found = bytes(disc.data), {}
+
+        def sectors(load):
+            lba, count, target, offset = struct.unpack("<4I", load)
+            return raw[lba*2048:(lba+count)*2048], targets[target], offset
+
+        for i, name in enumerate(package.index["cars"]):
+            *_, mesh, _, _, load = hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)
+            self.assertEqual(mesh, bytes(16))
+            table, target, offset = sectors(load)
+            self.assertEqual((len(table), target, offset), (4096, hub.g.DRAM, hub.AT["SHAPES"]))
+            magic, drive, *first = struct.unpack_from(f"<4sI{bodywork.KINDS+1}H", table)
+            self.assertEqual((magic, targets[drive], first[9:12]), (b"NHS1", hub.VIDEO, [9, 11, 12]))
+            found[name] = [bodywork.SHAPE.unpack_from(table, bodywork.HEAD.size+8*k) for k in range(first[-1])]
+            words = [raw[lba*2048:][:count*2048].rstrip(b"\0") for lba, count, _, _ in found[name] if lba]
+            self.assertEqual(words, [b"body of "+name.encode(), b"rear", b"rim", b"another rim"])
+            self.assertEqual([row[2:] for row in found[name] if row[2]], [(1, 1)])
+        self.assertNotEqual(found["COUPE"][0], found["HATCH"][0])
+        self.assertEqual(found["COUPE"][1:], found["HATCH"][1:])
+        for i in range(3):
+            picture, target, offset = sectors(raw[hub.INDEX-3*16+16*i:][:16])
+            self.assertEqual((len(picture), target, offset), (640*480*2, hub.VIDEO, 0))
 
     def test_a_garage_without_parts_has_only_tunes(self):
         with TemporaryDirectory() as tmp:

@@ -367,6 +367,21 @@ static void project(void) {
     view=VIEW;
 #endif
     inv=(const int *)(BASE+JOB->inverse);
+#ifdef NSFU_PACK
+    if(JOB->room) {
+        // The picture of the showroom lies in the place of the sky, 640 pixels wide instead of 1024. The ARM60
+        // draws on it.
+        PORT(PVR2_BASE+0x50)=0;
+        PORT(PVR2_BASE+0x5c)=(1u<<20)|(479u<<10)|319;
+#ifdef SATURN_VDP2_BASE
+        *(volatile uint16_t *)SATURN_VDP2_BASE=0;
+#endif
+        GP0=0x02000000; GP0=0; GP0=rawxy(640,480);
+        JOB->visible=0;
+        return;
+    }
+    PORT(PVR2_BASE+0x5c)=(193u<<20)|(479u<<10)|319;
+#endif
     int start=JOB->segment,n=JOB->count,relative=JOB->lateral;
     int steer=bound(JOB->steer>>8,-17,17);
     front=JOB->distance&2047;

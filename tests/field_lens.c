@@ -22,6 +22,7 @@ static RaceBus race;
 #define SATREG(n) ports[(n)/4]
 #define part(...) ((void)0)
 static unsigned *car_list;
+static int spare;
 #include "chase.h"
 
 typedef struct { int x,z,h,w,dir,id,flags; } Ground;

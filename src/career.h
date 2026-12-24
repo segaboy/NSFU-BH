@@ -6,8 +6,9 @@
  * scripts/career.py writes the table and checks its limits. */
 #pragma once
 #include <stdint.h>
+#include "bodywork.h"
 enum { CAREER_SLOTS=128, CAREER_STAGES=4, CAREER_RIVALS=3, CAREER_NEEDS=6, CAREER_REWARDS=8, CAREER_OPEN=12,
-       CAREER_PARTS=9, CAREER_LOOKS=3, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999 };
+       CAREER_PARTS=9, CAREER_LOOKS=3, CAREER_COATS=COAT_KINDS-1, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999 };
 enum { KIND_TOURNAMENT=1, KIND_SAFETY=8 };
 enum { CAREER_FINE, CAREER_LOCKED, CAREER_POOR, CAREER_SAFETY_FIRST, CAREER_PARTS_FIRST };
 
@@ -17,19 +18,21 @@ typedef struct {
     uint8_t need[CAREER_NEEDS], any, traffic;       /* Events to win first, all of them or any. */
     uint8_t course[CAREER_STAGES], laps[CAREER_STAGES];
     uint8_t skill[3][4];                            /* 0 to 9 by difficulty and rival. */
-    uint8_t reward[CAREER_REWARDS];                 /* Three levels of nine parts, of three looks, and cars from 64 on. */
+    /* Three levels of nine parts, from 32 on of three looks, cars from 64 on, and from 96 on of ten parts of the body. */
+    uint8_t reward[CAREER_REWARDS];
     uint32_t purse[3], limit[3], factor[3], band;   /* Limits in 1/60 s, for a race against the clock. */
 } CareerEvent;
 /* The place of an event is its number. An empty place has the kind CAREER_NEVER. */
 typedef struct {
     uint32_t magic, events, final;
-    uint32_t price[CAREER_PARTS][3], look_price[CAREER_LOOKS][3], worth[CAREER_CARS];
-    /* The event that unlocks each of them. The looks are paint, tint and neon, as in looks.h. */
-    uint8_t part_by[CAREER_PARTS*3], car_by[CAREER_CARS], look_by[CAREER_LOOKS*3];
+    uint32_t price[CAREER_PARTS][3], look_price[CAREER_LOOKS][3], worth[CAREER_CARS], coat_price[CAREER_COATS][3];
+    /* The event that unlocks each of them. The looks are paint, tint and neon, as in looks.h. The coats are the
+     * parts of the body in the order of shape.h, without the body itself. */
+    uint8_t part_by[CAREER_PARTS*3], car_by[CAREER_CARS], look_by[CAREER_LOOKS*3], coat_by[CAREER_COATS*3];
     CareerEvent event[CAREER_SLOTS];
 } CareerTable;
 #define CAREER_MAGIC 0x3143484eu /* NHC1 */
-_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerTable)==312+CAREER_SLOTS*164,"layout of the career");
+_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerTable)==464+CAREER_SLOTS*164,"layout of the career");
 
 /* What the save page keeps. */
 typedef struct {
@@ -148,6 +151,22 @@ static inline int career_look_buy(const CareerTable *t,volatile Career *c,volati
     if(cost>c->cash) return CAREER_POOR;
     c->cash-=cost;
     if(look && number) l->owned[look]|=1u<<(number&31);
+    return CAREER_FINE;
+}
+/* The same for a part of the body. place is its row in the list of the car. */
+static inline int career_coat_free(const CareerTable *t,const volatile Career *c,int kind,int level) {
+    return !level || career_free(t,c,t->coat_by[3*(kind-1)+level-1]);
+}
+static inline unsigned career_coat_cost(const CareerTable *t,const volatile CareerCoat *l,int kind,unsigned place,int level) {
+    return level && !coat_owned(l,place)?t->coat_price[kind-1][level-1]:0;
+}
+static inline int career_coat_buy(const CareerTable *t,volatile Career *c,volatile CareerCoat *l,int kind,unsigned number,
+                                  unsigned place,int level) {
+    unsigned cost=career_coat_cost(t,l,kind,place,level);
+    if(!career_coat_free(t,c,kind,level)) return CAREER_LOCKED;
+    if(cost>c->cash) return CAREER_POOR;
+    c->cash-=cost;
+    coat_wear(l,kind,number,place,level);
     return CAREER_FINE;
 }
 /* What another car costs. The old one is part of the payment. */

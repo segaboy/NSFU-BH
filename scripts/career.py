@@ -3,9 +3,8 @@
 
 The events, prices and texts come from the player's own game data. How they are stored and what they
 mean follows Michael Malura's re-nfsu, engine/assets/track_data.cpp and engine/game/career.cpp. See
-NOTICE. Changed for NSFU-BH: magazines, reputation and the visual parts besides paint, window tint and
-neon light are left out. src/career.h has the rules for the guest. Career below has them once more, for
-the tests.
+NOTICE. Changed for NSFU-BH: magazines, reputation, vinyls and wide bodies are left out. src/career.h has
+the rules for the guest. Career below has them once more, for the tests.
 """
 import json
 from pathlib import Path
@@ -32,6 +31,7 @@ EVENTS = dict(circuit=0, knockout=2, drift=3, drag=4, sprint=5, trial=5)  # As i
 # The game's price categories in the order of the nine parts.
 CATEGORIES = 16, 21, 18, 22, 24, 23, 19, 20, 17
 LOOKS = 0, 4, 14              # The same for the paints, tints and lights of looks.py. A paint is free once it is unlocked.
+COATS = 9, 11, 5, 12, 13, 8, 6, 10, 3, 2  # And for the parts of the body, in the order of src/shape.h.
 POINTS = 8, 6, 4, 2
 OPEN = 12
 # What a safety race pays on each difficulty, until the first open event reaches the given number.
@@ -40,7 +40,7 @@ RESCUE = (50, (225, 300, 375)), (78, (525, 700, 825)), (NEVER, (2250, 3000, 3750
 TITLE, LINE, LINES, TEXT = 48, 560, 5, 512  # Bytes, pixels, lines and bytes.
 COLUMN = 384                  # Pixels for a title in the list of events.
 EVENT = struct.Struct("<48s36s4B6B2B4B4B12B8B3I3I3II")
-HEAD = struct.Struct("<4s2I27I9I24I27B24B9B")
+HEAD = struct.Struct("<4s2I27I9I24I30I27B24B9B30B2x")
 SECTOR = 2048
 
 
@@ -108,6 +108,8 @@ def _event(raw, at, language, cars):
             event["rewards"].append(["part", CATEGORIES.index(value), level])
         elif what == 0 and value in LOOKS and 1 <= level <= 3:
             event["rewards"].append(["look", LOOKS.index(value), level])
+        elif what == 0 and value in COATS and 1 <= level <= 3:
+            event["rewards"].append(["coat", COATS.index(value), level])
         elif what == 2:
             require(value in cars, f"event {number} unlocks an unknown car")
             event["rewards"].append(["car", cars[value]])
@@ -129,12 +131,13 @@ def read(data, cars):
         elif tag == 0x34a01:
             for category, *levels in struct.iter_unpack("<4i16x", front[start:end-(end-start) % 32]):
                 prices[category] = levels
-    require(events and {*CATEGORIES, *LOOKS} <= set(prices), "no career in this game data")
+    require(events and {*CATEGORIES, *LOOKS, *COATS} <= set(prices), "no career in this game data")
     worth = {car: struct.unpack_from("<i", powertrain.find_record(files["Global/GLOBALB.BUN"], car), 0xc7c)[0]
              for car in cars}
     career = dict(events=sorted(events, key=lambda event: event["id"]), final=FINAL, cars=worth,
                   prices=[prices[category] for category in CATEGORIES],
-                  looks=[[0, 0, 0], *(prices[category] for category in LOOKS[1:])])
+                  looks=[[0, 0, 0], *(prices[category] for category in LOOKS[1:])],
+                  coats=[prices[category] for category in COATS])
     check(career)
     return career
 
@@ -142,7 +145,8 @@ def read(data, cars):
 def check(career):
     """Refuse a table that the guest cannot hold or play."""
     require(all(len(rows) == count and all(len(row) == 3 and min(row) >= 0 for row in rows) for rows, count in
-                ((career["prices"], len(CATEGORIES)), (career["looks"], len(LOOKS)))), "prices of the career")
+                ((career["prices"], len(CATEGORIES)), (career["looks"], len(LOOKS)), (_coats(career), len(COATS)))),
+            "prices of the career")
     known = {event["id"]: event for event in career["events"]}
     require(len(known) == len(career["events"]) and {0, career["final"]} <= set(known) and career["final"],
             "career events need different numbers")
@@ -162,15 +166,20 @@ def check(career):
         require(len(event["title"]) < TITLE and len(wrap(event["text"])) <= LINES, f"{where} has a long text")
 
 
+def _coats(career):
+    """Before version 0.19.0 the career had no parts of the body, and neither had the cars of the same package."""
+    return career.get("coats") or [[0]*3]*len(COATS)
+
+
 def unlocks(career):
     """The first event that names each level of a part or a look and each car. The others are free from the start."""
     first = {}
     for event in career["events"]:
         for reward in event["rewards"]:
             first.setdefault(tuple(reward), event["id"])
-    parts, looks = ([first.get((kind, i, level), NEVER) for i in range(count) for level in (1, 2, 3)]
-                    for kind, count in (("part", len(CATEGORIES)), ("look", len(LOOKS))))
-    return parts, {car: first.get(("car", car), NEVER) for car in career["cars"]}, looks
+    parts, looks, coats = ([first.get((kind, i, level), NEVER) for i in range(count) for level in (1, 2, 3)]
+                           for kind, count in (("part", len(CATEGORIES)), ("look", len(LOOKS)), ("coat", len(COATS))))
+    return parts, {car: first.get(("car", car), NEVER) for car in career["cars"]}, looks, coats
 
 
 def pack(career, courses, cars):
@@ -182,14 +191,15 @@ def pack(career, courses, cars):
     if not {str(track) for event in career["events"] for track, _ in event["stages"]} <= set(courses) or \
             set(career["cars"]) != set(cars):
         return None
-    by_part, by_car, by_look = unlocks(career)
+    by_part, by_car, by_look, by_coat = unlocks(career)
     head = HEAD.pack(b"NHC1", len(career["events"]), career["final"], *(p for row in career["prices"]+career["looks"] for p in row),
-                     *(career["cars"].get(car, 0) for car in cars), *[0]*(24-len(cars)), *by_part,
-                     *(by_car[car] for car in cars), *[NEVER]*(24-len(cars)), *by_look)
+                     *(career["cars"].get(car, 0) for car in cars), *[0]*(24-len(cars)), *(p for row in _coats(career) for p in row),
+                     *by_part, *(by_car[car] for car in cars), *[NEVER]*(24-len(cars)), *by_look, *by_coat)
     slots, briefings = [EVENT.pack(b"", b"", NEVER, *[0]*(EVENT_FIELDS-3))]*SLOTS, bytearray(SLOTS*TEXT)
     for event in career["events"]:
         names = b"".join(rival["name"].encode("ascii").ljust(12, b"\0") for rival in event["rivals"])
-        rewards = [64+cars.index(row[1]) if row[0] == "car" else 32*(row[0] == "look")+3*row[1]+row[2]-1 for row in event["rewards"]]
+        rewards = [64+cars.index(row[1]) if row[0] == "car" else dict(part=0, look=32, coat=96)[row[0]]+3*row[1]+row[2]-1
+                   for row in event["rewards"]]
         stages = event["stages"]
         slots[event["id"]] = EVENT.pack(
             headline(event["title"]).encode("ascii"), names, event["kind"], EVENTS[event["mode"]], len(stages), len(event["rivals"]),
@@ -215,9 +225,11 @@ class Career:
         self.events = {event["id"]: event for event in career["events"]}
         self.final = career["final"]
         self.prices, self.look_prices, self.worth = career["prices"], career["looks"], career["cars"]
-        self.by_part, self.by_car, self.by_look = unlocks(career)
+        self.coat_prices = _coats(career)
+        self.by_part, self.by_car, self.by_look, self.by_coat = unlocks(career)
         self.cash = self.earned = 0
         self.car, self.bought, self.fitted, self.looks = None, set(), [0]*len(CATEGORIES), set()
+        self.coat, self.coats = [(0, 0)]*len(COATS), set()  # The number and level of each part of the body, and all that are paid for.
         self.won, self.used = set(), set()
 
     def begin(self, car, level):
@@ -309,6 +321,18 @@ class Career:
             return "money"
         self.cash -= cost
         self.looks.add((kind, number))
+        return None
+
+    def dress(self, kind, number, level):
+        """Fit a part of the body, and pay for it the first time."""
+        if level and not self.free(self.by_coat[3*kind+level-1]):
+            return "locked"
+        cost = self.coat_prices[kind][level-1] if level and (kind, number) not in self.coats else 0
+        if cost > self.cash:
+            return "money"
+        self.cash -= cost
+        self.coats.add((kind, number))
+        self.coat[kind] = number, level
         return None
 
     def trade(self, car):

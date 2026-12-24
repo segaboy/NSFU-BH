@@ -14,7 +14,8 @@ in memory behind it.
 | --- | --- |
 | [Career](career.md) | The open events with their briefings, and the shop. The first row of the menu, if the disc has a career |
 | Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold. Sprints and drag strips have no laps, so their row reads ONE WAY, and Drift Attack lasts 60 seconds |
-| Garage | Car, tune and [colours](looks.md), with the measured top speed, acceleration, grip and stopping distance of that choice |
+| Garage | Car, tune and [colours](looks.md), with the measured top speed, acceleration, grip and stopping distance of that choice. The car turns in a showroom |
+| Body and rims | Ten kinds of [body parts](bodywork.md), from bumpers to exhausts. The car wears the one on display |
 | Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
 | Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks |
 | Options | Manual gears, mph, a closer camera, and the map, the places and the mirror on or off. See [below](#options) |
@@ -24,7 +25,7 @@ in memory behind it.
 again or return to the menu. Every car and tune races on every track. The drift
 tracks have no other direction, because the game has no start line for it.
 
-Records, paint, laps, the last car and the parts of each car are kept in **Circuit.sav** beside the
+Records, paint, laps, the last car and all parts of each car are kept in **Circuit.sav** beside the
 launcher. It has the format of the v19 package, so a copy of that file brings
 its records along.
 
@@ -40,6 +41,7 @@ the other seven drift tracks. It reads the game data and draws their scenery,
 so it takes a while. `--courses 1102 2001` picks some of them. `career.json` gets
 the events, prices and texts of the [career](career.md). It needs every course.
 `looks.json` gets the paints, window tints and neon lights of the [garage](looks.md).
+`kits.py` then converts the [body parts and rims](bodywork.md) of all cars.
 
 It also records four drives of the test driver in `src/line.h`: `sprint.json` along
 the shortest sprint, `lap.json`, a lap of the shortest circuit in reverse,
@@ -50,6 +52,7 @@ the shortest drift track.
 
 ```powershell
 python -B scripts/courses.py --package $pkg --data $data --boothush $bh
+python -B scripts/kits.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```
@@ -57,19 +60,20 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with the media drive, `ce9dcd9` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records five tours and prints how many seconds each one takes.
+`hub.py` also records six tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
 | `menu` | The garage, 13 seconds of a race, the pause menu and 20 seconds of the drift track |
 | `options` | Manual gears, mph, the close camera and the page with the keys, then a race with all that |
 | `paint` | Paints of all three finishes, window tints and neon lights, then the race of the first tour with them |
+| `body` | A part of each kind for the body, the car turned to each of them, then the same race with them |
 | `new-career` | The first car, the first event on the map and the beginning of its race |
 | `career-race` | A drag race of a career that is under way, its purse and new parts from the shop. `career-race.sav` is the saved game that it begins with |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
-the v19 package, moved to the time at which the menu starts each race. `paint` takes the
-race from there too. In the others
+the v19 package, moved to the time at which the menu starts each race. `paint` and `body`
+take the race from there too. In the others
 the test driver races in a copy of the package first, and the tour repeats its
 buttons. `hub.py` then plays the whole tour once more on the finished package. The
 last one has to end with the right cash and parts on the save page. A v19 package that
@@ -112,6 +116,7 @@ share.
 | `0x1b1000` | Session: the player's choices and what is in memory |
 | `0x1b2000` | Catalogue of the disc |
 | `0x1b8000`, `0x1bd800` | The tables of the [career](career.md#data) and of the [colours](looks.md#data) |
+| `0x1be800` | The list of [body parts](bodywork.md#memory) of the car on display |
 | `0x1c0000` | Body and tunes of the car being fitted |
 | `0x1c3000` | Two sectors of the car's table of parts |
 
@@ -125,8 +130,9 @@ already in memory, clears the race state and starts the new program. On the
 made-up garage this takes 0.4 seconds between two pictures. After three failed
 reads of a part it brings the old track back, and the menu shows the error.
 
-**Another car** loads while the menu goes on. Its mesh goes to the PowerVR2
-buffer that the current car does not use, and the menu then switches between
+**Another car** loads while the menu goes on. Its [blocks](bodywork.md#memory), or the
+mesh of a car without them, go to the places in the PowerVR2's memory that the
+current car does not use, and the menu then switches between
 two pictures. Body and tune are copied to the addresses that every race
 program reads. The gearbox job on the NES reads the shift points of the car
 from its mapper RAM, so its ROM is the same for all cars.
@@ -180,11 +186,12 @@ the memories with the disc.
 | own parts | A mix set by hand arrives in the car. All parts at level 2 drive the same race as tune 2 of the v19 package |
 | save file | The next boot brings back the car and its tune |
 | paint, neon light | See [the colours](looks.md#checks) |
+| body parts, body shop | See [the body parts](bodywork.md#checks) |
 | options | All switches and another key for the throttle reach the race, which shifts only when told to. The save file keeps them, and the v19 package drives the same race with that file |
 | first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
 | tournament | The points of the first race count, and the second one starts on its own course |
-| damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races, and without readable colors the garage has the four paints of the v19 package |
+| damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races, and without readable colors the garage has the four paints of the v19 package. A car goes without a body part that cannot be read |
 
 With `--original` the same drive also runs in the dedicated v19 build. Every
 value of the race must be equal, except clock readings and the wind streaks,

@@ -1,5 +1,27 @@
 # NSFU-BH engineering log
 
+## 2026-12-23 / 0.19.0
+
+### Body parts, rims and a showroom
+
+The player's car was one mesh, seen from behind, with everything that it came with. Now it
+is a shell with ten [parts](bodywork.md) that the garage exchanges, and it can be looked at
+from all sides.
+
+| Question | Answer |
+| --- | --- |
+| Can the board load parts one by one? | Yes. Each kind has two places in the memory of the PowerVR2. The next part loads into the one that is not on the screen |
+| Who puts a car together? | Nobody has to. Each part has its own list of strips and its own texture, and the depth buffer sorts them. The lists follow one another in one frame |
+| What about the gaps between two parts? | Every part loses triangles on its own, so the lines where parts meet would no longer fit. The first part of a kind sets its line, and the ones beside it move their edge there |
+| What does a rim cost? | As a model thousands of triangles, as a picture on four rings 592 for the whole car, and 384 in a race |
+| Is there time to turn a finer car? | Not at first. The slowest frame of the garage took 31.8 of 33.3 ms |
+| Where did the time go? | Each corner of a strip looked up its point, its place and its light. Now the list is sorted the other way: each point knows its corners, and its results go straight to them. The car in the garage went from 18.4 to 14.0 ms, although every multiplication costs as much as a move |
+| And the rest? | A new paint, a new tune, its measurement and the workers' batch could fall into one frame. Now each frame of the menu does one of them at most, and the slowest one takes 21.9 ms |
+| What became of the gain? | About 15 percent more points and faces for every part, so that bumpers and lamps look rounder. The slowest frame is at 23.4 ms in the garage and 25.7 ms in a race |
+
+These times are from a made-up car in the PC game's own file formats, which went through
+the whole converter. The converter has not seen a real car yet.
+
 ## 2026-12-22 / 0.18.0
 
 ### Paint, windows and light

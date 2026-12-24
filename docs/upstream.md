@@ -21,7 +21,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.18.0 status |
+| Feature | 0.19.0 status |
 | --- | --- |
 | Drag | All six strips in both directions for every car, with manual shifts, four lanes of the road network, barriers and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
@@ -30,6 +30,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 | Other direction | All circuits and sprints backwards, each converted as a course of its own |
 | Drift | All eight drift tracks for every car. Guest fixed-point scoring, off-screen rivals and two to four projected zones. See [events](events.md) for approximations |
 | Career | All events with their purses, difficulties, unlocks, tournaments, time trials and safety races, in the menu of board v20. See [the differences](career.md#differences-from-re-nfsu) |
+| Body parts | Bumpers, skirts, hoods, roof scoops, spoilers, lights, rims and exhausts of the player's car, in the garage and in the career's shop. See [the differences](bodywork.md#differences-from-the-pc-game) |
 | Colours | All paints, window tints and neon lights for the player's car, in the garage and in the career's shop. See [their limits](looks.md#not-there-yet) |
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
 | Cartridge | Stock RX7 / 1001 machine and guest verified with the cartridge SDK. Other profiles require the native folder |

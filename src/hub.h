@@ -11,6 +11,7 @@
 #define HUB_RUN 0x1b1100u          /* The event of the career on its way. See career_race.h. */
 #define HUB_CATALOGUE 0x1b2000u
 #define HUB_CAREER 0x1b8000u       /* The career's table of events. See career.h. */
+#define HUB_SHAPES 0x1be800u       /* The blocks that the car on display can wear. Behind the looks. */
 #define HUB_KIT 0x1c0000u          /* The car being fitted: body, then its tunes. */
 #define HUB_ROWS 0x1c3000u         /* Behind them, the sectors with its mix of parts. See parts.h. */
 #define HUB_TEXT 0x1c4000u         /* A sector with the briefings of four events. */
@@ -36,13 +37,29 @@ typedef struct {
     char name[12];
     unsigned tunes;
     HubLoad mesh, kit, mixes;      /* Without a table of parts, mixes has no sectors. */
+    HubLoad shapes;                /* The list of its blocks. Without one the car is its mesh. */
 } HubCar;
+/* The blocks of shape.h to choose from. The first of each kind is the stock one. */
+enum { HUB_KINDS=11, HUB_BRANDS=16, HUB_SHAPES_MOST=484 };
+typedef struct {
+    unsigned magic, target;        /* The drive's number for the memory of the PVR2. */
+    uint16_t first[HUB_KINDS+1];   /* Where each kind starts. The last number is the end of all. */
+    char brand[HUB_BRANDS][12];
+    struct {
+        unsigned lba;              /* Zero is a part that nobody sees, like no spoiler. */
+        uint16_t sectors;
+        uint8_t level, brand;
+    } shape[HUB_SHAPES_MOST];
+} HubShapes;
+#define SHAPES ((const HubShapes *)HUB_SHAPES)
+#define SHAPES_MAGIC 0x3153484eu   /* "NHS1" */
 typedef struct {
     unsigned magic, sectors, courses, cars;
     HubCourse course[HUB_COURSES];
     HubCar car[HUB_CARS];
     HubLoad career, briefings;     /* Without a career, career has no sectors. */
     HubLoad looks;                 /* The colors of looks.h, in the same way. */
+    HubLoad room[3];               /* A picture for each camera of room.h, if the cars have blocks. */
 } HubCatalogue;
 enum { HUB_INDEX_SECTORS=(sizeof(HubCatalogue)+2047)/2048 };
 typedef struct {
@@ -57,11 +74,15 @@ typedef struct {
     unsigned fitted;               /* Whose tune the race reads, as front_choice() says it. */
     unsigned error;                /* Drive error of the last load. */
     unsigned have[HUB_PARTS];      /* First sector of each part in memory. */
+    unsigned worn, second;         /* The blocks on display, as in blocks.h. */
+    unsigned shapes_car;           /* Whose blocks are listed at HUB_SHAPES. */
+    unsigned block[2][HUB_KINDS];  /* First sector of each block in the memory of the PVR2. */
 } HubSession;
 
 #define HUB ((volatile HubSession *)HUB_SESSION)
 #define HUB_DISC ((const HubCatalogue *)HUB_CATALOGUE)
-_Static_assert(sizeof(HubCourse)==316 && sizeof(HubCar)==64,"catalogue layout");
+_Static_assert(sizeof(HubCourse)==316 && sizeof(HubCar)==80 && sizeof(HubShapes)==4096,"catalogue layout");
+_Static_assert(HUB_SHAPES+sizeof(HubShapes)<=HUB_KIT,"the blocks reach the kit");
 _Static_assert(HUB_CATALOGUE+HUB_INDEX_SECTORS*2048<=HUB_CAREER,"the catalogue reaches the career");
 _Static_assert(HUB_KIT+HUB_BODY_BYTES+HUB_TUNES*HUB_TUNE_BYTES<=HUB_ROWS,"the kit reaches the parts");
 

@@ -4,7 +4,7 @@
  * cost money. Part of front.h. */
 #pragma once
 _Static_assert(HUB_CAREER+((sizeof(CareerTable)+2047)&~2047u)<=HUB_LOOKS &&
-               HUB_LOOKS+((sizeof(LookTable)+2047)&~2047u)<=HUB_KIT,"the tables of the disc share memory");
+               HUB_LOOKS+((sizeof(LookTable)+2047)&~2047u)<=HUB_SHAPES,"the tables of the disc share memory");
 enum { LOOK_COLUMNS=10 };
 static int look_column;                  /* The cursor's row is front_row. */
 

@@ -14,10 +14,11 @@ static void bridge19_draw(void) {
 #ifdef NSFU_PACK
     // Use the city's indexed road-reflection texture, additive blend mode.
     // Follow each rear lamp as the car yaws. Stop above the lower instruments.
+    // The showroom has a dry floor.
     const View *v=VIEW;
     int y=bound(AXLE_ROW(v)+1,364,205+v->axle), w=ZOOM(v,15), low=ZOOM(v,21), h=ZOOM(v,20);
     int middle=(mount_x[0]+mount_x[1])>>1;
-    for(int j=0;j<2 && !car_hidden;j++) {
+    for(int j=0;j<2 && !car_hidden && !JOB->room;j++) {
         int x=bound(mount_x[j]+((mount_x[j]-middle)>>2),320-ZOOM(v,100),320+ZOOM(v,100));
         GP0=0x2e000000|RGB(color);
         GP0=rawxy(x-w,y-h);   GP0=(504u<<22)|128;

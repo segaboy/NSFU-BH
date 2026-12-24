@@ -4,6 +4,7 @@
 #pragma once
 #include "career.h"
 #include "options.h"
+#include "bodywork.h"
 #define RECORD_MAGIC 0x0142484eU
 /* The circuits, the same in reverse, the sprints and those in reverse. A
  * course that crosses its line again has a Drift Attack too. */
@@ -32,6 +33,9 @@ typedef struct {
     // The look of every car of the menu, and the one in the career. See looks.h.
     unsigned look[24];
     CareerLooks dress;
+    // The parts that every car of the menu wears, and the one in the career. See bodywork.h.
+    uint32_t coat[24][2];
+    CareerCoat shell;
 } Records;
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
@@ -99,6 +103,8 @@ static inline void record_open(volatile Records *p) {
         p->options=p->keys=0;
         for (int i=0;i<24;i++) p->look[i]=0;
         for (unsigned i=0;i<sizeof(CareerLooks)/4;i++) ((volatile unsigned *)&p->dress)[i]=0;
+        for (int i=0;i<48;i++) p->coat[i>>1][i&1]=0;
+        for (unsigned i=0;i<sizeof(CareerCoat)/4;i++) ((volatile unsigned *)&p->shell)[i]=0;
         p->magic=RECORD_MAGIC;
     }
     for (int i=0;i<2*RECORD_STRIPS;i++)

@@ -29,6 +29,7 @@ static void career_page(int page,int row) {
     unsaved=1;
 }
 static void career_shop(int row) { career_page(PAGE_SHOP,row); }
+static void coat_trade(void);
 /* From a race back to the events. */
 static void career_home(void) {
     front_open(PAGE_CAREER,0);
@@ -42,6 +43,7 @@ static unsigned career_showroom(unsigned car,int step) {
 static void career_new(int level) {
     career_begin(CAREER,SAVE,level);
     career_mix=0;
+    coat_strip(&RECORDS->shell);
     RECORDS->dress.worn=0;
     for(int i=0;i<CAREER_LOOKS;i++) RECORDS->dress.owned[i]=0;
 }
@@ -105,14 +107,19 @@ static void career_update(int down) {
         } else if(front_row==EVENT_LEVEL && (step || space)) SAVE->level=(unsigned)front_wrap((int)SAVE->level+(step?step:1),3);
     } else if(front_page==PAGE_SHOP) {
         int part=front_row-SHOP_PARTS;
-        if(front_row==SHOP_LOOKS) {
-            if(space) look_open();
+        if(front_row>=SHOP_COAT) {
+            if(space && front_row==SHOP_LOOKS) look_open();
+            if(space && front_row==SHOP_COAT && coat_here()) coat_open();
             return;
         }
         if(step) career_answer=CAREER_FINE;
         if(front_row==SHOP_CAR) {
             if(step) HUB->car=career_showroom(HUB->car,step);
-            if(space) career_answer=career_trade(CAREER,SAVE,HUB->car);
+            /* What the new car gets depends on the list of its parts. */
+            if(space && HUB->car+1!=SAVE->car && (!coat_here() || HUB->shapes_car==HUB->car)) {
+                career_answer=career_trade(CAREER,SAVE,HUB->car);
+                if(career_answer==CAREER_FINE) coat_trade();
+            }
         } else {
             int level=(int)part_level(career_mix,part);
             if(step) career_mix=part_set(SAVE->fitted,part,(unsigned)front_wrap(level+step,4));
@@ -286,6 +293,7 @@ static void career_draw_shop(void) {
     unsigned price;
     front_line(SHOP_CAR,"CAR",HUB_DISC->car[HUB->car].name,0);
     for(int i=0;i<PARTS;i++) front_line(SHOP_PARTS+i,front_parts[i],front_levels[part_level(career_mix,i)],0);
+    front_line(SHOP_COAT,"BODY AND RIMS",coat_here()?0:"NOT ON THIS DISC",1);
     if(look_here()) front_line(SHOP_LOOKS,"PAINT AND LIGHTS",0,0);
     front_draw_facts();
     if(part<0) {
@@ -329,6 +337,8 @@ static const char *career_lost(void) {
 }
 static void career_draw_result(void) {
     static const char *const looks[]={"PAINTS","TINTS","NEON"};
+    static const char *const coats[]={"FRONTS","REARS","SKIRTS","HOODS","SCOOPS","SPOILERS","HEADLIGHTS","TAILLIGHTS","RIMS",
+        "EXHAUSTS"};
     const CareerEvent *e=career_event();
     int cup=e->kind==KIND_TOURNAMENT, won=RUN->state==RUN_WON, next=RUN->state==RUN_NEXT, y=104;
     h_line(178,52,320,234,0x071526);
@@ -363,10 +373,12 @@ static void career_draw_result(void) {
         int x=192;
         y+=20;
         for(int i=0;i<CAREER_REWARDS && e->reward[i]!=CAREER_NEVER;i++) {
-            int what=e->reward[i], part=what/3;
-            const char *name=what<3*PARTS?front_parts[part]:what<64?looks[(what-32)/3]:HUB_DISC->car[what-64].name;
+            int what=e->reward[i], part=what/3, coat=what-96;
+            const char *name=coat>=0?coats[coat/3]:what<3*PARTS?front_parts[part]:what<64?looks[(what-32)/3]:
+                             HUB_DISC->car[what-64].name;
             h_text(x,y,name,H_WHITE);
-            if(what<64) h_char(x+front_width(name)+4,y,'1'+(what<3*PARTS?what-3*part:(what-32)%3),H_GOLD);
+            if(what<64 || coat>=0)
+                h_char(x+front_width(name)+4,y,'1'+(coat>=0?coat%3:what<3*PARTS?what-3*part:(what-32)%3),H_GOLD);
             if(x>192) { x=192; y+=17; } else x=342;
         }
     } else if(!next) h_text(192,y,"ONLY A WIN PAYS",H_COOL);

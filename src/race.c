@@ -34,6 +34,9 @@ static int previous, crash;
 // a pause on either frame resumes the same batch. `tapped` holds presses
 // for the next batch, and `batch` is set on the frames that post one.
 static int half, tapped, batch, boost_batch;
+#ifdef NSFU_TA
+static int spare; // The menu has time for one of the jobs that take some milliseconds in this frame.
+#endif
 #ifndef NSFU_PACK
 static int ai_speed,ai_rem,other_rem;
 #endif
@@ -153,6 +156,7 @@ static void restart(void) {
     JOB->rival_lane=780; JOB->collisions=0;
     JOB->boosting=0; JOB->phase=1;
 #ifdef NSFU_HUB
+    JOB->room=0;
     unsaved=1;
 #endif
 #ifdef NSFU_PACK
@@ -301,6 +305,9 @@ static void update(int keys) {
     }
     JOB->keys=keys;
     batch=0;
+#ifdef NSFU_TA
+    spare=1;
+#endif
 #ifdef NSFU_HUB
     if(!JOB->phase) { front_update(down); front_hide(); return; }
     if(driver.finish && career_live()) { career_result(down); return; }
@@ -556,16 +563,24 @@ static void render(void) {
 #endif
     JOB->render_us=TIME-start;
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-    finish_draw();
+    if(JOB->room) room_draw();
+    else {
+        finish_draw();
 #ifdef NSFU_DRAG_COURSE
-    barrier_draw();
+        barrier_draw();
 #endif
-    foreground_draw();
+        foreground_draw();
+    }
 #endif
     draw_car();
 #ifdef NSFU_DRIFT
-    spray_draw();
-    boost_fx_draw();
+#ifdef NSFU_PACK
+    if(!JOB->room)
+#endif
+    {
+        spray_draw();
+        boost_fx_draw();
+    }
 #endif
     hud();
 #ifdef NSFU_AUX19

@@ -9,6 +9,7 @@
 static CareerTable table;
 static Career me;
 static CareerLooks dress;
+static CareerCoat shell;
 
 int main(int count,char **args) {
     FILE *file=fopen(args[1],"rb");
@@ -23,7 +24,10 @@ int main(int count,char **args) {
             answer=career_trade(&table,&me,(unsigned)a);
         } else if(!strcmp(move,"buy")) answer=career_buy(&table,&me,a,b);
         else if(!strcmp(move,"look")) answer=career_look_buy(&table,&me,&dress,a,(unsigned)b,d);
-        else if(!strcmp(move,"trade")) answer=career_trade(&table,&me,(unsigned)a);
+        else if(!strcmp(move,"dress")) {
+            answer=career_coat_buy(&table,&me,&shell,a+1,(unsigned)b,(unsigned)(8*a+b),d);
+            if(answer==CAREER_FINE && (coat_get(shell.worn,a+1)!=(unsigned)b || (int)(shell.levels>>2*(a+1)&3)!=d)) return 3;
+        } else if(!strcmp(move,"trade")) answer=career_trade(&table,&me,(unsigned)a);
         else if(!strcmp(move,"finish")) {
             unsigned purse=career_purse(&table,list,open,(unsigned)a,b);
             career_finish(&table,&me,(unsigned)a,purse,d);

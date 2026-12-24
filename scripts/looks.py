@@ -34,24 +34,34 @@ NEON = struct.Struct("<3BB3Bx")
 BYTES = HEAD.size+PAINT.size*MOST["paint"]+TINT.size*MOST["tint"]+NEON.size*MOST["neon"]
 
 
-def database(raw):
-    """The parts that change the colours of every car: kind, brand, level and attributes."""
+def boxes(raw):
+    """The list of all parts of all cars: its records, attributes and names, and the number of parts."""
     for tag, start, end in convert.chunks(raw):
         if tag == 0x80034602:
-            boxes = {tag: raw[start:end] for tag, start, end in convert.chunks(raw, start, end)}
+            found = {tag: raw[start:end] for tag, start, end in convert.chunks(raw, start, end)}
             break
     else:
         raise ValueError("no list of parts in this game data")
-    require({0x34603, 0x34604, 0x34605} <= set(boxes) and len(boxes[0x34603]) >= 0x14, "incomplete list of parts")
-    count = struct.unpack_from("<I", boxes[0x34603], 0x10)[0]
-    require(count*PART.size <= len(boxes[0x34604]), "the list of parts is too short")
-    kinds = {slot: kind for kind, slot in SLOTS.items()}
-    found = []
+    require({0x34603, 0x34604, 0x34605} <= set(found) and len(found[0x34603]) >= 0x14, "incomplete list of parts")
+    count = struct.unpack_from("<I", found[0x34603], 0x10)[0]
+    require(count*PART.size <= len(found[0x34604]), "the list of parts is too short")
+    return found, count
+
+
+def attributes(found, first, more):
+    """What the list says about one part besides its record."""
+    require(8*(first+more) <= len(found[0x34605]), "a part has attributes outside of the list")
+    return dict(struct.iter_unpack("<2I", found[0x34605][8*first:8*(first+more)]))
+
+
+def database(raw):
+    """The parts that change the colours of every car: kind, brand, level and attributes."""
+    parts, count = boxes(raw)
+    kinds, found = {slot: kind for kind, slot in SLOTS.items()}, []
     for i in range(count):
-        brand, slot, level, first, more = PART.unpack_from(boxes[0x34604], i*PART.size)
+        brand, slot, level, first, more = PART.unpack_from(parts[0x34604], i*PART.size)
         if slot in kinds and 1 <= level <= 3:
-            require(8*(first+more) <= len(boxes[0x34605]), "a part has attributes outside of the list")
-            found.append((kinds[slot], brand, level, dict(struct.iter_unpack("<2I", boxes[0x34605][8*first:8*(first+more)]))))
+            found.append((kinds[slot], brand, level, attributes(parts, first, more)))
     return found
 
 
@@ -65,7 +75,8 @@ def materials(raw):
         key, *value = struct.unpack_from("<I32x28f", raw, start+12)
         value = np.array(value)
         require(np.isfinite(value).all(), "invalid material")
-        found[key] = dict(side=value[0]*value[1:4], front=value[4]*value[5:8], solid=value[9],
+        found[key] = dict(name=raw[start+0x14:start+0x30].split(b"\0")[0].decode("ascii", "replace"),
+                          side=value[0]*value[1:4], front=value[4]*value[5:8], solid=value[9],
                           shine=value[15]*value[16:19], sheen=value[24]*value[25:28])
     return found
 

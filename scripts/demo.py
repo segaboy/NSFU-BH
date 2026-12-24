@@ -522,19 +522,25 @@ def career():
                          rewards=[list(reward) for reward in rewards]), **more)
 
     return dict(final=9, cars=dict(COUPE=6000, HATCH=4500), prices=[[200+50*part, 400+50*part, 800+50*part] for part in range(9)],
-                looks=[[0, 0, 0], [60, 90, 120], [150, 250, 350]], events=[
+                looks=[[0, 0, 0], [60, 90, 120], [150, 250, 350]],
+                coats=[[100+20*kind, 200+20*kind, 400+20*kind] for kind in range(10)], events=[
         event(0, "sprint", [[1102, 1]], [], 6500, ("car", "COUPE"), title="THE FIRST CAR", text="A garage has a car for you."),
-        event(1, "circuit", [[1001, 2]], [], 400, ("part", 2, 1), ("part", 7, 1), ("look", 1, 1), title="LUNCH BREAK",
+        event(1, "circuit", [[1001, 2]], [], 400, ("part", 2, 1), ("part", 7, 1), ("look", 1, 1), ("coat", 0, 1),
+              ("coat", 8, 1), title="LUNCH BREAK",
               text="Two laps around the block. Three drivers from the noodle bar think they own South Loop!"),
-        event(2, "sprint", [[1102, 1]], [], 500, ("car", "HATCH"), ("part", 6, 1), title="DOWN THE RIVER",
+        event(2, "sprint", [[1102, 1]], [], 500, ("car", "HATCH"), ("part", 6, 1), ("coat", 5, 1), ("coat", 1, 1),
+              ("coat", 7, 1), title="DOWN THE RIVER",
               text="From the bridge to the harbor, as fast as you can. What could go wrong?"),
-        event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), ("look", 2, 1), ("look", 0, 3), title="A MILE IS A MILE", rivals=1,
+        event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), ("look", 2, 1), ("look", 0, 3), ("coat", 3, 1), ("coat", 4, 1),
+              title="A MILE IS A MILE", rivals=1,
               text="One rival, four lanes. Shift in the green."),
         event(4, "trial", [[1102, 1]], [2], 500, ("part", 1, 1), title="THE LAST FERRY", rivals=0,
               limit=[48., 44., 40.], text="It leaves in %s. Nobody waits for you."),
-        event(5, "knockout", [[1001, 3]], [1, 2], 700, ("part", 5, 1), ("look", 0, 2), title="ONE LESS EACH LAP", any=True,
+        event(5, "knockout", [[1001, 3]], [1, 2], 700, ("part", 5, 1), ("look", 0, 2), ("coat", 0, 2), ("coat", 8, 2),
+              title="ONE LESS EACH LAP", any=True,
               text="The last car of each lap goes home."),
-        event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), title="YARD WORK", any=True, factor=[.5, 1., 1.],
+        event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), ("coat", 5, 2), ("coat", 2, 1), title="YARD WORK", any=True,
+              factor=[.5, 1., 1.],
               text="Slide through all zones of the yard."),
         event(7, "circuit", [[1003, 2], [2001, 1], [1002, 1]], [3, 4, 5, 6], 2000, ("part", 2, 2), ("part", 2, 3),
               title="THREE STREETS CUP", kind=1, skill=4,
@@ -564,10 +570,12 @@ def looks():
 
 def garage(package, boothush):
     """Give a --demo package every made-up street, car and tuning level, in the layout of garage.py."""
+    import bodywork
     import build  # These import this module or the builders of the real courses.
     import career as story
     import courses
     import looks as wardrobe
+    import demo_car
     import drift_course
     import line
     import parts
@@ -627,6 +635,7 @@ def garage(package, boothush):
                                 for number in MORE})
         (package/story.FILE).write_text(json.dumps(career(), indent=1)+"\n", encoding="utf-8")
         (package/wardrobe.FILE).write_text(json.dumps(looks())+"\n", encoding="utf-8")
+        bodywork.keep(package, g.digest(base), {car: demo_car.choices(car) for car in CARS})
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
                 courses.record(package, name, number)

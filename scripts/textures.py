@@ -40,7 +40,8 @@ class Texture:
     offset: int
     palette: int
     compressed: int
-    blend: int
+    alpha: int      # What its transparency is for: 0 nothing, 1 holes, 2 soft edges.
+    blend: int      # Not zero if it lies over what is behind it.
     raw: bytes = field(repr=False, compare=False)
 
     @property
@@ -105,7 +106,7 @@ def _pack(raw, start, end):
                 "texture hash table mismatch")
         fmt = raw[g + 32 * i + 20:g + 32 * i + 24]
         width, height, mips = struct.unpack_from("<HH6xB", raw, pos + 68)
-        blend = raw[pos + 86]
+        alpha, blend = raw[pos + 85:pos + 87]
         require(0 < width <= 4096 and 0 < height <= 4096 and
                 1 <= mips <= max(width, height).bit_length(), "invalid texture dimensions")
         offset, palette, length, pal_length, first = struct.unpack_from("<5I", raw, pos + 48)
@@ -132,7 +133,7 @@ def _pack(raw, start, end):
             require(not pal_length or palette >= offset + length or palette + pal_length <= offset,
                     "palette overlaps texture")
         require(not pal_length or 0 <= palette <= bound - pal_length, "palette exceeds pack")
-        yield Texture(name, key, pack, width, height, fmt, sizes, offset, palette, compressed, blend, raw)
+        yield Texture(name, key, pack, width, height, fmt, sizes, offset, palette, compressed, alpha, blend, raw)
 
 
 class TextureIndex:

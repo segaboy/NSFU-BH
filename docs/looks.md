@@ -71,5 +71,5 @@ edges of the car, and three streaks in the wet. The car lies above them in its o
 
 ## Not there yet
 
-The rivals keep their own fixed colours. Rims, spoilers and calipers take the colour of
-the car or none, and vinyls are missing.
+The rivals keep their own fixed colours. Rims, exhausts and engines cannot be painted, and
+vinyls are missing.

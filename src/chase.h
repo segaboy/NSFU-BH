@@ -17,6 +17,10 @@ static unsigned pvr_mesh=PVR_MESH;
 
 static int mount_x[4],mount_y[4],pipes;
 static int car_hidden; /* front.h drives without the car for a while. */
+#ifdef NSFU_PACK
+#include "blocks.h"
+#include "room.h"
+#endif
 // Reuse the transformed list when the driver and illumination hold still.
 // The TA still receives and renders a full list into its target every frame.
 static void pvr_transform(void) {
@@ -54,7 +58,20 @@ static void pvr_transform(void) {
 #endif
     int phase=((JOB->distance>>8)&31)-16;
     int shine=(32+(yaw>>3)+((16-mag(phase))>>2))&31;
-    look_mix(LOOKS,(unsigned)JOB->style,look_get(look_worn,LOOK_TINT),16); // The paint now, the glass in the next frame.
+    // The paint first, then the glass. The menu takes a few more frames for that.
+    const unsigned style=(unsigned)JOB->style, tinted=look_get(look_worn,LOOK_TINT);
+    if(look_left(style,tinted) && (JOB->phase || spare)) {
+        look_mix(LOOKS,style,tinted,JOB->phase?16:11);
+        spare=0;
+    }
+#ifdef NSFU_PACK
+    if(block_worn) {
+        Pose pose={cs,sn,cx,cy,camera,eye-bob,tilt,roll,256,shine*4,0};
+        if(JOB->room) room_pose(&pose);
+        blocks_turn(&pose);
+        return;
+    }
+#endif
     const unsigned *light=finish_lut+shine*2;
     if(cx==last_cx && cy==last_cy && camera==last_camera && yaw==last_yaw && light==last_light
        && last_mesh==pvr_mesh && last_look==look_changes
@@ -132,6 +149,11 @@ static void pvr_field(void) {
         PVR(0x1004)=32+96*JOB->submitted[i];
         ++JOB->draws[i];
     }
+    if(block_worn) {
+        blocks_send(JOB->room!=0);
+        PVR(0x14)=1;
+        return;
+    }
     int triangles=PVR_MODEL[1];
 #endif
     // Textured Gouraud punch-through. GEQUAL inverse depth, bilinear
@@ -148,13 +170,16 @@ static void pvr_field(void) {
 
 static void draw_car(void) {
     car_list=SATPTR(0);
-    int light=bound(JOB->lights,0,5);
-    for(int j=0;j<2 && !car_hidden;j++) {
+    int light=bound(JOB->lights,0,5), lamps=!car_hidden;
+#ifdef NSFU_PACK
+    if(JOB->room) lamps=0;
+#endif
+    for(int j=0;j<2 && lamps;j++) {
         int x=mount_x[j],y=mount_y[j];
         part(0x64000+(light>=3)*0x1000,48,24,x-24,y-8-light,0xa8,16+2*light);
         if(JOB->backup) part(0x66000,48,24,x-24,y,0xa8,11);
     }
-    if(JOB->flame && !car_hidden)
+    if(JOB->flame && lamps)
         for(int j=2;j<2+pipes;j++)
             part(0x67000,32,48,mount_x[j]-16,mount_y[j]-4,0xa8,10+JOB->flame*3+((JOB->frame*7)&7));
     *car_list=0x8000;

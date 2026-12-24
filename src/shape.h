@@ -1,0 +1,140 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The player's car in blocks: its body, and ten parts that the garage can
+ * exchange one by one. scripts/shapes.py packs them. Each block has points,
+ * strips of triangles over them and a texture of its own.
+ * Nothing in here touches the board, so tests/shape.c runs it on a PC too.
+ * That test includes optics.h before, like chase.h.
+ * The memory of the PVR2 only takes whole words. A volatile word stays one. */
+#pragma once
+#include <stdint.h>
+
+enum { BLOCK_BODY, BLOCK_FRONT, BLOCK_REAR, BLOCK_SKIRTS, BLOCK_HOOD, BLOCK_SCOOP, BLOCK_SPOILER, BLOCK_HEADLIGHTS,
+       BLOCK_TAILLIGHTS, BLOCK_RIMS, BLOCK_EXHAUST, BLOCKS };
+#define SHAPE_MAGIC 0x3142434eu    /* NCB1 */
+enum { SHAPE_USES=8, SHAPE_POINTS=1024 };
+/* A block has two lists of points. The first one is for a race, and the second
+ * one has all details for the showroom. Where two numbers share a word, the
+ * lower one is for the race. Its triangles come first among all of them.
+ * Behind the head and the spots, each list has the places of its points and
+ * then a word for each of their uses: a record of the list of triangles in
+ * the upper 12 bits, and in the lower 15 bits how the light falls on it. */
+typedef struct {
+    volatile uint32_t magic, points, records;
+    uint32_t spots;                /* Places in front of the points. */
+    uint32_t list, texture;        /* In bytes from the start of the block. */
+    uint32_t surface;              /* The TSP word, with the size of the texture. */
+    uint32_t stride;               /* From one copy of the list to the next. */
+    int32_t pipe[2][3];            /* Where a rear bumper has its exhausts. */
+    uint32_t pipes, copies;        /* How many of them, and how many lists an exhaust has. */
+    volatile uint32_t uses[SHAPE_USES]; /* Points with one use, then the ones with two and so on. */
+} Shape;
+_Static_assert(sizeof(Shape)==96,"layout of a block");
+
+/* Lengths are Q10 metres, places on the screen sixteenths of a pixel. */
+typedef struct {
+    int cs, sn;                    /* How far the car is turned away from the lens, in Q14. */
+    int x, y;                      /* Where the lens points. */
+    int away, eye;                 /* From the lens to the middle of the car, and down to the road below it. */
+    int tilt, roll;                /* Q14. Only small ones look right, and only in a race. */
+    int zoom;                      /* 256 is the lens of the race, which has no other. */
+    int phase;                     /* How far the light goes around it, in 128 steps. */
+    int all;                       /* The showroom: everything instead of what a race shows. */
+} Pose;
+
+/* Where a point shows, and its row in the table of the lens. */
+static inline int shape_look(const Pose *p,int x,int y,int z,int *sx,int *sy) {
+    int side=((p->sn*x-p->cs*y)>>14)*p->zoom>>8, down=(p->eye-z-((p->tilt*x+p->roll*y)>>14))*p->zoom>>8;
+    int row=bound(p->away+((p->cs*x+p->sn*y)>>14),3072,13311)-3072;
+    int scale=(int)lens[2*row];
+    *sx=p->x+((side*scale)>>16);
+    *sy=p->y+((down*scale)>>16);
+    return row;
+}
+/* Where the points of a block show: x and y in pixels and one over the depth, as the PVR2 takes them. The lens
+ * of a race does not zoom, and the car in the showroom stands level, so each leaves out what it does not need.
+ * The close lens takes how far a point is to the side in quarters of the usual unit. */
+__attribute__((always_inline))
+static inline void shape_place(const int32_t *at,unsigned count,uint32_t *out,const Pose *p,int away,int aside,int eye,int room) {
+    enum { ROWS=10240, LOW=7680 };
+    const int cs=p->cs, sn=p->sn, tilt=p->tilt, roll=p->roll, zoom=p->zoom, left=p->x, top=p->y;
+    if(!room) aside>>=2;
+    for(;count;count--) {
+        const int x=at[0], y=at[1], z=at[2];
+        at+=3;
+        const int side=aside+((sn*x-cs*y)>>(room?12:14)), down=eye-z-(room?0:(tilt*x+roll*y)>>14);
+        int row=away+((cs*x+sn*y)>>14);
+        if(__builtin_expect((unsigned)row>=ROWS,0)) row=row<0?0:ROWS-1;
+        const unsigned *d=lens+2*row;
+        const int scale=room?(int)d[0]*zoom>>10:(int)d[0];
+        const uint32_t depth=d[1];
+        int sx=left+((side*scale)>>16), sy=top+((down*scale)>>(room?14:16));
+        if(__builtin_expect((unsigned)sx>=ROWS,0)) sx=sx<0?0:ROWS-1;
+        if(__builtin_expect((unsigned)sy>=LOW,0)) sy=sy<0?0:LOW-1;
+        out[0]=pixels[sx]; out[1]=pixels[sy]; out[2]=depth;
+        out+=3;
+    }
+}
+/* Give the records of some points their place and their light. All of these points have as many uses. */
+__attribute__((always_inline))
+static inline const uint32_t *shape_light(uint32_t *list,unsigned turn,const uint32_t **place,const uint32_t *use,unsigned count,int uses) {
+    const uint32_t *at=*place;
+    for(;count;count--) {
+        const uint32_t x=at[0], y=at[1], depth=at[2];
+        at+=3;
+        for(int i=0;i<uses;i++) {
+            const uint32_t word=*use++;
+            uint32_t *v=(uint32_t *)((char *)list+(word>>15));
+            const unsigned *tint=(const unsigned *)((const char *)finish_lut+((word+turn)<<1&0xfff8));
+            v[1]=x; v[2]=y; v[3]=depth;
+            v[6]=tint[0]; v[7]=tint[1];
+        }
+    }
+    *place=at;
+    return use;
+}
+/* Write a block into its list of triangles. shift moves it, as an exhaust to its place at the bumper. This is
+ * where most of the time for the car goes: 7 us for a point and 1.9 us for each of its uses. So its loops are
+ * compiled for each case, and in a function of their own, where they have more registers. */
+__attribute__((noinline))
+static void shape_draw(const Shape *b,uint32_t *list,const Pose *p,const int32_t *shift) {
+    static uint32_t places[3*SHAPE_POINTS];
+    const int fold=p->all?0:16;
+    const uint32_t points=b->points, records=b->records;
+    const unsigned count=points<<fold>>16, turn=(unsigned)p->phase;
+    const int32_t *at=(const int32_t *)(b+1)+3*b->spots;
+    const int away=p->away-3072+((p->cs*shift[0]+p->sn*shift[1])>>14), aside=(p->sn*shift[0]-p->cs*shift[1])>>12;
+    const int eye=p->eye-shift[2]-((p->tilt*shift[0]+p->roll*shift[1])>>14);
+    if(p->all) {
+        at+=3*(points&65535)+(records&65535);
+        shape_place(at,count,places,p,away,aside,eye,1);
+    } else shape_place(at,count,places,p,away,aside,eye,0);
+    const uint32_t *place=places, *use=(const uint32_t *)at+3*count;
+    /* The number of uses is a constant in each of these, so nothing counts them. */
+    use=shape_light(list,turn,&place,use,b->uses[0]<<fold>>16,1);
+    use=shape_light(list,turn,&place,use,b->uses[1]<<fold>>16,2);
+    use=shape_light(list,turn,&place,use,b->uses[2]<<fold>>16,3);
+    use=shape_light(list,turn,&place,use,b->uses[3]<<fold>>16,4);
+    use=shape_light(list,turn,&place,use,b->uses[4]<<fold>>16,5);
+    use=shape_light(list,turn,&place,use,b->uses[5]<<fold>>16,6);
+    use=shape_light(list,turn,&place,use,b->uses[6]<<fold>>16,7);
+    shape_light(list,turn,&place,use,b->uses[7]<<fold>>16,8);
+}
+/* The pixel of one of the places in front of the points. */
+static inline void shape_spot(const int32_t *place,const Pose *p,int *x,int *y) {
+    int sx, sy;
+    shape_look(p,place[0],place[1],place[2],&sx,&sy);
+    *x=(sx+8)>>4;
+    *y=(sy+8)>>4;
+}
+
+/* The quarter of a sine in Q14, and a full circle in Q16. */
+static inline int shape_sine(unsigned angle) {
+    static const short quarter[]={
+        0,804,1606,2404,3196,3981,4756,5520,6270,7005,7723,8423,9102,9760,10394,11003,11585,
+        12140,12665,13160,13623,14053,14449,14811,15137,15426,15679,15893,16069,16207,16305,16364,16384,16364};
+    int at=(int)(angle&0x3fff), row;
+    if(angle&0x4000) at=0x4000-at;
+    row=at>>9;
+    row=quarter[row]+((quarter[row+1]-quarter[row])*(at&511)>>9);
+    return angle&0x8000?-row:row;
+}

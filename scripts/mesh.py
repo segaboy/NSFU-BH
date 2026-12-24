@@ -26,6 +26,9 @@ MATERIALS = ("other", "paint", "glass", "metal", "lamp", "tire")
 # Only the wheel's mechanical components use the rim material. Several
 # car-specific rim hashes occur in the same stock part.
 WHEEL_METAL = -1
+HEADLAMP = -2
+# Views of the chase camera around the rear, with the steering and the suspension: degrees and metres.
+CHASE = ((-27, 2.5), (-23, 3.), (-15, 2.65), (-7, 2.95), (0, 2.45), (0, 3.1), (7, 2.95), (15, 2.65), (23, 3.), (27, 2.5))
 
 
 def _length(x):
@@ -44,15 +47,15 @@ def _cross(tri):
     return np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0])
 
 
-def _project(points, angle, height):
-    """Normalized visibility sample around the rear, for pruning only."""
+def _project(points, angle, height, distance=7.8):
+    """Normalized visibility sample around the car, for pruning only. Angle zero is behind it."""
     rad = math.radians(angle)
     c, s = math.cos(rad), math.sin(rad)
     z = height + points[:, 2].min()
-    pitch = math.atan2(z-.48, 7.8)
+    pitch = math.atan2(z-.48, distance)
     cp, sp = math.cos(pitch), math.sin(pitch)
     basis = np.array([[s, -c*sp, c*cp], [-c, -s*sp, s*cp], [0, -cp, -sp]])
-    eye = np.array([-7.8*c, -7.8*s, z])
+    eye = np.array([-distance*c, -distance*s, z])
     xyz = (points-eye) @ basis
     require(np.all(xyz[:, 2] > 1), "car geometry outside the chase envelope")
     xy = xyz[:, :2]
@@ -74,8 +77,7 @@ def _visible_faces(model):
     """
     faces = model.faces[model.faces[:, 3] != art.LENS]
     survive = np.zeros(len(faces), bool)
-    for angle, height in ((-27, 2.5), (-23, 3.), (-15, 2.65), (-7, 2.95),
-                          (0, 2.45), (0, 3.1), (7, 2.95), (15, 2.65), (23, 3.), (27, 2.5)):
+    for angle, height in CHASE:
         screen = _project(model.vertices["p"], angle, height)
         pixel, f, bary, depth = art._fragments(screen, faces[:, :3])
         near = np.zeros(art.WIDTH*art.HEIGHT*art.SAMPLES**2)
@@ -135,6 +137,11 @@ def _exterior(data, car, model):
             mid = (wheel.max(0)+wheel.min(0))*.5
             radius = max(.1, _length(rim-mid).max())
             corners["uv"][group] = .5+(rim-mid)*[1, -1]*(.48/radius)
+    return _weld(corners, mat)
+
+
+def _weld(corners, mat):
+    """A surface from the corners of its faces."""
     # Weld positions across duplicate material charts. Keep corner UVs and
     # normals independent, including hard panel seams and mirrored charts.
     positions = corners["p"].reshape(-1, 3).astype(float)
@@ -158,13 +165,10 @@ def _edges(f):
     return np.sort(edges, axis=1)
 
 
-def _quadrics(surface):
-    """Accumulate weighted plane errors, including silhouette and chart rims."""
-    xyz, f, mat = surface.xyz, surface.faces, surface.mat
-    tri = xyz[f]
-    n = _unit(_cross(tri))
-    planes = np.column_stack((n, -_dot(n, tri[:, 0])))
-    cost = np.ones(len(f))
+def _chase_cost(surface):
+    """How much the shape of each face counts from behind the car."""
+    mat = surface.mat
+    cost = np.ones(len(mat))
     cost[mat == WHEEL_METAL] = .018
     cost[mat == art.TIRE] = .29
     cost[np.isin(mat, [art.BADGE, art.PLATE, art.DECAL])] = 28
@@ -175,9 +179,18 @@ def _quadrics(surface):
     # Reduce the cost of invisible backing pieces and the distant nose.
     cost[~np.isin(mat, [art.PAINT, art.GLASS, art.DECAL, art.BADGE, art.PLATE,
                         art.LAMP, art.CHROME, art.MIRROR, art.TIRE, WHEEL_METAL])] = .14
-    centre_x = tri[:, :, 0].mean(1)
+    centre_x = surface.xyz[surface.faces][:, :, 0].mean(1)
     cost[(centre_x < -1.65) & (mat == art.PAINT)] *= 3
     cost[centre_x > .65] *= .28
+    return cost
+
+
+def _quadrics(surface, cost, rims=1.8):
+    """Accumulate weighted plane errors, including silhouette and chart rims. rims is their weight, or one for each edge of each face."""
+    xyz, f, mat = surface.xyz, surface.faces, surface.mat
+    tri = xyz[f]
+    n = _unit(_cross(tri))
+    planes = np.column_stack((n, -_dot(n, tri[:, 0])))
     q = np.zeros((len(xyz), 4, 4))
     penalty = planes[:, :, None]*planes[:, None, :]*cost[:, None, None]
     for i in range(3):
@@ -190,7 +203,7 @@ def _quadrics(surface):
     a, b = pairs[rim, :2].T
     perp = _unit(np.cross(xyz[a]-xyz[b], n[rim//3]))
     planes = np.column_stack((perp, -_dot(perp, xyz[a])))
-    penalty = planes[:, :, None]*planes[:, None, :]*cost[rim//3, None, None]*1.8
+    penalty = planes[:, :, None]*planes[:, None, :]*cost[rim//3, None, None]*np.broadcast_to(rims, len(pairs))[rim, None, None]
     np.add.at(q, a, penalty)
     np.add.at(q, b, penalty)
     return q
@@ -269,14 +282,18 @@ def _collapse(surface, quadrics, target):
     return True
 
 
-def _simplify(surface):
-    q = _quadrics(surface)
+def _reduce(surface, quadrics, points, faces):
+    """Collapse edges until a surface has at most so many points and faces, or as few as it can."""
     for _ in range(40):
-        remaining = len(np.unique(surface.faces)) - VERTEX_TARGET
-        budget = max(remaining, (len(surface.faces)-FACE_TARGET+1)//2)
-        if budget <= 0 or not _collapse(surface, q, budget):
+        remaining = len(np.unique(surface.faces)) - points
+        budget = max(remaining, (len(surface.faces)-faces+1)//2)
+        if budget <= 0 or not _collapse(surface, quadrics, budget):
             break
-    result = _compact(surface)
+    return _compact(surface)
+
+
+def _simplify(surface):
+    result = _reduce(surface, _quadrics(surface, _chase_cost(surface)), VERTEX_TARGET, FACE_TARGET)
     require(len(result.xyz) <= 768 and len(result.faces) <= 1200, "reduced mesh outside device budget")
     return result
 
@@ -285,7 +302,7 @@ def _roles(mat):
     roles = np.zeros(len(mat), int)
     roles[mat == art.PAINT] = 1
     roles[np.isin(mat, [art.GLASS, art.DECAL, art.BORDER])] = 2
-    roles[np.isin(mat, [art.CHROME, art.MIRROR, art.RIM, WHEEL_METAL])] = 3
+    roles[np.isin(mat, [art.CHROME, art.MIRROR, art.RIM, WHEEL_METAL, HEADLAMP])] = 3
     roles[mat == art.LAMP] = 4
     roles[mat == art.TIRE] = 5
     return roles
@@ -370,7 +387,7 @@ def _surface_colour(images, mat, p, n, uv):
         rim = mat == WHEEL_METAL
         tex = art._sample(images[WHEEL_METAL], uv[rim])
         rgb[rim] = 8 + tex[:, :3]*.98
-    for item in (art.TIRE, art.BADGE, art.LAMP, art.UNDER, art.PLATE):
+    for item in (art.TIRE, art.BADGE, art.LAMP, art.UNDER, art.PLATE, HEADLAMP):
         use = mat == item
         if not use.any():
             continue
@@ -384,6 +401,8 @@ def _surface_colour(images, mat, p, n, uv):
             value = value*[1.68, .43, .41]+(value[:, :1]/255)**3*[95, 93, 71]
         elif item == art.UNDER:
             value = 5+value*.22
+        elif item == HEADLAMP:
+            value = 12+value*1.1
         rgb[use] = value
     return np.clip(rgb, 0, 255), alpha
 

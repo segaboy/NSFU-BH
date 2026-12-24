@@ -38,6 +38,8 @@ typedef struct {
     int near_side,near_forward,range_q6,approach_q4,alerts;
     int beam,skyline_cut;
     unsigned intersections,wet_lights,sidewalks,returns;
+    // Behind the 164 words that the checks read.
+    int room; // The menu shows the showroom of room.h instead of the street.
 #endif
 } RaceBus;
 #ifdef NSFU_PACK

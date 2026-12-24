@@ -188,9 +188,9 @@ class Library:
             stamp.update((name+"="+self.dependencies[name]).encode())
         return stamp.hexdigest()
 
-    def cached(self,label,key,generate):
+    def cached(self,label,key,generate,most=4000000):
         path = self.cache/(key+".dat")
-        if path.is_file() and not path.is_symlink() and 38<=path.stat().st_size<4000000:
+        if path.is_file() and not path.is_symlink() and 38<=path.stat().st_size<most:
             blob = path.read_bytes()
             if sha256(key.encode()+blob[32:]).digest()==blob[:32]:
                 n = struct.unpack_from("<I",blob,32)[0]

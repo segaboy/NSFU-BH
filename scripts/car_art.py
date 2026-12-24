@@ -115,9 +115,8 @@ def _read_solid(raw, sub):
     return Solid(verts, np.vstack(parts), markers)
 
 
-def _solids(raw, names):
-    wanted = {key(name): (part, name.encode("ascii")) for part, name in names.items()}
-    result = {}
+def _headers(raw):
+    """The key, the name and the sections of every solid in a geometry file. Long names are cut."""
     for t, p, q in chunks(raw, recursive=True):
         if t != 0x80134010:
             continue
@@ -126,30 +125,65 @@ def _solids(raw, names):
         a, b = sub[0x134011]
         a = aligned(a, 16)
         require(a + 148 < b, "short solid header")
-        h = struct.unpack_from("<I", raw, a + 16)[0]
+        yield struct.unpack_from("<I", raw, a + 16)[0], raw[a+148:min(b, a+180)].split(b"\0")[0], sub
+
+
+def _solids(raw, names):
+    wanted = {key(name): (part, name.encode("ascii")) for part, name in names.items()}
+    result = {}
+    for h, stem, sub in _headers(raw):
         if h in wanted:
             part, full = wanted[h]
-            stem = raw[a+148:min(b, a+180)].split(b"\0")[0]
             require(stem == full[:27] and part not in result, "unexpected car solid")
             result[part] = _read_solid(raw, sub)
     require(names.keys() - result.keys() <= {"SPOILER", "TRUNK"}, "incomplete stock geometry")
     return result
 
 
-def _wheel_mounts(raw, car):
-    """Four local mount positions and tire sizes from the car types table."""
+def _car_type(raw, car):
+    """The row of a car in the car types table, and its number there."""
     for tag, a, b in chunks(raw):
         if tag != 0x34600:
             continue
         a = aligned(a, 16)
         require((b-a) % 3216 == 0, "bad car types table")
-        for start in range(a, b, 3216):
+        for number, start in enumerate(range(a, b, 3216)):
             if raw[start:start+32].split(b"\0")[0] == car.encode("ascii"):
-                wheels = np.frombuffer(raw, "<f4", 4*12, start+288).reshape(4, 12)
-                require(np.all(np.abs(wheels[:, :3]) < 2.5) and
-                        np.all((wheels[:, 4:6] > .08) & (wheels[:, 4:6] < .6)), "bad wheel mounts")
-                return wheels
-    raise ValueError(f"missing wheel mounts for {car}")
+                return raw[start:start+3216], number
+    raise ValueError(f"missing car type {car}")
+
+
+def _wheel_mounts(raw, car):
+    """Four local mount positions and tire sizes from the car types table."""
+    wheels = np.frombuffer(_car_type(raw, car)[0], "<f4", 4*12, 288).reshape(4, 12)
+    require(np.all(np.abs(wheels[:, :3]) < 2.5) and
+            np.all((wheels[:, 4:6] > .08) & (wheels[:, 4:6] < .6)), "bad wheel mounts")
+    return wheels
+
+
+def _banner(base, car):
+    """Scale the banner to the rear-window decal mesh's UV chart."""
+    for texture in np.unique(base.faces[base.faces[:, 3] == DECAL, 4]):
+        zone = (base.faces[:, 3] == DECAL) & (base.faces[:, 4] == texture)
+        idx = np.unique(base.faces[zone, :3])
+        centre = base.vertices["p"][idx].mean(0)
+        if centre[0] < -.65 and abs(centre[1]) < .25:
+            base.vertices = base.vertices.copy()
+            uv = base.vertices["uv"][idx]
+            # A few cars use a mirrored or split atlas. Reparameterize
+            # just those surfaces from the rear-window vertices.
+            if car in ("ECLIPSE", "GOLF", "SENTRA"):
+                p = base.vertices["p"][idx]
+                uv = np.column_stack((-p[:, 1], -p[:, 0]-p[:, 2]))
+            base.vertices["uv"][idx] = (uv-uv.min(0)) / np.maximum(np.ptp(uv, axis=0), .01)
+        else:
+            base.faces[zone, 3] = GLASS
+
+
+def _attached(matrix):
+    """How an exhaust or a plate turns with its marker. The marker's local Z points out of the car.
+    Exhaust and plate solids use +X inwards and +Z up."""
+    return matrix[[2, 1, 0], :3] * np.array([[-1], [1], [1]])
 
 
 @dataclass
@@ -187,24 +221,8 @@ def _assemble(data, car):
     # Some lamp covers are filed under the common clear material.
     brakes = parts["BRAKELIGHT"].faces
     brakes[brakes[:, 3] == CLEAR, 3] = LENS
-    # Scale the banner to the rear-window decal mesh's UV chart.
     base = parts["BASE"]
-    for texture in np.unique(base.faces[base.faces[:, 3] == DECAL, 4]):
-        zone = (base.faces[:, 3] == DECAL) & (base.faces[:, 4] == texture)
-        idx = np.unique(base.faces[zone, :3])
-        centre = base.vertices["p"][idx].mean(0)
-        if centre[0] < -.65 and abs(centre[1]) < .25:
-            base.vertices = base.vertices.copy()
-            uv = base.vertices["uv"][idx]
-            # A few cars use a mirrored or split atlas. Reparameterize
-            # just those surfaces from the rear-window vertices.
-            if car in ("ECLIPSE", "GOLF", "SENTRA"):
-                p = base.vertices["p"][idx]
-                uv = np.column_stack((-p[:, 1], -p[:, 0]-p[:, 2]))
-            base.vertices["uv"][idx] = (uv-uv.min(0)) / np.maximum(np.ptp(uv, axis=0), .01)
-        else:
-            base.faces[zone, 3] = GLASS
-
+    _banner(base, car)
     for part in parts.values():
         if part is not base:
             part.faces[part.faces[:, 3] == DECAL, 3] = GLASS
@@ -226,10 +244,7 @@ def _assemble(data, car):
     lamps = parts["BRAKELIGHT"].markers
     lights, exhaust = [], []
     def mount_accessory(part, matrix):
-        # The marker's local Z points out of the car. Exhaust and plate solids
-        # use +X inwards and +Z up, so convert their bases before attachment.
-        rotation = matrix[[2, 1, 0], :3] * np.array([[-1], [1], [1]])
-        mount(part, matrix[3, :3], rotation)
+        mount(part, matrix[3, :3], _attached(matrix))
 
     for side in ("LEFT", "RIGHT"):
         group = lamps.get(key(side + "_BRAKELIGHT"))
@@ -299,9 +314,10 @@ def _cameras(model):
 def _ranges(start, end):
     sizes = np.maximum(end-start, 0)
     stops = np.cumsum(sizes)
-    require(len(stops) and 0 < stops[-1] < 3000000, "car raster budget exceeded")
+    count = stops[-1] if len(stops) else 0
+    require(count < 3000000, "car raster budget exceeded")
     owners = np.repeat(np.arange(len(sizes)), sizes)
-    coord = np.arange(stops[-1]) + (end-stops)[owners]
+    coord = np.arange(count) + (end-stops)[owners]
     return owners, coord
 
 

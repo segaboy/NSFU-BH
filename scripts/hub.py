@@ -14,17 +14,20 @@ import struct
 import subprocess
 import tempfile
 
+import bodywork
 import build
 import career as story
 import garage as g
 import looks as wardrobe
 import parts
+import showroom
 from garage import convert, digest, local, machine, require
 
 SECTOR = 2048
 DISC = "NSFU-BH.disc"
 # The order of HubCourse.part.
 PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2")
+VIDEO = "dreamcast.vram_8m"
 SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=1024)
 CIRCUIT, DRIFT, DRAG, SPRINT = 0, 3, 4, 5  # The events of src/race.c.
 COURSES = "courses"  # The folder of courses.py.
@@ -33,9 +36,9 @@ HEADER = "".join((g.SRC/name).read_text("utf-8") for name in ("hub.h", "looks.h"
 AT = {name: int(value, 16) for name, value in re.findall(r"#define HUB_(\w+) (0x[0-9a-f]+)u", HEADER)}
 MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADER)}
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
-CAR = struct.Struct("<12sI16s16s16s")
+CAR = struct.Struct("<12sI16s16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
-INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+3*16
+INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+6*16
 
 
 class Package:
@@ -54,6 +57,8 @@ class Package:
         if (self.root/COURSES).is_dir():
             self.more = machine.read(local(self.root, COURSES+"/index.json"))
             require(self.more["base_sha256"] == digest(base), "the other courses belong to another package")
+        self.blocks = bodywork.load(self.root, digest(base))
+        require(not self.blocks or set(self.blocks) == set(self.index["cars"]), "some cars have no blocks")
         self.slots = [row["path"] for row in self.manifest["images"]]
         self.fixed = {row["path"]: row["sha256"] for row in self.manifest["images"]
                       if row["path"] not in (*PARTS, "gear.bin", "mesh.pvr")}
@@ -149,6 +154,18 @@ def text(name, size):
     return raw
 
 
+def shapes(disc, package, car):
+    """The load of the list of a car's blocks. It is empty if the package has no blocks."""
+    kinds, brands = package.blocks.get(car, (None, None))
+    if not kinds:
+        return bytes(16)
+    places = {}
+    for part in (part for parts in kinds for part in parts if part.get("sha256")):
+        raw = read(dict(part, path=local(package.root, f"{bodywork.FOLDER}/{part['sha256']}.bin")))
+        places[part["sha256"]] = struct.unpack("<2I8x", disc.load(raw, VIDEO, 0))
+    return disc.load(bodywork.listed(kinds, brands, places, disc.targets.index(VIDEO)), g.DRAM, AT["SHAPES"])
+
+
 def career(disc, package, courses, cars):
     """The loads of the career's table and briefings. They are empty if the package cannot carry one."""
     path = package.root/story.FILE
@@ -204,12 +221,16 @@ def fill(disc, package):
         require(len(body) <= MOST["BODY_BYTES"] and all(len(tune) <= MOST["TUNE_BYTES"] for tune in kit),
                 f"{car} does not fit its kit")
         kit = body.ljust(MOST["BODY_BYTES"], b"\0")+b"".join(tune.ljust(MOST["TUNE_BYTES"], b"\0") for tune in kit)
-        mesh = fitted[0]["mesh.pvr"]
-        rows += CAR.pack(text(car, 12), len(tunes), disc.load(read(mesh), mesh["target_id"], mesh["offset"]),
+        mesh, blocks = fitted[0]["mesh.pvr"], shapes(disc, package, car)
+        # A car of blocks needs no mesh. The first car starts with the one of the images.
+        rows += CAR.pack(text(car, 12), len(tunes),
+                         bytes(16) if any(blocks) else disc.load(read(mesh), mesh["target_id"], mesh["offset"]),
                          disc.load(kit, g.DRAM, AT["KIT"]),
-                         disc.load(package.mixes(car), g.DRAM, AT["ROWS"]) if "parts" in index else bytes(16))
+                         disc.load(package.mixes(car), g.DRAM, AT["ROWS"]) if "parts" in index else bytes(16), blocks)
     rows = rows.ljust(COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"], b"\0")
     rows += career(disc, package, sorted(courses), cars)+looks(disc, package)
+    # The garage pages have a room of their own if the car can be seen from all sides.
+    rows += b"".join(disc.load(raw, VIDEO, 0) for raw in showroom.pictures()) if package.blocks else bytes(3*16)
     head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
     require(len(head) == INDEX, "the catalogue has another layout")
     disc.data[:len(head)] = head
@@ -219,7 +240,8 @@ def fill(disc, package):
 def session(sectors):
     """The first HubSession: the first course and car, which the images hold."""
     mesh = 0x100000
-    return struct.pack("<4s20I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors)
+    return struct.pack("<4s45I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+                       0, 0, MOST["ANY"], *[0]*2*MOST["KINDS"])
 
 
 def prepare(package, out, boothush, exe=None, shortcut=None):

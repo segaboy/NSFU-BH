@@ -12,7 +12,7 @@ and part free.
 | First car | A new career starts with some cash. **A** and **D** pick the difficulty, which decides how much, and one of the first cars |
 | Career | The events that are open now, with their kind and purse, the shop, and a row that starts the career over |
 | Briefing | The story of an event, its map, laps and rivals. Every event can be easy, medium or hard. That changes the purse, the rivals' skill and the time limit |
-| Shop | Another car for the difference in price, and three levels for each of the nine parts. **A** and **D** show a level and what it does to the car. **Space** buys it, or fits it if it is already the player's. The last row opens the [paints, window tints and neon lights](looks.md) |
+| Shop | Another car for the difference in price, and three levels for each of the nine parts. **A** and **D** show a level and what it does to the car. **Space** buys it, or fits it if it is already the player's. The last two rows open the [body parts and rims](bodywork.md) and the [paints, window tints and neon lights](looks.md) |
 | Result | The places, the points of a tournament, the purse and what is new in the shop, or why the race is lost |
 
 Only a win pays and opens the next events. A lost event can be tried again at
@@ -81,10 +81,10 @@ The rules follow Michael Malura's re-nfsu, `engine/game/career.cpp` and
 | re-nfsu | Here |
 | --- | --- |
 | Magazines, style points and reputation | Left out |
-| Visual parts | Paint, window tints and neon lights. The others are not there yet |
+| Visual parts | [Body parts, rims](bodywork.md), paint, window tints and neon lights. Vinyls, decals and the prizes among them are not there yet |
 | Rivals have their own cars and paint | They have their names, but drive the three cars of the quick race |
 | The player starts first | The player starts last, as in the quick race |
 | Up to twelve civilian cars | Up to three, one for each level of traffic |
 | Rivals close gaps along a curve | Each event's factor scales how hard they pursue |
 | Without nitrous parts there is no nitrous | The same, for the player and for drag rivals |
-| The first car stays | Another car costs the difference in price, and the parts move over |
+| The first car stays | Another car costs the difference in price. The performance parts move over, and for each body part the new car gets one of its own of the same level |

@@ -15,8 +15,8 @@ into recording the two test drives. `--skip-drives` leaves them out and takes
 a few seconds.
 
 `garage.py --demo` adds two more circuits, a drift yard, a drag strip, a second
-car and three levels of tuning to such a package, and a [career](career.md) with
-ten events. It is enough for the [in-game menu](menu.md). If the package has recorded drives, a lap of the
+car and three levels of tuning to such a package, a [career](career.md) with
+ten events, and 23 [body parts](bodywork.md) to exchange for each car. It is enough for the [in-game menu](menu.md). If the package has recorded drives, a lap of the
 drift yard is recorded too.
 
 ```powershell
@@ -29,6 +29,7 @@ python -B scripts/hub.py --package $pkg --out "$local\demo-menu" --boothush $bh 
 | Texture packs | `Materials` paints each material by its name |
 | Track stream | `Street` puts rounded corners on a closed plan, one sample every 8 m. The drag strip is straight and open. `_blocks` lines it with facades, shops, signs and trees in the layout of `city._route_cards` |
 | Cars | A coupe and a hatchback for the player in plain paint, and the coupe in four colours for the field |
+| Body parts | `scripts/demo_car.py` cuts both cars into a shell, bumpers, skirts and so on, and invents other ones for each place |
 | Car data | Two invented records, with rear-wheel and front-wheel drive. `powertrain.py` and `chassis.py` compile them like real ones |
 | Paints | A colour wheel in each of the three finishes, eight window tints and twelve lights |
 
