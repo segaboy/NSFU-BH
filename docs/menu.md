@@ -110,7 +110,9 @@ python -B scripts/replay.py "$local\menu-01" "$local\career-film" --input career
 
 On the controls page an action takes a key from another one, which gets the old
 key in its place. So no action is ever without a key. **E** and **R** always
-pause and start again, and the menus always read the usual keys.
+pause and start again, and the menus always read the usual keys. The [stick and the
+triggers](handling.md#a-stick-and-two-triggers) of a gamepad belong to the usual keys for
+steering, throttle and brake, so they go with these to another action.
 
 The options are kept with the records. The v19 package has no page for them, but
 it follows those in its save file, which is the first KiB of the one here.
@@ -219,6 +221,7 @@ the memories with the disc.
 | decals, locked decals | See [the decals](decals.md#checks) |
 | other cars | See [the rivals and the traffic](rivals.md#checks) |
 | sounds | See [the sounds](sounds.md#checks) |
+| stick | A gamepad whose stick and triggers go all the way drives the same race as the keys, value by value. A part of the way takes the car less far |
 | options | All switches and another key for the throttle reach the race, which shifts only when told to. The save file keeps them, and the v19 package drives the same race with that file |
 | first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
@@ -235,5 +238,5 @@ because the memory holds parts of two while the board works on one.
 The cases of the career, but for the first event, put a small career of their own
 on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs fourteen of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs fifteen of
 these cases on the [made-up garage](demo.md).

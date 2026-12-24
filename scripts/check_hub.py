@@ -39,6 +39,7 @@ from replay import FIELD_NAMES, FIELDS, METRO_FIELDS, METRO_NAMES, NO_WINDOW, du
 
 GAS, BRAKE, LEFT, RIGHT, SHIFT_UP, PAUSE, NITRO, RESTART, SPACE = 1, 2, 4, 8, 32, 64, 128, 256, 512
 UP, DOWN = GAS, BRAKE
+KEY_BITS = 16
 CIRCUIT, ATTACK, KNOCKOUT, DRIFT, DRAG, SPRINT = range(6)
 STATE = FIELDS+METRO_FIELDS
 SESSION = """magic boots frames late racing course wanted event pro car tune mesh mesh_car kit_car fitted
@@ -84,6 +85,13 @@ def tap(key, times=1):
 
 def step(count):
     return tap(RIGHT if count > 0 else LEFT, abs(count))
+
+
+def pad(right=0, gas=0, brake=0):
+    """A gamepad: how far its stick leans to the right, up to 127, and how far its triggers are pulled, up to 255.
+    Their keys are down as well. Above the keys lies the word that the board has for the guest."""
+    keys = GAS*(gas > 0) | BRAKE*(brake > 0) | RIGHT*(right > 0) | LEFT*(right < 0)
+    return keys | (right & 255 | brake << 16 | gas << 24) << KEY_BITS
 
 
 ROWS = 0x100000, 0x5a0000  # Of the blocks in the memory of the PowerVR2, as in src/blocks.h.
@@ -475,9 +483,11 @@ class Run:
         images = machine.read(package/manifest)
         board_id = images["board_id"]
         keep = ["--save-file"] if "save" in images else ["--battery", f"3do.dram_2m:0x1a0000:{4*RECORDS}", "--battery-file"]
+        # Only board v21 knows how far a stick leans.
+        pins = [("buttons", 0, KEY_BITS), *[("axes", KEY_BITS, 32)]*any(value >> KEY_BITS for _, value in events)]
         dump(folder/"keys.json", dict(schema_version="boothush.input_replay.v1", events=[
-            dict(device_id="board.play_controls", pin="buttons", time_ns=round(1000*us), value=value)
-            for us, value in events]))
+            dict(device_id="board.play_controls", pin=pin, time_ns=round(1000*us), value=value >> shift & (1 << bits)-1)
+            for us, value in events for pin, shift, bits in pins]))
         inspect = [("3do.dram_2m", 0x180000, 4*len(STATE)), ("3do.dram_2m", 0x18a000, 4096),
                    ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*(RECORDS+EXTRAS)),
                    ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS+SKIN+SOUNDS)),
@@ -736,6 +746,23 @@ def sounding(game, folder, seconds, event=ATTACK):
     require(broken.sounds == (*run.sounds[:2], game.sectors | 1 << 31, *run.sounds[3:]) and
             0 < broken.report["devices"][hub.CHIP]["key_ons"] < chip["key_ons"], f"a group that nobody can read: {broken.sounds}")
     return dict(result, car=game.cars[car]["name"], sounds=chip["key_ons"], channels=chip["peak_channels"])
+
+
+def leaning(game, folder, seconds):
+    """A gamepad. All the way, its stick and triggers are the keys, to the last bit. A part of the way drives gently.
+    The drive is short, for the walls of the first bend would make both alike."""
+    def drive(right, gas, brake):
+        return [(pad(gas=gas), COUNTDOWN+60), (pad(right, gas), 20), (pad(-right, gas), 20), (pad(gas=gas), 5*seconds), (pad(brake=brake), 10)]
+
+    keys = [(value & (1 << KEY_BITS)-1, frames) for value, frames in drive(127, 255, 255)]
+    runs = {name: play(game, BOOT+OPEN_RACE+start()+steps, folder/name)
+            for name, steps in (("keys", keys), ("full", drive(127, 255, 255)), ("part", drive(48, 160, 128)))}
+    result, held, full, part = on_course(game, runs["part"], 0, CIRCUIT), *(run.state for run in runs.values())
+    wrong = {k: (held[k], full[k]) for k in STATE if k not in CLOCKS and held[k] != full[k]}
+    require(not wrong and runs["keys"].event == runs["full"].event, f"the stick is not the key: {wrong}")
+    require(part["keys"] == held["keys"] == BRAKE, f"other keys: {part['keys']}")
+    require(held["distance"]//4 < part["distance"] < held["distance"]*7//8, f"{part['distance']} of {held['distance']} with less throttle")
+    return dict(result, keys_metres=held["distance"]//256)
 
 
 def own_parts(game, folder, seconds):
@@ -1496,6 +1523,7 @@ def cases(game, other=1):
         found["other cars"] = company
     if game.sounds["sectors"]:
         found["sounds"] = sounding
+    found["stick"] = leaning
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
         if game.forward(mode):
             found[name] = partial(event, mode=mode)

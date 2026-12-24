@@ -221,6 +221,58 @@ static void lanes(void) {
     CHECK(drag.lane==2 && drag.lanes==5);
 }
 
+// The trigger of a gamepad holds the engine at a part of its range. The car then pulls and brakes less.
+static void trigger(void) {
+    int speed[4],left[4];
+    for(int i=0;i<4;i++) {
+        int revs=NSFU_REDLINE-(NSFU_REDLINE-NSFU_IDLE)*i/4;
+        start(0);
+        driver.ease[DRIVE_GAS]=driver.ease[DRIVE_STOP]=64*i;
+        for(int f=0;f<30;f++) poll(1);
+        CHECK(driver.countdown && drag.rpm==revs);
+        driver.ease[DRIVE_GAS]=0;
+        for(int f=0;f<30;f++) poll(0);
+        CHECK(drag.rpm==(revs-60*100>NSFU_IDLE?revs-60*100:NSFU_IDLE));
+        // Letting go of a part of the way, the engine falls to what is left.
+        drag.rpm=NSFU_REDLINE;
+        driver.ease[DRIVE_GAS]=64*i;
+        poll(1);
+        CHECK(drag.rpm==(i?NSFU_REDLINE-200:NSFU_REDLINE));
+        driver.countdown=0; driver.gear=2; driver.speed=20*256;
+        for(int f=0;f<30;f++) poll(1);
+        speed[i]=driver.speed;
+        driver.speed=60*256;
+        for(int f=0;f<30;f++) poll(2);
+        left[i]=driver.speed;
+        CHECK(!i || (speed[i]<speed[i-1] && left[i]>left[i-1]));
+    }
+    // Even a light foot on the brake does more than none.
+    driver.ease[DRIVE_STOP]=255;
+    driver.speed=60*256;
+    for(int f=0;f<30;f++) poll(2);
+    left[0]=driver.speed;
+    driver.speed=60*256;
+    for(int f=0;f<30;f++) poll(0);
+    CHECK(driver.speed>left[0] && driver.speed<61*256);
+}
+
+// The stick takes the next lane from half way on, and only once until it comes back.
+static void stick(void) {
+    start(0);
+    driver.countdown=0; driver.gear=2; driver.speed=20*256;
+    driver.ease[DRIVE_WHEEL]=129;
+    for(int i=0;i<30;i++) poll(4);
+    CHECK(drag.lane==3 && !drag.lanes);
+    driver.ease[DRIVE_WHEEL]=128;
+    poll(4);
+    CHECK(drag.lane==2 && drag.lanes==1);
+    driver.ease[DRIVE_WHEEL]=200;
+    poll(4);
+    driver.ease[DRIVE_WHEEL]=0;
+    poll(4);
+    CHECK(drag.lane==1 && drag.lanes==2);
+}
+
 static void street(void) {
     // A lane follows the street from sector to sector.
     CHECK(drag_center(2,34*2048)==448 && drag_center(2,37*2048)==960 && drag_center(2,36*2048+1024)==832);
@@ -392,6 +444,8 @@ int main(int argc,char **argv) {
     else if(!strcmp(argv[1],"nitro")) nitro();
     else if(!strcmp(argv[1],"sensors")) sensors();
     else if(!strcmp(argv[1],"lanes")) lanes();
+    else if(!strcmp(argv[1],"trigger")) trigger();
+    else if(!strcmp(argv[1],"stick")) stick();
     else if(!strcmp(argv[1],"street")) street();
     else if(!strcmp(argv[1],"merge")) merge();
     else if(!strcmp(argv[1],"traffic")) traffic();

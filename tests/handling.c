@@ -131,6 +131,48 @@ static void slide(void) {
     }
 }
 
+/* A stick or a trigger asks for a part of what a key does, down to nothing. The answer grows with it without a jump, both sides
+ * are alike, and all the way is the key. */
+static int pushed(int speed, int part, int turn, int bend) {
+    Drive d;
+    start(&d,speed);
+    if (part) d.ease[DRIVE_WHEEL] = 256-part;
+    for (int i=0; i<60; ++i) {
+        d.speed = speed*256;
+        on_bend(&d,1,0,part ? turn : 0,bend);
+    }
+    return d.lateral;
+}
+static int pressed(int speed, int part, int pedal) {
+    Drive d;
+    start(&d,speed);
+    if (part) d.ease[pedal] = 256-part;
+    for (int i=0; i<60; ++i) step(&d,part && pedal == DRIVE_GAS,part && pedal == DRIVE_STOP,0,0);
+    return d.speed;
+}
+static void parts(void) {
+    for (int speed=8; speed<=60; speed+=13) for (int bend=0; bend<=60; bend+=30) {
+        int last = pushed(speed,0,1,bend), none = last, half = 0;
+        for (int part=4; part<=256; part+=4) {
+            int now = pushed(speed,part,1,bend);
+            CHECK(now == -pushed(speed,part,-1,-bend));
+            CHECK(now > last-METRE/32 && now < last+METRE/2);
+            last = now;
+            /* On a straight a quarter is enough to change the lane slowly. */
+            if (part == 64) CHECK(bend || (now > none+METRE/16 && now < none+METRE/2));
+            if (part == 128) half = now-none;
+        }
+        CHECK(last-none > 2*half && half > 0);
+    }
+    int last = pressed(20,0,DRIVE_GAS), slow = pressed(40,0,DRIVE_STOP);
+    for (int part=16; part<=256; part+=16) {
+        int faster = pressed(20,part,DRIVE_GAS), slower = pressed(40,part,DRIVE_STOP);
+        CHECK(faster > last && slower < slow);
+        last = faster;
+        slow = slower;
+    }
+}
+
 static void load_transfer(void) {
     Drive gas, brake, turn, both;
     start(&gas,30);
@@ -251,8 +293,8 @@ static void recovery(void) {
     CHECK(!d.heading && !d.spin && !d.path && !d.loose && !d.scrape);
 }
 
-/* Any keys on any road stay in range, and mirrored inputs mirror the car. */
-static void stress(int event) {
+/* Any keys on any road stay in range, and mirrored inputs mirror the car. So does a stick with triggers. */
+static void stress(int event, int pad) {
     Drive d, other;
     start(&d,90);
     d.drifting = event;
@@ -264,6 +306,7 @@ static void stress(int event) {
         int width=(int)(state%5300)+320;
         int turn=(int)((state>>8)%3)-1, bend=(int)(state%6200)-3100;
         int gas=!!(state&3), brake=!!(state&4), boost=!!(state&8);
+        for (int j=0; pad && j<3; ++j) d.ease[j]=other.ease[j]=(int)(state>>(4+7*j)&255);
         drive_road(&d,slope);
         drive_road(&other,slope);
         drive_step(&d,gas,brake,turn,bend,0,width,60000*256,2,0,boost);
@@ -346,14 +389,17 @@ int main(void) {
     steering();
     bends();
     slide();
+    parts();
     load_transfer();
     suspension();
     rail();
     lean();
     recovery();
     lever();
-    stress(0);
-    stress(1);
+    for (int pad=0; pad<2; ++pad) {
+        stress(0,pad);
+        stress(1,pad);
+    }
     report();
     return 0;
 }

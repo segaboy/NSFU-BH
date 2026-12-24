@@ -45,10 +45,11 @@ static void planes19_init(void) {
 }
 
 // SARA retains each lamp's intensity across publications. A release falls
-// through two intermediate levels before returning to the unlit color.
-static unsigned planes19_level(unsigned index,unsigned held) {
+// through two intermediate levels before returning to the unlit color. A
+// trigger that is pulled only half way lights its lamp at these levels too.
+static unsigned planes19_level(unsigned index,unsigned held,int pedal) {
     unsigned old=PEDAL_SARA[index];
-    unsigned level=held ? 3 : old && old<=3 ? old-1 : 0;
+    unsigned level=held ? 1+(unsigned)(drive_part(&driver,pedal,1)>>7) : old && old<=3 ? old-1 : 0;
     PEDAL_SARA[index]=(uint8_t)level;
     return level;
 }
@@ -68,9 +69,10 @@ static void planes19_draw(void) {
     }
     if(!shown) return;
     unsigned pins=PEDAL_RIOT[0]; // SWCHA, active-low up and down.
-    unsigned pressed=(JOB->phase==1 || JOB->phase==2) ? ~pins : 0;
-    unsigned brake=planes19_level(0,pressed&0x20);
-    unsigned gas=planes19_level(1,pressed&0x10);
+    // The switches know the usual keys only.
+    unsigned pressed=JOB->phase!=1 && JOB->phase!=2 ? 0 : own_keys ? (unsigned)(JOB->keys&3)<<4 : ~pins;
+    unsigned brake=planes19_level(0,pressed&0x20,DRIVE_STOP);
+    unsigned gas=planes19_level(1,pressed&0x10,DRIVE_GAS);
 
     PEDAL_CTRL=0xc0000000; // CRAM entries 0..3
     PEDAL_DATA=(0x0200u<<16)|brake_rim[brake];

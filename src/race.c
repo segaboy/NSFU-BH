@@ -219,6 +219,18 @@ static void lever(int down) {
     drive_lever(&driver,down&32,down&16);
 #endif
 }
+#ifdef NSFU_HUB
+#define PLAY_AXES 0x0500000cu
+// How far the stick and the triggers of a gamepad go. Everything else goes all the way, also on board v19.
+static void sticks(int turn) {
+    static const uint8_t action[3]={KEY_LEFT,KEY_GAS,KEY_BRAKE};
+    unsigned axes=hub_live()?PORT(PLAY_AXES):0;
+    for(int i=0;i<3;i++) {
+        int far=key_travel(own_keys,action[i]+(!i && turn>0),axes);
+        driver.ease[i]=far?256-far:0;
+    }
+}
+#endif
 // Fifteen exchanges a second with the rest of the board.
 static void worker_batch(int nitro,int gas,int brake,int turn) {
     batch=1;
@@ -383,6 +395,9 @@ static void update(int keys) {
         turn=!!(keys&8)-!!(keys&4);
         lever(down);
     }
+#ifdef NSFU_HUB
+    sticks(turn);
+#endif
 #ifdef NSFU_PACK
     if(lineup.dry) nitro=0;
 #endif

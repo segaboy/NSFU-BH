@@ -57,6 +57,9 @@ for the decals of the PC game's tuning makers, in white or black. See
 car has its engine, which changes with its parts, and tyres, wind, nitrous, crashes and the
 cars beside you sound from their side. See [the sounds](docs/sounds.md).
 
+**Steer with a stick.** In a race from the menu a gamepad steers, accelerates and brakes in
+fine steps. See [the handling](docs/handling.md#a-stick-and-two-triggers).
+
 **Drive with style.** Clean sections, close passes, slides and drifts earn style points, as
 in the PC game. A page behind the results adds them up, a car with more looks gets more of
 them, and in the career they unlock the vinyls. See [style points](docs/style.md).
@@ -171,7 +174,7 @@ To try a [brake slide](docs/handling.md), turn into a right-hand bend at 100 km/
 
 Pro raises the rivals' cornering, braking and top speed limits. A barrier on the outside of a bend holds the car and costs speed until you steer off it. The choice takes effect on restart and resets on exit. Once the start message clears, the mirror shows the road and any nearby cars behind you. Pause, results, a missed gate and a wrong-way warning suppress it.
 
-The controller uses digital thresholds. Release a button before pressing it again for a menu action. The game runs a bounded 30-minute guest session. Pause before leaving the window. Focus loss clears controls. The automated tests never poll a physical pad.
+In the races of the menu package the stick and the triggers of a controller work in [fine steps](docs/handling.md#a-stick-and-two-triggers). In menus and in the v19 package they are switches with a threshold. Release a button before pressing it again for a menu action. The game runs a bounded 30-minute guest session. Pause before leaving the window. Focus loss clears controls. The automated tests never poll a physical pad.
 
 ## Eight-circuit challenge
 

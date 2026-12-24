@@ -47,6 +47,10 @@ class Drag(unittest.TestCase):
     def test_lane_tap_repeat_and_reverse(self):
         self.check_case("lanes")
 
+    def test_a_gamepad_goes_part_of_the_way(self):
+        self.check_case("trigger")
+        self.check_case("stick")
+
     def test_lanes_follow_the_street_between_walls(self):
         self.check_case("street")
 

@@ -29,6 +29,9 @@ redline can blow the engine even if the car has stopped gaining speed.
 | Change paint while paused | A / D | D-pad left / right |
 | Restart with the selected settings | R | Back |
 
+In the menu package the right trigger works in fine steps, so it can hold the revs in the
+green band. The stick asks for the next lane from half way on.
+
 The lower-left strip shows the four lanes, nearby cars, closed lanes, walls
 between lanes and the finish. The cyan arrow marks your position. A tap selects
 one adjacent lane once the car reaches 2 m/s. Holding the control repeats

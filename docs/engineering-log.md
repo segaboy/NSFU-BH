@@ -23,6 +23,21 @@ moves at the start line.
 The converter has seen made-up recordings in the PC game's own file formats, and some free
 ones of real engines, but not yet those of the game.
 
+### A stick and two triggers
+
+A gamepad was a keyboard with other keys. Board v21 also has a word for the ARM60 with the
+position of its stick and triggers, and the [driving model](handling.md#a-stick-and-two-triggers)
+takes parts of each input now.
+
+| Question | Answer |
+| --- | --- |
+| Do keys still drive the same car? | Yes. Old and new model agree in every step of ten drives with 2.4 million random steps, each with another car. A menu check drives a race with keys and with a gamepad that goes all the way, and compares every value |
+| How does the answer grow? | Without a jump. For ten cars at 11 speeds and in four bends, one of 256 steps of the stick moves the car by at most 19 cm more in one second. The first version did nothing in the first eighth of the stick at 180 km/h, because angles below one degree counted as straight |
+| What was wrong with the brakes? | A light touch replaced the drag of the engine with less than that, so the car rolled farther than without any pedal. The two add up now |
+| And with other keys? | Whoever puts the throttle on another key takes the trigger along |
+
+Nobody has driven with a real gamepad yet. The checks replay its positions.
+
 ## 2026-12-23 / 0.21.0
 
 ### Vinyls for the player's car

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -456,9 +457,18 @@ class Menu(unittest.TestCase):
                 raise RuntimeError(f"{args[0]}: {done.stderr[-800:]}")
         cls.game = check_hub.Game(cls.root/"menu", cls.root/"v19")
 
+    def test_the_programs_know_their_board(self):
+        """The programs of a course also run on v19, so src names what only the board of the menu has."""
+        abi = json.loads((self.game.root/(hub.BOARD+".lock.json")).read_bytes())["guest_abi"]
+        named = {name: int(value, 16) for file in ("race.c", "sounds.h", "mixer.c") for name, value in re.findall(
+            r"#define (\w+) (?:WORD\()?0x([0-9a-f]+)u", (ROOT/"src"/file).read_text(encoding="utf-8"))}
+        arm60, arm7 = (abi["aica_bases"][cpu] for cpu in ("3do.cpu_arm60", "dreamcast.aica_arm7"))
+        self.assertEqual((named["PLAY_AXES"], named["SOUND_RAM"], named["VOLUME"]),
+                         (abi["arm60_play_axes"], arm60["memory"], arm7["registers"]+abi["aica_common_offset"]))
+
     def test_menu(self):
         names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "options",
-                 "damaged disc", "other cars", "first event", "lost event", "locked vinyl", "sounds"]
+                 "damaged disc", "other cars", "first event", "lost event", "locked vinyl", "sounds", "stick"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))

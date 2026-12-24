@@ -86,7 +86,7 @@ static void sounds_restart(void) {
     heard.turns=4*NSFU_IDLE;
 }
 
-/* The engine. It turns with the wheels, except that the clutch slips when the car starts to move. */
+/* The engine. It turns with the wheels, except that the clutch slips when the car starts to move. The pedals are in Q8. */
 static unsigned sound_engine(int gas) {
     int idle=4*NSFU_IDLE, gear=bound(JOB->gear,1,NSFU_GEARS), free=!!driver.countdown, turns, shifts;
 #ifdef NSFU_DRAG_COURSE
@@ -95,7 +95,7 @@ static unsigned sound_engine(int gas) {
 #endif
     {
         turns=(mag(driver.speed)*drive_spin_q5[gear-1]+1024)>>11;
-        int least=gas && (free || gear==1)?idle+((4*NSFU_REDLINE-idle)*(free?9:6)>>4):idle;
+        int least=free || gear==1?idle+(((4*NSFU_REDLINE-idle)*(free?9:6)>>4)*gas>>8):idle;
         if(turns<least) turns=least;
     }
     if(heard.gear && heard.gear!=JOB->gear && !free) {
@@ -107,7 +107,7 @@ static unsigned sound_engine(int gas) {
     if(shifts && !--heard.pause) sound_shot(GROUP_ENGINE,SOUND_ENGAGE,102,0);
     /* Without the wheels, the revs take longer to rise and to fall. */
     heard.turns+=(turns-heard.turns)*(free?2:shifts?4:6)>>3;
-    return (unsigned)bound(heard.turns,0,65535)|(gas && !shifts?255u<<16:0)|255u<<24;
+    return (unsigned)bound(heard.turns,0,65535)|(gas && !shifts?(unsigned)(gas-1)<<16:0)|255u<<24;
 }
 /* The tyres: how fast they slip to the side, and whether power or the brakes take their grip. */
 static void sound_tyres(int gas,int brake) {
@@ -115,8 +115,8 @@ static void sound_tyres(int gas,int brake) {
     /* Sideways speed in Q8 m/s. The angle is small, so its sine is the angle. */
     int side=((driver.speed>>4)*(mag(driver.slip_angle)>>4)*1144)>>16, spin=0;
     side=bound((side-512)*12051>>16,0,256);
-    if(gas && !driver.countdown && driver.gear<2 && driver.speed<8*256) spin=256-(driver.speed>>3);
-    if(brake && driver.speed>10*256) spin=bound((driver.speed-10*256)>>4,0,144);
+    if(gas && !driver.countdown && driver.gear<2 && driver.speed<8*256) spin=(256-(driver.speed>>3))*gas>>8;
+    if(brake && driver.speed>10*256) spin=bound((driver.speed-10*256)>>4,0,144)*brake>>8;
     if(driver.speed>5*256 && driver.loose>spin) spin=driver.loose;
     spin=bound(spin,0,256);
     if(side || spin) ++heard.slid;
@@ -180,7 +180,7 @@ static void sound_rivals(void) {
 }
 /* Once in every picture, behind everything that it hears about. */
 static void sounds_play(void) {
-    int racing=JOB->phase==1 || JOB->phase==2;
+    int racing=JOB->phase==1 || JOB->phase==2, gas=drive_part(&driver,DRIVE_GAS,JOB->keys&1);
     unsigned ready=0;
     if(!recorded) return;
     for(int i=0;i<SOUND_GROUPS;i++) if(HUB->sound[i] && !(HUB->sound[i]&SOUND_LOST)) ready|=1u<<i;
@@ -191,12 +191,12 @@ static void sounds_play(void) {
         if(digit>1 && digit!=heard.digit) sound_shot(GROUP_COMMON,TONE_UP,153,0);
         if(digit==1 && heard.digit>1) sound_shot(GROUP_COMMON,TONE_SELECT,178,0);
         heard.digit=digit;
-        DESK->engine=sound_engine(JOB->keys&1);
+        DESK->engine=sound_engine(gas);
         DESK->loop[LOOP_WIND]=sound_loop(14746+(unsigned)(fast*3277>>8),fast*64>>8,0);
         DESK->loop[LOOP_BURN]=sound_loop(16384,JOB->boosting?102:0,0);
         if(JOB->boosting!=heard.boosting) sound_shot(GROUP_NITROUS,JOB->boosting?SOUND_IGNITE:SOUND_BURNT,128,0);
         heard.boosting=JOB->boosting;
-        sound_tyres(JOB->keys&1,JOB->keys&2);
+        sound_tyres(gas,drive_part(&driver,DRIVE_STOP,JOB->keys&2));
         sound_hits();
         sound_rivals();
     } else {

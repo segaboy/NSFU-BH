@@ -53,6 +53,28 @@ spin and separate loads on the left and right wheels are not modelled. The
 converter works out what springs do to the grip in a corner, as described
 below.
 
+## A stick and two triggers
+
+Board v21 also tells the ARM60 how far a gamepad's stick and triggers go. A key goes all
+the way, and so do a stick at its end and a trigger that is pulled through: they drive the
+same race, to the last bit. On v19 and in the menus they are switches with a threshold.
+
+| Input | Guest response |
+| --- | --- |
+| Stick | Upstream's curves for a part of the input: the angle of the front wheels, how fast they turn, and faster still if the stick moves quickly. The driver model blends between no key and a key by the same share, which is gentle in the middle: half the stick asks for 42% of a key. The help that lines the car up without a key stays, and the stick never takes it away. |
+| Right trigger | Scales the pull of the engine. The part that is missing holds the car back like an engine without throttle. The nitrous stays as strong as it is, as upstream. |
+| Left trigger | Scales the brakes, on top of what the engine holds back. As with the key, it cuts the throttle. |
+| Brake plus steering | The rear axle works loose more slowly with less of either. |
+
+In one second at 122 km/h, a quarter of the stick moves the synthetic car 0.3 m to the
+side, half of it 1.1 m and all of it 6.3 m. On a [drag strip](drag.md) the stick asks for
+the next lane from half way on, and the trigger holds the revs before the start.
+
+A keyboard angle below one degree counts as straight, as upstream. With a stick this
+would make a hole in the middle at high speed, so every angle counts there. Upstream
+ignores the first tenth of a stick. BootHush already leaves out the first quarter, as
+Windows recommends for these sticks, and begins at zero behind it.
+
 ## Weight, tyres and brakes of each car
 
 `scripts/chassis.py` reads a car's weight, centre of mass, yaw inertia,
@@ -128,8 +150,10 @@ runs the guest's own header with the synthetic car and eight made-up ones.
 They cover front, rear and four-wheel drive, light and heavy weights and
 strong engines. It checks turn-in, bends, slides, countersteering, load transfer, rails,
 recovery and 60,000 mirrored steps of random grade, bend and keys for both
-kinds of tyre. Set `NSFU_TEST_DATA` to the private extracted game directory to
-run the same checks on all 20 cars at all four tune levels.
+kinds of tyre, with keys and with parts of a stick and triggers. The answer to
+the stick has to grow in 64 small steps without a jump, on a straight and in two
+bends. Set `NSFU_TEST_DATA` to the private extracted game directory to run the
+same checks on all 20 cars at all four tune levels.
 
 The trace writes one row per 60 Hz step for this checkout and for an earlier
 revision, `--before`, with a summary. Leave out `--data` for the synthetic

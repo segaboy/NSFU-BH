@@ -17,6 +17,7 @@ typedef struct Drive {
     int distance, lateral, speed, steer;
     int ticks, countdown, checkpoint, lap, wrong_way, place, finish, hits, cooldown;
     int gear; /* 1-based worker reply. Zero requests automatic shifts. */
+    int ease[3]; /* How much less than a key the driver asks for, in Q8: the wheel, the throttle and the brake. */
     int side_speed, prev_turn, reverse_latch;
     int speed_rem, distance_rem, side_rem;
     int lap_start, lap_time, best_lap, split_time, max_checkpoint;
@@ -60,6 +61,10 @@ typedef struct Drive {
 #define NSFU_LEAN 256          /* Q8 of the roll that a car has as delivered. */
 #endif
 
+/* A key takes the wheel and the pedals all the way. A stick or a trigger may ask for less. */
+enum { DRIVE_WHEEL, DRIVE_GAS, DRIVE_STOP };
+static inline int drive_part(const Drive *d, int which, int held) { return held ? 256 - d->ease[which] : 0; }
+
 static inline int drive_mag(int n) { return n < 0 ? -n : n; }
 static inline int drive_clamp(int n, int lo, int hi) { return n < lo ? lo : n > hi ? hi : n; }
 static inline int drive_kmh(const Drive *d) {
@@ -80,6 +85,7 @@ static inline void drive_init(Drive *d) {
     d->distance = d->lateral = d->speed = d->steer = 0;
     d->ticks = d->checkpoint = d->lap = d->wrong_way = 0;
     d->finish = d->hits = d->cooldown = d->gear = 0;
+    d->ease[0] = d->ease[1] = d->ease[2] = 0;
     d->side_speed = d->prev_turn = d->reverse_latch = 0;
     d->speed_rem = d->distance_rem = d->side_rem = 0;
     d->lap_start = d->lap_time = d->best_lap = d->split_time = d->max_checkpoint = 0;
@@ -117,25 +123,37 @@ static inline int drive_lookup(const int *table, int last, int t) {
     return table[i] + (((table[i+1] - table[i]) * (t & 255) + 128) >> 8);
 }
 
-/* Vehicle::steering and dynamics_tables.h, street mode, digital steering.
- * Positive turns point right in the guest. RPM and steering use separate axes. */
+/* The share of a full turn of the wheel that a part of the input asks for, with
+ * the input gain of the tables below. The middle of a stick is gentle. */
+static inline int drive_turned(const Drive *d, int turn) {
+    static const int share_q8[] = {0,39,85,132,191,256};
+    return drive_lookup(share_q8, 5, drive_part(d,DRIVE_WHEEL,turn)*5);
+}
+
+/* Vehicle::steering and dynamics_tables.h, street mode. Positive turns point
+ * right in the guest. RPM and steering use separate axes. The pedals are Q8. */
 static inline int drive_steering(Drive *d, int turn, int gas, int brake) {
     static const int limit_q8[] = {11520,5888,2816,1408,1024,794,742,742,742,742};
     static const int rate_q8[] = {256,236,200,164,138,123,108,97,87,82};
+    static const int step_q8[] = {469,516,587,657,704,774};
+    static const int edge_q8[] = {256,282,563,794,947,1152};
     int pos = d->speed > 0 ? (d->speed * 922 + 8192) >> 14 : 0;
     int rate = drive_lookup(rate_q8, 9, pos);
     int limit = drive_lookup(limit_q8, 9, pos);
-    int pedals4 = 2 - 2*gas + brake;
-    int mix = 256 + ((pedals4*51*rate + 128) >> 8);
+    int mix = 256 + (((512 - 2*gas + brake)*51*rate + 32768) >> 16);
     limit = (limit * mix * 371 + 32768) >> 16; /* full input gain 1.45 */
     if (limit > 45*256) limit = 45*256;
 #ifdef NSFU_GEARS
     limit = (limit*NSFU_STEER_Q8 + 128) >> 8;
     if (limit > 45*256) limit = 45*256;
 #endif
-    /* 110 degrees/s, 1.65 at full lock, 4.5 on an input edge. */
-    int step = turn ? 774 : 469;
-    if (turn != d->prev_turn) step = (step*9) >> 1;
+    limit = (limit*drive_turned(d,turn) + 128) >> 8;
+    /* 110 degrees/s, 1.65 at full lock, and 4.5 for an input that moves as fast
+     * as ten full turns in a second, like the edge of a key. */
+    int input = drive_part(d,DRIVE_WHEEL,turn);
+    int step = drive_lookup(step_q8, 5, input*5);
+    input *= turn;
+    step = (step*drive_lookup(edge_q8, 5, drive_mag(input - d->prev_turn)*30)) >> 8;
     step = (step*rate + 128) >> 8;
 #ifdef NSFU_PACK
     /* A digital countersteer tap unwinds a loaded wheel quickly. End the
@@ -143,16 +161,17 @@ static inline int drive_steering(Drive *d, int turn, int gas, int brake) {
     if (turn*d->steer<0 && d->drift)
         step += drive_clamp(drive_mag(d->steer)-step,0,d->drift*4);
 #endif
-    d->prev_turn = turn;
+    d->prev_turn = input;
     int next = drive_clamp(turn*limit, d->steer - step, d->steer + step);
-    if (drive_mag(next) < 256) return 0;
+    if (drive_mag(next) < 256 && !(turn && d->ease[DRIVE_WHEEL])) return 0;
     /* Truncate the driver angle to 65536 units per turn and back to Q8. */
     int units = (drive_mag(next)*93207) >> 17;
     int magnitude = (units*45 + 16) >> 5;
     return next < 0 ? -magnitude : magnitude;
 }
 
-static inline int drive_force(const Drive *d, int gas, int boost) {
+/* The pull of the engine in Q8 m/s per second, with the throttle in Q8. */
+static inline int drive_pull(const Drive *d, int gas, int boost) {
 #ifdef NSFU_GEARS
     /* Vehicle::engine_torque_now and compute_performance_class. The private
      * header bakes effective torque * ratio * final drive / (mass * radius).
@@ -166,7 +185,7 @@ static inline int drive_force(const Drive *d, int gas, int boost) {
     int rpm = (drive_mag(d->speed)*drive_spin_q5[i] + 4096) >> 13;
     if (rpm > NSFU_REDLINE + 50) return 0;
     int x = rpm > NSFU_IDLE ? rpm - NSFU_IDLE : 0;
-    int a = gas ? drive_lookup(drive_force_q8 + 9*i, 8, (x*NSFU_RPM_SCALE) >> 13) : 0;
+    int a = gas ? (drive_lookup(drive_force_q8 + 9*i, 8, (x*NSFU_RPM_SCALE) >> 13)*gas) >> 8 : 0;
     if (boost) {
         int k = drive_lookup(nitro_q8, 8, (x*NSFU_NITRO_SCALE) >> 13);
         a += (k*drive_nitro_q8[i] + 128) >> 8;
@@ -175,9 +194,10 @@ static inline int drive_force(const Drive *d, int gas, int boost) {
 #else
     /* Synthetic fixture without any retail tables or car specifications. */
     int a = 1664 - ((drive_mag(d->speed)*17) >> 8);
-    return (gas ? a : 0) + (boost ? 1536 : 0);
+    return ((a*gas) >> 8) + (boost ? 1536 : 0);
 #endif
 }
+static inline int drive_force(const Drive *d, int gas, int boost) { return drive_pull(d, gas ? 256 : 0, boost); }
 
 /* The gear lever of a player who shifts. A lower gear has to wait until the
  * engine can take it, and an engine at its limit just stops pulling. */
@@ -201,7 +221,8 @@ static inline int drive_air(int v) {
 #endif
 }
 
-/* Vehicle::step, automatic pedal / reverse latch, reduced longitudinal model. */
+/* Vehicle::step, automatic pedal / reverse latch, reduced longitudinal model.
+ * The pedals are in Q8. */
 static inline void drive_pedals(Drive *d, int gas, int brake, int turn, int boost) {
     int v = d->speed, reverse = 0, braking = brake;
 #ifdef NSFU_PACK
@@ -210,7 +231,7 @@ static inline void drive_pedals(Drive *d, int gas, int brake, int turn, int boos
         gas = boost = 0;
         if (v <= 128) {
             d->speed = d->speed_rem = d->reverse_latch = 0;
-            d->steer = drive_steering(d, turn, 0, 1);
+            d->steer = drive_steering(d, turn, 0, brake);
             return;
         }
     }
@@ -223,17 +244,18 @@ static inline void drive_pedals(Drive *d, int gas, int brake, int turn, int boos
             braking = gas;
             gas = 0;
         }
-        reverse = brake && !gas;
+        reverse = gas ? 0 : brake;
     }
-    d->steer = drive_steering(d, turn, gas || reverse, braking);
-    int force = reverse ? -4*256 : drive_force(d, gas, boost && v >= 0);
+    d->steer = drive_steering(d, turn, gas ? gas : reverse, braking);
+    int force = reverse ? -4*reverse : drive_pull(d, gas, boost && v >= 0);
     int resist = drive_air(v);
 #ifdef NSFU_PACK
-    /* Braking and cornering share grip. */
-    if (braking) resist += NSFU_BRAKE - d->drift*3;
+    /* Braking and cornering share grip. A light foot adds to what the engine holds back. */
+    if (braking) resist += 256 + (((NSFU_BRAKE - d->drift*3 - 256)*braking) >> 8);
     else if (!force) resist += 256;
+    else if (gas) resist += 256 - gas;
 #else
-    if (braking) resist += 12*256;
+    if (braking) resist += 256 + 11*braking;
     else if (!force) resist += 256;
 #endif
     if (v > 0) force -= resist;
@@ -378,10 +400,19 @@ static inline void drive_rail(Drive *d, int width, int sine, int turning, int le
     d->speed += d->speed < 0 ? loss : -loss;
 }
 
+/* What a driver wants as the push of the front wheels: a share of the whole
+ * push, and the yaw rate that belongs to it. */
+static inline int drive_front(const Drive *d, int want, int gain, int pace, int grip, int reach) {
+    int front = drive_clamp(drive_scale(want*NSFU_SHARE_FRONT,8),-grip,grip);
+    front += drive_scale(drive_clamp(drive_follow(want,pace)-d->spin,-60000,60000)*gain,6);
+    return drive_clamp(front,-reach,reach);
+}
+
 /* Reduced Vehicle::step on two axles in the road frame. Speed runs along the
  * road and side_speed across it. The body has its own heading and yaw rate,
  * and each axle resists sliding up to its grip. The driver model turns three
- * keys into the push of the front wheels and balances a slide on the rear. */
+ * keys into the push of the front wheels and balances a slide on the rear.
+ * A stick asks for what lies between no key and a key. */
 static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend,
                                 int width, int previous_speed) {
     int v = d->speed, push = v - previous_speed;
@@ -417,20 +448,18 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
      * off a rail that it leans on. In a drift event the lost points are
      * enough. */
     int lean = d->contact*load < 0 && turn*d->contact >= 0 && v > DRIVE_HOLD && !d->drifting;
-    int grip = NSFU_GRIP_FRONT + NSFU_GRIP_REAR, wheel = 0, want, gain, reach = front_grip;
-    if (turn) {
-        want = turn*((grip*(300 + ((300*d->loose) >> 8))) >> 8);
-        if (turn*load < 0) want += drive_scale(load*3,1);
-        gain = 12;
-    } else {
+    int turned = drive_turned(d,turn), wheel = 0, front = 0, alone = 0;
+    if (turned < 256) {
         int help = drive_clamp(704 - ((drive_mag(load)*90) >> 8),128,704);
-        want = drive_clamp((lean ? 0 : load) - drive_scale(d->side_speed*3,2),-help,help);
-        gain = 6;
-        if (v < 6*256) reach = v < 0 ? 0 : (front_grip*((v*43) >> 8)) >> 8;
+        int want = drive_clamp((lean ? 0 : load) - drive_scale(d->side_speed*3,2),-help,help);
+        front = alone = drive_front(d,want,6,pace,front_grip,
+            v >= 6*256 ? front_grip : v < 0 ? 0 : (front_grip*((v*43) >> 8)) >> 8);
     }
-    int front = drive_clamp(drive_scale(want*NSFU_SHARE_FRONT,8),-front_grip,front_grip);
-    front += drive_scale(drive_clamp(drive_follow(want,pace)-d->spin,-60000,60000)*gain,6);
-    front = drive_clamp(front,-reach,reach);
+    if (turn) {
+        int want = turn*(((NSFU_GRIP_FRONT + NSFU_GRIP_REAR)*(300 + ((300*d->loose) >> 8))) >> 8);
+        if (turn*load < 0) want += drive_scale(load*3,1);
+        front = drive_front(d,want,12,pace,front_grip,front_grip);
+    }
     if (turn || v < 0) {
         /* No more than the tyres give at the present steering angle. */
         int lock = drive_scale(drive_clamp(d->steer,-45*256,45*256)*286,8);
@@ -438,6 +467,9 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
         int slip = across + drive_scale(d->spin*NSFU_ARM_FRONT,14) - drive_scale(ahead*wheel,14);
         int most = drive_scale(drive_bite(drive_scale(slip*pace,10))*front_grip,10);
         if (v < 0 || (turn > 0 ? most < front : most > front)) front = most;
+        /* A stick never takes away what the wheel does alone. */
+        if (v >= 0 && turned < 256)
+            front = turn*alone > turn*front ? alone : alone + drive_scale((front-alone)*turned,8);
     }
 
     /* Aim for a slip angle and damp the yaw rate against the path. The rear
@@ -445,7 +477,7 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
      * grip. A held brake and key work it loose, down to no push at all. */
     int caught = turn*d->slip_angle >= -DRIVE_CAUGHT;
     int reachable = d->drifting ? DRIVE_EVENT_SLIP : DRIVE_SLIDE_SLIP;
-    int aim = caught ? turn*(DRIVE_POWER_SLIP + ((reachable*d->loose) >> 8)) : 0;
+    int aim = caught ? turn*(((DRIVE_POWER_SLIP + ((reachable*d->loose) >> 8))*turned) >> 8) : 0;
     int twist = aim - d->slip_angle - drive_scale((d->spin-d->path)*3,4);
     int bite = drive_bite(drive_scale((across - drive_scale(d->spin*NSFU_ARM_REAR,14))*pace,10));
     int full = drive_scale(bite*rear_grip,10);
@@ -456,7 +488,7 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
         /* The front wheels ease when the rear axle alone cannot hold the angle. */
         int held = drive_scale((drive_scale(rear*NSFU_LEVER_REAR,8)+twist)*NSFU_HOLD_FRONT,8);
         held = drive_clamp(held,-front_grip,front_grip);
-        if (!caught || (turn > 0 ? held < front : held > front)) front = held;
+        if (!caught || (turn > 0 ? held < front : held > front)) front += drive_scale((held-front)*turned,8);
     }
     /* With the nose at its largest angle neither axle can turn it farther. */
     int still = drive_scale(drive_scale(rear*NSFU_LEVER_REAR,8)*NSFU_HOLD_FRONT,8);
@@ -498,8 +530,11 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     int against = turn*d->slip_angle < 0;
     /* Power and the key keep a slide going. In a drift event it holds until
      * the key is released, and the opposite key can swing it over. */
-    int change = d->drifting ? (working ? 20 : against ? -6 : gas && turn ? 0 : -4) :
-                               (working ? 12 : against ? -24 : gas && turn ? -2 : -12);
+    int idle = d->drifting ? -4 : -12, change = idle;
+    if (working) change += (24*brake) >> 8;
+    else if (against) change = d->drifting ? -6 : -24;
+    else if (gas && turn) change = d->drifting ? 0 : -2;
+    change = idle + (((change-idle)*turned) >> 8);
     d->loose = drive_clamp(d->loose + change,0,v < 8*256 ? 0 : 256);
     int sliding = drive_mag(d->slip_angle) > 6*256 && (d->loose || drive_mag(bite) > 920);
     d->drift = v < 8*256 ? 0 : drive_clamp(d->drift + (sliding ? 24 : gas ? -15 : -8),0,256);
@@ -578,9 +613,11 @@ static inline void drive_step(Drive *d, int throttle, int brake, int turn, int b
     } else {
 #ifdef NSFU_PACK
         int previous_speed = d->speed;
-        turn = drive_clamp(turn,-1,1);
 #endif
-        drive_pedals(d, !!throttle, !!brake, drive_clamp(turn,-1,1), !!boost);
+        throttle = drive_part(d,DRIVE_GAS,throttle);
+        brake = drive_part(d,DRIVE_STOP,brake);
+        turn = drive_clamp(turn,-1,1);
+        drive_pedals(d, throttle, brake, turn, !!boost);
         int v = d->speed;
         d->distance += drive_integral(v, &d->distance_rem);
         if (d->distance < -length) d->distance = -length;

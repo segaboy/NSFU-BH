@@ -280,6 +280,11 @@ static void drag_lane_input(int turn) {
     }
     drag.hold+=turn;
 }
+/* Without the wheels the engine turns as fast as the pedal says. */
+static int drag_revs(int gas) {
+    int to=NSFU_IDLE+((NSFU_REDLINE-NSFU_IDLE)*drive_part(&driver,DRIVE_GAS,gas)>>8);
+    return drag.rpm<to?bound(drag.rpm+145,NSFU_IDLE,to):bound(drag.rpm-100,to,NSFU_REDLINE);
+}
 static void drag_player(int gas,int brake,int turn,int boost) {
     int prev=driver.distance;
     drag_lane_input(turn);
@@ -290,14 +295,15 @@ static void drag_player(int gas,int brake,int turn,int boost) {
     driver.steer=driver.side_speed*2+(drag_center(drag.lane,prev+2048)-middle)*7;
     driver.heading=driver.steer-(driver.steer>>3);
     driver.roll=-(driver.side_speed>>2);
-    int force=drag_push(&drag.push,driver.gear?drive_force(&driver,gas,boost):0,driver.gear,boost,drag.heat);
+    gas=drive_part(&driver,DRIVE_GAS,gas);
+    int force=drag_push(&drag.push,driver.gear?drive_pull(&driver,gas,boost):0,driver.gear,boost,drag.heat);
     int resist=(((driver.speed*driver.speed)>>12)*NSFU_DRAG_Q20)>>16;
-    if(brake) resist+=12*256;
-    else if(!gas) resist+=256;
+    if(brake) resist+=256+11*drive_part(&driver,DRIVE_STOP,brake);
+    else resist+=256-gas;
     driver.speed=bound(driver.speed+drive_integral(force-resist,&driver.speed_rem),0,96*256);
     driver.distance+=drive_integral(driver.speed,&driver.distance_rem);
     driver.lateral+=drag_center(drag.lane,driver.distance)-middle;
-    drag.rpm=driver.gear?drag_wheel_rpm():bound(drag.rpm+(gas?145:-100),NSFU_IDLE,NSFU_REDLINE);
+    drag.rpm=driver.gear?drag_wheel_rpm():drag_revs(gas);
     drag_temperature();
     int kmh=drive_kmh(&driver);
     if(kmh>drag.top) drag.top=kmh;
@@ -345,10 +351,11 @@ static void drag_contact(void) {
 
 // Once per displayed frame. A new press shifts at the start of that frame.
 static void drag_frame(int down,int gas,int brake,int turn) {
+    if(drive_part(&driver,DRIVE_WHEEL,turn)<128) turn=0; // A stick picks a lane from halfway on.
     if(!driver.countdown && (down&512)) drag_shift(brake);
     for(int i=0;i<FRAME_STEPS && !driver.finish;i++) {
         if(driver.countdown) {
-            drag.rpm=bound(drag.rpm+(gas?145:-100),NSFU_IDLE,NSFU_REDLINE);
+            drag.rpm=drag_revs(gas);
             drag_dice=drag_dice*31+(unsigned)drag.rpm; // Another start brings other rivals.
             if(!--driver.countdown) drag_shift(0);
             continue;

@@ -35,4 +35,17 @@ static inline int keys_mean(unsigned map,int pressed) {
     for (int i=0;i<KEYS;i++) if (pressed&key_button[key_for(map,i)]) means|=key_button[i];
     return means;
 }
+/* How far a gamepad moves the key of an action, in Q8, or zero for a key that has no way of its own or rests. The word is what
+ * the ARM60 of board v21 reads: the stick to the right and up, then the left and the right trigger, a byte for each. The pad
+ * also holds the usual keys of these four actions, so whoever gives one of them away gives its stick or trigger away as well. */
+static inline int key_travel(unsigned map,int action,unsigned axes) {
+    int key=key_for(map,action), side=(int)(axes&255), far=0;
+    if (side>127) side-=256;
+    if (key==KEY_GAS) far=(int)(axes>>24)*257+128;
+    if (key==KEY_BRAKE) far=(int)(axes>>16&255)*257+128;
+    /* Not every stick reaches its end. */
+    if (key==KEY_LEFT && side<0) far=-side*546+128;
+    if (key==KEY_RIGHT && side>0) far=side*546+128;
+    return far>>8>256?256:far>>8;
+}
 static inline int in_miles(int kmh) { return (kmh*159+128)>>8; }
