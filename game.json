@@ -2,7 +2,7 @@
   "schema_version": "boothush.project.v1",
   "game_id": "org.segaboy.nsfu-bh",
   "title": "NSFU-BH",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "requires_original_media": true,
   "machine": {
     "kind": "bhm",

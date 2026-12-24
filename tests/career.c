@@ -8,6 +8,7 @@
 
 static CareerTable table;
 static Career me;
+static CareerLooks dress;
 
 int main(int count,char **args) {
     FILE *file=fopen(args[1],"rb");
@@ -21,6 +22,7 @@ int main(int count,char **args) {
             career_begin(&table,&me,b);
             answer=career_trade(&table,&me,(unsigned)a);
         } else if(!strcmp(move,"buy")) answer=career_buy(&table,&me,a,b);
+        else if(!strcmp(move,"look")) answer=career_look_buy(&table,&me,&dress,a,(unsigned)b,d);
         else if(!strcmp(move,"trade")) answer=career_trade(&table,&me,(unsigned)a);
         else if(!strcmp(move,"finish")) {
             unsigned purse=career_purse(&table,list,open,(unsigned)a,b);

@@ -36,11 +36,13 @@ def made_up(draw):
             needs=draw.sample(earlier, min(len(earlier), draw.choice((0, 1, 1, 2, 6)))), any=draw.random() < .3,
             rivals=[dict(name=f"R{i}", skill=[draw.randrange(10) for _ in range(3)]) for i in range(rivals)],
             traffic=draw.randrange(4), band=1., limit=[60.]*3, purse=[draw.randrange(5000) for _ in range(3)], factor=[1.]*3,
-            rewards=[["part", draw.randrange(9), draw.randint(1, 3)] if draw.random() < .8 else ["car", draw.choice(list(cars))]
+            rewards=[draw.choice((["part", draw.randrange(9), draw.randint(1, 3)], ["part", draw.randrange(9), draw.randint(1, 3)],
+                                  ["look", draw.randrange(3), draw.randint(1, 3)], ["car", draw.choice(list(cars))]))
                      for _ in range(draw.randint(0, 5))]))
     first = dict(events[0], id=0, kind=0, needs=[], stages=events[0]["stages"][:1], purse=[20000]*3, rewards=[["car", "CAR0"]])
     return dict(events=[first, *events], final=events[-1]["id"], cars=cars,
-                prices=[[draw.randrange(100, 3000) for _ in range(3)] for _ in range(9)])
+                prices=[[draw.randrange(100, 3000) for _ in range(3)] for _ in range(9)],
+                looks=[[0]*3, *([draw.randrange(50, 900) for _ in range(3)] for _ in range(2))])
 
 
 class Rules(unittest.TestCase):
@@ -87,7 +89,12 @@ class Rules(unittest.TestCase):
                 part, level = draw.randrange(9), draw.randrange(4)
                 note(codes[me.buy(part, level)])
                 moves.append(("buy", part, level, 0))
-            elif what < .4:
+            elif what < .5:
+                kind, number = draw.randrange(3), draw.randrange(8)
+                level = number and 1+number % 3
+                note(codes[me.look(kind, number, level)])
+                moves.append(("look", kind, number, level))
+            elif what < .55:
                 car = draw.choice(cars)
                 note(codes[me.trade(car)])
                 moves.append(("trade", cars.index(car), 0, 0))
@@ -138,6 +145,20 @@ class Rules(unittest.TestCase):
         self.assertEqual(me.won, {event["id"] for event in events["events"] if event["kind"] != career.SAFETY})
         self.assertEqual(me.opened(), [])
         self.assertIsNone(me.trade("HATCH"))
+
+    def test_paint_is_free_and_lights_are_paid_once(self):
+        me = career.Career(demo.career())
+        me.begin("COUPE", 0)
+        paint, tint, neon = range(3)
+        self.assertEqual([me.look(paint, 9, level) for level in (1, 2, 3)], [None, "locked", "locked"])
+        self.assertEqual(me.look(neon, 1, 1), "locked")
+        for number in (1, 3):
+            me.finish(number, 0, True)
+        self.assertEqual([me.look(paint, 9, level) for level in (1, 2, 3)], [None]*3)  # Level 3 brings 2 along.
+        me.cash = 400
+        self.assertEqual([(me.look(*pick), me.cash) for pick in ((neon, 1, 1), (neon, 1, 1), (neon, 0, 0), (tint, 5, 2), (neon, 2, 1),
+                                                                 (neon, 3, 1))],
+                         [(None, 250), (None, 250), (None, 250), (None, 160), (None, 10), ("money", 10)])
 
     def test_poor_player_gets_a_safety_race(self):
         events = demo.career()
@@ -196,6 +217,11 @@ class Table(unittest.TestCase):
             events["events"][1].update(change)
             with self.subTest(change=change), self.assertRaises(ValueError):
                 career.check(events)
+        for name in ("prices", "looks"):
+            events = demo.career()
+            events[name].pop()
+            with self.subTest(short=name), self.assertRaises(ValueError):
+                career.check(events)
 
 
 def chunk(tag, payload):
@@ -213,7 +239,8 @@ def stored(event, cars):
     for name, offset in (("limit", 0x1c), ("purse", 0x28), ("factor", 0x13c)):
         put(offset, "3f", *event[name])
     for i, (what, value, *level) in enumerate(event["rewards"]):
-        put(0x38+12*i, "3I", *((0, career.CATEGORIES[value], *level) if what == "part" else (2, cars[value], 0)))
+        rows = dict(part=career.CATEGORIES, look=career.LOOKS)
+        put(0x38+12*i, "3I", *((0, rows[what][value], *level) if what in rows else (2, cars[value], 0)))
     for i, (track, laps) in enumerate(event["stages"]):
         put(0x78+4*i, "hBB", track%convert.BACKWARD+1000, laps, track >= 2000)
     put(0x74, "I", len(event["rewards"]))
@@ -248,7 +275,9 @@ class Files(unittest.TestCase):
             row[:len(car)] = car.encode()
             struct.pack_into("<i", row, 0xc7c, worth)
             cars += row
-        prices = b"".join(struct.pack("<4i16x", category, *row) for category, row in zip(career.CATEGORIES, made["prices"]))
+        # Paint has a price in the files, but the game never asks for it.
+        prices = b"".join(struct.pack("<4i16x", category, *row) for category, row in
+                          zip(career.CATEGORIES+career.LOOKS, [*made["prices"], [9, 9, 9], *made["looks"][1:]]))
         events = b"".join(stored(event, keys) for event in reversed(made["events"]))
         with TemporaryDirectory() as folder:
             for name, raw in {"FrontEnd/FrontB.lzc": chunk(0x1234, bytes(8))+chunk(0x80034a00, chunk(0x34a01, prices)+chunk(0x34a02, events)),

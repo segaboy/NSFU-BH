@@ -42,6 +42,7 @@ typedef struct {
     HubCourse course[HUB_COURSES];
     HubCar car[HUB_CARS];
     HubLoad career, briefings;     /* Without a career, career has no sectors. */
+    HubLoad looks;                 /* The colors of looks.h, in the same way. */
 } HubCatalogue;
 enum { HUB_INDEX_SECTORS=(sizeof(HubCatalogue)+2047)/2048 };
 typedef struct {

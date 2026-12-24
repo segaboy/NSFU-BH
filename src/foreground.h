@@ -22,6 +22,22 @@ static void near_patch(int x,int drift,int y,int w,int h,unsigned color,int kind
     GP0=rawxy(x+drift-w,bottom);   GP0=((unsigned)(127-v)<<8)|(unsigned)u;
     GP0=rawxy(x+drift+w,bottom);   GP0=((unsigned)(127-v)<<8)|(unsigned)r;
 }
+#ifdef NSFU_HUB
+/* The neon light lies along the edges of the car on the road, and shows in the wet behind it. */
+static void near_glow(const View *v,int rear,int steer,int floor) {
+    static const int8_t spot[][4]={{-64,-8,70,26},{64,-8,70,26},{-52,11,80,28},{52,11,80,28},{0,16,90,26}};
+    static int beat;
+    unsigned light=look_get(look_worn,LOOK_NEON);
+    if(!light) return;
+    unsigned rgb=look_glow(LOOKS->neon+light-1,&beat);
+    for(int i=0;i<5;i++) {
+        const int8_t *s=spot[i];
+        near_patch(rear+ZOOM(v,s[0])+(s[1]<0?steer:0),0,floor+ZOOM(v,s[1]),ZOOM(v,s[2]),ZOOM(v,s[3]),rgb,1);
+    }
+    for(int sign=-1;sign<=1;sign++)
+        near_patch(rear+sign*ZOOM(v,40),-steer*2,floor+ZOOM(v,46),ZOOM(v,34),ZOOM(v,52),(rgb>>1)&0x7f7f7f,2);
+}
+#endif
 static void near_car(void) {
     int center=JOB->camera_x, horizon=JOB->horizon, steer=JOB->body_yaw>>8;
     int rear=center-((steer*7)>>2);
@@ -29,6 +45,9 @@ static void near_car(void) {
     int floor=AXLE_ROW(v);
     int brightness=0x353337+JOB->beam*0x030306;
     near_patch(rear+steer,-steer,floor,ZOOM(v,81),ZOOM(v,23),0x464344,0);
+#ifdef NSFU_HUB
+    near_glow(v,rear,steer,floor);
+#endif
     for(int sign=-1;sign<=1;sign+=2) {
         int wheel=rear+sign*ZOOM(v,48), tilt=(sign*steer)>>2;
         near_patch(wheel,0,floor+ZOOM(v,3)+tilt,ZOOM(v,27),ZOOM(v,13),0x2a2728,0);

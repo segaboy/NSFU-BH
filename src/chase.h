@@ -4,6 +4,7 @@
  */
 #pragma once
 #include "optics.h"
+#include "looks.h"
 
 #define PVR(reg) PORT(PVR2_BASE+(reg))
 /* One image per car: a 1024 x 1024 atlas, the model, then its list. The menu
@@ -21,7 +22,7 @@ static int car_hidden; /* front.h drives without the car for a while. */
 static void pvr_transform(void) {
     static int last_cx,last_cy,last_camera,last_yaw;
     static const unsigned *last_light;
-    static unsigned last_mesh;
+    static unsigned last_mesh,last_look;
     const volatile int *model=PVR_MODEL;
     volatile unsigned *const list=PVR_LIST;
     int vertices=model[0];
@@ -53,9 +54,10 @@ static void pvr_transform(void) {
 #endif
     int phase=((JOB->distance>>8)&31)-16;
     int shine=(32+(yaw>>3)+((16-mag(phase))>>2))&31;
-    const unsigned *light=finish_lut+((JOB->style&3)*96*64+shine)*2;
+    look_mix(LOOKS,(unsigned)JOB->style,look_get(look_worn,LOOK_TINT),16); // The paint now, the glass in the next frame.
+    const unsigned *light=finish_lut+shine*2;
     if(cx==last_cx && cy==last_cy && camera==last_camera && yaw==last_yaw && light==last_light
-       && last_mesh==pvr_mesh
+       && last_mesh==pvr_mesh && last_look==look_changes
 #ifdef NSFU_PACK
        && last_pitch==tilt && last_roll==roll && last_bob==bob && last_eye==eye
 #endif
@@ -64,7 +66,7 @@ static void pvr_transform(void) {
     last_pitch=tilt; last_roll=roll; last_bob=bob; last_eye=eye;
 #endif
     last_cx=cx; last_cy=cy; last_camera=camera; last_yaw=yaw; last_light=light;
-    last_mesh=pvr_mesh;
+    last_mesh=pvr_mesh; last_look=look_changes;
     // The converter links a position to all its UV seams / hard edges.
     // Share a single transform, scatter to packed 32-byte vertex records.
     for(int i=0;i<vertices;++i) {

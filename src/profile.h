@@ -29,6 +29,9 @@ typedef struct {
     unsigned mix[24];
     Career career;
     unsigned options, keys; // Of options.h.
+    // The look of every car of the menu, and the one in the career. See looks.h.
+    unsigned look[24];
+    CareerLooks dress;
 } Records;
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
@@ -94,6 +97,8 @@ static inline void record_open(volatile Records *p) {
         for (int i=0;i<24;i++) p->mix[i]=0;
         for (unsigned i=0;i<sizeof(Career)/4;i++) ((volatile unsigned *)&p->career)[i]=0;
         p->options=p->keys=0;
+        for (int i=0;i<24;i++) p->look[i]=0;
+        for (unsigned i=0;i<sizeof(CareerLooks)/4;i++) ((volatile unsigned *)&p->dress)[i]=0;
         p->magic=RECORD_MAGIC;
     }
     for (int i=0;i<2*RECORD_STRIPS;i++)

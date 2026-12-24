@@ -5,6 +5,7 @@ The real game needs the owner's PC data. This module draws stand-ins for the
 same converted images, so the complete guest program can run and be tested
 anywhere. Every texture is painted here and every number is invented.
 """
+from colorsys import hsv_to_rgb
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
@@ -521,17 +522,17 @@ def career():
                          rewards=[list(reward) for reward in rewards]), **more)
 
     return dict(final=9, cars=dict(COUPE=6000, HATCH=4500), prices=[[200+50*part, 400+50*part, 800+50*part] for part in range(9)],
-                events=[
+                looks=[[0, 0, 0], [60, 90, 120], [150, 250, 350]], events=[
         event(0, "sprint", [[1102, 1]], [], 6500, ("car", "COUPE"), title="THE FIRST CAR", text="A garage has a car for you."),
-        event(1, "circuit", [[1001, 2]], [], 400, ("part", 2, 1), ("part", 7, 1), title="LUNCH BREAK",
+        event(1, "circuit", [[1001, 2]], [], 400, ("part", 2, 1), ("part", 7, 1), ("look", 1, 1), title="LUNCH BREAK",
               text="Two laps around the block. Three drivers from the noodle bar think they own South Loop!"),
         event(2, "sprint", [[1102, 1]], [], 500, ("car", "HATCH"), ("part", 6, 1), title="DOWN THE RIVER",
               text="From the bridge to the harbor, as fast as you can. What could go wrong?"),
-        event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), title="A MILE IS A MILE", rivals=1,
+        event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), ("look", 2, 1), ("look", 0, 3), title="A MILE IS A MILE", rivals=1,
               text="One rival, four lanes. Shift in the green."),
         event(4, "trial", [[1102, 1]], [2], 500, ("part", 1, 1), title="THE LAST FERRY", rivals=0,
               limit=[48., 44., 40.], text="It leaves in %s. Nobody waits for you."),
-        event(5, "knockout", [[1001, 3]], [1, 2], 700, ("part", 5, 1), title="ONE LESS EACH LAP", any=True,
+        event(5, "knockout", [[1001, 3]], [1, 2], 700, ("part", 5, 1), ("look", 0, 2), title="ONE LESS EACH LAP", any=True,
               text="The last car of each lap goes home."),
         event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), title="YARD WORK", any=True, factor=[.5, 1., 1.],
               text="Slide through all zones of the yard."),
@@ -544,11 +545,29 @@ def career():
               text="Short of money? One lap pays the bill.")])
 
 
+def looks():
+    """Made-up colours: a wheel of gloss, metallic and pearl paints, some tints and some lights."""
+    def wheel(i, count, strength=1., bright=1.):
+        return [round(255*v) for v in hsv_to_rgb(i/count, strength, bright)]
+
+    def paint(finish, level, facing, turned, shine, sheen):
+        return dict(finish=finish, level=level, facing=facing, turned=turned, shine=shine, sheen=sheen)
+
+    gloss = [paint(0, 1+i//8, c, c, [128]*3, [128]*3) for i, c in enumerate(
+        [[255]*3, [150]*3, [70]*3, [24]*3, *(wheel(i, 20) for i in range(20))])]
+    metal = [paint(1, 1+i//4, wheel(i, 12, .7, .8), wheel(i, 12, .8, .45), [220]*3, [190]*3) for i in range(12)]
+    pearl = [paint(2, 1+i//5, wheel(i, 13, .8, .85), wheel(i+4, 13, .8, .9), wheel(i+4, 13, .3), wheel(i+4, 13, .5)) for i in range(13)]
+    return dict(paints=gloss+metal+pearl,
+                tints=[dict(level=1+i//3, glass=wheel(i, 7, .8, .9) if i else [40]*3, depth=60+20*i) for i in range(8)],
+                neons=[dict(level=1+i//4, light=wheel(i%6, 6), other=wheel((i+3*(i > 5))%6, 6)) for i in range(12)])
+
+
 def garage(package, boothush):
     """Give a --demo package every made-up street, car and tuning level, in the layout of garage.py."""
     import build  # These import this module or the builders of the real courses.
     import career as story
     import courses
+    import looks as wardrobe
     import drift_course
     import line
     import parts
@@ -607,6 +626,7 @@ def garage(package, boothush):
                                          {"race.arm": programs[number].result(), **streets[number].scenery()})
                                 for number in MORE})
         (package/story.FILE).write_text(json.dumps(career(), indent=1)+"\n", encoding="utf-8")
+        (package/wardrobe.FILE).write_text(json.dumps(looks())+"\n", encoding="utf-8")
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
                 courses.record(package, name, number)

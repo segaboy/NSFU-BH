@@ -1,5 +1,20 @@
 # NSFU-BH engineering log
 
+## 2026-12-22 / 0.18.0
+
+### Paint, windows and light
+
+The player's car had four paints that the port had made up. The PC game has 120, with 18
+window tints and 24 neon lights. All of them are now on [one page](looks.md) of the menu.
+
+| Question | Answer |
+| --- | --- |
+| Where are the colours? | In the list of parts, next to spoilers and rims. A paint names a colour and a material, and the material says how it answers to light |
+| Can the guest mix a paint itself? | It has no divider and no floating point, but it needs neither. Each of 16 slopes has seven weights, and a colour takes three multiplications of small numbers. 32 slopes for paint and glass take two frames |
+| What does it cost? | Nothing. The four finished tables made up 196 KB of every race program and one is left, so each program is 147 KB smaller |
+| Does the usual paint look the same? | Yes, bit for bit. The other three differ by one step of 255 at most |
+| How does the light get around the car? | It is painted on the street, below the layer of the car. One large soft light was hidden behind the car. Five small ones along its edges are not |
+
 ## 2026-12-22 / 0.17.0
 
 ### All drag strips and drift tracks

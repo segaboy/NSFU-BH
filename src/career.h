@@ -7,7 +7,7 @@
 #pragma once
 #include <stdint.h>
 enum { CAREER_SLOTS=128, CAREER_STAGES=4, CAREER_RIVALS=3, CAREER_NEEDS=6, CAREER_REWARDS=8, CAREER_OPEN=12,
-       CAREER_PARTS=9, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999 };
+       CAREER_PARTS=9, CAREER_LOOKS=3, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999 };
 enum { KIND_TOURNAMENT=1, KIND_SAFETY=8 };
 enum { CAREER_FINE, CAREER_LOCKED, CAREER_POOR, CAREER_SAFETY_FIRST, CAREER_PARTS_FIRST };
 
@@ -17,18 +17,19 @@ typedef struct {
     uint8_t need[CAREER_NEEDS], any, traffic;       /* Events to win first, all of them or any. */
     uint8_t course[CAREER_STAGES], laps[CAREER_STAGES];
     uint8_t skill[3][4];                            /* 0 to 9 by difficulty and rival. */
-    uint8_t reward[CAREER_REWARDS];                 /* Three levels of nine parts, then cars from 64 on. */
+    uint8_t reward[CAREER_REWARDS];                 /* Three levels of nine parts, of three looks, and cars from 64 on. */
     uint32_t purse[3], limit[3], factor[3], band;   /* Limits in 1/60 s, for a race against the clock. */
 } CareerEvent;
 /* The place of an event is its number. An empty place has the kind CAREER_NEVER. */
 typedef struct {
     uint32_t magic, events, final;
-    uint32_t price[CAREER_PARTS][3], worth[CAREER_CARS];
-    uint8_t part_by[CAREER_PARTS*3], car_by[CAREER_CARS], end; /* The event that unlocks each of them. */
+    uint32_t price[CAREER_PARTS][3], look_price[CAREER_LOOKS][3], worth[CAREER_CARS];
+    /* The event that unlocks each of them. The looks are paint, tint and neon, as in looks.h. */
+    uint8_t part_by[CAREER_PARTS*3], car_by[CAREER_CARS], look_by[CAREER_LOOKS*3];
     CareerEvent event[CAREER_SLOTS];
 } CareerTable;
 #define CAREER_MAGIC 0x3143484eu /* NHC1 */
-_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerTable)==268+CAREER_SLOTS*164,"layout of the career");
+_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerTable)==312+CAREER_SLOTS*164,"layout of the career");
 
 /* What the save page keeps. */
 typedef struct {
@@ -40,6 +41,10 @@ typedef struct {
     uint32_t won[4], used;   /* A bit for each event, and for each safety race that is over. */
     uint32_t races, wins;
 } Career;
+typedef struct {
+    uint32_t worn;           /* A look of looks.h. */
+    uint32_t owned[CAREER_LOOKS]; /* A bit for each tint and each neon light. Paint needs none. */
+} CareerLooks;
 
 static inline int career_won(const volatile Career *c,unsigned event) { return c->won[event>>5]>>(event&31)&1; }
 /* Something that an event unlocks. */
@@ -126,6 +131,23 @@ static inline int career_buy(const CareerTable *t,volatile Career *c,int part,in
         c->bought|=1u<<(3*part+level-1);
     }
     c->fitted=(c->fitted&~(3u<<2*part))|(unsigned)level<<2*part;
+    return CAREER_FINE;
+}
+/* The third level of paint brings the second one along. */
+static inline int career_look_free(const CareerTable *t,const volatile Career *c,int look,int level) {
+    return !level || (!look && level==1) || career_free(t,c,t->look_by[3*look+level-1]) ||
+           (!look && level==2 && career_free(t,c,t->look_by[2]));
+}
+static inline unsigned career_look_cost(const CareerTable *t,const volatile CareerLooks *l,int look,unsigned number,int level) {
+    return level && !(l->owned[look]>>(number&31)&1)?t->look_price[look][level-1]:0;
+}
+/* Pay for a paint, a tint or a neon light. The player only pays for the first time. */
+static inline int career_look_buy(const CareerTable *t,volatile Career *c,volatile CareerLooks *l,int look,unsigned number,int level) {
+    unsigned cost=career_look_cost(t,l,look,number,level);
+    if(!career_look_free(t,c,look,level)) return CAREER_LOCKED;
+    if(cost>c->cash) return CAREER_POOR;
+    c->cash-=cost;
+    if(look && number) l->owned[look]|=1u<<(number&31);
     return CAREER_FINE;
 }
 /* What another car costs. The old one is part of the payment. */

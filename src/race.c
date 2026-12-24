@@ -689,6 +689,9 @@ void boot(void) {
     front_boot();
     if(hub_live() && HUB->boots) due=TIME+60000; // The other processors are awake.
 #endif
+#ifdef NSFU_TA
+    look_mix(LOOKS,(unsigned)JOB->style,look_get(look_worn,LOOK_TINT),LOOK_ROWS);
+#endif
     while((int32_t)(TIME-due+50000)<0) IDLE();
 #ifdef NSFU_HUB
     /* Without a race to start, an error on the disc has ended the event of a career. */

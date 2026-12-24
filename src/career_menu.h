@@ -4,7 +4,6 @@
 #pragma once
 enum { EVENT_LEVEL, EVENT_START, EVENT_ROWS };
 enum { BEGIN_LEVEL, BEGIN_CAR, BEGIN_GO, BEGIN_ROWS };
-enum { SHOP_CAR, SHOP_PARTS, SHOP_ROWS=SHOP_PARTS+PARTS };
 
 static uint8_t career_list[CAREER_OPEN]; /* The events on the map. */
 static int career_count;
@@ -29,6 +28,7 @@ static void career_page(int page,int row) {
     front_row=row;
     unsaved=1;
 }
+static void career_shop(int row) { career_page(PAGE_SHOP,row); }
 /* From a race back to the events. */
 static void career_home(void) {
     front_open(PAGE_CAREER,0);
@@ -42,6 +42,8 @@ static unsigned career_showroom(unsigned car,int step) {
 static void career_new(int level) {
     career_begin(CAREER,SAVE,level);
     career_mix=0;
+    RECORDS->dress.worn=0;
+    for(int i=0;i<CAREER_LOOKS;i++) RECORDS->dress.owned[i]=0;
 }
 static void career_enter(void) {
     front_keep();
@@ -89,7 +91,7 @@ static void career_update(int down) {
             RUN->stage=0;
             front_page=PAGE_EVENT;
             front_row=EVENT_START;
-        } else if(front_row==career_count) career_page(PAGE_SHOP,SHOP_PARTS);
+        } else if(front_row==career_count) career_shop(SHOP_PARTS);
         else if(!career_sure) career_sure=1;
         else {
             SAVE->car=0;
@@ -103,6 +105,10 @@ static void career_update(int down) {
         } else if(front_row==EVENT_LEVEL && (step || space)) SAVE->level=(unsigned)front_wrap((int)SAVE->level+(step?step:1),3);
     } else if(front_page==PAGE_SHOP) {
         int part=front_row-SHOP_PARTS;
+        if(front_row==SHOP_LOOKS) {
+            if(space) look_open();
+            return;
+        }
         if(step) career_answer=CAREER_FINE;
         if(front_row==SHOP_CAR) {
             if(step) HUB->car=career_showroom(HUB->car,step);
@@ -117,7 +123,8 @@ static void career_update(int down) {
 }
 /* The rows of a page, and what happens to a preview when the player leaves its row. */
 static int career_rows(void) {
-    return front_page==PAGE_BEGIN?BEGIN_ROWS:front_page==PAGE_CAREER?career_count+2:front_page==PAGE_EVENT?EVENT_ROWS:SHOP_ROWS;
+    return front_page==PAGE_BEGIN?BEGIN_ROWS:front_page==PAGE_CAREER?career_count+2:front_page==PAGE_EVENT?EVENT_ROWS:
+           SHOP_LOOKS+look_here();
 }
 static void career_moved(void) {
     if(front_page==PAGE_BEGIN) career_answer=CAREER_FINE;
@@ -275,14 +282,17 @@ static void career_draw_event(void) {
 }
 static void career_draw_shop(void) {
     static const char *const state[]={"IN YOUR CAR","YOURS","LOCKED"};
-    int part=front_row-SHOP_PARTS, level=part<0?0:(int)part_level(career_mix,part), kind;
+    int part=front_row-SHOP_PARTS, level=part<0 || part>=PARTS?0:(int)part_level(career_mix,part), kind;
     unsigned price;
     front_line(SHOP_CAR,"CAR",HUB_DISC->car[HUB->car].name,0);
     for(int i=0;i<PARTS;i++) front_line(SHOP_PARTS+i,front_parts[i],front_levels[part_level(career_mix,i)],0);
+    if(look_here()) front_line(SHOP_LOOKS,"PAINT AND LIGHTS",0,0);
     front_draw_facts();
     if(part<0) {
         kind=HUB->car+1==SAVE->car?0:3;
         price=career_trade_cost(CAREER,SAVE,HUB->car);
+    } else if(part>=PARTS) {
+        kind=price=0;
     } else {
         kind=part_level(SAVE->fitted,part)==(unsigned)level?0:career_bought(SAVE,part,level)?1:
              career_part_free(CAREER,SAVE,part,level)?3:2;
@@ -295,7 +305,7 @@ static void career_draw_shop(void) {
         h_text(328,220,price>SAVE->cash?"TOO EXPENSIVE":part<0?"SPACE TRADES":"SPACE BUYS",price>SAVE->cash?H_HOT:H_GOLD);
         career_money(606,220,price,price>SAVE->cash?H_HOT:H_GOLD);
     } else {
-        h_text(328,220,state[kind],kind==2?H_HOT:H_WHITE);
+        h_text(328,220,part>=PARTS?"SPACE OPENS":state[kind],kind==2?H_HOT:H_WHITE);
         h_text(456,220,kind==1?"SPACE FITS IT":kind==2?"WIN MORE EVENTS":"",H_COOL);
     }
 }
@@ -318,6 +328,7 @@ static const char *career_lost(void) {
     return elimination?"KNOCKED OUT":lineup.limit?"TIME IS UP":"NOT WON";
 }
 static void career_draw_result(void) {
+    static const char *const looks[]={"PAINTS","TINTS","NEON"};
     const CareerEvent *e=career_event();
     int cup=e->kind==KIND_TOURNAMENT, won=RUN->state==RUN_WON, next=RUN->state==RUN_NEXT, y=104;
     h_line(178,52,320,234,0x071526);
@@ -353,9 +364,9 @@ static void career_draw_result(void) {
         y+=20;
         for(int i=0;i<CAREER_REWARDS && e->reward[i]!=CAREER_NEVER;i++) {
             int what=e->reward[i], part=what/3;
-            const char *name=what<64?front_parts[part]:HUB_DISC->car[what-64].name;
+            const char *name=what<3*PARTS?front_parts[part]:what<64?looks[(what-32)/3]:HUB_DISC->car[what-64].name;
             h_text(x,y,name,H_WHITE);
-            if(what<64) h_char(x+front_width(name)+4,y,'1'+what-3*part,H_GOLD);
+            if(what<64) h_char(x+front_width(name)+4,y,'1'+(what<3*PARTS?what-3*part:(what-32)%3),H_GOLD);
             if(x>192) { x=192; y+=17; } else x=342;
         }
     } else if(!next) h_text(192,y,"ONLY A WIN PAYS",H_COOL);

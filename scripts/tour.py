@@ -5,11 +5,12 @@ menu.json         the garage, a race and the drift track. Both drives are the on
                   of itself. The tour only moves them to the time at which the menu starts the race, so the
                   car takes the same line. The board's own clock says when that is
 options.json      manual gears, mph, the close camera and the keys, then a race with them
+paint.json        some paints of each finish, window tints and neon lights, then the race of the v19 package with them
 new-career.json   a new career: its first car, its events, and the beginning of a race
 career-race.json  a drag race of a career that is under way, its purse and the parts shop. career-race.sav is
                   the save file that it begins with
 
-In all but the first one the test driver races in a copy of the package. The tour repeats its buttons.
+In the others the test driver races in a copy of the package. The tour repeats its buttons.
 """
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -17,8 +18,9 @@ import shutil
 import subprocess
 
 import career as story
-from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE, UP,
-                       Game, Run, car_and_cash, chauffeur, dump, moment, recorded, require, save_career, schedule, started)
+from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, LOOK, NEON, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE,
+                       UP, WINDOWS, Game, Palette, Run, car_and_cash, chauffeur, dump, moment, recorded, require, save_career,
+                       schedule, started)
 import line
 import nsfu_machine as machine
 from replay import TOURS
@@ -27,6 +29,7 @@ DRIVES = ("race.json", "drift-track.json")
 RACE_S, DRIFT_S = 13, 20  # Countdown and drive.
 LOAD_S = 2.5              # More than a course takes to load.
 CHOSEN_S = 30             # Countdown and drive of the race with manual gears.
+PAINTED_S = 16            # The same for the race with a new paint.
 FIRST_S = 34              # Countdown and drive of the first race of a career.
 MILE_S = 48               # A slow car has reached the end of a strip by then.
 LONGEST_S = 60            # The limit of replay.py for a film.
@@ -130,6 +133,27 @@ def choices(game, folder):
     return keep(game, "options", keys, film.until)
 
 
+def dressing(game, folder):
+    """Write paint.json. Returns its length in seconds."""
+    page, steps, picks = Palette(game.read(game.looks["lba"], 1)), [], []
+    # Where the cursor stops in each group, as shares of its cells. The car keeps the last one of a pearl paint, a tint and a light.
+    for group, stops in ((0, (.1, .45, .8)), (1, (.2, .7)), (2, (.25, .6)), (WINDOWS, (.3, .7)), (NEON, (.25, .5, .8))):
+        cells = [int(stop*page.cells(group)) for stop in stops if page.cells(group)]
+        for cell in cells:
+            steps += page.go(group, cell, lambda key, times: press(key, times, 4))+[(0, 18)]
+        if cells and group >= 2:
+            steps += press(SPACE, rest=12)
+            picks.append((group, cells[-1]))
+    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=25)+press(DOWN, 3, 6)+press(SPACE, rest=35)+steps+[(0, 15)] +
+             press(PAUSE, rest=25)+press(DOWN)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
+    keys, frame = schedule(steps)
+    _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
+    keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
+    film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
+    require(film.records[LOOK] == page.look(*picks), "the car has another look")
+    return keep(game, "paint", keys, film.until)
+
+
 def beginning(game, folder):
     """Write new-career.json. Returns its length in seconds."""
     me = story.Career(machine.read(game.original/story.FILE))
@@ -227,11 +251,11 @@ def record(package, original, folder):
     game = Game(package, original)
     if not all((game.original/name).is_file() for name in DRIVES):
         return {}  # It was built with --skip-drives.
-    jobs = dict(zip(TOURS, (write, choices, beginning, evening), strict=True))
-    if not (game.original/line.DRIVERS).is_dir():
-        jobs = dict(menu=write)
-    elif not game.career["sectors"]:
-        del jobs["new-career"], jobs["career-race"]
+    drivers = (game.original/line.DRIVERS).is_dir()
+    events = drivers and game.career["sectors"]
+    jobs = {name: job for name, (job, possible) in zip(TOURS, (
+        (write, True), (choices, drivers), (dressing, game.looks["sectors"]), (beginning, events), (evening, events)),
+        strict=True) if possible}
 
     def tour(name):
         (folder/name).mkdir()

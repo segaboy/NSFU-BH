@@ -22,6 +22,7 @@ import career as story
 import garage as g
 import hub
 import line
+import looks
 import nsfu_machine as machine
 import parts
 from chassis import Levels
@@ -37,6 +38,9 @@ RECORDS = 256
 CAREER = 130  # The first word of the career on the save page. The order is that of Career in src/career.h.
 CAREER_WORDS = 13
 OPTIONS = CAREER+CAREER_WORDS  # What the options page has set, and after it the keys, as in src/options.h.
+LOOK = OPTIONS+2  # The look of every car, as in src/looks.h.
+DRESS = LOOK+24  # The look in the career, and the paints, tints and lights that the player has paid for.
+WINDOWS, NEON = 3, 4  # Groups on the page of looks, behind the finishes of the paint.
 RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
 # wind streaks, whose generator runs freely from power on.
@@ -90,6 +94,38 @@ def assemble(levels):
             [(0, 10)]+tap(PAUSE)+tap(DOWN, 2)+tap(SPACE))
 
 
+class Palette:
+    """The page with the paints, tints and neon lights, and where its cursor is."""
+    COLUMNS = 10
+
+    def __init__(self, table):
+        self.counts = looks.HEAD.unpack_from(table)[1:]
+        self.row = self.column = 0
+
+    def cells(self, group):
+        """The paints, or the tints or lights behind the cell that stands for none."""
+        return self.counts[group]+(group >= WINDOWS and self.counts[group] > 0)
+
+    def lines(self, group):
+        return -(-self.cells(group)//self.COLUMNS)
+
+    def number(self, group, cell):
+        """What the save page calls a cell. The paints count through all finishes."""
+        return cell if group >= WINDOWS else sum(self.counts[:group])+cell+1
+
+    def look(self, *picks):
+        """The word for a paint, a tint and a light, each a group and a cell."""
+        return sum(self.number(group, cell) << {WINDOWS: 8, NEON: 13}.get(group, 0) for group, cell in picks)
+
+    def go(self, group, cell, press=tap):
+        """The keys that move the cursor to a cell. First to its row, then along it."""
+        row, column = sum(map(self.lines, range(group)))+cell//self.COLUMNS, cell % self.COLUMNS
+        last = min(self.COLUMNS, self.cells(group)-cell//self.COLUMNS*self.COLUMNS)-1
+        down, right = row-self.row, column-min(self.column, last)
+        self.row, self.column = row, column if right else self.column  # It comes back out of a short row.
+        return press(DOWN if down > 0 else UP, abs(down))+press(RIGHT if right > 0 else LEFT, abs(right))
+
+
 class Game:
     """A v20 package, its disc catalogue and the v19 package that it came from."""
     def __init__(self, package, original=None):
@@ -117,7 +153,7 @@ class Game:
             name, tunes, *blobs = hub.CAR.unpack_from(raw, at)
             self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes,
                                   **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes"), blobs)}))
-        self.career, self.briefings = loads(raw[hub.INDEX-2*16:hub.INDEX])
+        self.career, self.briefings, self.looks = loads(raw[hub.INDEX-3*16:hub.INDEX])
 
     def read(self, lba, sectors):
         with self.disc.open("rb") as file:
@@ -250,15 +286,15 @@ def started(run):
     return before, run.stamps[0]-LEAD+round(before*1e5/3)
 
 
-def twin(game, run, manifest, folder, save=None):
-    """The same drive in a dedicated v19 build must give the same race, to the last bit."""
+def twin(game, run, manifest, folder, save=None, apart=()):
+    """The same drive in a dedicated v19 build must give the same race, to the last bit. Only the values in apart may differ."""
     before, began = started(run)
     held = [value & ~SPACE for us, value in run.events if us <= began]
     events = [(0, held[-1])]+[(us-began+FIRST, value) for us, value in run.events if us > began]
     folder.mkdir()
     save = save and shutil.copy(save, folder)
     other = Run(game.original, manifest, events, run.until-began+FIRST, folder, save=save)
-    free = CLOCKS | (TOTALS | STEPS if before else set())
+    free = CLOCKS | set(apart) | (TOTALS | STEPS if before else set())
     # A hit shakes the camera up on even frames of the program and down on odd ones.
     if before % 2 and run.state["shake"]:
         free = free | {"horizon", "camera_y"}
@@ -442,6 +478,26 @@ def chosen(game, folder, seconds):
     return dict(result, gear=run.state["gear"], kmh=run.state["speed"], first_gear_kmh=again.state["speed"])
 
 
+def painted(game, folder, seconds):
+    """A metallic paint, a window tint and a neon light. The race stays the same. The save file keeps the look of each car."""
+    save, page = folder/"Test.sav", Palette(game.read(game.looks["lba"], 1))
+    picks = [(group, page.cells(group)//2) for group in (1, WINDOWS, NEON) if page.cells(group)]
+    look = page.look(*picks)
+    keys = tap(DOWN, 3)+tap(SPACE)+[press for pick in picks for press in page.go(*pick)+tap(SPACE)]+tap(PAUSE)+tap(DOWN)+tap(SPACE)
+    run = play(game, BOOT+OPEN_GARAGE+keys+start()+[(GAS, 30*seconds+120)], folder/"run",
+               game.scenery(0)+game.windows(game.looks), save)
+    result = on_course(game, run, 0, CIRCUIT)
+    style = 3+(look & 255)  # The first four paints are part of every race program.
+    require(run.records[LOOK] == look and struct.pack(f"<{RECORDS}I", *run.records) in save.read_bytes() and
+            run.state["style"] == style, f"look {run.records[LOOK]:#x} in place of {look:#x}, paint {run.state['style']}")
+    if game.original:
+        twin(game, run, game.dedicated(0), folder/"twin", apart=("style",))
+    again = play(game, BOOT+[(0, 30)], folder/"again", save=save)
+    other = play(game, BOOT+OPEN_GARAGE+tap(RIGHT)+[(0, 30)], folder/"other", save=save)
+    require((again.state["style"], other.state["style"]) == (style, 0), "the look went to another car")
+    return dict(result, look=hex(look))
+
+
 def car_and_cash(run):
     """The career on the save page."""
     return dict(zip("car level cash earned bought fitted".split(), run.records[CAREER:]),
@@ -490,6 +546,37 @@ def debut(game, folder, seconds):
     return dict(result, event=number, cash=me.cash)
 
 
+def light(game, folder, seconds):
+    """The career's shop sells a neon light once, and none that is still locked or costs too much."""
+    me, raw = story.Career(machine.read(game.original/story.FILE)), game.read(game.looks["lba"], game.looks["sectors"])
+    page = Palette(raw)
+    at = looks.BYTES-looks.NEON.size*looks.MOST["neon"]
+    levels = [looks.NEON.unpack_from(raw, at+i*looks.NEON.size)[3] for i in range(page.counts[NEON])]
+    me.won.add(0)
+    me.begin(next(car["name"] for car in game.cars if car["name"] in me.showroom()), 0)
+
+    def on_sale(level):
+        return me.free(me.by_look[3*looks.KINDS.index("neon")+level-1])
+
+    while not any(map(on_sale, levels)):
+        for part, step in me.missing():
+            me.buy(part, step)
+        me.finish(next(number for number in me.opened() if not me.lock(number)), 0, True)
+    first = next(i for i, level in enumerate(levels) if on_sale(level))
+    price = me.look_prices[looks.KINDS.index("neon")][levels[first]-1]
+    me.cash = 2*price-1  # Enough for one light, but not for two.
+    others = [i for i, level in enumerate(levels) if i != first and (not on_sale(level) or level >= levels[first])]
+    save_career(game, folder/"Test.sav", me)
+    wanted = [first, *others[:1], *[i for i in others if not on_sale(levels[i])][:1], first]
+    keys = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 2)+tap(SPACE)
+    run = play(game, BOOT+OPEN_EVENTS+keys+[press for i in wanted for press in page.go(NEON, i+1)+tap(SPACE)]+tap(PAUSE)+[(0, 30)],
+               folder/"run", save=folder/"Test.sav")
+    got = car_and_cash(run)["cash"], run.records[DRESS:DRESS+4]
+    require(got == (price-1, (page.look((NEON, first+1)), 0, 0, 1 << first+1)), f"another purchase: {got}")
+    require(struct.pack(f"<{RECORDS}I", *run.records) in (folder/"Test.sav").read_bytes(), "the save file lacks the light")
+    return dict(light=first+1, price=price, tried=len(wanted))
+
+
 def retold(game, folder, mode, stages, purse):
     """A copy of the package whose disc tells a career with one event, and a save file with the first car and all parts.
 
@@ -500,7 +587,7 @@ def retold(game, folder, mode, stages, purse):
                  stages=stages, rivals=[dict(name=name, skill=[0]*3) for name in ("ONE", "TWO", "THREE")], traffic=3, band=1.,
                  limit=[0.]*3, purse=[purse]*3, factor=[1/256]*3, rewards=[])
     told = dict(events=[dict(event, id=0, kind=0, stages=stages[:1]), event], final=1,
-                cars=dict.fromkeys(cars, 1000), prices=[[100]*3]*9)
+                cars=dict.fromkeys(cars, 1000), prices=[[100]*3]*9, looks=[[0]*3]*3)
     table, briefings = story.pack(told, courses, cars)
 
     def change(raw):
@@ -619,11 +706,11 @@ def lap(game, folder, seconds):
 
 
 def damaged(game, folder, seconds):
-    """A course and a car that cannot be read, and a disc without its catalogue."""
+    """A course, a car, a career and colors that cannot be read, and a disc without its catalogue."""
     past = struct.pack("<I", game.sectors)
     course = 16+hub.COURSE.size+44+16*2                                            # The surface of the second course.
     car = 16+hub.MOST["COURSES"]*hub.COURSE.size+hub.CAR.size+16                   # The mesh of the second car.
-    events = hub.INDEX-2*16
+    events, colors = hub.INDEX-3*16, hub.INDEX-16
 
     def spoil(at, value):
         def change(raw):
@@ -635,8 +722,9 @@ def damaged(game, folder, seconds):
                                    ("car", car, past, OPEN_GARAGE+step(1)+[(0, 45)]),
                                    # Without its career, the menu begins with the quick races.
                                    ("career", events, past, tap(SPACE)+start()+[(GAS, 150)]),
+                                   ("colors", colors, past, OPEN_RACE+start()+[(GAS, 150)]),
                                    ("catalogue", 0, bytes(4), [(GAS, 150)])):
-        if name == "career" and not game.career["sectors"]:
+        if name in ("career", "colors") and not dict(career=game.career, colors=game.looks)[name]["sectors"]:
             continue
         (folder/name).mkdir()
         package = copy(game, folder/name, spoil(at, value))
@@ -646,8 +734,9 @@ def damaged(game, folder, seconds):
         if name == "catalogue":
             require(run.session["magic"] == 0 and run.state["phase"] == 2 and run.state["late"] == 0,
                     "a disc without a catalogue must leave the race in memory playable")
-        elif name == "career":
-            require(run.state["phase"] == 2 and not run.career["live"], "a bad career must leave the quick races playable")
+        elif name in ("career", "colors"):
+            require(run.state["phase"] == 2 and run.state["late"] == 0 and not run.career["live"],
+                    f"bad {name} must leave the quick races playable")
         else:
             require(run.session["error"] == 2 and run.state["phase"] == 0 and run.session["course"] == 0 and
                     run.session["car"] == run.session["mesh_car"] == 0, f"no way back from a bad {name}: {run.session}")
@@ -663,6 +752,8 @@ def cases(game, other=1):
              "save file": kept, "options": chosen, "damaged disc": damaged}
     if game.cars[0]["mixes"]["sectors"]:
         found["own parts"] = own_parts
+    if game.looks["sectors"]:
+        found["paint"] = painted
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
         if game.forward(mode):
             found[name] = partial(event, mode=mode)
@@ -671,6 +762,8 @@ def cases(game, other=1):
             found["last "+name] = partial(event, mode=mode, tracks=-1, turn=int(mode == DRAG))
     if game.career["sectors"] and game.original and (game.original/story.FILE).is_file():
         found["first event"] = debut
+        if game.looks["sectors"]:
+            found["neon light"] = light
         if (game.original/"drift-track.json").is_file():
             found["prize money"] = prize
         if game.forward(DRAG):

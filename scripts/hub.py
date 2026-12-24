@@ -17,6 +17,7 @@ import tempfile
 import build
 import career as story
 import garage as g
+import looks as wardrobe
 import parts
 from garage import convert, digest, local, machine, require
 
@@ -28,13 +29,13 @@ SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=1024)
 CIRCUIT, DRIFT, DRAG, SPRINT = 0, 3, 4, 5  # The events of src/race.c.
 COURSES = "courses"  # The folder of courses.py.
 SIDES = {1302: "DriftCourse", 1201: "DragCourse"}  # Its two courses with a launcher of their own.
-HEADER = (g.SRC/"hub.h").read_text("utf-8")
+HEADER = "".join((g.SRC/name).read_text("utf-8") for name in ("hub.h", "looks.h"))
 AT = {name: int(value, 16) for name, value in re.findall(r"#define HUB_(\w+) (0x[0-9a-f]+)u", HEADER)}
 MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADER)}
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
 CAR = struct.Struct("<12sI16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
-INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+2*16
+INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+3*16
 
 
 class Package:
@@ -161,6 +162,13 @@ def career(disc, package, courses, cars):
     return disc.load(table, g.DRAM, AT["CAREER"])+disc.load(briefings, g.DRAM, AT["TEXT"])
 
 
+def looks(disc, package):
+    """The load of the paints, tints and neon lights. It is empty if the package has none."""
+    if not (package.root/wardrobe.FILE).is_file():
+        return bytes(16)
+    return disc.load(wardrobe.pack(machine.read(local(package.root, wardrobe.FILE))), g.DRAM, AT["LOOKS"])
+
+
 def fill(disc, package):
     """Write every course and car to the disc. Returns the default images and where its parts lie."""
     index = package.index
@@ -200,7 +208,8 @@ def fill(disc, package):
         rows += CAR.pack(text(car, 12), len(tunes), disc.load(read(mesh), mesh["target_id"], mesh["offset"]),
                          disc.load(kit, g.DRAM, AT["KIT"]),
                          disc.load(package.mixes(car), g.DRAM, AT["ROWS"]) if "parts" in index else bytes(16))
-    rows = rows.ljust(COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"], b"\0")+career(disc, package, sorted(courses), cars)
+    rows = rows.ljust(COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"], b"\0")
+    rows += career(disc, package, sorted(courses), cars)+looks(disc, package)
     head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
     require(len(head) == INDEX, "the catalogue has another layout")
     disc.data[:len(head)] = head

@@ -12,7 +12,7 @@ and part free.
 | First car | A new career starts with some cash. **A** and **D** pick the difficulty, which decides how much, and one of the first cars |
 | Career | The events that are open now, with their kind and purse, the shop, and a row that starts the career over |
 | Briefing | The story of an event, its map, laps and rivals. Every event can be easy, medium or hard. That changes the purse, the rivals' skill and the time limit |
-| Shop | Another car for the difference in price, and three levels for each of the nine parts. **A** and **D** show a level and what it does to the car. **Space** buys it, or fits it if it is already the player's |
+| Shop | Another car for the difference in price, and three levels for each of the nine parts. **A** and **D** show a level and what it does to the car. **Space** buys it, or fits it if it is already the player's. The last row opens the [paints, window tints and neon lights](looks.md) |
 | Result | The places, the points of a tournament, the purse and what is new in the shop, or why the race is lost |
 
 Only a win pays and opens the next events. A lost event can be tried again at
@@ -45,7 +45,7 @@ ten events.
 | `0x1b8000` | The table. It stays in memory |
 | `0x1c4000` | The sector with the briefing on display |
 | `0x1b1100` | The event on its way: stage, places and points. It outlives the race programs of its stages |
-| `0x1a0000` | The end of the save page: cash, car, parts, and the events that are won |
+| `0x1a0000` | The end of the save page: cash, car, parts, colours, and the events that are won |
 
 `src/career.h` has the rules. It touches no hardware, so `tests/career.c` plays 60
 random careers with it and compares every step with `scripts/career.py`.
@@ -80,7 +80,8 @@ The rules follow Michael Malura's re-nfsu, `engine/game/career.cpp` and
 
 | re-nfsu | Here |
 | --- | --- |
-| Magazines, visual parts, style points and reputation | Left out. The port has no visual parts yet |
+| Magazines, style points and reputation | Left out |
+| Visual parts | Paint, window tints and neon lights. The others are not there yet |
 | Rivals have their own cars and paint | They have their names, but drive the three cars of the quick race |
 | The player starts first | The player starts last, as in the quick race |
 | Up to twelve civilian cars | Up to three, one for each level of traffic |
