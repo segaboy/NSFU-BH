@@ -21,7 +21,7 @@ in memory behind it.
 | Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
 | [Style points](style.md) | What a race paid for how it was driven. This page comes behind the results |
 | Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks |
-| Options | Manual gears, mph, a closer camera, and the map, the places and the mirror on or off. See [below](#options) |
+| Options | Manual gears, mph, a closer camera, and the map, the places and the mirror on or off. The [songs](songs.md) and the volumes. See [below](#options) |
 
 **W** and **S** pick a row, **A** and **D** change it, **Space** confirms and
 **E** goes back. In a race **E** pauses. From there the race can go on, start
@@ -47,8 +47,8 @@ the events, prices and texts of the [career](career.md). It needs every course.
 and `style.json` the tables of the [style points](style.md).
 `kits.py` then converts the [body parts and rims](bodywork.md) of all cars, `rivals.py`
 the [cars of the rivals and the traffic](rivals.md), `vinyls.py` and `decals.py` the
-[vinyls](vinyls.md) and the [decals](decals.md) for the player's car, and `sounds.py` the
-[recordings](sounds.md) for the sound chip.
+[vinyls](vinyls.md) and the [decals](decals.md) for the player's car, `sounds.py` the
+[recordings](sounds.md) for the sound chip, and `songs.py` the [songs](songs.md).
 
 It also records four drives of the test driver in `src/line.h`: `sprint.json` along
 the shortest sprint, `lap.json`, a lap of the shortest circuit in reverse,
@@ -64,6 +64,7 @@ python -B scripts/rivals.py --package $pkg --data $data
 python -B scripts/vinyls.py --package $pkg --data $data
 python -B scripts/decals.py --package $pkg --data $data
 python -B scripts/sounds.py --package $pkg --data $data
+python -B scripts/songs.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```
@@ -71,7 +72,7 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with board v21, `f5fad4d` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records ten tours and prints how many seconds each one takes.
+`hub.py` also records eleven tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -83,6 +84,7 @@ A v19 package from before this menu has to be built again first.
 | `decals` | Decals in every zone of the car, then the same race with them |
 | `rivals` | The beginning of a race four times, each time against [other cars](rivals.md) |
 | `sounds` | The same race in two cars with different [engines](sounds.md) |
+| `music` | The page for the sound, the list of the [songs](songs.md), and a race on another course with one of them |
 | `new-career` | The first car, the first event on the map and the beginning of its race |
 | `career-race` | A drag race of a career that is under way, its purse, its style points and new parts from the shop. `career-race.sav` is the saved game that it begins with |
 
@@ -106,6 +108,7 @@ python -B scripts/replay.py "$local\menu-01" "$local\career-film" --input career
 | Speed | km/h or mph, on the dial, in the garage and after a drag race |
 | Camera | Far, or close: 1.3 m nearer to the car and 0.5 m lower |
 | Map, Places, Mirror | On or off |
+| Sound | Songs, Grid Lights or no music, the list of the songs and four volumes. See [the songs](songs.md#play) |
 | Controls | A key for each of the eight actions of a race |
 
 On the controls page an action takes a key from another one, which gets the old
@@ -140,7 +143,7 @@ share.
 | `0x1bf800` | The list of the [rivals and the traffic](rivals.md#memory) |
 | `0x1c0000` | Body and tunes of the car being fitted |
 | `0x1c3000` | Two sectors of the car's table of parts |
-| `0x1c5000` | The list of the [sounds](sounds.md#memory) |
+| `0x1c5000`, `0x1c5800` | The lists of the [sounds](sounds.md#memory) and of the [songs](songs.md#memory) |
 
 `NSFU-BH.disc` starts with the catalogue. Behind it lie whole sectors of 2 KiB
 for each image. Equal images share their sectors.
@@ -172,7 +175,7 @@ the tune together. With all parts at one level it equals the garage's tune of
 that level, word for word. The smallest bottle of nitrous is always on board, as
 in the PC game's quick race.
 
-**Options.** Two words of the save page hold them, `src/options.h`. The first is a
+**Options.** Two words of the save page hold them, `src/options.h`, and three more those of the sound. The first is a
 set of switches and the second has four bits for each action of a race. Zero means
 the game as it comes, so a save file from before changes nothing. The keys are
 exchanged in one place, before the race reads them.
@@ -221,6 +224,7 @@ the memories with the disc.
 | decals, locked decals | See [the decals](decals.md#checks) |
 | other cars | See [the rivals and the traffic](rivals.md#checks) |
 | sounds | See [the sounds](sounds.md#checks) |
+| music, sound page | See [the songs](songs.md#checks) |
 | stick | A gamepad whose stick and triggers go all the way drives the same race as the keys, value by value. A part of the way takes the car less far |
 | options | All switches and another key for the throttle reach the race, which shifts only when told to. The save file keeps them, and the v19 package drives the same race with that file |
 | first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
@@ -238,5 +242,5 @@ because the memory holds parts of two while the board works on one.
 The cases of the career, but for the first event, put a small career of their own
 on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs fifteen of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs seventeen of
 these cases on the [made-up garage](demo.md).

@@ -48,7 +48,7 @@ SECTOR = 2048
 
 def advance(c):
     """The width of a character, as h_advance() in src/instruments.h has it."""
-    return {" ": 5, ",": 5, "'": 5, "!": 6, ".": 6, "I": 8}.get(c, 10)
+    return {" ": 5, ",": 5, "'": 5, "!": 6, ".": 6, "(": 6, ")": 6, "I": 8}.get(c, 10)
 
 
 def clean(text):

@@ -6,6 +6,7 @@
  * as on board v19, a race program goes straight to its race. */
 #pragma once
 #include "voices.h"
+#include "xa.h"
 
 #define HUB_LOADER 0x1b0000u
 #define HUB_SESSION 0x1b1000u
@@ -22,6 +23,7 @@
 #define HUB_ROWS 0x1c3000u         /* Behind them, the sectors with its mix of parts. See parts.h. */
 #define HUB_TEXT 0x1c4000u         /* A sector with the briefings of four events. */
 #define HUB_SOUNDS 0x1c5000u       /* The groups of sounds that the disc has for the cars. */
+#define HUB_SONGS 0x1c5800u        /* The songs. */
 #define HUB_STATE_END 0x18f000u    /* Race state that a new program expects to be zero. */
 #define HUB_STACK 0x1ffff0u
 #define HUB_MAGIC 0x3142484eu      /* "NHB1" */
@@ -129,6 +131,21 @@ typedef struct {
 } HubSounds;
 #define SOUNDS ((const HubSounds *)HUB_SOUNDS)
 #define SOUNDS_MAGIC 0x3141484eu   /* "NHA1" */
+/* The songs. Those for the races come first. */
+enum { HUB_SONGS_MOST=28 };
+typedef struct {
+    unsigned magic, target;        /* The drive's number for the memory of the sound chip. */
+    uint16_t count, menu;          /* How many there are, and the first one for the menu. */
+    unsigned spare;
+    struct {
+        unsigned lba;
+        uint16_t sectors;
+        uint8_t level, spare;      /* How loud it is played, so that none is louder than the others. */
+        char title[32], artist[32];
+    } song[HUB_SONGS_MOST];
+} HubSongs;
+#define SONGS ((const HubSongs *)HUB_SONGS)
+#define SONGS_MAGIC 0x324d484eu    /* "NHM2" */
 typedef struct {
     unsigned magic, sectors, courses, cars;
     HubCourse course[HUB_COURSES];
@@ -140,6 +157,7 @@ typedef struct {
     HubLoad style;                 /* The table of style.h. Without it, a race pays no points. */
     HubLoad makers;                /* Without them, no car has stickers. */
     HubLoad sounds;                /* Without them, the sound chips go on as on board v19. */
+    HubLoad songs;                 /* Without them, the port's own tune is the only music. */
 } HubCatalogue;
 enum { HUB_INDEX_SECTORS=(sizeof(HubCatalogue)+2047)/2048 };
 typedef struct {
@@ -164,6 +182,9 @@ typedef struct {
     unsigned swapped;              /* A bit for each kind of block, and behind them the same for the second row: its paint has its places on that picture. */
     unsigned pane[2];              /* What the windshield of the body in each row shows, and above eight bits the rear window. See panes.h. */
     unsigned sound[SOUND_GROUPS];  /* The first sector of each group in the sound memory, or zero. See sounds.h. */
+    unsigned song, song_place;     /* The one that plays, counted from one, and for which place it was chosen. See songs.h. */
+    unsigned song_fed, song_busy;  /* Its sectors that the drive has read so far, and those on their way. */
+    unsigned song_shown;           /* The pictures since it started. */
 } HubSession;
 
 #define HUB ((volatile HubSession *)HUB_SESSION)
@@ -176,6 +197,7 @@ _Static_assert(HUB_SESSION+sizeof(HubSession)<=HUB_RUN,"the session reaches the 
 _Static_assert(HUB_CATALOGUE+HUB_INDEX_SECTORS*2048<=HUB_CAREER,"the catalogue reaches the career");
 _Static_assert(HUB_KIT+HUB_BODY_BYTES+HUB_TUNES*HUB_TUNE_BYTES<=HUB_ROWS,"the kit reaches the parts");
 _Static_assert(HUB_BANKS==2+ENGINE_FAMILIES*ENGINE_LEVELS+4+2,"the groups of sounds");
+_Static_assert(sizeof(HubSongs)<=2048 && XA_SECTOR==2048 && SOUND_SONG+SONG_RING*XA_SECTOR<=SOUND_FIRST,"the songs");
 
 /* What a finished race program says about itself. The builder reads it. */
 typedef struct {

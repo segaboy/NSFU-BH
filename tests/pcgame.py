@@ -18,6 +18,7 @@ import demo_sounds
 import demo_vinyls
 import kits
 import looks
+import songs
 import sounds
 import visuals
 
@@ -463,9 +464,10 @@ def write(folder):
 
 # ------------------------------------------------------------------ sounds
 
-def packed(pcm):
-    """These samples in EA's ADPCM. Every frame of 28 takes the filter and the step with the smallest error."""
-    raw, last, before = b"", 0., 0.
+def packed(pcm, last=0., before=0.):
+    """These samples in EA's ADPCM, and the last two that somebody hears who plays them. Every frame of 28 takes the filter and
+    the step with the smallest error."""
+    raw = b""
     for start in range(0, len(pcm), 28):
         frame, best = [*map(float, pcm[start:start+28]), *[0.]*28][:28], None
         for which, shift in product(range(4), range(13)):
@@ -479,7 +481,7 @@ def packed(pcm):
                 best = error, which << 4 | shift, codes, one, two
         _, head, codes, last, before = best
         raw += bytes([head, *(a << 4 | b for a, b in zip(codes[::2], codes[1::2]))])
-    return raw
+    return raw, last, before
 
 
 def tags(**values):
@@ -503,7 +505,7 @@ def sound_bank(clips, small=()):
         loop = dict(x86=clip.loop[0], x87=clip.loop[1]-1) if clip.loop else {}
         table.append(size+len(heads)-0x14-4*place)
         heads += tags(x80=2, x84=int(clip.rate), x85=len(pcm), **loop, x88=room+len(data), **({} if place in small else dict(xa0=8)))
-        data += packed(pcm) if place in small else pcm.tobytes()
+        data += packed(pcm)[0] if place in small else pcm.tobytes()
         data += bytes(-len(data) % 4)
     assert len(heads) <= room-size
     raw = struct.pack("<4s2HI8x", b"BNKl", 5, len(table), room+len(data))+struct.pack(f"<{len(table)}I", *table)+heads.ljust(room-size, b"\0")+data
@@ -527,6 +529,54 @@ def write_sounds(folder):
         path = Path(folder)/sounds.BANK.format(name)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(sound_bank(clips, (3, 11) if "FE_COMMON" in name else ()))
+    return found
+
+
+def song(pcm, sizes, whole=()):
+    """A piece of the file with the music: samples with a column for each side, in blocks of these sizes. On the left side, the
+    frames with these numbers have their samples as they are. The second result is what somebody hears who plays it."""
+    pcm, blocks, start = np.rint(pcm).astype(int), b"", 0
+    raw, past, heard = [b"", b""], [(0., 0.)]*2, [[], []]
+    assert sum(sizes) == len(pcm)
+    for size in sizes:
+        begins = [len(raw[0]), len(raw[1])]
+        for side in (0, 1):
+            for at in range(start, start+size, 28):
+                part = pcm[at:min(at+28, start+size), side]
+                if side == 0 and len(heard[0]) in whole:
+                    # The two samples for the next frame are others than the last ones here.
+                    past[0] = float(part[-1]+90), float(part[-2]-70)
+                    frame = b"\xee"+struct.pack(">30h", *map(int, past[0]), *part, *[0]*(28-len(part)))
+                else:
+                    frame, *past[side] = packed(part, *past[side])
+                raw[side] += frame
+                heard[side].append(len(part))
+        left, right = (whole_side[begin:] for whole_side, begin in zip(raw, begins))
+        data = struct.pack("<3I", size | 1 << 31, 0, len(left))+left+right
+        data += bytes(-len(data) % 4)
+        blocks += struct.pack("<4sI", b"SCDl", 8+len(data))+data
+        start += size
+    head = tags(x80=2, x82=2, x84=songs.RATE, x85=len(pcm))
+    head += bytes(-len(head) % 4)
+    piece = struct.pack("<4sI", b"SCHl", 8+len(head))+head+struct.pack("<4s2I", b"SCCl", 12, len(sizes))+blocks+struct.pack("<4sI", b"SCEl", 8)
+    used = (np.arange(28) < np.array(heard[0])[:, None]).reshape(-1)
+    return piece, np.stack([sounds.unpacked(side, 0, len(used))[used] for side in raw], 1)
+
+
+def write_songs(folder):
+    """The file with the music, which has 27 short pieces. Returns what somebody hears of each one."""
+    random, pieces, found = np.random.default_rng(12), b"", []
+    for i in range(1+len(songs.SONGS)):
+        # One is longer and has a few frames of the other kind. In another one, the blocks end within a frame.
+        sizes, whole = {3: ([2800, 2800, 1130], (3, 100, 101)), 5: ([1000, 1390, 500], ())}.get(i, ([560, 280+i], ()))
+        t = np.arange(sum(sizes))/songs.RATE
+        pcm = np.stack([6000*np.sin(2*np.pi*(180+30*i+110*side)*t)+random.normal(0, 300, len(t)) for side in (0, 1)], 1)
+        piece, heard = song(pcm, sizes, whole)
+        pieces += piece+bytes(-len(piece) % 128)
+        found.append(heard)
+    path = Path(folder)/songs.FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(pieces)
     return found
 
 

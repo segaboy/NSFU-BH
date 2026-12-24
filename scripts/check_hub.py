@@ -31,6 +31,7 @@ import parts
 import saves
 import shapes
 import skins
+import songbank
 import soundbank
 import stickers
 import style as points
@@ -47,7 +48,8 @@ error""".split()
 BLOCKS = 3+2*hub.MOST["KINDS"]  # Words behind the parts of the course: which blocks are on display, and all in memory.
 RIDERS = 2*hub.MOST["RIDERS"]+1  # Words behind those: the other cars of the next race, those in memory, and a count.
 SKIN = 4  # Words behind those: where the picture on the paint lies, the blocks that have their places on it, and the windows of two bodies.
-SOUNDS = len(soundbank.GROUPS)  # The last words: which groups of sounds are in memory.
+SOUNDS = len(soundbank.GROUPS)  # Words behind those: which groups of sounds are in memory.
+SONG = "song place fed busy shown".split()  # The last words: the song that plays, as in src/songs.h.
 RECORDS = 256
 CAREER = 130  # The first word of the career on the save page. The order is that of Career in src/career.h.
 CAREER_WORDS = 13
@@ -58,7 +60,8 @@ COAT = DRESS+4  # The parts of the body of every car, as in src/bodywork.h.
 SHELL = COAT+48  # The same for the career, with the level of each part and all that the player owns.
 STYLE = 1+skins.LAYERS*25  # Words behind these records in the save of v21: a mark, the vinyls of 24 cars and of the career, style points,
 STUCK = STYLE+1  # and the stickers of 24 cars and of the career.
-EXTRAS = STUCK+stickers.WORDS*25
+TUNED = STUCK+stickers.WORDS*25  # Then what the player has changed in the list of songs, the volumes, and whose turn it is.
+EXTRAS = TUNED+4
 WINDOWS, NEON = 3, 4  # Groups on the page of looks, behind the finishes of the paint.
 RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
@@ -321,7 +324,8 @@ class Game:
             name, tunes, *blobs = hub.CAR.unpack_from(raw, at)
             self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes,
                                   **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes", "shapes", "vinyls"), blobs)}))
-        self.career, self.briefings, self.looks, *_, self.cast, self.style, self.brands, self.sounds = loads(raw[hub.behind("career"):hub.INDEX])
+        self.career, self.briefings, self.looks, *_, self.cast, self.style, self.brands, self.sounds, self.songs = loads(
+            raw[hub.behind("career"):hub.INDEX])
 
     def read(self, lba, sectors):
         with self.disc.open("rb") as file:
@@ -453,6 +457,14 @@ class Game:
         places, rows = words[:SOUNDS], iter(words[SOUNDS:])
         return places, {name: dict(lba=next(rows), sectors=next(rows), target=target) for name in soundbank.BANKS}, tuple(rows)[:len(self.cars)]
 
+    def tracks(self):
+        """The songs of the disc in the order of the list."""
+        raw = self.read(self.songs["lba"], self.songs["sectors"])
+        _, _, count, menu = songbank.LISTED.unpack_from(raw)
+        rows = [songbank.SONG.unpack_from(raw, songbank.LISTED.size+i*songbank.SONG.size) for i in range(count)]
+        return [dict(lba=lba, sectors=sectors, level=level, title=title.rstrip(b"\0").decode("ascii"), menu=i >= menu)
+                for i, (lba, sectors, level, title, _) in enumerate(rows)]
+
     def rider(self, place, lba):
         """Windows for another car in its place. The guest writes a number and an address to its list, and all corners."""
         raw = self.read(lba, cast.SECTORS)
@@ -478,8 +490,10 @@ class Game:
 
 
 class Run:
-    """One boot of the board, stopped after its keys. With log, it also reads what the test driver pressed."""
-    def __init__(self, package, manifest, events, until, folder, expected=(), save=None, log=False):
+    """One boot of the board, stopped after its keys. With log, it also reads what the test driver pressed.
+
+    expected has places in memory with the bytes that belong there. The ones in peek are only read."""
+    def __init__(self, package, manifest, events, until, folder, expected=(), save=None, log=False, peek=()):
         images = machine.read(package/manifest)
         board_id = images["board_id"]
         keep = ["--save-file"] if "save" in images else ["--battery", f"3do.dram_2m:0x1a0000:{4*RECORDS}", "--battery-file"]
@@ -490,9 +504,10 @@ class Run:
             for us, value in events for pin, shift, bits in pins]))
         inspect = [("3do.dram_2m", 0x180000, 4*len(STATE)), ("3do.dram_2m", 0x18a000, 4096),
                    ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*(RECORDS+EXTRAS)),
-                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS+SKIN+SOUNDS)),
+                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS+SKIN+SOUNDS+len(SONG))),
                    ("3do.dram_2m", hub.AT["RUN"], 52),
                    *((bank, at, len(raw)) for bank, at, raw in expected),
+                   *((bank, at+i, min(4096, size-i)) for bank, at, size in peek for i in range(0, size, 4096)),
                    *(("3do.dram_2m", line.LOG+4096*i, 4096) for i in range(line.FRAMES//2048 if log else 0))]
         cmd = [package/machine.CLI, "--machine", "custom", "--board", machine.board_file(package, board_id+".lock.json"),
                *machine.strict_args(board_id), "--images", package/manifest, "--input", folder/"keys.json",
@@ -515,21 +530,24 @@ class Run:
         self.records, extras = (struct.unpack_from(f"<{count}I", records, at) for count, at in ((RECORDS, 0), (EXTRAS, 4*RECORDS)))
         self.layers = [extras[i:i+skins.LAYERS] for i in range(1, STYLE, skins.LAYERS)]  # Of each car, and last those in the career.
         self.points = extras[STYLE]
-        self.stickers = [extras[i:i+stickers.WORDS] for i in range(STUCK, EXTRAS, stickers.WORDS)]  # The same for these.
+        self.stickers = [extras[i:i+stickers.WORDS] for i in range(STUCK, TUNED, stickers.WORDS)]  # The same for these.
+        self.tuned = extras[TUNED:]
         words = iter(struct.unpack(f"<{len(session)//4}I", session))
         self.session = dict(zip(SESSION, islice(words, len(SESSION))))
         self.session["have"] = tuple(islice(words, len(hub.PARTS)))
         worn, self.rows, _, *known = islice(words, BLOCKS)
         self.next, self.rides = (tuple(islice(words, RIDERS//2)) for _ in range(2))
         _, self.skin, self.swapped, *panes = islice(words, 1+SKIN)
-        self.sounds = tuple(words)
+        self.sounds, self.song = tuple(islice(words, SOUNDS)), dict(zip(SONG, words))
         self.panes = panes[self.rows & 1]  # What the windows of the body on display show.
         # The first sector of each block on display, or zero.
         self.blocks = [(worn >> kind & 1)*known[(self.rows >> kind & 1)*len(known)//2+kind] for kind in range(len(known)//2)]
         live, number, stage, status, *rows = struct.unpack("<13I", career)
         self.career = dict(live=live, event=number, stage=stage, state=status, places=rows[:4], points=rows[4:8], paid=rows[8])
         self.missing = [(bank, hex(at)) for (bank, at, raw), seen in zip(expected, found) if raw != seen]
-        self.pressed = [keys for keys, in struct.iter_unpack("<H", b"".join(found[len(expected):]))][:self.state["frame"]]
+        rest = iter(found[len(expected):])
+        self.peeked = [b"".join(islice(rest, -(-size//4096))) for _, _, size in peek]
+        self.pressed = [keys for keys, in struct.iter_unpack("<H", b"".join(rest))][:self.state["frame"]]
         self.drive = self.report["devices"].get("board.media_drive")
         self.events, self.until = events, until
 
@@ -554,19 +572,19 @@ def busy(run):
     return 0 < run.until-(run.stamps[-1]-LEAD+1e5/3) < max(run.costs)
 
 
-def play(game, steps, folder, expected=(), save=None, package=None):
+def play(game, steps, folder, expected=(), save=None, package=None, peek=()):
     """Replay steps from power on and stop at the end of the last one, when the frame's work is done."""
     events, frame = schedule(steps)
     folder.mkdir()
     kept = save and save.is_file() and save.read_bytes()
-    run = Run(package or game.root, "nsfu.images.json", events, moment(frame)+30000, folder, expected, save)
+    run = Run(package or game.root, "nsfu.images.json", events, moment(frame)+30000, folder, expected, save, peek=peek)
     if run.stamps and busy(run):
         # Behind a load the frames begin at other times. Go on until the next one is on the screen.
         if kept:
             save.write_bytes(kept)
         elif save:
             save.unlink(missing_ok=True)
-        run = Run(package or game.root, "nsfu.images.json", events, run.stamps[-1]+1e5/3+1000, folder, expected, save)
+        run = Run(package or game.root, "nsfu.images.json", events, run.stamps[-1]+1e5/3+1000, folder, expected, save, peek=peek)
     state, session = run.state, run.session
     require(not state["fault"], f"guest fault {state['fault']}")
     if session["magic"]:
@@ -748,6 +766,106 @@ def sounding(game, folder, seconds, event=ATTACK):
     return dict(result, car=game.cars[car]["name"], sounds=chip["key_ons"], channels=chip["peak_channels"])
 
 
+# What says how the music plays: the words of the desk and of the report for it, its two rings, every fourth pair of the sectors
+# that wait, and the clock of the port's own tune. The board shows at most 4 KB at once, and that 128 times.
+MUSIC = [(hub.AUDIO, soundbank.AT["DESK"]+28, 4), (hub.AUDIO, soundbank.AT["DESK"]+132, 12), (hub.AUDIO, soundbank.AT["REPORT"]+16, 16),
+         *((hub.AUDIO, soundbank.AT[name], 2*songbank.RING*songbank.FRAME) for name in ("LEFT", "RIGHT")),
+         ("genesis.work_ram_64k", 0xa01, 1), *((hub.AUDIO, at, 2*hub.SECTOR) for at in range(soundbank.AT["SONG"], soundbank.AT["FIRST"], 8*hub.SECTOR))]
+
+
+class Music:
+    """The music of a run that has peeked at MUSIC."""
+    def __init__(self, run):
+        volumes, desk, report, left, right, clock, *waiting = run.peeked
+        self.volumes = tuple(volumes)
+        self.started, self.packed, self.level = struct.unpack("<3I", desk)
+        self.song, self.taken, self.empty, self.gaps = struct.unpack("<4I", report)
+        self.sides = [[side[i:i+2*songbank.FRAME] for i in range(0, len(side), 2*songbank.FRAME)] for side in (left, right)]
+        self.tune = clock[0]  # What the 68000 has sent to the players of Grid Lights. Zero is a rest.
+        self.waiting = {8*i+k: pair[k*hub.SECTOR:(k+1)*hub.SECTOR] for i, pair in enumerate(waiting) for k in range(2)}
+
+    def plays(self, game, song):
+        """Compare both rings with the song on the disc. The samples have to be those of songbank.py, to the last bit."""
+        raw, sector = game.read(song["lba"], song["sectors"]), hub.SECTOR
+        require(self.song == self.started and self.taken <= self.packed and not self.gaps, f"{song['title']} has gaps: {vars(self) | dict(sides=0, waiting=0)}")
+        room = (soundbank.AT["FIRST"]-soundbank.AT["SONG"])//sector
+        require(all(self.waiting.get(n % room, part) == part for n in range(self.taken, self.packed) for part in [raw[n*sector:(n+1)*sector]]),
+                f"other sectors of {song['title']} wait")
+        first = max(0, self.taken-songbank.RING//songbank.FRAMES-2)
+        pcm = songbank.unpacked(raw[first*sector:(self.taken+1)*sector]).astype("<i2")
+        frames = [[pcm[i:i+songbank.FRAME, side].tobytes() for i in range(0, len(pcm), songbank.FRAME)] for side in range(2)]
+        ends = range(len(frames[0])-songbank.FRAMES, len(frames[0])+1)  # The ARM7 is somewhere in the last sector.
+        require(ends[0] >= songbank.RING, f"{song['title']} has only just begun")
+
+        def wrong(end, turn):
+            """How many frames of the rings are not the latest ones up to this end."""
+            return max(sum(seen[(i+turn) % songbank.RING] != frame for i, frame in enumerate(side[end-songbank.RING:end]))
+                       for seen, side in zip(self.sides, frames))
+        # The board may have stopped while the ARM7 was writing a frame.
+        require(any(wrong(end, turn) <= 1 for end in ends for turn, frame in enumerate(self.sides[0]) if frame == frames[0][end-songbank.RING]),
+                f"the rings hold something else than {song['title']}")
+
+
+def musical(game, folder, seconds, other=1):
+    """The songs of the disc. One goes on while a course loads, and short ones follow each other. One without sectors is left out."""
+    tracks = game.tracks()
+    races, menus = ([i for i, song in enumerate(tracks) if song["menu"] == menu] for menu in (False, True))
+    run = play(game, BOOT+OPEN_RACE+[(0, 60)]+start(0, other)+[(GAS, 30*seconds+120)], folder/"run", game.scenery(other), peek=MUSIC)
+    result, music, chip = on_course(game, run, other, CIRCUIT), Music(run), run.report["devices"][hub.CHIP]
+    require(run.session["boots"] == 1 and music.started == 2 and (run.song["song"], run.song["place"]) == (1+races[0], 2), f"another song plays: {run.song}")
+    music.plays(game, tracks[races[0]])
+    require(not chip["clipped_samples"] and not music.tune, f"too loud, or the tune goes on: {chip}")
+    if game.original:
+        twin(game, run, game.dedicated(other), folder/"twin")
+
+    def change(raw):
+        """All songs for the menu are short, and nobody can read the first one for the races."""
+        table = game.songs["lba"]*hub.SECTOR+songbank.LISTED.size
+        for i in menus:
+            struct.pack_into("<H", raw, table+i*songbank.SONG.size+4, 24+i)
+        struct.pack_into("<I", raw, table+races[0]*songbank.SONG.size, game.sectors)
+
+    package = copy(game, folder, change)
+    listed = play(game, BOOT+[(0, 270)], folder/"list", package=package, peek=MUSIC)
+    music = Music(listed)
+    playing = menus[(music.started-1) % len(menus)]
+    require(music.started > 2 and not music.gaps and listed.song["song"] == 1+playing, f"the list goes on with {listed.song}")
+    spoilt = play(game, BOOT+OPEN_RACE+[(0, 60)]+start()+[(GAS, 30*seconds+120)], folder/"spoilt", game.scenery(0), package=package, peek=MUSIC)
+    require(spoilt.state["phase"] == RACING and not spoilt.missing and spoilt.song["song"] == 1+races[1 % len(races)] and spoilt.drive["failures"] == 3,
+            f"no other song for a bad one: {spoilt.song}")
+    Music(spoilt).plays(game, tracks[races[1 % len(races)]])
+    return dict(result, songs=len(tracks), menu_songs_heard=music.started)
+
+
+def tuned(game, folder, seconds):
+    """The page for the sound: Grid Lights in place of the songs, no music, the volumes and where a song plays. The save file keeps
+    all of that, and the next boot goes on with the list."""
+    save, tracks = folder/"Test.sav", game.tracks()
+    menu = next(i for i, song in enumerate(tracks) if song["menu"])
+    page = tap(UP)+tap(SPACE)+tap(UP, 2)+tap(SPACE)  # From the first page to the options, and there to the row before the last.
+    volumes = tap(DOWN, 2)+step(-2)+tap(DOWN)+step(1)+tap(DOWN)+step(-9)+tap(UP, 3)
+    run = play(game, BOOT+page+step(1)+volumes+tap(SPACE)+tap(RIGHT)+tap(PAUSE)*3+[(0, 45)], folder/"run", save=save, peek=MUSIC)
+    music, words = Music(run), (1, 0, 1 | 7 << 4 | 14 << 12, 1+menu)  # The first song also plays in the menu now.
+    require(music.tune and not run.song["song"], f"no Grid Lights: {run.song}")
+    require(music.volumes == (183, 0, 165, 129) and run.tuned == words and run.records[OPTIONS] == 64, f"other choices: {music.volumes} {run.tuned}")
+    require(run.drive["save_commits"] and struct.pack("<4I", *words) in save.read_bytes(), "the save file lacks them")
+    again = play(game, BOOT+page+step(1)+[(0, 45)], folder/"again", save=save, peek=MUSIC)
+    music = Music(again)
+    require(not music.tune and not again.song["song"] and again.records[OPTIONS] == 128 and again.tuned == words,
+            f"no silence: {again.song} {again.records[OPTIONS]} {again.tuned}, clock {music.tune}")
+    # Space in the list plays a song at once.
+    last = len(tracks)-1
+    chosen = play(game, BOOT+page+tap(DOWN)+tap(SPACE)+tap(UP)+tap(SPACE)+[(0, 90)]+tap(PAUSE)+[(0, 30)], folder/"chosen", save=save, peek=MUSIC)
+    music = Music(chosen)
+    require(not music.tune and chosen.song["song"] == 1+last and chosen.records[OPTIONS] == 0, f"another song: {chosen.song}")
+    music.plays(game, tracks[last])
+    level = (tracks[last]["level"]*176 >> 8)*129
+    require(music.level == level, f"a volume of {music.level} and not {level}")
+    onward = play(game, BOOT+[(0, 30)], folder/"onward", save=save)
+    require(onward.song["song"] == 1, f"the list goes on with {onward.song}")  # Behind the last one comes the first, for it plays everywhere.
+    return dict(page=words, song=tracks[last]["title"])
+
+
 def leaning(game, folder, seconds):
     """A gamepad. All the way, its stick and triggers are the keys, to the last bit. A part of the way drives gently.
     The drive is short, for the walls of the first bend would make both alike."""
@@ -812,7 +930,7 @@ def kept(game, folder, seconds):
 def chosen(game, folder, seconds):
     """Every switch of the options page, SPACE for the throttle and a race with the gear lever. The save file keeps it all."""
     save, words = folder/"Test.sav", (63, 0x76043215)
-    switches = tap(UP)+tap(SPACE)+(tap(SPACE)+tap(DOWN))*6+tap(SPACE)+step(5)+tap(PAUSE)*2
+    switches = tap(UP)+tap(SPACE)+(tap(SPACE)+tap(DOWN))*6+tap(DOWN)+tap(SPACE)+step(5)+tap(PAUSE)*2
     pull = (30*seconds+120)//4
     lever = [(0, 10), (SPACE, pull), *[(SPACE | SHIFT_UP, 2), (SPACE, pull-2)]*3]
     run = play(game, BOOT+switches+tap(UP, 3)+tap(SPACE)+start()+lever, folder/"run", game.scenery(0), save)
@@ -1523,6 +1641,8 @@ def cases(game, other=1):
         found["other cars"] = company
     if game.sounds["sectors"]:
         found["sounds"] = sounding
+    if game.songs["sectors"]:
+        found["music"], found["sound page"] = partial(musical, other=other), tuned
     found["stick"] = leaning
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
         if game.forward(mode):

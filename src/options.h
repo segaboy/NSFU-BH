@@ -6,7 +6,8 @@
 #include <stdint.h>
 
 enum { OPTION_LEVER=1, OPTION_MILES=2, OPTION_NO_MAP=4, OPTION_NO_PLACES=8, OPTION_NO_MIRROR=16, OPTION_CLOSE=32,
-       OPTION_ALL=63 };
+       OPTION_TUNE=64, OPTION_QUIET=128, /* The port's own tune in place of the songs, or no music at all. */
+       OPTION_ALL=255 };
 
 /* The buttons for driving, in the order of the controls page. Pause and
  * restart stay where they are, and the menus always read the usual keys. */

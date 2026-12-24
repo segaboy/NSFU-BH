@@ -5,11 +5,12 @@
  * Another course needs the loader. Another car loads while this one drives. */
 #pragma once
 
-enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_OPTIONS, PAGE_PARTS, PAGE_CONTROLS, PAGE_LOOKS, PAGE_COAT, PAGE_VINYLS,
-       PAGE_DECALS, PAGE_CAREER, PAGE_EVENT, PAGE_SHOP, PAGE_BEGIN }; /* The last four are in career_menu.h. */
+enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_OPTIONS, PAGE_PARTS, PAGE_CONTROLS, PAGE_SOUND, PAGE_LOOKS, PAGE_COAT,
+       PAGE_VINYLS, PAGE_DECALS, PAGE_SONGS, PAGE_CAREER, PAGE_EVENT, PAGE_SHOP, PAGE_BEGIN }; /* The last four are in career_menu.h. */
 enum { RACE_EVENT, RACE_TRACK, RACE_DIRECTION, RACE_LAPS, RACE_RIVALS, RACE_START, RACE_ROWS };
 enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PARTS, GARAGE_COAT, GARAGE_PAINT, GARAGE_VINYLS, GARAGE_DECALS, GARAGE_DONE, GARAGE_ROWS };
-enum { SET_GEARS, SET_SPEED, SET_CAMERA, SET_MAP, SET_PLACES, SET_MIRROR, SET_KEYS, SET_ROWS };
+enum { SET_GEARS, SET_SPEED, SET_CAMERA, SET_MAP, SET_PLACES, SET_MIRROR, SET_SOUND, SET_KEYS, SET_ROWS };
+enum { SOUND_MUSIC, SOUND_SONGS, SOUND_VOLUMES, SOUND_ROWS=SOUND_VOLUMES+4 };
 enum { SHOP_CAR, SHOP_PARTS, SHOP_COAT=SHOP_PARTS+PARTS, SHOP_LOOKS, SHOP_VINYLS, SHOP_DECALS }; /* Of career_menu.h. */
 enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW, READ_TEXT, READ_SHAPES, READ_BLOCK, READ_SCENE, READ_RIDE,
        READ_VINYLS, READ_LAYER, READ_PANE, READ_SOUNDS };
@@ -41,7 +42,9 @@ static void livery_dress(void), livery_open(void), front_draw_liveries(void);
 static int front_liveries(int down), front_wear(void), vinyl_side(void);
 static void decal_dress(void), decal_open(void), front_draw_decals(void);
 static int decal_here(void), decal_camera(void), decal_side(void), front_decals(int down);
+static void front_sound(int down), front_songs(int down), front_draw_sound(void), front_draw_songs(void);
 static int pane_waits(void), pane_work(int left);
+#include "songs.h"
 #include "livery.h"
 /* Full throttle from a standstill without nitrous, and the grip of the car.
  * They hold for HUB->fitted plus one. */
@@ -212,7 +215,7 @@ static void front_keep(void) {
 }
 /* The drive writes the save page to its file while the game goes on. */
 static void front_save(void) {
-    if(!unsaved || hub_result()==HUB_PENDING) return;
+    if(!unsaved || songs_busy() || hub_result()==HUB_PENDING) return;
     unsaved=0;
     if(!career_live()) front_keep(); /* The career has a car of its own. */
     if(HUB_DRIVE(0x04)&16) HUB_DRIVE(0x20)=2;
@@ -256,9 +259,10 @@ static int front_ready(void) {
 }
 /* Keeps the drive busy with whatever the car on display still lacks. */
 static void front_fetch(void) {
-    unsigned car=HUB->car, result=hub_result();
     front_complete=0;
     livery.wrong=0;
+    if(songs_busy()) return;
+    unsigned car=HUB->car, result=hub_result();
     if(front_reading && front_want!=car && result==HUB_PENDING) {
         HUB_DRIVE(0x20)=3; /* The player has moved on to another car. */
         front_reading=READ_NOTHING;
@@ -336,7 +340,7 @@ static void front_fetch(void) {
         front_reading=READ_NOTHING;
     }
     front_save();
-    if(hub_result()==HUB_PENDING) return;
+    if(hub_result()==HUB_PENDING || songs_hungry()) return;
     front_want=car;
     livery_plan();
     if(front_sounds_lack(GROUP_COMMON+1)) return; /* The keys have tones. */
@@ -409,10 +413,12 @@ static void front_boot(void) {
         if(disc->style.sectors) hub_read(&disc->style);
         if(disc->makers.sectors) hub_read(&disc->makers);
         if(disc->sounds.sectors) hub_read(&disc->sounds);
+        if(disc->songs.sectors) hub_read(&disc->songs);
         LIVERY->held[0][0]=LIVERY->held[1][0]=0;
     }
     JOB->riders=HUB_DISC->cast.sectors && CAST->magic==CAST_MAGIC;
     sounds_open();
+    songs_open();
     if(career_live()) career_mix=SAVE->fitted;
     look_dress();
     coat_dress();
@@ -598,10 +604,10 @@ static void front_records(int down) {
 }
 static void front_options(int down) {
     static const uint8_t flag[]={OPTION_LEVER,OPTION_MILES,OPTION_CLOSE,OPTION_NO_MAP,OPTION_NO_PLACES,OPTION_NO_MIRROR};
-    if(front_row<SET_KEYS) {
+    if(front_row<SET_SOUND) {
         if((down&512) || front_change(down)) RECORDS->options^=flag[front_row];
     } else if(down&512) {
-        front_page=PAGE_CONTROLS;
+        front_page=front_row==SET_SOUND?PAGE_SOUND:PAGE_CONTROLS;
         front_row=0;
     }
 }
@@ -622,7 +628,7 @@ static void front_return(int garage,int shop) {
 }
 /* What the keys do on the page that is open. */
 static void front_keys(int down) {
-    static const uint8_t rows[]={5,RACE_ROWS,GARAGE_ROWS,1,SET_ROWS,PARTS,KEYS};
+    static const uint8_t rows[]={5,RACE_ROWS,GARAGE_ROWS,1,SET_ROWS,PARTS,KEYS,SOUND_ROWS};
     int career=front_page>=PAGE_CAREER;
     if(front_page==PAGE_VINYLS) {
         if(!front_liveries(down)) front_return(GARAGE_VINYLS,SHOP_VINYLS);
@@ -630,7 +636,7 @@ static void front_keys(int down) {
         if(!front_decals(down)) front_return(GARAGE_DECALS,SHOP_DECALS);
     } else if(down&3) {
         int count=career?career_rows():front_page==PAGE_LOOKS?look_rows():front_page==PAGE_COAT?COAT_KINDS-1:
-                  rows[front_page]-(front_page==PAGE_MAIN && front_first());
+                  front_page==PAGE_SONGS?SONGS->count:rows[front_page]-(front_page==PAGE_MAIN && front_first());
         front_row=front_wrap(front_row+((down&2)?1:-1),count);
         if(career) career_moved();
         if(front_page==PAGE_LOOKS) front_looks(down&3);
@@ -644,9 +650,13 @@ static void front_keys(int down) {
         front_return(GARAGE_PAINT,SHOP_LOOKS);
     } else if((down&64) && front_page==PAGE_COAT) {
         front_return(GARAGE_COAT,SHOP_COAT);
-    } else if((down&64) && front_page==PAGE_CONTROLS) {
+    } else if((down&64) && (front_page==PAGE_CONTROLS || front_page==PAGE_SOUND)) {
+        front_row=front_page==PAGE_SOUND?SET_SOUND:SET_KEYS;
         front_page=PAGE_OPTIONS;
-        front_row=SET_KEYS;
+        unsaved=1;
+    } else if((down&64) && front_page==PAGE_SONGS) {
+        front_page=PAGE_SOUND;
+        front_row=SOUND_SONGS;
         unsaved=1;
     } else if((down&64) && front_page!=PAGE_MAIN) {
         front_row=front_page-front_first();
@@ -660,6 +670,8 @@ static void front_keys(int down) {
     else if(front_page==PAGE_OPTIONS) front_options(down);
     else if(front_page==PAGE_LOOKS) front_looks(down);
     else if(front_page==PAGE_COAT) front_coats(down);
+    else if(front_page==PAGE_SOUND) front_sound(down);
+    else if(front_page==PAGE_SONGS) front_songs(down);
     else front_controls(down);
 }
 /* Their tones. page is the one on which they were pressed. */
@@ -699,13 +711,14 @@ static void front_update(int down) {
 static void front_hide(void) {
     int page=front_page;
     /* A short list of events ends above the car. */
-    car_hidden=!JOB->phase && (page==PAGE_RECORDS || (page==PAGE_CAREER && career_rows()>8) || page==PAGE_EVENT ||
+    car_hidden=!JOB->phase && (page==PAGE_RECORDS || page==PAGE_SONGS || (page==PAGE_CAREER && career_rows()>8) || page==PAGE_EVENT ||
                                HUB->mesh_car!=HUB->car || front_dark());
 }
 /* Called behind the last picture. The loader never returns. */
 static void front_leave(void) {
     HUB->wanted=front_pick;
     HUB->racing=1;
+    while(songs_busy()) IDLE();
     FENCE();
     ((void (*)(void))HUB_LOADER)();
     __builtin_unreachable();
@@ -917,13 +930,14 @@ static void front_draw_records(void) {
 }
 static void front_draw_options(void) {
     static const char *const hint[]={"","","HOW NEAR YOU FOLLOW THE CAR","YOUR PLACE ON THE COURSE","WHO DRIVES WHERE",
-                                     "WHO IS BEHIND YOU","CHOOSE YOUR KEYS"};
+                                     "WHO IS BEHIND YOU","MUSIC AND VOLUMES","CHOOSE YOUR KEYS"};
     front_line(SET_GEARS,"GEARS",option(OPTION_LEVER)?"MANUAL":"AUTOMATIC",0);
     front_line(SET_SPEED,"SPEED",option(OPTION_MILES)?"MPH":"KM/H",0);
     front_line(SET_CAMERA,"CAMERA",option(OPTION_CLOSE)?"CLOSE":"FAR",0);
     front_line(SET_MAP,"MAP",option(OPTION_NO_MAP)?"OFF":"ON",0);
     front_line(SET_PLACES,"PLACES",option(OPTION_NO_PLACES)?"OFF":"ON",0);
     front_line(SET_MIRROR,"MIRROR",option(OPTION_NO_MIRROR)?"OFF":"ON",0);
+    front_line(SET_SOUND,"SOUND",0,0);
     front_line(SET_KEYS,"CONTROLS",0,0);
     h_text(46,342,front_row!=SET_GEARS?hint[front_row]:option(OPTION_LEVER)?"SHIFT WITH THE ARROW KEYS":"THE CAR SHIFTS",H_COOL);
 }
@@ -943,10 +957,11 @@ static void front_draw_controls(void) {
 #include "livery_menu.h"
 #include "decal_menu.h"
 #include "style_menu.h"
+#include "songs_menu.h"
 static void front_draw(void) {
-    static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","OPTIONS","PARTS","CONTROLS","LOOKS","BODY","VINYLS",
-        "DECALS","CAREER","","SHOP","CAREER"};
-    static const short high[]={200,230,266,0,260,284,254,344,0,300,0,0,0,314,184};
+    static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","OPTIONS","PARTS","CONTROLS","SOUND","LOOKS","BODY","VINYLS",
+        "DECALS","SONGS","CAREER","","SHOP","CAREER"};
+    static const short high[]={200,230,266,0,260,284,254,230,344,0,300,0,0,0,0,314,184};
     const HubCar *car=HUB_DISC->car+HUB->car;
     int coat=front_page==PAGE_COAT, below=coat || front_page==PAGE_DECALS, wide=!high[front_page] && !below;
     front_turns=0;
@@ -958,7 +973,7 @@ static void front_draw(void) {
         style_draw_stars(206,48,style_shine());
     }
     front_top=front_page==PAGE_EVENT?216:122;
-    front_pitch=front_page==PAGE_SHOP?21:front_page==PAGE_VINYLS?26:front_page==PAGE_GARAGE?27:30;
+    front_pitch=front_page==PAGE_SHOP?21:front_page==PAGE_VINYLS?26:front_page==PAGE_GARAGE || front_page==PAGE_OPTIONS?27:30;
     h_slash(36,76,wide?560:262,3,0x2d7f9c);
     if(!wide && !below) h_shade(20,front_page==PAGE_LOOKS?84:104,290,high[front_page]+(front_page==PAGE_MAIN && !front_first()?30:0));
     if(front_page==PAGE_MAIN) {
@@ -975,6 +990,8 @@ static void front_draw(void) {
     else if(coat) front_draw_coats();
     else if(front_page==PAGE_VINYLS) front_draw_liveries();
     else if(front_page==PAGE_DECALS) front_draw_decals();
+    else if(front_page==PAGE_SOUND) front_draw_sound();
+    else if(front_page==PAGE_SONGS) front_draw_songs();
     else front_draw_controls();
     if(front_page<PAGE_GARAGE) {
         h_text(596-front_width(car->name),418,car->name,H_WHITE);
@@ -982,6 +999,7 @@ static void front_draw(void) {
     }
     h_text(46,436,front_page==PAGE_MAIN || front_page==PAGE_CAREER?"W/S PICK   SPACE OPEN":
            front_page==PAGE_LOOKS?"WASD PICK   SPACE KEEP   E BACK":
+           front_page==PAGE_SONGS?"W/S PICK   A/D CHANGE   SPACE PLAY   E BACK":
            !wide || front_page==PAGE_EVENT?"W/S PICK   A/D CHANGE   E BACK":
            front_page==PAGE_RECORDS && front_more_groups()?"A/D CHANGE   E BACK":"E BACK",H_COOL);
     if(HUB->error) {
@@ -994,6 +1012,7 @@ static void front_draw(void) {
         h_text(36,363,"LOADING",H_GOLD);
         h_text(122,363,HUB_DISC->course[front_pick].title,H_WHITE);
     }
+    song_draw();
 }
 static void front_draw_pause(void) {
     h_line(204,84,232,132,0x071526);

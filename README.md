@@ -57,6 +57,10 @@ for the decals of the PC game's tuning makers, in white or black. See
 car has its engine, which changes with its parts, and tyres, wind, nitrous, crashes and the
 cars beside you sound from their side. See [the sounds](docs/sounds.md).
 
+**Play the songs.** All 26 songs of the PC game come from the disc, some in the menu and some
+in the races, and each one shows its name. A page of the options says where each song plays
+and how loud everything is, or brings back Grid Lights. See [the songs](docs/songs.md).
+
 **Steer with a stick.** In a race from the menu a gamepad steers, accelerates and brakes in
 fine steps. See [the handling](docs/handling.md#a-stick-and-two-triggers).
 
@@ -234,7 +238,7 @@ A fresh build can replace `--reuse $old --chassis $data --scenery $data` with `-
 
 ### The v21 board
 
-Board v20 added a media drive, and v21 a sample player: the Dreamcast's sound chip with its 64 channels, in stereo. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the sprints, the other drag strips and drift tracks, the other direction of every track that has one, and the [career](docs/career.md). `scripts/kits.py` adds the [body parts and rims](docs/bodywork.md) of every car, `scripts/rivals.py` the [rivals and the traffic](docs/rivals.md), `scripts/vinyls.py` and `scripts/decals.py` the [vinyls](docs/vinyls.md) and the [decals](docs/decals.md), and `scripts/sounds.py` the [recordings](docs/sounds.md). The v19 package stays the regular game. Board v21 needs BootHush revision `f5fad4d` or newer. See its [wiring audit](docs/board-v21.md).
+Board v20 added a media drive, and v21 a sample player: the Dreamcast's sound chip with its 64 channels, in stereo. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the sprints, the other drag strips and drift tracks, the other direction of every track that has one, and the [career](docs/career.md). `scripts/kits.py` adds the [body parts and rims](docs/bodywork.md) of every car, `scripts/rivals.py` the [rivals and the traffic](docs/rivals.md), `scripts/vinyls.py` and `scripts/decals.py` the [vinyls](docs/vinyls.md) and the [decals](docs/decals.md), `scripts/sounds.py` the [recordings](docs/sounds.md), and `scripts/songs.py` the [songs](docs/songs.md). The v19 package stays the regular game. Board v21 needs BootHush revision `f5fad4d` or newer. See its [wiring audit](docs/board-v21.md).
 
 ```powershell
 python -B scripts/courses.py --package $pkg --data $data --boothush $bh
@@ -244,6 +248,7 @@ python -B scripts/rivals.py --package $pkg --data $data
 python -B scripts/vinyls.py --package $pkg --data $data
 python -B scripts/decals.py --package $pkg --data $data
 python -B scripts/sounds.py --package $pkg --data $data
+python -B scripts/songs.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```

@@ -1,25 +1,29 @@
 /* SPDX-License-Identifier: Apache-2.0
  * The sound program of board v21 on the Dreamcast's ARM7. It plays what the
- * race program has put on the desk of voices.h, and the bass of music.py on
- * the clock of the 68000. Levels and pitches move in steps of two
- * milliseconds, so that a new picture does not click. */
+ * race program has put on the desk of voices.h, unpacks the song that comes
+ * from the disc, and plays the bass of music.py on the clock of the 68000.
+ * Levels and pitches move in steps of two milliseconds, so that a new picture
+ * does not click. */
 #include "voices.h"
+#include "xa.h"
 
 #define WORD(a) (*(volatile uint32_t *)(a))
 #define CHANNEL(n,r) WORD(0x800000u+0x80u*(n)+(r))
 #define MAILBOX (*(volatile uint8_t *)0x802000u)
 #define VOLUME WORD(0x802800u)
 #define TIMER WORD(0x802890u)
+#define LISTEN WORD(0x80280cu)     /* The channel whose place the next register shows, in samples. */
+#define PLACE WORD(0x802814u)
 #define DESK ((const volatile Desk *)SOUND_DESK)
 #define REPORT ((volatile Report *)SOUND_REPORT)
 #define IDLE() __asm__ volatile("swi 0" ::: "memory") /* The clock stands until the next sample. */
 
-/* Who has which channel of the chip. Two are for the bass and two for music from the disc. */
-enum { BASS, LOOPS=4, ENGINE=LOOPS+SOUND_LOOPS, RIVALS=ENGINE+2*ENGINE_LOOPS, VOICES=RIVALS+SOUND_RIVALS,
+/* Who has which channel of the chip. Two are for the bass and two for the sides of a song. */
+enum { BASS, MUSIC=2, LOOPS=4, ENGINE=LOOPS+SOUND_LOOPS, RIVALS=ENGINE+2*ENGINE_LOOPS, VOICES=RIVALS+SOUND_RIVALS,
        SHOTS=32, SHOT_CHANNELS=16 };
 enum { STEP=88, GLIDE=16 };        /* Samples in a step, and the steps from one picture to the next. */
 enum { RISE=1046, FALL=784 };      /* In a step, where 65,536 is full. Eight and six times in a second. */
-enum { KEY=0x8000, KEY_ON=0xc000, LOOP=0x200, OPEN=0x20, SILENT=255 };
+enum { KEY=0x8000, KEY_ON=0xc000, READY=0x4000, LOOP=0x200, OPEN=0x20, SILENT=255 };
 
 typedef struct {
     const Sound *sound;            /* What the channel plays. Without one it is free. */
@@ -209,6 +213,77 @@ static void bass(unsigned tick) {
     }
 }
 
+/* Two channels play a ring of samples without an end, one for each side. The song in it changes, but they go on. Both
+ * start with the same command, so they stay together. */
+static struct {
+    unsigned song;                 /* What the ring holds, as Desk.song counts. */
+    unsigned taken, pair;          /* The sectors that are unpacked, and the pairs of frames of the next one. */
+    unsigned at;                   /* The next sample of the ring. */
+    unsigned level, held;          /* How loud it is, and the same as the register of the chip has it. */
+    int past[2][2];
+} song;
+enum { SONG_LEAD=1024, SONG_FULL=SONG_SAMPLES-4*XA_FRAME, SONG_FADE=256 };
+
+static void song_open(void) {
+    static const unsigned place[2]={SOUND_LEFT,SOUND_RIGHT};
+    for(unsigned i=0;i<2;i++) {
+        CHANNEL(MUSIC+i,0x04)=place[i]&0xffff;
+        CHANNEL(MUSIC+i,0x08)=0;
+        CHANNEL(MUSIC+i,0x0c)=SONG_SAMPLES;
+        CHANNEL(MUSIC+i,0x10)=31;
+        CHANNEL(MUSIC+i,0x14)=15<<10|29;
+        CHANNEL(MUSIC+i,0x18)=15<<11; /* An octave lower: 22,050 samples a second. */
+        CHANNEL(MUSIC+i,0x24)=15<<8|(i?15:31);
+        CHANNEL(MUSIC+i,0x28)=SILENT<<8|OPEN;
+        CHANNEL(MUSIC+i,0)=(i?KEY_ON:READY)|LOOP|place[i]>>16;
+    }
+    LISTEN=MUSIC<<8;
+}
+/* The next frames of the song, or silence where it has none. This takes about five samples of time. */
+static void song_unpack(void) {
+    unsigned ahead;
+    if(song.song!=DESK->song && !song.level) {
+        /* The old one has faded out. The new one starts shortly behind what the chip plays now. */
+        song.song=DESK->song;
+        song.taken=song.pair=0;
+        song.at=(divide(PLACE,XA_FRAME)+2)*XA_FRAME;
+        if(song.at>=SONG_SAMPLES) song.at-=SONG_SAMPLES;
+        REPORT->taken=REPORT->empty=0;
+        REPORT->song=song.song;    /* The drive may write over the sectors now. */
+    }
+    ahead=song.at+SONG_SAMPLES-PLACE;
+    if(ahead>=SONG_SAMPLES) ahead-=SONG_SAMPLES;
+    int16_t *to[2]={(int16_t *)SOUND_LEFT+song.at,(int16_t *)SOUND_RIGHT+song.at};
+    if(song.song==DESK->song && (int)(DESK->packed-song.taken)>0) {
+        const uint8_t *sector=(const uint8_t *)SOUND_SONG+song.taken%SONG_RING*XA_SECTOR;
+        if(ahead>SONG_FULL) return;
+        if(song.taken+song.pair) REPORT->gaps+=REPORT->empty;
+        if(!song.pair) xa_open(sector,song.past);
+        for(unsigned i=0;i<2;i++) xa_frame(sector+XA_HEAD+XA_BYTES*(2*song.pair+i),song.past[i],to[i]);
+        if(++song.pair==XA_PAIRS) {
+            song.pair=0;
+            REPORT->taken=++song.taken;
+        }
+        REPORT->empty=0;
+    } else {
+        if(ahead>SONG_LEAD) return;
+        for(unsigned i=0;i<XA_FRAME;i++) to[0][i]=to[1][i]=0;
+        ++REPORT->empty;
+    }
+    song.at+=XA_FRAME;
+    if(song.at==SONG_SAMPLES) song.at=0;
+}
+/* It rises while the silence before its first sample is heard, and fades out in a fifth of a second. */
+static void song_move(void) {
+    unsigned want=song.song==DESK->song && song.taken+song.pair?DESK->music:0;
+    if(song.level<want) song.level=want-song.level>4*RISE?song.level+4*RISE:want;
+    else song.level=song.level-want>SONG_FADE?song.level-SONG_FADE:want;
+    unsigned level=level_word(song.level);
+    if(level==song.held) return;
+    song.held=level;
+    for(unsigned i=0;i<2;i++) CHANNEL(MUSIC+i,0x28)=level;
+}
+
 __attribute__((section(".boot"),noreturn))
 void boot(void) {
     unsigned clock=0, frame=0;
@@ -216,6 +291,7 @@ void boot(void) {
     VOLUME=15;
     TIMER=0;
     bass_open();
+    song_open();
     for(;;) {
         unsigned tick=MAILBOX;
         if(tick!=clock) {
@@ -228,11 +304,13 @@ void boot(void) {
             take();
             REPORT->frame=frame;
         }
+        song_unpack();
         unsigned past=(uint8_t)(TIMER-moved);
         if(past>REPORT->longest) REPORT->longest=past;
         if(past>=STEP) {
             moved+=STEP;
             move();
+            song_move();
         } else for(int i=0;i<4;i++) IDLE();
     }
 }

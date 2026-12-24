@@ -13,7 +13,6 @@
 #define sounds_here() (hub_live() && HUB_DISC->sounds.sectors && SOUNDS->magic==SOUNDS_MAGIC)
 /* In HUB->sound: nobody could read this group, so it stays silent. */
 #define SOUND_LOST (1u<<31)
-enum { SOUND_LOUD=165 };           /* The PC game starts with 0.9 for each volume, times 0.9 for all. 0.8 of that leaves room for the tune. */
 
 static struct {
     int racing, digit;             /* Of the last picture: whether a race was on, and the number of the countdown. */
@@ -53,7 +52,6 @@ static void sounds_open(void) {
     recorded=sounds_here();
     if(!recorded) return;
     for(int i=0;i<SOUND_GROUPS;i++) DESK->at[i]=SOUNDS->at[i];
-    DESK->volume=SOUND_LOUD*0x01010101u;
 }
 
 /* ------------------------------------------------------- what is heard --- */

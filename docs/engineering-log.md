@@ -23,6 +23,29 @@ moves at the start line.
 The converter has seen made-up recordings in the PC game's own file formats, and some free
 ones of real engines, but not yet those of the game.
 
+### The songs
+
+Until now the game had one tune of its own. The menu package now plays the 26
+[songs](songs.md) of the PC game. They take turns in the menu and in the races, and each one
+shows its name.
+
+| Question | Answer |
+| --- | --- |
+| Does 97 minutes of music fit? | On the disc, yes: 138 MB in the four bits for each sample that the PC game uses too. In memory a song never is. A ring holds the next 11 seconds of it, and the ARM7 unpacks 86 milliseconds at a time |
+| Why pack the songs again? | A frame of the PC game's file needs everything before it. The drive brings the music in pieces, and the ARM7 should begin with any of them. So each sector now starts with the two samples before it. The frames stay where they were, and the noise of the second packing lies 48 to 57 decibels below made-up songs |
+| Who has the time to unpack them? | The ARM7 beside the sound chip, between the steps in which it moves the levels of the engine. In a race it still looks at its clock after 100 samples at most, and a step has 88 |
+| What if the drive is busy? | It does one thing at a time, and another course takes 0.4 seconds. The music has more than that in memory. The parts of a car wait when a song has less than three seconds left |
+| Do races stay the same? | Yes. The new check compares a race with the one of the v19 package, value by value. Its pictures take as long as with Grid Lights: over 330 of them the average differs by 0.02 ms |
+| And Grid Lights? | It is a choice on the new page for the sound. While a song plays, the 33 voices of Grid Lights rest. A film with songs has a measured signal from 217 of the board's 255 parts |
+
+A new menu check finds the samples of the disc in the memory of the sound chip, for a song that
+went on while another course loaded. The first version let Grid Lights start for one tick
+before the first song. Now the choice is made before the other processors get their first
+command.
+
+The converter has seen made-up songs in the PC game's own file format, but not yet those of
+the game.
+
 ### A stick and two triggers
 
 A gamepad was a keyboard with other keys. Board v21 also has a word for the ARM60 with the

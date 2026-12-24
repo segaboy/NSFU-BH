@@ -2,8 +2,9 @@
  * The sound memory of board v21, which two processors share. The race program
  * on the ARM60 decides what is heard and writes it to the desk below, once in
  * every picture. mixer.c on the ARM7 plays it with the 64 channels of the
- * Dreamcast's sound chip. The media drive brings the sounds in groups.
- * scripts/soundbank.py writes them and reads the numbers of this file. */
+ * Dreamcast's sound chip. The media drive brings the sounds in groups, and
+ * the songs in small pieces. scripts/soundbank.py writes the groups and reads
+ * the numbers of this file. */
 #pragma once
 #include <stdint.h>
 
@@ -12,9 +13,13 @@
 #define SOUND_WAVES 0x7000u        /* One turn of each wave that it plays, 256 samples long. */
 #define SOUND_DESK 0x8000u
 #define SOUND_REPORT 0x8400u
-#define SOUND_FIRST 0x60000u       /* The groups. The space before them is for music. */
+#define SOUND_LEFT 0x10000u        /* The song that plays: a ring of samples for each side of it, */
+#define SOUND_RIGHT 0x17000u
+#define SOUND_SONG 0x20000u        /* and before that a ring of sectors, as xa.h describes them. */
+#define SOUND_FIRST 0x60000u       /* The groups. */
 #define SOUND_END 0x1fe000u        /* Behind it lies the stack of the ARM7. */
 #define SOUND_STACK 0x1ff000u
+enum { SONG_SAMPLES=512*28, SONG_RING=128 }; /* In each of the two, 0.65 seconds, and the sectors in the other one, 11 seconds. */
 
 enum { GROUP_COMMON, GROUP_RIVALS, GROUP_ENGINE, GROUP_TYRES, GROUP_NITROUS, SOUND_GROUPS };
 /* What each group holds, in this order. A loop has the same length on every pass. */
@@ -53,10 +58,18 @@ typedef struct {
     unsigned loop[SOUND_LOOPS];    /* The pitch, 16,384 as recorded. Above 16 bits the level, above 24 the pan. */
     unsigned shots;                /* How many sounds that play once were asked for so far. */
     unsigned shot[SOUND_SHOTS];    /* The latest of them: a sound, above 8 bits its group, above 16 the level, above 24 the pan. */
+    /* The ARM7 looks at these all the time. Whoever changes the song sets packed to zero before that. */
+    unsigned song;                 /* How many songs were started so far. */
+    unsigned packed;               /* How many sectors of this one the ring has had. The report says when it is free for them. */
+    unsigned music;                /* How loud it is, up to 65,535. */
 } Desk;
 typedef struct {
     unsigned frame;                /* Of the last desk that it has read. No group is in use that was not ready there. */
     unsigned shots, voices;        /* What it has played so far. */
     unsigned longest;              /* The most samples between two looks at its clock. */
+    unsigned song;                 /* The last song that it knows of. Nothing in the ring is of any other. */
+    unsigned taken;                /* The sectors of this one that it has unpacked. */
+    unsigned empty;                /* The frames of silence that had to follow since then, */
+    unsigned gaps;                 /* and all of those that the song went on after. */
 } Report;
 _Static_assert(sizeof(Sound)==16 && sizeof(Desk)<=SOUND_REPORT-SOUND_DESK,"sound layout");

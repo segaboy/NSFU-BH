@@ -25,6 +25,7 @@ import line
 import looks
 import replay
 import skins
+import songbank
 import soundbank
 import stickers
 import style
@@ -53,9 +54,10 @@ int main(void) {
     printf("\"makers\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d],", sizeof(HubMakers), offsetof(HubMakers, target), offsetof(HubMakers, count),
            offsetof(HubMakers, maker), offsetof(HubMakers, maker[0].row), offsetof(HubMakers, maker[0].cars),
            offsetof(HubMakers, maker[0].color), offsetof(HubMakers, maker[1]), HUB_MAKERS_MOST);
-    printf("\"disc\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car),
+    printf("\"disc\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car),
            offsetof(HubCatalogue, career), offsetof(HubCatalogue, looks), offsetof(HubCatalogue, room), offsetof(HubCatalogue, cast),
-           offsetof(HubCatalogue, style), offsetof(HubCatalogue, makers), offsetof(HubCatalogue, sounds));
+           offsetof(HubCatalogue, style), offsetof(HubCatalogue, makers), offsetof(HubCatalogue, sounds),
+           offsetof(HubCatalogue, songs));
     printf("\"cast\":[%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCast), offsetof(HubCast, target), offsetof(HubCast, rivals),
            offsetof(HubCast, weight), offsetof(HubCast, ride), sizeof(HubRide));
     printf("\"shapes\":[%zu,%zu,%zu,%zu],", sizeof(HubShapes), offsetof(HubShapes, first), offsetof(HubShapes, brand),
@@ -64,10 +66,13 @@ int main(void) {
            offsetof(HubSounds, at), offsetof(HubSounds, bank), offsetof(HubSounds, bank[0].sectors), offsetof(HubSounds, bank[1]),
            offsetof(HubSounds, family), offsetof(SoundGroup, sound), sizeof(Sound), offsetof(Sound, start), offsetof(Sound, rate),
            offsetof(Sound, format), offsetof(Sound, speed));
-    printf("\"session\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
+    printf("\"songs\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSongs), offsetof(HubSongs, target), offsetof(HubSongs, count),
+           offsetof(HubSongs, menu), offsetof(HubSongs, song), offsetof(HubSongs, song[0].sectors), offsetof(HubSongs, song[0].level),
+           offsetof(HubSongs, song[0].title), offsetof(HubSongs, song[0].artist), offsetof(HubSongs, song[1]));
+    printf("\"session\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
            offsetof(HubSession, kit_car), offsetof(HubSession, error), offsetof(HubSession, have),
            offsetof(HubSession, shapes_car), offsetof(HubSession, block), offsetof(HubSession, next), offsetof(HubSession, ride),
-           offsetof(HubSession, skin), offsetof(HubSession, pane), offsetof(HubSession, sound));
+           offsetof(HubSession, skin), offsetof(HubSession, pane), offsetof(HubSession, sound), offsetof(HubSession, song));
     printf("\"program\":[%zu,%zu]}", sizeof(HubProgram), offsetof(HubProgram, event));
 }
 '''
@@ -88,7 +93,7 @@ class Fake:
     circuit and two cars."""
     def __init__(self, root, tracks=(1001, 1002)):
         self.root, self.images, self.blocks, self.vinyls, self.rides = root, {}, {}, {}, dict(rivals=[], traffic=[])
-        self.prizes, self.stickers, self.sounds = [], {}, {}
+        self.prizes, self.stickers, self.sounds, self.songs = [], {}, {}, []
         self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"},
                           parts={})
         for car in self.index["cars"]:
@@ -140,6 +145,7 @@ class Layout(unittest.TestCase):
         riders = behind+4*check_hub.BLOCKS
         skin, tail = riders+4*check_hub.RIDERS, skins.LIST.size+skins.MOST*skins.VINYL.size
         sound, choices = skin+4*check_hub.SKIN, 8+4*check_hub.SOUNDS
+        song = sound+4*check_hub.SOUNDS
         at = {name: 4*i for i, name in enumerate(check_hub.SESSION)}
         self.assertEqual(seen, dict(
             course=[hub.COURSE.size, 8, 32, 44, 44+16*most["PARTS"]],
@@ -150,15 +156,17 @@ class Layout(unittest.TestCase):
                       tail+stickers.TAIL.size+stickers.PIECE.size, stickers.PLACES, stickers.PIECES],
             makers=[stickers.MAKERS.size+stickers.MOST*stickers.MAKER.size, 4, 8, stickers.MAKERS.size, stickers.MAKERS.size+14,
                     stickers.MAKERS.size+16, stickers.MAKERS.size+20, stickers.MAKERS.size+stickers.MAKER.size, stickers.MOST],
-            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size, end, *map(hub.behind, ("looks", "room", "cast", "style", "makers", "sounds"))],
+            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size, end, *map(hub.behind, ("looks", "room", "cast", "style", "makers", "sounds", "songs"))],
             sounds=[soundbank.LISTED.size, 4, 8, choices, choices+4, choices+8, choices+8*len(soundbank.BANKS), soundbank.GROUP.size,
                     soundbank.SOUND.size, 4, 8, 10, 12],
+            songs=[songbank.LISTED.size+songbank.MOST*songbank.SONG.size, 4, 8, 10, songbank.LISTED.size, songbank.LISTED.size+4,
+                   songbank.LISTED.size+6, songbank.LISTED.size+8, songbank.LISTED.size+8+songbank.TITLE, songbank.LISTED.size+songbank.SONG.size],
             cast=[cast.HEAD.size+cast.MOST*cast.RIDE.size, 4, 8, 12, cast.HEAD.size, cast.RIDE.size],
             shapes=[4096, 8, 8+2*(most["KINDS"]+1), bodywork.HEAD.size],
-            session=[sound+4*check_hub.SOUNDS, at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12, riders,
-                     riders+4*most["RIDERS"], skin, skin+8, sound],
+            session=[song+4*len(check_hub.SONG), at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12, riders,
+                     riders+4*most["RIDERS"], skin, skin+8, sound, song],
             program=[28, 16]))
-        self.assertEqual(len(hub.session([1, 2, 3, 4, 5])), sound+4*check_hub.SOUNDS)
+        self.assertEqual(len(hub.session([1, 2, 3, 4, 5])), song+4*len(check_hub.SONG))
         self.assertEqual((cast.MOST, cast.SECTORS), (most["RIDES"], most["RIDE_SECTORS"]))
         self.assertEqual(end, hub.behind("career"))
 
@@ -356,6 +364,30 @@ class Layout(unittest.TestCase):
         self.assertEqual(len(set(rows[::2])), len(set(files.values())))
         self.assertEqual(len(set(files.values())), soundbank.FAMILIES+4)
 
+    def test_the_songs_lie_on_the_disc_once(self):
+        """The list names the sectors of every song. Two with the same samples share them."""
+        random = np.random.default_rng(4)
+        pcm = [random.normal(0, 900*(i+1), (4000*(i+1), 2)) for i in range(3)]
+        made = [songbank.Song(samples, title, "Nobody & Friends", menu) for samples, title, menu in
+                ((pcm[0], "One", False), (pcm[1], "Two (Again)", False), (pcm[0], "Three", True), (pcm[2], "Four", True))]
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc([*self.targets, hub.AUDIO])
+            songbank.keep(tmp, "base", made)
+            package.songs = songbank.load(tmp, "base")
+            hub.fill(disc, package)
+        raw = bytes(disc.data)
+        lba, count, target, offset = struct.unpack_from("<4I", raw, hub.behind("songs"))
+        self.assertEqual((count, disc.targets[target], offset), (1, hub.g.DRAM, hub.AT["SONGS"]))
+        magic, drive, count, menu = songbank.LISTED.unpack_from(raw, lba*2048)
+        self.assertEqual((magic, disc.targets[drive], count, menu), (b"NHM2", hub.AUDIO, 4, 2))
+        rows = [songbank.SONG.unpack_from(raw, lba*2048+songbank.LISTED.size+i*songbank.SONG.size) for i in range(4)]
+        self.assertEqual([(title.rstrip(b"\0"), artist.rstrip(b"\0")) for *_, title, artist in rows],
+                         [(name, b"NOBODY AND FRIENDS") for name in (b"ONE", b"TWO (AGAIN)", b"THREE", b"FOUR")])
+        for (first, sectors, level, _, _), song in zip(rows, made):
+            self.assertEqual(raw[first*2048:(first+sectors)*2048], songbank.packed(song.pcm))
+            self.assertAlmostEqual(level/255*songbank.loudness(song.pcm), min(songbank.LOUD, songbank.loudness(song.pcm)), delta=30)
+        self.assertTrue(rows[0][0] == rows[2][0] != rows[1][0])
+
     def test_the_style_points_know_what_every_car_can_wear(self):
         targets, made = [*self.targets, hub.VIDEO], demo.style()
         with TemporaryDirectory() as tmp:
@@ -465,10 +497,12 @@ class Menu(unittest.TestCase):
         arm60, arm7 = (abi["aica_bases"][cpu] for cpu in ("3do.cpu_arm60", "dreamcast.aica_arm7"))
         self.assertEqual((named["PLAY_AXES"], named["SOUND_RAM"], named["VOLUME"]),
                          (abi["arm60_play_axes"], arm60["memory"], arm7["registers"]+abi["aica_common_offset"]))
+        # Of the chip: which channel the program asks for, and its place in the samples.
+        self.assertEqual((named["LISTEN"]-named["VOLUME"], named["PLACE"]-named["VOLUME"]), (12, 20))
 
     def test_menu(self):
         names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "options",
-                 "damaged disc", "other cars", "first event", "lost event", "locked vinyl", "sounds", "stick"]
+                 "damaged disc", "other cars", "first event", "lost event", "locked vinyl", "sounds", "stick", "music", "sound page"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
@@ -481,6 +515,7 @@ class Menu(unittest.TestCase):
         self.assertEqual((results["first event"]["event"], results["first event"]["cash"]), (1, 500))
         self.assertEqual(results["locked vinyl"], dict(vinyl="TEAR 1", points=900))
         self.assertEqual(results["sounds"]["car"], "HATCH")
+        self.assertEqual((results["music"]["songs"], results["sound page"]["song"]), (5, "SLOW LANE"))
 
     def test_replay_counts_the_frames_of_every_program(self):
         keys, _ = check_hub.schedule(check_hub.BOOT+check_hub.OPEN_RACE+check_hub.start(tracks=1)+[(check_hub.GAS, 1)])

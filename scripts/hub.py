@@ -23,6 +23,7 @@ import looks as wardrobe
 import parts
 import showroom
 import skins
+import songbank
 import soundbank
 import stickers
 import style as points
@@ -47,7 +48,7 @@ MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADE
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
 CAR = struct.Struct("<12sI16s16s16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
-MORE = "career", "briefings", "looks", "room", "room", "room", "cast", "style", "makers", "sounds"  # The loads behind the cars, as in HubCatalogue.
+MORE = "career", "briefings", "looks", "room", "room", "room", "cast", "style", "makers", "sounds", "songs"  # The loads behind the cars, as in HubCatalogue.
 INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+16*len(MORE)
 
 
@@ -80,6 +81,7 @@ class Package:
         self.stickers = stickers.load(self.root, digest(base))
         require(not self.stickers or self.vinyls, "stickers need cars with vinyls")
         self.sounds = soundbank.load(self.root, digest(base))
+        self.songs = songbank.load(self.root, digest(base))
         self.prizes = points.prizes(self.vinyls) if (self.root/points.FILE).is_file() else []
         self.slots = [row["path"] for row in self.manifest["images"]]
         self.fixed = {row["path"]: row["sha256"] for row in self.manifest["images"]
@@ -231,6 +233,15 @@ def sounds(disc, package, cars):
     return disc.load(soundbank.listed(package.sounds, places, sizes, cars, disc.targets.index(AUDIO)), g.DRAM, AT["SOUNDS"])
 
 
+def songs(disc, package):
+    """The load of the list of the songs. It is empty if the package has none."""
+    if not package.songs:
+        return bytes(16)
+    places = [struct.unpack("<2I8x", disc.load(read(dict(song, path=local(package.root, f"{songbank.FOLDER}/{song['sha256']}.bin"))), AUDIO, 0))
+              for song in package.songs]
+    return disc.load(songbank.listed(package.songs, places, disc.targets.index(AUDIO)), g.DRAM, AT["SONGS"])
+
+
 def career(disc, package, courses, cars):
     """The loads of the career's table and briefings. They are empty if the package cannot carry one."""
     path = package.root/story.FILE
@@ -331,7 +342,7 @@ def fill(disc, package):
     rows += career(disc, package, sorted(courses), cars)+looks(disc, package)
     # The garage pages have a room of their own if the car can be seen from all sides.
     rows += b"".join(disc.load(raw, VIDEO, 0) for raw in showroom.pictures()) if package.blocks else bytes(3*16)
-    rows += others(disc, package, cars)+style(disc, package)+makers(disc, package, cars)+sounds(disc, package, cars)
+    rows += others(disc, package, cars)+style(disc, package)+makers(disc, package, cars)+sounds(disc, package, cars)+songs(disc, package)
     head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
     require(len(head) == INDEX, "the catalogue has another layout")
     disc.data[:len(head)] = head
@@ -341,8 +352,8 @@ def fill(disc, package):
 def session(sectors):
     """The first HubSession: the first course and car, which the images hold."""
     mesh = 0x100000
-    return struct.pack("<4s67I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
-                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)))
+    return struct.pack("<4s72I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5))
 
 
 def prepare(package, out, boothush, exe=None, shortcut=None):
@@ -376,8 +387,13 @@ def prepare(package, out, boothush, exe=None, shortcut=None):
     for name in ("events.json", "drift.json", "metro.json", "records.json"):
         shutil.copyfile(local(package.root, "diagnostics/"+name), out/"diagnostics"/name)
     labels = machine.read(local(package.root, "dashboard.json"))
+    jobs = ["car sounds"]*bool(package.sounds)+["songs"]*bool(package.songs)
+    if jobs:
+        labels[SAMPLER].update(role=" + ".join([*jobs, "bass"][:2]).capitalize())
     if package.sounds:
-        labels[SAMPLER].update(role="Car sounds + bass")
+        # It answers the race program in every picture, and the clock of the tune only while that plays.
+        desk, report = (f"{AUDIO}:0x{soundbank.AT[name]:x}:4" for name in ("DESK", "REPORT"))
+        labels[SAMPLER].update(depends="ARM60", request=desk, monitor=report, reply=report)
     (out/"dashboard.json").write_text(json.dumps(labels, indent=2)+"\n", encoding="utf-8")
     build.finish(bh, machine.executable(bh, exe), out, manifest, True, shortcut, drives=False)
     import tour

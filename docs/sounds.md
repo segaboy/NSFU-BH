@@ -18,7 +18,7 @@ synthesize.
 | Other cars | The engines of the two that are heard best, each with the engine of its model. One that comes closer sounds higher |
 | Tones | The countdown and the keys of the menu |
 
-[Grid Lights](music.md) goes on beside them.
+The [songs](songs.md) of the PC game or [Grid Lights](music.md) go on beside them.
 
 ## Build
 
@@ -61,12 +61,13 @@ The ARM7 beside the sound chip runs `src/mixer.c`. It reads the desk when its nu
 changes and moves the levels and pitches of the chip there in steps of two milliseconds, so
 that nothing clicks. The two loops around the speed of the engine share the sound, with the
 same power at every speed. A channel fades out before it takes another loop. The same
-program plays the bass of Grid Lights on the clock of the 68000.
+program unpacks the [songs](songs.md#three-processors) and plays the bass of Grid Lights on
+the clock of the 68000.
 
 | Channels | Sounds |
 | --- | --- |
 | 0, 1 | The bass |
-| 2, 3 | Free for music from the disc |
+| 2, 3 | The left and the right side of a song |
 | 4 to 8 | Wind, scrape, tyres to the side, tyres that spin, nitrous |
 | 9 to 16 | The loops of the engine and of its exhaust |
 | 17, 18 | Two other cars |
@@ -84,6 +85,7 @@ Neo Geo's YM2610. Their processors still answer to every command.
 | `0x006000`, `0x007000` | The bass: its notes, and a turn of each wave |
 | `0x008000` | The desk of `src/voices.h` |
 | `0x008400` | What the ARM7 reports: the last desk it has read, and what it has played |
+| `0x010000` to `0x060000` | The [song](songs.md#memory) that plays |
 | `0x060000` to `0x1fe000` | The five groups. `scripts/hub.py` gives each of them room for its largest choice |
 
 On the ARM60 the list of all groups lies at `0x1c5000`. The session says which ones are in
@@ -117,4 +119,3 @@ number for how sure it is.
 | It blends four voices for an engine by curves that nobody has decoded. re-nfsu plays the first loop alone | All loops, each around the speed at which it was recorded |
 | Cars rush past, exhausts crackle, the road hums, and the city has sounds of its own | Not yet |
 | Speech | Not yet |
-| 27 songs | [Grid Lights](music.md) |

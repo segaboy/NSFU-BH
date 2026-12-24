@@ -33,6 +33,7 @@ python -B scripts/hub.py --package $pkg --out "$local\demo-menu" --boothush $bh 
 | Rivals and traffic | `scripts/demo_cast.py` puts other parts, stripes and neon lights on both cars for eight rivals, and builds a taxi, a van and a pickup |
 | Body parts | `scripts/demo_car.py` cuts both cars into a shell, bumpers, skirts and so on, and invents other ones for each place |
 | Vinyls | `scripts/demo_vinyls.py` draws stripes, flames, stars and so on onto the unfolded skins of both cars |
+| Sounds and songs | `scripts/demo_sounds.py` calculates engines, tyres and all the other [sounds](sounds.md), and `scripts/demo_songs.py` plays five invented [songs](songs.md) |
 | Decals | `scripts/demo_decals.py` writes seven invented names in white and in black, and finds 30 places for them on each car |
 | Car data | Two invented records, with rear-wheel and front-wheel drive. `powertrain.py` and `chassis.py` compile them like real ones |
 | Paints | A colour wheel in each of the three finishes, eight window tints and twelve lights, and colours for vinyls |

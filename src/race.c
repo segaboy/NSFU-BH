@@ -777,6 +777,7 @@ void boot(void) {
 #endif
 #ifdef NSFU_HUB
         sounds_play();
+        songs_play();
 #endif
 #ifdef NSFU_AUX19
         publish_at=due+30000;

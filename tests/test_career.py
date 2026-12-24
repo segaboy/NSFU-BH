@@ -288,8 +288,9 @@ class Table(unittest.TestCase):
 
     def test_widths_are_those_of_the_guest(self):
         source = (ROOT/"src/instruments.h").read_text("utf-8")
-        self.assertIn("return c==' ' || c==',' || c=='\\''?5:c=='!' || c=='.'?6:c=='I'?8:10;", source)
-        self.assertEqual([career.advance(c) for c in " ,'!.IA5"], [5, 5, 5, 6, 6, 8, 10, 10])
+        self.assertIn("return c==' ' || c==',' || c=='\\''?5:"
+                      "c=='!' || c=='.' || c=='(' || c==')'?6:c=='I'?8:10;", source)
+        self.assertEqual([career.advance(c) for c in " ,'!.()IA5"], [5, 5, 5, 6, 6, 6, 6, 8, 10, 10])
 
     def test_a_long_title_ends_behind_a_word(self):
         self.assertEqual(career.headline("PIZZA RUN"), "PIZZA RUN")

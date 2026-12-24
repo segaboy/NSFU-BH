@@ -48,6 +48,9 @@ typedef struct {
     unsigned style;        // The player's points of style.h, from all races.
     unsigned sticker[24][7]; // The stickers on every car, in the same way. See sticker.h.
     unsigned own_sticker[7];
+    unsigned songs[2];     // What the player has changed in the list of songs, two bits each. See songs.h.
+    unsigned volumes;      // Four bits for each volume of voices.h, as the distance to the usual one.
+    unsigned turns;        // Whose turn it is in that list, eight bits for the menu and eight for the races.
 } Extras;
 #define EXTRAS_MAGIC 0x3145484eU /* NHE1 */
 #define EXTRAS ((volatile Extras *)0x1a0400u)

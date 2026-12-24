@@ -42,7 +42,7 @@ def encoded(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
 
 
-def local(root, name):
+def local(root, name, most=convert.MAX_BYTES):
     """Resolve a fixed game-relative file case-insensitively, without escaping its root."""
     path = root
     for component in name.split("/"):
@@ -50,7 +50,7 @@ def local(root, name):
         require(len(matches) == 1, f"missing or ambiguous {name}")
         path = matches[0].resolve(strict=True)
         require(path.is_relative_to(root), f"{name} escaped its directory")
-    require(path.is_file() and 0 < path.stat().st_size <= convert.MAX_BYTES, f"invalid size for {name}")
+    require(path.is_file() and 0 < path.stat().st_size <= most, f"invalid size for {name}")
     return path
 
 

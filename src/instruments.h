@@ -21,6 +21,10 @@ static inline void h_sprite(int x,int y,int u,int v,int w,int h,unsigned ink) {
     GP0=H_CLUT|(unsigned)u|((unsigned)v<<8); GP0=rawxy(w,h);
 }
 
+static void h_line(int x,int y,int w,int h,unsigned rgb) {
+    GP0=0x60000000|RGB(rgb); GP0=rawxy(x,y); GP0=rawxy(w,h);
+}
+
 static void h_char(int x,int y,int c,unsigned ink) {
     int n=c>='0' && c<='9'?c-'0':c>='A' && c<='Z'?c-'A'+10:
         c=='-'?36:c=='/'?37:c==':'?38:c=='.'?39:-1;
@@ -28,9 +32,18 @@ static void h_char(int x,int y,int c,unsigned ink) {
     n=c=='!'?0:c=='#'?1:c=='?'?2:c=='$'?3:c==',' || c=='\''?4:-1;
     int wide=n>0 && n<4;
     if(n>=0) h_sprite(x+2*wide,y+(c==','?3:c=='\''?-5:2),206+10*n,196,10,12,ink);
+#ifdef NSFU_HUB
+    if(c=='(' || c==')') { /* These are not on the sheet. A letter has twice its ink. */
+        unsigned rgb=(ink<<1&0xfefefe)|(ink>>7&0x10101)*255;
+        int side=c=='('?1:-1, middle=x+6-2*side;
+        h_line(middle,y+4,2,8,rgb);
+        h_line(middle+2*side,y+2,2,2,rgb);
+        h_line(middle+2*side,y+12,2,2,rgb);
+    }
+#endif
 }
 /* How far a character moves the next one. */
-static int h_advance(int c) { return c==' ' || c==',' || c=='\''?5:c=='!' || c=='.'?6:c=='I'?8:10; }
+static int h_advance(int c) { return c==' ' || c==',' || c=='\''?5:c=='!' || c=='.' || c=='(' || c==')'?6:c=='I'?8:10; }
 /* One character of a text, and where the next one goes. A full stop stands close to its word. */
 static int h_letter(int x,int y,int c,unsigned ink) {
     h_char(c=='.'?x-4:x,y,c,ink);
@@ -59,10 +72,6 @@ static void h_clock(int x,int y,int ticks,unsigned ink) {
     h_number(x+46,y,seconds%60,2,ink);
     h_char(x+42,y,'.',ink);
     h_number(x+72,y,((unsigned)ticks%60)*5/3,2,ink);
-}
-
-static void h_line(int x,int y,int w,int h,unsigned rgb) {
-    GP0=0x60000000|RGB(rgb); GP0=rawxy(x,y); GP0=rawxy(w,h);
 }
 
 /* Darkens the street behind text. */
@@ -644,6 +653,7 @@ static void front_draw_exit(void);
 static void career_draw_result(void);
 static void style_draw_race(void);
 static void style_draw_page(void);
+static void song_draw(void);
 #endif
 static void hud(void) {
     GP0=0xe1000000|H_TEX;
@@ -667,6 +677,7 @@ static void hud(void) {
     h_dash();
 #ifdef NSFU_HUB
     if(!driver.finish) style_draw_race();
+    if(hub_live()) song_draw();
 #endif
 #ifdef NSFU_DISC
     if(!JOB->phase || JOB->phase==3) { GP0=0xe1000000; return; } // menu.h draws these.

@@ -11,6 +11,7 @@ vinyls.json       vinyls of some kinds, two layers in colours of their own, then
 decals.json       stickers of some makers in every zone of the car, then the same race with them
 rivals.json       the beginning of the same race four times, each time against other cars
 sounds.json       the same race in two cars with different engines
+music.json        the page for the sound and the list of songs, then a race on another course with a song for it
 new-career.json   a new career: its first car, its events, and the beginning of a race
 career-race.json  a drag race of a career that is under way, its purse, its style points and the parts shop.
                   career-race.sav is the save file that it begins with
@@ -23,7 +24,7 @@ import shutil
 import subprocess
 
 import career as story
-from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, LOOK, NEON, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE,
+from check_hub import (BOOT, CIRCUIT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, LOOK, NEON, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE,
                        UP, WINDOWS, Game, Labels, Palette, Run, Sheet, car_and_cash, chauffeur, dump, moment, next_win,
                        recorded, require, save_career, schedule, started)
 import line
@@ -39,6 +40,7 @@ CHOSEN_S = 30             # Countdown and drive of the race with manual gears.
 PAINTED_S = 16            # The same for the race with a new paint, new parts or vinyls.
 RIVALS_S, RIVALS = 10, 4  # Countdown and drive against other cars, and how often.
 HEARD_S = 18              # Countdown and drive of each race for its sounds.
+PLAYED_S = 25             # The same for the race behind the list of songs.
 FIRST_S = 34              # Countdown and drive of the first race of a career.
 MILE_S = 48               # A slow car has reached the end of a strip by then.
 LONGEST_S = 60            # The limit of replay.py for a film.
@@ -147,7 +149,7 @@ def choices(game, folder):
     # The first three rows are the gears, the speed and the camera, and the last one has the keys.
     # There the nitrous takes the key of another action and gets its own back.
     steps = (BOOT+[(0, 30)]+press(UP, rest=20)+press(SPACE, rest=35)+press(SPACE, rest=30) +
-             (press(DOWN)+press(SPACE, rest=30))*2+press(DOWN, 4, 6)+press(SPACE, rest=45)+press(DOWN, 4, 6) +
+             (press(DOWN)+press(SPACE, rest=30))*2+press(DOWN, 5, 6)+press(SPACE, rest=45)+press(DOWN, 4, 6) +
              press(RIGHT, rest=35)+press(LEFT, rest=25)+press(PAUSE, rest=20)*2+press(UP, 3, 6)+press(SPACE, rest=30) +
              [(SPACE, 3)])
     keys, began, drive = race(game, folder, steps, int(game.courses[0]["name"]), CHOSEN_S)
@@ -280,6 +282,22 @@ def listening(game, folder):
     return keep(game, "sounds", keys, film.until)
 
 
+def playing(game, folder):
+    """Write music.json. Returns its length in seconds."""
+    course = game.forward(CIRCUIT)[:2][-1]
+    # The list opens at the song that plays, the first one for the menu. Listen to the one behind it and to the last one for the
+    # races, which may play everywhere then. After that turn the music down and up again.
+    steps = (BOOT+[(0, 100)]+press(UP, rest=15)+press(SPACE, rest=15)+press(UP, 2, 8)+press(SPACE, rest=30)+press(DOWN, rest=15) +
+             press(SPACE, rest=30)+press(DOWN, rest=10)+press(SPACE, rest=110)+press(UP, 2, 10)+press(SPACE, rest=110) +
+             press(RIGHT, rest=40)+press(PAUSE, rest=15)+press(DOWN, rest=10)+press(LEFT, 4, 12)+press(RIGHT, 4, 12) +
+             press(PAUSE, 2, 12)+press(UP, 3, 6)+press(SPACE, rest=20)+press(UP, 4, 6)+press(RIGHT, int(course > 0), 25) +
+             press(DOWN, 4, 6)+[(SPACE, 3)])
+    keys, began, drive = race(game, folder, steps, int(game.courses[course]["name"]), PLAYED_S)
+    film = repeat(game, folder, keys, began+1e6*PLAYED_S, drive)
+    require(film.song["song"] == 1 and any(film.tuned), "the film has another song")
+    return keep(game, "music", keys, film.until)
+
+
 def beginning(game, folder):
     """Write new-career.json. Returns its length in seconds."""
     me = game.player()
@@ -381,7 +399,7 @@ def record(package, original, folder):
     jobs = {name: job for name, (job, possible) in zip(TOURS, (
         (write, True), (choices, drivers), (dressing, game.looks["sectors"]), (tailoring, game.cars[0]["shapes"]["sectors"]),
         (decorating, game.cars[0]["vinyls"]["sectors"]), (labelling, "decals" in game.below()), (visitors, game.cast["sectors"]),
-        (listening, drivers and game.sounds["sectors"]), (beginning, events), (evening, events)),
+        (listening, drivers and game.sounds["sectors"]), (playing, drivers and game.songs["sectors"]), (beginning, events), (evening, events)),
         strict=True) if possible}
 
     def tour(name):

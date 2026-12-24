@@ -27,6 +27,7 @@ static unsigned manual_rpm;
 #endif
 static unsigned manual_gear; // Of a player who shifts, or zero.
 static uint8_t recorded; // The sounds of sounds.h play in place of the three voices for the engine, the tyres and hits.
+static uint8_t resting;  // A song from the disc plays in place of the tune, or nothing.
 #ifdef NSFU_CREW
 #include "crew.h"
 #endif
@@ -92,7 +93,7 @@ static unsigned workers_submit(Workers *out, const uint8_t commands[16], unsigne
     unsigned start = *timer;
     box[3] = (uint8_t)tag;
     box[4] = (uint8_t)(mute | recorded);
-    box[6] = (uint8_t)mute; /* The music goes on beside them. */
+    box[6] = (uint8_t)(mute | resting);
 #if defined(NSFU_AUX19) && defined(NSFU_CREW)
     box[5] = start_cue && !mute ? (uint8_t)(tag | start_cue) : 0;
 #endif
