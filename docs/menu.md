@@ -41,7 +41,8 @@ the other seven drift tracks. It reads the game data and draws their scenery,
 so it takes a while. `--courses 1102 2001` picks some of them. `career.json` gets
 the events, prices and texts of the [career](career.md). It needs every course.
 `looks.json` gets the paints, window tints and neon lights of the [garage](looks.md).
-`kits.py` then converts the [body parts and rims](bodywork.md) of all cars.
+`kits.py` then converts the [body parts and rims](bodywork.md) of all cars, and `rivals.py`
+the [cars of the rivals and the traffic](rivals.md).
 
 It also records four drives of the test driver in `src/line.h`: `sprint.json` along
 the shortest sprint, `lap.json`, a lap of the shortest circuit in reverse,
@@ -53,6 +54,7 @@ the shortest drift track.
 ```powershell
 python -B scripts/courses.py --package $pkg --data $data --boothush $bh
 python -B scripts/kits.py --package $pkg --data $data
+python -B scripts/rivals.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```
@@ -60,7 +62,7 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with the media drive, `ce9dcd9` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records six tours and prints how many seconds each one takes.
+`hub.py` also records seven tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -68,12 +70,13 @@ A v19 package from before this menu has to be built again first.
 | `options` | Manual gears, mph, the close camera and the page with the keys, then a race with all that |
 | `paint` | Paints of all three finishes, window tints and neon lights, then the race of the first tour with them |
 | `body` | A part of each kind for the body, the car turned to each of them, then the same race with them |
+| `rivals` | The beginning of a race four times, each time against [other cars](rivals.md) |
 | `new-career` | The first car, the first event on the map and the beginning of its race |
 | `career-race` | A drag race of a career that is under way, its purse and new parts from the shop. `career-race.sav` is the saved game that it begins with |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
-the v19 package, moved to the time at which the menu starts each race. `paint` and `body`
-take the race from there too. In the others
+the v19 package, moved to the time at which the menu starts each race. `paint`, `body` and
+`rivals` take their races from there too. In the others
 the test driver races in a copy of the package first, and the tour repeats its
 buttons. `hub.py` then plays the whole tour once more on the finished package. The
 last one has to end with the right cash and parts on the save page. A v19 package that
@@ -117,6 +120,7 @@ share.
 | `0x1b2000` | Catalogue of the disc |
 | `0x1b8000`, `0x1bd800` | The tables of the [career](career.md#data) and of the [colours](looks.md#data) |
 | `0x1be800` | The list of [body parts](bodywork.md#memory) of the car on display |
+| `0x1bf800` | The list of the [rivals and the traffic](rivals.md#memory) |
 | `0x1c0000` | Body and tunes of the car being fitted |
 | `0x1c3000` | Two sectors of the car's table of parts |
 
@@ -136,6 +140,9 @@ current car does not use, and the menu then switches between
 two pictures. Body and tune are copied to the addresses that every race
 program reads. The gearbox job on the NES reads the shift points of the car
 from its mapper RAM, so its ROM is the same for all cars.
+
+**Other rivals** load while the page of a race is open, in the place of the six cars
+that are in memory. See [their document](rivals.md).
 
 **Parts.** Nine parts with four levels each make 262,144 tunes for one car, too
 many for the disc. But a tune is a table of words, and the parts change it in
@@ -187,6 +194,7 @@ the memories with the disc.
 | save file | The next boot brings back the car and its tune |
 | paint, neon light | See [the colours](looks.md#checks) |
 | body parts, body shop | See [the body parts](bodywork.md#checks) |
+| other cars | See [the rivals and the traffic](rivals.md#checks) |
 | options | All switches and another key for the throttle reach the race, which shifts only when told to. The save file keeps them, and the v19 package drives the same race with that file |
 | first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
@@ -195,11 +203,12 @@ the memories with the disc.
 
 With `--original` the same drive also runs in the dedicated v19 build. Every
 value of the race must be equal, except clock readings and the wind streaks,
-whose generator runs freely from power on. Both runs end between two frames,
+whose generator runs freely from power on, and the counters of what is drawn if
+the menu has other cars. Both runs end between two frames,
 because the memory holds parts of two while the board works on one.
 
 The cases of the career, but for the first event, put a small career of their own
 on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs ten of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs twelve of
 these cases on the [made-up garage](demo.md).

@@ -7,6 +7,7 @@ menu.json         the garage, a race and the drift track. Both drives are the on
 options.json      manual gears, mph, the close camera and the keys, then a race with them
 paint.json        some paints of each finish, window tints and neon lights, then the race of the v19 package with them
 body.json         a part of each kind for the body of the car, from bumpers to exhausts, then the same race with them
+rivals.json       the beginning of the same race four times, each time against other cars
 new-career.json   a new career: its first car, its events, and the beginning of a race
 career-race.json  a drag race of a career that is under way, its purse and the parts shop. career-race.sav is
                   the save file that it begins with
@@ -31,6 +32,7 @@ RACE_S, DRIFT_S = 13, 20  # Countdown and drive.
 LOAD_S = 2.5              # More than a course takes to load.
 CHOSEN_S = 30             # Countdown and drive of the race with manual gears.
 PAINTED_S = 16            # The same for the race with a new paint or new parts.
+RIVALS_S, RIVALS = 10, 4  # Countdown and drive against other cars, and how often.
 FIRST_S = 34              # Countdown and drive of the first race of a career.
 MILE_S = 48               # A slow car has reached the end of a strip by then.
 LONGEST_S = 60            # The limit of replay.py for a film.
@@ -172,6 +174,24 @@ def tailoring(game, folder):
     return keep(game, "body", keys, film.until)
 
 
+def visitors(game, folder):
+    """Write rivals.json. Returns its length in seconds."""
+    begin = [*press(SPACE, rest=35), (SPACE, 3), (0, 1)]
+    keys, frame = schedule([*BOOT, (0, 30), *press(UP, 4, 6), *begin])
+    first = run(game, folder, "start", keys, moment(frame+COUNTDOWN+15))
+    # Each race begins as long after its key as the first one.
+    began = started(first)[1]
+    wait = began-moment(frame)
+    keys += recorded(game.original/DRIVES[0], began, RIVALS_S)
+    for _ in range(RIVALS-1):
+        more, frame = schedule(press(PAUSE, rest=15)+begin, round((began+RIVALS_S*1e6-FIRST)*3/1e5)+1)
+        began = moment(frame)+wait
+        keys += more+recorded(game.original/DRIVES[0], began, RIVALS_S)
+    film = run(game, folder, "film", keys, began+1e6*RIVALS_S)
+    require(abs(started(film)[1]-began) < 1000 and film.rides != first.rides, "the last race is not another one")
+    return keep(game, "rivals", keys, film.until)
+
+
 def beginning(game, folder):
     """Write new-career.json. Returns its length in seconds."""
     me = story.Career(machine.read(game.original/story.FILE))
@@ -273,7 +293,7 @@ def record(package, original, folder):
     events = drivers and game.career["sectors"]
     jobs = {name: job for name, (job, possible) in zip(TOURS, (
         (write, True), (choices, drivers), (dressing, game.looks["sectors"]), (tailoring, game.cars[0]["shapes"]["sectors"]),
-        (beginning, events), (evening, events)),
+        (visitors, game.cast["sectors"]), (beginning, events), (evening, events)),
         strict=True) if possible}
 
     def tour(name):

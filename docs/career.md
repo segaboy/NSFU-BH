@@ -56,7 +56,7 @@ the pages.
 
 `src/lineup.h` says who takes part. A quick race has three rivals of one skill,
 Club or Pro, and three civilian cars. An event brings one to three rivals or none,
-a skill from 0 to 9 for each, and up to three civilian cars. Skill 0 drives like a
+each in [their own car](rivals.md) with a skill from 0 to 9, and up to three civilian cars. Skill 0 drives like a
 Club rival and 9 like a Pro one, and the others lie in between. That covers their
 top speed, how hard they corner and brake, whether they close the door, how
 exactly they shift in a drag race, and their points in a drift event.
@@ -82,7 +82,6 @@ The rules follow Michael Malura's re-nfsu, `engine/game/career.cpp` and
 | --- | --- |
 | Magazines, style points and reputation | Left out |
 | Visual parts | [Body parts, rims](bodywork.md), paint, window tints and neon lights. Vinyls, decals and the prizes among them are not there yet |
-| Rivals have their own cars and paint | They have their names, but drive the three cars of the quick race |
 | The player starts first | The player starts last, as in the quick race |
 | Up to twelve civilian cars | Up to three, one for each level of traffic |
 | Rivals close gaps along a curve | Each event's factor scales how hard they pursue |

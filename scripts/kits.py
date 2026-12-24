@@ -177,11 +177,15 @@ class Look:
             return NOTHING if cover else art.GLASS
         if material in KNOWN and (material in (art.GLASS, art.CHROME, art.MIRROR, art.BORDER) or material in self.images):
             return material
-        number = OTHER-len(self.stuff)
-        image, facts = self.textures.lookup(texture), self.shared.materials.get(material)
+        number, facts = OTHER-len(self.stuff), self.shared.materials.get(material)
         tint = np.full(3, .5) if facts is None else np.clip((facts["side"]+facts["front"])/2*self.shared.gain, .04, 1.2)
-        self.stuff[number] = None if image is None else np.asarray(image.image()), tint, any(word in name for word in METALS)
+        self.stuff[number] = self.picture(texture), tint, any(word in name for word in METALS)
         return number
+
+    def picture(self, texture):
+        """The texels of a texture, or None if the game data has none with this key."""
+        found = self.textures.get(texture)
+        return None if found is None else np.asarray(found)
 
     def colour(self, mat, points, normals, uv):
         """The colour of samples on the surface, as shapes.block() wants it."""
@@ -655,11 +659,11 @@ def _rubber(textures):
 SCRIPTS = "kits.py", "shapes.py", "mesh.py", "car_art.py", "looks.py"
 
 
-def _kept(library, label, folders, make):
+def _kept(library, label, folders, make, more=()):
     """What make() returns, a description and some blobs, unless the cache has it from the same files and scripts."""
     files = [name for folder in folders for name in (f"Cars/{folder}/GEOMETRY.BIN", f"Cars/{folder}/TEXTURES.BIN")
              if (library.root/name).is_file()]
-    stamp = library.key([*SCRIPTS, GLOBAL, "Cars/TEXTURES.BIN", *files])
+    stamp = library.key([*SCRIPTS, GLOBAL, "Cars/TEXTURES.BIN", *files, *more])
 
     def build():
         rows, blobs = make()

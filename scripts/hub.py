@@ -17,6 +17,7 @@ import tempfile
 import bodywork
 import build
 import career as story
+import cast
 import garage as g
 import looks as wardrobe
 import parts
@@ -38,7 +39,13 @@ MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADE
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
 CAR = struct.Struct("<12sI16s16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
-INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+6*16
+MORE = "career", "briefings", "looks", "room", "room", "room", "cast"  # The loads behind the cars, as in HubCatalogue.
+INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+16*len(MORE)
+
+
+def behind(name):
+    """Where the catalogue has one of these loads."""
+    return INDEX-16*(len(MORE)-MORE.index(name))
 
 
 class Package:
@@ -59,6 +66,7 @@ class Package:
             require(self.more["base_sha256"] == digest(base), "the other courses belong to another package")
         self.blocks = bodywork.load(self.root, digest(base))
         require(not self.blocks or set(self.blocks) == set(self.index["cars"]), "some cars have no blocks")
+        self.rides = cast.load(self.root, digest(base))
         self.slots = [row["path"] for row in self.manifest["images"]]
         self.fixed = {row["path"]: row["sha256"] for row in self.manifest["images"]
                       if row["path"] not in (*PARTS, "gear.bin", "mesh.pvr")}
@@ -171,7 +179,8 @@ def career(disc, package, courses, cars):
     path = package.root/story.FILE
     packed = None
     if path.is_file() and "parts" in package.index:
-        packed = story.pack(machine.read(local(package.root, story.FILE)), list(map(str, courses)), cars)
+        packed = story.pack(machine.read(local(package.root, story.FILE)), list(map(str, courses)), cars,
+                            [row["key"] for row in package.rides["rivals"]])
     if not packed:
         return bytes(2*16)
     table, briefings = packed
@@ -184,6 +193,19 @@ def looks(disc, package):
     if not (package.root/wardrobe.FILE).is_file():
         return bytes(16)
     return disc.load(wardrobe.pack(machine.read(local(package.root, wardrobe.FILE))), g.DRAM, AT["LOOKS"])
+
+
+def others(disc, package, cars):
+    """The load of the list of the other cars. It is empty if the package has none."""
+    rows = [*package.rides["rivals"], *package.rides["traffic"]]
+    if not rows:
+        return bytes(16)
+    sectors = {}
+    for row in rows:
+        raw = read(dict(row, path=local(package.root, f"{cast.FOLDER}/{row['sha256']}.bin")))
+        require(len(raw) == cast.BYTES, "a car of another size")
+        sectors[row["sha256"]], = struct.unpack("<I12x", disc.load(raw, VIDEO, 0))
+    return disc.load(cast.listed(package.rides, sectors, cars, disc.targets.index(VIDEO)), g.DRAM, AT["CAST"])
 
 
 def fill(disc, package):
@@ -231,6 +253,7 @@ def fill(disc, package):
     rows += career(disc, package, sorted(courses), cars)+looks(disc, package)
     # The garage pages have a room of their own if the car can be seen from all sides.
     rows += b"".join(disc.load(raw, VIDEO, 0) for raw in showroom.pictures()) if package.blocks else bytes(3*16)
+    rows += others(disc, package, cars)
     head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
     require(len(head) == INDEX, "the catalogue has another layout")
     disc.data[:len(head)] = head
@@ -240,8 +263,8 @@ def fill(disc, package):
 def session(sectors):
     """The first HubSession: the first course and car, which the images hold."""
     mesh = 0x100000
-    return struct.pack("<4s45I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
-                       0, 0, MOST["ANY"], *[0]*2*MOST["KINDS"])
+    return struct.pack("<4s58I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+1))
 
 
 def prepare(package, out, boothush, exe=None, shortcut=None):

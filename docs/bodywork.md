@@ -82,7 +82,7 @@ nothing there.
 
 The PowerVR2 has two rows of places, one place in each for every kind of block. A new part
 loads into the place that is not on the screen, and the car changes between two pictures.
-The rivals and the traffic keep their one mesh each.
+The [rivals and the traffic](rivals.md) have one simple mesh each.
 
 | Where | Contents |
 | --- | --- |
@@ -129,4 +129,3 @@ of the garage takes 23.4 ms with a converted car, and the slowest one of a race 
 | Style points and reputation decide what is open | A win unlocks a level. Points and stars are missing |
 | Vinyls, decals, and paint for rims, calipers and engine | Not there yet |
 | Wheels turn, and calipers show through the spokes | A blur in the race, and no calipers |
-| Rivals have parts too | They keep their one mesh |

@@ -144,7 +144,10 @@ static void h_dash(void) {
 // Stable car identities follow the mesh/atlas order. Place comes from the
 // simulation, so inserting the player in that slot keeps ties and the final
 // classification consistent even on interpolated display frames.
-static const unsigned h_paint[4]={0x73abff,0xabf334,0xff852b,0x50eaff};
+static unsigned h_paint(int id) {
+    static const unsigned first[]={0x73abff,0xabf334,0xff852b};
+    return id<3?rider_mark(id,first[id]):0x50eaff; /* The last one is the player. */
+}
 static void h_standings(void) {
     int order[3],dist[3],cars=1+lineup.rivals,slot=bound(JOB->place,1,cars)-1;
     if(cars==1 || option(OPTION_NO_PLACES)) return;
@@ -166,7 +169,7 @@ static void h_standings(void) {
         int id=i==slot?3:order[i-(i>slot)];
         int y=44+17*i;
         if(id==3) h_line(16,y,154,16,0x0b3653);
-        h_line(16,y+1,4,14,h_paint[id]);
+        h_line(16,y+1,4,14,h_paint(id));
         h_char(23,y,'1'+i,id==3?H_WHITE:H_COOL);
         h_text(42,y,id==3?CAR_NAME:lineup.name[id],H_WHITE);
 #ifdef NSFU_DRIFT
@@ -259,7 +262,7 @@ static void h_markers(void) {
         last_x[i]=rx=bound(rx,20,119);
         last_y[i]=ry=bound(ry,360,459);
         h_line(rx-3,ry-3,7,7,0x071429);
-        h_line(rx-2,ry-2,5,5,h_paint[i]);
+        h_line(rx-2,ry-2,5,5,h_paint(i));
         h_line(rx-1,ry-1,2,1,0xffffff);
     }
 #else

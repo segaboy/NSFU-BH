@@ -29,6 +29,7 @@ python -B scripts/hub.py --package $pkg --out "$local\demo-menu" --boothush $bh 
 | Texture packs | `Materials` paints each material by its name |
 | Track stream | `Street` puts rounded corners on a closed plan, one sample every 8 m. The drag strip is straight and open. `_blocks` lines it with facades, shops, signs and trees in the layout of `city._route_cards` |
 | Cars | A coupe and a hatchback for the player in plain paint, and the coupe in four colours for the field |
+| Rivals and traffic | `scripts/demo_cast.py` puts other parts, stripes and neon lights on both cars for eight rivals, and builds a taxi, a van and a pickup |
 | Body parts | `scripts/demo_car.py` cuts both cars into a shell, bumpers, skirts and so on, and invents other ones for each place |
 | Car data | Two invented records, with rear-wheel and front-wheel drive. `powertrain.py` and `chassis.py` compile them like real ones |
 | Paints | A colour wheel in each of the three finishes, eight window tints and twelve lights |

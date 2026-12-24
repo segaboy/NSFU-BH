@@ -19,6 +19,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 import bodywork
+import cast
 import career as story
 import garage as g
 import hub
@@ -37,6 +38,7 @@ STATE = FIELDS+METRO_FIELDS
 SESSION = """magic boots frames late racing course wanted event pro car tune mesh mesh_car kit_car fitted
 error""".split()
 BLOCKS = 3+2*hub.MOST["KINDS"]  # Words behind the parts of the course: which blocks are on display, and all in memory.
+RIDERS = 2*hub.MOST["RIDERS"]+1  # Words behind those: the other cars of the next race, those in memory, and a count.
 RECORDS = 256
 CAREER = 130  # The first word of the career on the save page. The order is that of Career in src/career.h.
 CAREER_WORDS = 13
@@ -52,6 +54,8 @@ RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 CLOCKS = {"render_us", "max_us", "sim_us", "wind"}
 # These also hold the last picture of a menu.
 TOTALS = {"four_frames", "intersections", "wet_lights", "sidewalks", "returns", *(f"{name}_frames" for name in METRO_NAMES)}
+# These depend on the other cars. A long one is no longer drawn when it is a little farther from the camera.
+SIGHTS = {"visible", "four_frames", *(f"{name}_{count}" for name in METRO_NAMES for count in ("tri", "frames"))}
 # These count from the start of a program.
 STEPS = {"request", "reply", "frame", "tick"}
 FIRST = 100000  # The first frame of a program that boots the board, in microseconds.
@@ -72,6 +76,7 @@ def step(count):
 
 
 ROWS = 0x100000, 0x5a0000  # Of the blocks in the memory of the PowerVR2, as in src/blocks.h.
+FIELD = [0x380000+i*cast.BYTES for i in range(5)]+[0x480000]  # The other cars in the same memory, as in src/field.h.
 BOOT = [(0, 15)]
 # From below, for the career comes first on a disc that has one.
 OPEN_RACE = tap(UP, 4)+tap(SPACE)
@@ -161,7 +166,7 @@ class Game:
             name, tunes, *blobs = hub.CAR.unpack_from(raw, at)
             self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes,
                                   **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes", "shapes"), blobs)}))
-        self.career, self.briefings, self.looks = loads(raw[hub.INDEX-6*16:hub.INDEX-3*16])
+        self.career, self.briefings, self.looks, *_, self.cast = loads(raw[hub.behind("career"):hub.INDEX])
 
     def read(self, lba, sectors):
         with self.disc.open("rb") as file:
@@ -196,6 +201,20 @@ class Game:
         return [(hub.VIDEO, at+first, raw[first:min(first+512, end)])
                 for first, end in ((0, triangles), (texture, len(raw)), ((texture+len(raw))//2 & ~3, len(raw)))]
 
+    def riders(self):
+        """The other cars of the disc: the first sector of each rival, and of each car of the traffic."""
+        raw = self.read(self.cast["lba"], self.cast["sectors"])
+        _, _, rivals, traffic, _ = cast.HEAD.unpack_from(raw)
+        rows = [cast.RIDE.unpack_from(raw, cast.HEAD.size+i*cast.RIDE.size)[0] & 0xffffff for i in range(rivals+traffic)]
+        return rows[:rivals], rows[rivals:]
+
+    def rider(self, place, lba):
+        """Windows for another car in its place. The guest writes a number and an address to its list, and all corners."""
+        raw = self.read(lba, cast.SECTORS)
+        points, = struct.unpack_from("<I", raw, cast.PAGE_BYTES)
+        spans = (0, 1024), (cast.PAGE_BYTES//2, 1024), (cast.PAGE_BYTES-1024, 1024), (cast.PAGE_BYTES, 12), (cast.PAGE_BYTES+16, 16*points)
+        return [(hub.VIDEO, FIELD[place]+at, raw[at:at+size]) for at, size in spans]
+
     def scenery(self, course):
         return [w for part, load in zip(hub.PARTS, self.courses[course]["parts"]) for w in self.windows(load, part)]
 
@@ -224,7 +243,7 @@ class Run:
             for us, value in events]))
         inspect = [("3do.dram_2m", 0x180000, 4*len(STATE)), ("3do.dram_2m", 0x18a000, 4096),
                    ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*RECORDS),
-                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS)), ("3do.dram_2m", hub.AT["RUN"], 52),
+                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS)), ("3do.dram_2m", hub.AT["RUN"], 52),
                    *((bank, at, len(raw)) for bank, at, raw in expected),
                    *(("3do.dram_2m", line.LOG+4096*i, 4096) for i in range(line.FRAMES//2048 if log else 0))]
         cmd = [package/machine.CLI, "--machine", "custom", "--board", machine.board_file(package, board_id+".lock.json"),
@@ -247,8 +266,9 @@ class Run:
         self.event = struct.unpack("<40i", event)
         self.records = struct.unpack(f"<{RECORDS}I", records)
         words = struct.unpack(f"<{len(session)//4}I", session)
-        self.session = dict(zip(SESSION, words), have=words[len(SESSION):-BLOCKS])
-        worn, self.rows, _, *known = words[-BLOCKS:]
+        self.session = dict(zip(SESSION, words), have=words[len(SESSION):-BLOCKS-RIDERS])
+        worn, self.rows, _, *known = words[-BLOCKS-RIDERS:-RIDERS]
+        self.next, self.rides = words[-RIDERS:][:RIDERS//2], words[-RIDERS:][RIDERS//2:-1]
         # The first sector of each block on display, or zero.
         self.blocks = [(worn >> kind & 1)*known[(self.rows >> kind & 1)*len(known)//2+kind] for kind in range(len(known)//2)]
         live, number, stage, status, *rows = struct.unpack("<13I", career)
@@ -321,7 +341,7 @@ def twin(game, run, manifest, folder, save=None, apart=()):
     folder.mkdir()
     save = save and shutil.copy(save, folder)
     other = Run(game.original, manifest, events, run.until-began+FIRST, folder, save=save)
-    free = CLOCKS | set(apart) | (TOTALS | STEPS if before else set())
+    free = CLOCKS | set(apart) | (TOTALS | STEPS if before else set()) | (SIGHTS if game.cast["sectors"] else set())
     # A hit shakes the camera up on even frames of the program and down on odd ones.
     if before % 2 and run.state["shake"]:
         free = free | {"horizon", "camera_y"}
@@ -568,6 +588,44 @@ def bodied(game, folder, seconds, car=0):
     return dict(result, parts=picks[1:])
 
 
+def company(game, folder, seconds):
+    """Each visit to the page of a race brings other cars to it. A restart keeps them. If one of them cannot be read,
+    the next one in the list takes its place."""
+    rivals, traffic = game.riders()
+    rows, page = rivals+traffic, BOOT+OPEN_RACE+[(0, 30)]
+
+    def cars(run):
+        """The places of the six cars in the list of the disc, once all of them are in memory."""
+        require(run.rides == run.next and len({*run.next}) == 6, f"cars {run.rides} in place of {run.next}")
+        require(all(0 < n <= len(rivals) for n in run.next[:3]) and all(len(rivals) < n <= len(rows) for n in run.next[3:]),
+                f"cars that the disc does not have: {run.next}")
+        return [n-1 for n in run.next]
+
+    def memory(picked):
+        return [window for place, n in enumerate(picked) for window in game.rider(place, rows[n])]
+
+    first = cars(play(game, page, folder/"page"))
+    run = play(game, page+start()+[(GAS, 150)]+tap(RESTART)+[(GAS, 30*seconds+120)], folder/"run", game.scenery(0)+memory(first))
+    result = on_course(game, run, 0, CIRCUIT)
+    require(cars(run) == first, "a restart brings other cars")
+    require(cars(play(game, page+start()+[(GAS, 150)]+LEAVE+[(0, 30)], folder/"again")) != first, "the next race has the same cars")
+
+    def spoil(raw):
+        for n in (first[0], first[3]):
+            at = game.cast["lba"]*hub.SECTOR+cast.HEAD.size+cast.RIDE.size*n
+            raw[at:at+3] = game.sectors.to_bytes(3, "little")
+
+    def behind(n, taken):
+        start, count = (0, len(rivals)) if n < len(rivals) else (len(rivals), len(traffic))
+        return next(m for m in ((n+i-start) % count+start for i in range(1, count)) if m not in taken)
+
+    others = [behind(n, first) if i in (0, 3) else n for i, n in enumerate(first)]
+    run = play(game, page+start()+[(GAS, 150)], folder/"broken", game.scenery(0)+memory(others), package=copy(game, folder, spoil))
+    require(run.missing == [] and cars(run) == others and run.state["phase"] == RACING and run.session["error"] == 2,
+            f"cars {run.next} in place of {others}, error {run.session['error']}: {run.missing[:4]}")
+    return dict(result, cars=first, replaced=[others[0], others[3]])
+
+
 def car_and_cash(run):
     """The career on the save page."""
     return dict(zip("car level cash earned bought fitted".split(), run.records[CAREER:]),
@@ -613,6 +671,12 @@ def debut(game, folder, seconds):
                                       used=0, races=0, wins=0), f"another career on the save page: {car_and_cash(run)}")
     require((run.career["live"], run.career["event"], run.career["state"]) == (1, number, 0), f"another event: {run.career}")
     require(mode in (DRAG, SPRINT) or run.state["laps"] == laps, f"{run.state['laps']} laps in place of {laps}")
+    if game.cast["sectors"]:
+        # The rivals of the career have cars of their own.
+        keys = [row["key"] for row in cast.load(game.original, sha256((game.original/"nsfu.images.json").read_bytes()).hexdigest())["rivals"]]
+        wanted = [keys.index(rival["car"])+1 if rival["car"] in keys else None for rival in event["rivals"]]
+        require(run.rides == run.next and all(place in (None, ride) for place, ride in zip(wanted, run.rides)),
+                f"rivals in the cars {run.rides} in place of {wanted}")
     return dict(result, event=number, cash=me.cash)
 
 
@@ -849,7 +913,7 @@ def damaged(game, folder, seconds):
     if game.cars[1]["shapes"]["sectors"]:
         car += 3*16
         part = game.cars[0]["shapes"]["lba"]*hub.SECTOR+bodywork.HEAD.size+2*bodywork.SHAPE.size
-    events, colors = hub.INDEX-6*16, hub.INDEX-4*16
+    events, colors = hub.behind("career"), hub.behind("looks")
 
     def spoil(at, value):
         def change(raw):
@@ -876,8 +940,9 @@ def damaged(game, folder, seconds):
             require(run.session["magic"] == 0 and run.state["phase"] == 2 and run.state["late"] == 0,
                     "a disc without a catalogue must leave the race in memory playable")
         elif name == "part":
-            require(run.state["phase"] == 2 and run.state["late"] == 0 and run.blocks[1] == 0 and all(run.blocks[2:6]),
-                    f"a car must go without a bad part: {run.blocks}")
+            wanted = [row[0][0] if kind != 1 else 0 for kind, row in enumerate(game.wardrobe(0))]
+            require(run.state["phase"] == 2 and run.state["late"] == 0 and run.blocks == wanted,
+                    f"a car must go without a bad part, and keep the others: {run.blocks}")
         elif name in ("career", "colors"):
             require(run.state["phase"] == 2 and run.state["late"] == 0 and not run.career["live"],
                     f"bad {name} must leave the quick races playable")
@@ -900,6 +965,8 @@ def cases(game, other=1):
         found["paint"] = painted
     if game.cars[0]["shapes"]["sectors"]:
         found["body parts"] = bodied
+    if game.cast["sectors"]:
+        found["other cars"] = company
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
         if game.forward(mode):
             found[name] = partial(event, mode=mode)

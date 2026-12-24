@@ -40,10 +40,12 @@ typedef struct {
     unsigned intersections,wet_lights,sidewalks,returns;
     // Behind the 164 words that the checks read.
     int room; // The menu shows the showroom of room.h instead of the street.
+    int riders; // The other cars come from the disc. See field.h.
 #endif
 } RaceBus;
 #ifdef NSFU_PACK
 #include "view.h"
+#include "field.h"
 // Unwrapped race progress sets rank. Spatial queries use the shortest arc.
 static inline int physical_gap(int distance,int reference) {
     int gap=distance-reference, lap=JOB->count*2048;

@@ -87,10 +87,13 @@ static int section(int distance);
 #endif
 #ifdef NSFU_HUB
 #include "parts.h"
+#include "riders.h"
 #include "career_race.h"
 #else
 #define career_live() 0
 #define career_lineup()
+#define riders_name()
+#define rider_mark(i,first) (first)
 #endif
 #include "display.h"
 #ifdef NSFU_DRIFT
@@ -134,6 +137,7 @@ static void restart(void) {
 #endif
 #ifdef NSFU_PACK
     lineup_quick(JOB->pro);
+    riders_name();
     if(career_live()) career_lineup();
 #endif
 #ifdef NSFU_DRIFT

@@ -145,7 +145,7 @@ static void pvr_field(void) {
     if((mask&7)==7) ++JOB->four_frames;
     for(int i=0;i<6;i++) {
         if(!(mask&(1<<i))) continue;
-        PVR(0x1000)=0x401fe0+((i<4?i:i+4)<<16);
+        PVR(0x1000)=field_list(i)+FIELD_HEAD;
         PVR(0x1004)=32+96*JOB->submitted[i];
         ++JOB->draws[i];
     }

@@ -516,7 +516,7 @@ def career():
     def event(number, mode, stages, needs, purse, *rewards, title, text, rivals=3, skill=2, **more):
         names = "ANVIL", "BIRCH", "COMET"
         return dict(dict(id=number, kind=0, mode=mode, title=title, text=text, stages=stages, needs=needs, any=False,
-                         rivals=[dict(name=name, skill=[max(0, skill-i), skill, skill+2]) for i, name in
+                         rivals=[dict(name=name, car=convert.solid_key(name.encode()), skill=[max(0, skill-i), skill, skill+2]) for i, name in
                                  enumerate(names[:rivals])],
                          traffic=2, band=1., limit=[0., 0., 0.], purse=[purse, 1.5*purse, 2*purse], factor=[1.]*3,
                          rewards=[list(reward) for reward in rewards]), **more)
@@ -573,9 +573,11 @@ def garage(package, boothush):
     import bodywork
     import build  # These import this module or the builders of the real courses.
     import career as story
+    import cast
     import courses
     import looks as wardrobe
     import demo_car
+    import demo_cast
     import drift_course
     import line
     import parts
@@ -636,6 +638,7 @@ def garage(package, boothush):
         (package/story.FILE).write_text(json.dumps(career(), indent=1)+"\n", encoding="utf-8")
         (package/wardrobe.FILE).write_text(json.dumps(looks())+"\n", encoding="utf-8")
         bodywork.keep(package, g.digest(base), {car: demo_car.choices(car) for car in CARS})
+        cast.keep(package, g.digest(base), *demo_cast.cars())
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
                 courses.record(package, name, number)

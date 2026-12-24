@@ -99,8 +99,8 @@ def _event(raw, at, language, cars):
         track, laps, reverse = struct.unpack_from("<hBB", raw, at+0x78+4*i)
         event["stages"].append([track+convert.BACKWARD*bool(reverse), laps])
     for i in range(0 if MODES[mode] == "trial" else opponents):
-        name, *skill = struct.unpack_from("<8s4x4x3h", raw, at+0xd4+0x1c*i)
-        event["rivals"].append(dict(name=clean(name.split(b"\0")[0].decode("latin-1")),
+        name, car, *skill = struct.unpack_from("<8s4xI3h", raw, at+0xd4+0x1c*i)
+        event["rivals"].append(dict(name=clean(name.split(b"\0")[0].decode("latin-1")), car=car,
                                     skill=[s if 0 <= s <= 9 else 0 for s in skill]))
     for i in range(rewards):
         what, value, level = struct.unpack_from("<3I", raw, at+0x38+12*i)
@@ -182,10 +182,11 @@ def unlocks(career):
     return parts, {car: first.get(("car", car), NEVER) for car in career["cars"]}, looks, coats
 
 
-def pack(career, courses, cars):
+def pack(career, courses, cars, rides=()):
     """The table of src/career.h and the briefings, TEXT bytes for each of its places.
 
     courses and cars are the names on the disc, in its order. None if it lacks some of what the career needs.
+    rides has the keys of the cars that the rivals can drive. One whose car is not among them drives any.
     """
     check(career)
     if not {str(track) for event in career["events"] for track, _ in event["stages"]} <= set(courses) or \
@@ -206,7 +207,9 @@ def pack(career, courses, cars):
             *event["needs"], *[NEVER]*(NEEDS-len(event["needs"])), event["any"], event["traffic"],
             *(courses.index(str(track)) for track, _ in stages), *[0]*(STAGES-len(stages)),
             *(1 if event["mode"] in ("drag", "sprint", "trial") else laps for _, laps in stages), *[0]*(STAGES-len(stages)),
-            *(event["rivals"][i]["skill"][level] if i < len(event["rivals"]) else 0 for level in range(3) for i in range(4)),
+            *(event["rivals"][i]["skill"][level] if i < len(event["rivals"]) else 0 for level in range(3) for i in range(RIVALS)),
+            *(rides.index(rival["car"]) if rival.get("car") in rides else NEVER for rival in event["rivals"]),
+            *[NEVER]*(RIVALS-len(event["rivals"])),
             *rewards, *[NEVER]*(8-len(rewards)), *map(round, event["purse"]),
             *(round(60*limit) if event["mode"] == "trial" else 0 for limit in event["limit"]),
             *(round(256*factor) for factor in event["factor"]), round(256*event["band"]))

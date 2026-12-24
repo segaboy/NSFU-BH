@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 """The converter for the body parts of the PC game's cars, with a made-up car in files like the game's."""
-import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -17,7 +16,6 @@ import kits
 import mesh
 import pcgame
 import shapes
-import visuals
 
 CAR = pcgame.CAR
 
@@ -183,15 +181,7 @@ class Package(unittest.TestCase):
     def setUpClass(cls):
         folder = TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
-        cls.data, cls.root = Path(folder.name)/"data", Path(folder.name)/"package"
-        cls.car = pcgame.write(cls.data)
-        stream = cls.data/visuals.STREAM
-        stream.parent.mkdir()
-        stream.write_bytes(b"a city")
-        for name, value in {"diagnostics/course.manifest.json": dict(sha256={visuals.STREAM: kits.digest(b"a city")}),
-                            "garage/index.json": dict(cars=[CAR]), "nsfu.images.json": {}}.items():
-            (cls.root/name).parent.mkdir(parents=True, exist_ok=True)
-            (cls.root/name).write_text(json.dumps(value))
+        cls.car, cls.data, cls.root = pcgame.package(folder.name)
         cls.facts = kits.write(cls.root, cls.data)[CAR]
         kinds, cls.brands = bodywork.load(cls.root, kits.digest(b"{}"))[CAR]
         cls.parts = dict(zip(shapes.BLOCKS, kinds))
@@ -259,15 +249,8 @@ class Package(unittest.TestCase):
     def test_other_data_is_refused(self):
         with self.assertRaisesRegex(ValueError, "body parts already"):
             kits.write(self.root, self.data)
-        with TemporaryDirectory() as folder:
-            other = Path(folder)/"package"
-            for name in ("diagnostics/course.manifest.json", "garage/index.json", "nsfu.images.json"):
-                (other/name).parent.mkdir(parents=True, exist_ok=True)
-                (other/name).write_bytes((self.root/name).read_bytes())
-            manifest = other/"diagnostics/course.manifest.json"
-            manifest.write_text(json.dumps(dict(sha256={visuals.STREAM: kits.digest(b"another city")})))
-            with self.assertRaisesRegex(ValueError, "game data"):
-                kits.write(other, self.data)
+        with TemporaryDirectory() as folder, self.assertRaisesRegex(ValueError, "game data"):
+            kits.write(pcgame.another(self.root, folder), self.data)
 
     def test_the_v19_converter_reads_the_same_files(self):
         points, faces, *_, facts = mesh.bake(self.data, CAR)

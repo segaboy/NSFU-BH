@@ -207,6 +207,18 @@ class Table(unittest.TestCase):
         self.assertEqual(text, "IT LEAVES IN %. NOBODY WAITS FOR YOU.")
         self.assertEqual(len(texts) % career.SECTOR, 0)
 
+    def test_rivals_have_their_own_cars(self):
+        """The table has their places in the list of the disc. One whose car is not there drives any."""
+        cars, events = [convert.solid_key(name) for name in (b"COMET", b"DRUM", b"ANVIL")], demo.career()
+        table, _ = career.pack(events, COURSES, list(demo.CARS), cars)
+        rows, counts = [list(row[22:34]) for row in career.EVENT.iter_unpack(table[career.HEAD.size:])], set()
+        for event in events["events"]:
+            *skill, first, second, third = rows[event["id"]]
+            self.assertEqual([first, second, third], [2, career.NEVER, 0][:len(event["rivals"])]+[career.NEVER]*(3-len(event["rivals"])))
+            self.assertEqual([skill[i::3] for i in range(len(event["rivals"]))], [rival["skill"] for rival in event["rivals"]])
+            counts.add(len(event["rivals"]))
+        self.assertEqual(counts, {0, 1, 3})
+
     def test_disc_without_the_courses_has_no_career(self):
         self.assertIsNone(career.pack(demo.career(), COURSES[1:], list(demo.CARS)))
         self.assertIsNone(career.pack(demo.career(), COURSES, ["COUPE"]))
@@ -266,7 +278,7 @@ def stored(event, cars):
     put(0x9c, f"{len(event['needs'])}h", *event["needs"])
     put(0xa8, "HH", event["any"], len(event["needs"]))
     for i, rival in enumerate(event["rivals"]):
-        put(0xd4+0x1c*i, "8s4x4x3h", rival["name"].encode(), *rival["skill"])
+        put(0xd4+0x1c*i, "8s4xI3h", rival["name"].encode(), rival["car"], *rival["skill"])
     put(0x128, "IfxxxxI", len(event["rivals"]), event["band"], event["traffic"])
     return bytes(raw)
 

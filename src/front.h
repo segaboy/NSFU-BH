@@ -11,7 +11,7 @@ enum { RACE_EVENT, RACE_TRACK, RACE_DIRECTION, RACE_LAPS, RACE_RIVALS, RACE_STAR
 enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PARTS, GARAGE_COAT, GARAGE_PAINT, GARAGE_DONE, GARAGE_ROWS };
 enum { SET_GEARS, SET_SPEED, SET_CAMERA, SET_MAP, SET_PLACES, SET_MIRROR, SET_KEYS, SET_ROWS };
 enum { SHOP_CAR, SHOP_PARTS, SHOP_COAT=SHOP_PARTS+PARTS, SHOP_LOOKS }; /* Of career_menu.h. */
-enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW, READ_TEXT, READ_SHAPES, READ_BLOCK, READ_SCENE };
+enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW, READ_TEXT, READ_SHAPES, READ_BLOCK, READ_SCENE, READ_RIDE };
 enum { LAUNCH_NOT, LAUNCH_FITTING, LAUNCH_LOADING };
 
 static int front_page, front_row, front_launch;
@@ -21,6 +21,7 @@ static unsigned front_pick, front_reading, front_want, front_tries;
 static unsigned front_rows[2];   /* The sectors of the disc at HUB_ROWS, with an engine row and a chassis row. */
 static struct { unsigned slot, lba; } front_coming; /* What the drive reads, and where it belongs. */
 static unsigned front_broken;    /* A block of the car that cannot be read. */
+static unsigned front_race_page; /* The race whose other cars are chosen: one for a quick race, or two plus the event. */
 static uint32_t coat_view[2];    /* The parts that the car on display wears, with the one under the cursor. */
 static int front_top=122;        /* Of the first row on a page. */
 static int front_pitch=30;       /* From one row to the next. */
@@ -197,9 +198,25 @@ static void front_save(void) {
     if(HUB_DRIVE(0x04)&16) HUB_DRIVE(0x20)=2;
 }
 
+/* Each visit to the page of a race brings other cars. They come last, and nobody sees them before the start. */
+static void front_riders(void) {
+    unsigned page=front_page==PAGE_RACE?1:front_page==PAGE_EVENT?2+RUN->event:0;
+    int lacking;
+    if(page && page!=front_race_page) riders_choose(page>1?career_event()->ride:0);
+    front_race_page=page;
+    lacking=riders_lack();
+    if(lacking<0) return;
+    HubLoad load={rider(lacking)->where&0xffffff,HUB_RIDE_SECTORS,CAST->target,field_place(lacking)};
+    HUB->ride[lacking]=0;
+    front_coming.slot=(unsigned)lacking;
+    front_coming.lba=HUB->next[lacking];
+    front_reading=READ_RIDE;
+    hub_start(&load,load.target,load.offset);
+}
+
 static int front_complete;       /* The car wears what it should. */
 static int front_ready(void) {
-    return !front_reading && front_complete && !front_dark() && HUB->mesh_car==HUB->car && HUB->fitted==front_choice() &&
+    return !front_reading && front_complete && !front_dark() && HUB->mesh_car==HUB->car && HUB->fitted==front_choice() && riders_lack()<0 &&
            !look_left((unsigned)JOB->style,look_get(look_worn,LOOK_TINT));
 }
 /* Keeps the drive busy with whatever the car on display still lacks. */
@@ -223,6 +240,8 @@ static void front_fetch(void) {
                 HUB->have[1]=front_coming.lba;
             } else if(front_reading==READ_BLOCK) {
                 HUB->block[front_coming.slot>>8][front_coming.slot&255]=front_coming.lba;
+            } else if(front_reading==READ_RIDE) {
+                rider_loaded((int)front_coming.slot,front_coming.lba);
             } else {
                 pvr_mesh=pvr_mesh==PVR_MESH?PVR_SPARE:PVR_MESH;
                 HUB->mesh=pvr_mesh;
@@ -239,6 +258,10 @@ static void front_fetch(void) {
             front_tries=0;
             HUB->error=result;
             front_broken=front_coming.lba;
+        } else if(front_tries>=3 && front_reading==READ_RIDE) {
+            front_tries=0;
+            HUB->error=result;
+            rider_skip((int)front_coming.slot);
         } else if(front_tries>=3 && front_reading==READ_SCENE) {
             /* A damaged picture is better than none. */
             front_tries=0;
@@ -293,7 +316,9 @@ static void front_fetch(void) {
         career_told=0;
         hub_start(&text,text.target,text.offset);
         front_reading=READ_TEXT;
+        return;
     }
+    front_riders();
 }
 
 /* The race program that carries an event. Circuits share one for three. */
@@ -319,7 +344,9 @@ static void front_boot(void) {
         if(disc->career.sectors && !hub_read(&disc->career) && CAREER->magic==CAREER_MAGIC)
             career_check(CAREER,SAVE,disc->cars);
         if(disc->looks.sectors) hub_read(&disc->looks);
+        if(disc->cast.sectors) hub_read(&disc->cast);
     }
+    JOB->riders=HUB_DISC->cast.sectors && CAST->magic==CAST_MAGIC;
     if(career_live()) career_mix=SAVE->fitted;
     look_dress();
     coat_dress();
@@ -384,6 +411,7 @@ static void front_open(int page,int row) {
         JOB->field[i].lateral=1<<15;
     }
     front_page=page; front_row=row;
+    front_race_page=0;
     front_pick=HUB->course;
     front_last[HUB_DISC->course[front_pick].event]=front_pick;
     front_launch=LAUNCH_NOT;

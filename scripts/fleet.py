@@ -37,30 +37,37 @@ def _finish(model, car, mat, pos, norm, uv):
     paint = mat==art.PAINT
     if paint.any():
         q = pos[paint]
-        nx,ny,nz = norm[paint].T
-        cool = np.array([.45,.75,1.])
         tint = np.tile(FINISHES[CARS.index(car)], (len(q),1)).astype(float)
         if car=="SKYLINE":
             tint[(abs(q[:,1])<.21) & (abs(q[:,1])>.04) & (q[:,2]>.67)] = [18,78,196]
-        # Keep the factory panel lines. Bright grazing strips separate the
-        # shoulder and lip at low resolution, under a single street light.
-        shade = (.41+.33*np.clip(nz+.32,0,1)+.15*np.clip(-nx,0,1))
-        shade *= np.clip(q[:,2]*1.9+.45,.45,1.)
-        shoulder = np.exp(-((nz-.36)/.18)**2)
-        edge = np.exp(-((abs(ny)-.81)/.11)**2)
-        sheen = (shoulder*80 + edge*54 + nz.clip(0,1)*34)[:,None]*cool
-        paint_rgb = tint*shade[:,None]+sheen
-        pattern = art._sample(model.images[art.PAINT],uv[paint])
-        strength = ((pattern[:,3:4]-58)/190).clip(0,1)
-        rgb[paint] = paint_rgb*(1-strength)+(pattern[:,:3]+6)*strength
+        rgb[paint] = coat(model.images[art.PAINT],tint,q[:,2],norm[paint],uv[paint])
     windows = np.isin(mat,[art.GLASS,art.BORDER,art.DECAL])
     if windows.any():
-        n = norm[windows]
-        panel = 6+26*np.exp(-((abs(n[:,1])-.37)/.18)**2)
-        rgb[windows] += panel[:,None]*[.38,.63,1.]
+        rgb[windows] += panes(norm[windows])
     lamp = (mat==art.LAMP) & (pos[:,0]<0)
     rgb[lamp] = rgb[lamp]*[1.65,1.01,.83]+[52,4,4]
     return rgb.clip(0,255)
+
+
+def coat(lines,tint,height,norm,uv):
+    """Paint of some colors under the street's light, with the panel lines on it."""
+    nx,ny,nz = norm.T
+    cool = np.array([.45,.75,1.])
+    # Keep the factory panel lines. Bright grazing strips separate the
+    # shoulder and lip at low resolution, under a single street light.
+    shade = (.41+.33*np.clip(nz+.32,0,1)+.15*np.clip(-nx,0,1))
+    shade *= np.clip(height*1.9+.45,.45,1.)
+    shoulder = np.exp(-((nz-.36)/.18)**2)
+    edge = np.exp(-((abs(ny)-.81)/.11)**2)
+    sheen = (shoulder*80 + edge*54 + nz.clip(0,1)*34)[:,None]*cool
+    pattern = art._sample(lines,uv)
+    strength = ((pattern[:,3:4]-58)/190).clip(0,1)
+    return (tint*shade[:,None]+sheen)*(1-strength)+(pattern[:,:3]+6)*strength
+
+
+def panes(norm):
+    """What the windows reflect."""
+    return (6+26*np.exp(-((abs(norm[:,1])-.37)/.18)**2))[:,None]*[.38,.63,1.]
 
 
 def _chart(pos, channel, limits):
@@ -123,7 +130,14 @@ def _texture(model, car, channel, limits, faces, ground):
     tex = np.zeros((w*h*4,4),np.uint8)
     tex[pix[win],:3] = rgb
     tex[pix[win],3] = 255
-    image = Image.fromarray(tex.reshape(h*2,w*2,4)).resize((w,h),Image.Resampling.LANCZOS)
+    rgb = spread(tex.reshape(h*2,w*2,4))
+    return rgb.transpose(1,0,2) if swap else rgb
+
+
+def spread(tex):
+    """A picture at half the size, whose colors reach a few texels beyond its borders."""
+    height,width = tex.shape[:2]
+    image = Image.fromarray(tex).resize((width//2,height//2),Image.Resampling.LANCZOS)
     result = np.array(image)
     # Extend material colors a few texels across chart seams.
     valid = result[:,:,3]>=100
@@ -139,8 +153,7 @@ def _texture(model, car, channel, limits, faces, ground):
             result[use] = np.roll(result,sign,axis)[use]
             valid |= sample
     result[~valid,:3] = [11,15,23]
-    rgb = result[:,:,:3]
-    return rgb.transpose(1,0,2) if swap else rgb
+    return result[:,:,:3]
 
 
 def _source(data,car):

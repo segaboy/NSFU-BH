@@ -1,5 +1,26 @@
 # NSFU-BH engineering log
 
+## 2026-12-23 / 0.20.0
+
+### Rivals and traffic in their own cars
+
+Every race had the same three rivals and three civilian cars, in paint that the port had
+made up. The menu now brings the cars that the [rivals of the PC game](rivals.md) drive,
+and its traffic.
+
+| Question | Answer |
+| --- | --- |
+| How does any car become 120 triangles? | The first four had measures taken by hand. Now a program looks at the car in 80 slices, each a curve of width over height and of height over width. It finds four corners for every slice that fit it and change little to the next one, and then the seven slices between which straight lines lose least. Made-up cars stay within 3 cm on average |
+| And its livery? | Paint, vinyls and stickers lie on the surfaces of the original car. The converter takes four pictures of it, from behind, above, the side and along the rear window, and the few triangles wear those |
+| Where do they fit? | On the disc, with 150 KB for each. In memory there are six, where the old six were |
+| When is there time to load them? | While the player looks at the page of the race. The street behind the menu is empty, so six cars change in 0.2 seconds without anyone seeing it |
+| What if the drawing processor still has the corners of the old car? | It keeps them as long as nothing moves. Every loaded car has a number, and a new one makes it start again |
+| Does a race run differently? | No. Driving, crashes and places know nothing of the looks. The menu checks compare each race with the v19 package, value by value |
+| What does it cost? | Nothing that shows. The slowest frame of a race stays below 27 ms |
+
+The converter has seen three made-up rivals and a van in the PC game's own file formats,
+but no real car yet.
+
 ## 2026-12-23 / 0.19.0
 
 ### Body parts, rims and a showroom

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Write made-up cars into files like those of the PC game, so that the converters can be tested without it."""
+from hashlib import sha256
+import json
 from pathlib import Path
 import struct
 import sys
@@ -12,6 +14,7 @@ import convert
 import demo_car
 import kits
 import looks
+import visuals
 
 key = art.key
 RECORD, TYPE = 0x30, 3216
@@ -84,29 +87,46 @@ def textures(pictures, before=0):
     return chunk(0xb3300000, head+chunk(0xb3320000, node+chunk(0x33320002, pad+pixels)))
 
 
-def material(name, low=.4, high=.8, sheen=.2):
-    values = [1., low, low, low, 1., high, high, high, 0., .5, 9., 0., 0., 0., 0., 1., .5, .5, .5, 3., 0., 0., 0., 0., 1., sheen, sheen, sheen]
+def presets(rows):
+    """The cars of the rivals in a FrontB.lzc: name, car and pairs of a slot and a part, by name or key."""
+    raw = b""
+    for name, car, parts in rows:
+        pairs = b"".join(struct.pack("<2I", slot, _key(part)) for slot, part in parts)
+        raw += struct.pack("<8x32s32s", car.encode(), name.encode())+pairs.ljust(960, b"\0")
+    return chunk(0x30220, raw)
+
+
+def material(name, low=.4, high=(.8, .8, .8), sheen=.2):
+    values = [1., low, low, low, 1., *high, 0., .5, 9., 0., 0., 0., 0., 1., .5, .5, .5, 3., 0., 0., 0., 0., 1., sheen, sheen, sheen]
     return chunk(0x135200, struct.pack("<12xI4x28s28f", key(name), name.encode(), *values))
 
 
 def globalb(parts, cars, materials, pictures):
     """GLOBALB.BUN. A part is its name, car, key, brand, slot, level, number, models and attributes. A car is its
-    name, the size of its tyres and four wheels: place of the hub, radius, width and track."""
+    name, the size of its tyres and four wheels: place of the hub, radius, width, and the track without and with
+    a wide body. One of the traffic also has how often it comes and the numbers of its skins."""
     names, records, attributes = b"\0", b"", b""
     for name, car, part, brand, slot, level, number, models, more in parts:
         records += kits.RECORD.pack(len(names), key(car), key(part), key(brand), slot, level, number, len(attributes)//8, len(more),
                                     *(key(model) if model else 0 for model in [*models, None, None, None, None][:4]))
         names += name.encode()+b"\0"
-        attributes += b"".join(struct.pack("<2I", key(entry), value) for entry, value in more.items())
+        for entry, value in more.items():
+            if isinstance(value, str):    # The list says where in the names this one begins.
+                names, value = names+value.encode()+b"\0", len(names)
+            attributes += struct.pack("<2I", looks.MATERIAL if entry == "MATERIAL" else key(entry), value)
     boxes = ((0x34603, struct.pack("<8I", 0, 0, 0, 0, len(parts), 0, len(attributes)//8, 0)), (0x34604, records), (0x34605, attributes),
              (0x34606, names))
     rows = b""
-    for name, tyre, wheels in cars:
+    for name, tyre, wheels, *street in cars:
         row = bytearray(TYPE)
         row[:len(name)] = name.encode()
         row[0xdc] = tyre
-        for i, (hub, radius, width, track) in enumerate(wheels):
-            struct.pack_into("<3f4x2f4xf", row, 0x120+0x30*i, *hub, radius, width, track)
+        for weight, skins in street:
+            struct.pack_into("<I", row, 0xc54, 2)
+            struct.pack_into("<f", row, 0xc60, weight)
+            row[0xd9], row[0xc80:0xc80+len(skins)] = len(skins), bytes(skins)
+        for i, (hub, radius, width, *tracks) in enumerate(wheels):
+            struct.pack_into("<3f4x2f4x2f", row, 0x120+0x30*i, *hub, radius, width, *tracks)
         rows += bytes(row)
     raw = chunk(0x34600, bytes(8)+rows)+b"".join(materials)+chunk(0x80034602, b"".join(chunk(*box) for box in boxes))
     return raw+textures(pictures, len(raw))
@@ -167,8 +187,29 @@ def wheel(spokes, radius):
     return demo_car.join(*pieces)
 
 
+def van():
+    """A car of the traffic: its body with a window at the back, and one of its wheels."""
+    box = demo_car.box((-2.6, -.95, .35), (2.1, .95, 2.05), art.PAINT)
+    pane = demo_car.patch([[(-2.61, y, z) for z in (1.2, 1.8)] for y in (-.7, .7)], art.GLASS)
+    lamps = [demo_car.patch([[(-2.61, y, z) for z in (.7, .95)] for y in (side*.6, side*.85)], art.LAMP) for side in (1, -1)]
+    return demo_car.join(box, pane, *lamps), wheel(4, .36)
+
+
+def stripes(size=(64, 128)):
+    """A vinyl that takes three colours, with its mask: the shares of two of them, and a soft edge."""
+    height, width = size
+    picture, mask = np.zeros((*size, 4), np.uint8), np.zeros((*size, 4), np.uint8)
+    picture[:height//2, :, 0] = picture[height//2:, :, 1] = picture[:, :, 3] = mask[:, :, 3] = 255
+    mask[height//4:3*height//4, :, 2] = 255
+    mask[height//4-1, :, 2] = 64
+    return picture, mask
+
+
 def write(folder):
-    """The files of one made-up car with two or more parts of each kind, and what it was made from."""
+    """The files of one made-up car with two or more parts of each kind, and what it was made from.
+
+    Three rivals drive this car too, two of them with stripes or parts that no shop sells, and a van is in the traffic.
+    """
     folder = Path(folder)
     car, geometry, parts = demo_car.Car("COUPE"), Geometry(), []
     names = {art.PAINT: ("CARSKIN", CAR+"_SKIN1"), art.GLASS: (art.GLASS, "WINDOW_FRONT"), art.UNDER: ("BOTTOM", "CARBOTTOM"),
@@ -248,6 +289,28 @@ def write(folder):
         name = f"EXHAUST_STYLE0{i}"
         shared["EXHAUST"].add(name+"_A", named(pipe(i+1), dark))
         part(name, 15, level, i, name+"_A", "EXHAUST")
+    # A rival has paint, stripes in his colours, stickers on his doors and lights of his own.
+    for name, rgb in (("RED", (210, 30, 40)), ("LIME", (120, 230, 20)), ("NAVY", (20, 30, 90))):
+        part(name+"_PAINT", 30, 1, len(parts), owner="", brand="GLOSS", MATERIAL=key("REGPAINTBLUE"), **dict(zip(("RED", "GREEN", "BLUE"), rgb)))
+        part(name+"_INK", 30, 1, len(parts), owner="", **dict(zip(("RED", "GREEN", "BLUE"), rgb)))
+    part("STRIPES", 31, 1, 0, TEXTURE_NAME=key("LONG_STRIPES"), TEXTURE="STRIPES", REMAP=1)
+    part("LOGO", 31, 1, 1, TEXTURE_NAME=key("BIG_LOGO"), TEXTURE="LOGO")
+    part("NOODLES", 58, 0, 0, owner="", NAME=key("NOODLES"))
+    part("SMOKE", 115, 1, 1, owner="", MATERIAL=key("GREENGLASS"))
+    part("GLOW", 116, 1, 1, owner="", RED=0, GREEN=200, BLUE=100, ALPHA=255)
+    part("DIM GLOW", 116, 1, 2, owner="", RED=0, GREEN=0, BLUE=100, ALPHA=128)
+    door = demo_car.patch([[(x, 1.01*car.b, z) for z in (.42, .62)] for x in (-.4, .1)], art.PAINT, (0, 0, .5))
+    label = {art.PAINT: ("DECAL", "DUMMY_DECAL2")}
+    for slot, word in ((22, "LEFT_DOOR"), (27, "WIDE1_LEFT_QUARTER")):
+        part(word, slot, model=solid(f"{CAR}_{word}_A", door, names=label), SIZE=key("MEDIUM"), SHAPE=key("RECT"))
+    wide = [car.bumper(1, 3), car.bumper(-1, 2), car.skirts(2), only(body, ~(shell | roof | mirrors | plate))]
+    wide = demo_car.join(*(demo_car.mesh.Surface(s.xyz*np.where(s.xyz[:, 2:] < car.deck-.02, [1, 1.08, 1], 1), s.faces, s.mat, s.uv, s.normals) for s in wide))
+    part("WIDE BODY", 6, 4, 1, solid(CAR+"_WIDE1_A", wide, markers=[("REAR_LICENSE_PLATE", marker((tail, 0, .52)))]))
+    street, (hull, tyre) = Geometry(), van()
+    street.add("VAN_BASE_A", named(hull, {art.PAINT: ("CARSKIN", "VAN_SKIN1"), art.GLASS: (art.GLASS, "WINDOW_REAR"), art.LAMP: ("BRAKELIGHT", key("VAN_BRAKELIGHT_LEFT"))}))
+    street.add("VAN_TIRE_A", named(tyre, {art.TIRE: ("RUBBER", "VAN_TIRE"), art.RIM: ("MAGSILVER", "VAN_TIRE"), art.WHEEL_BACK: ("PLAINNOTHING", "TIREBACK")}))
+    part("VAN BODY", 0, model="VAN_BASE_A", owner="VAN")
+    part("VAN WHEEL", 17, model="VAN_TIRE_A", owner="VAN")
     # The plate faces to its own -X.
     flat = demo_car.patch([[(-.002, y, z) for z in (-.06, .06)] for y in (.26, -.26)], art.PLATE, (1, 0, 0))
     shared["PLATES"].add(kits.PLATE, named(flat, names))
@@ -261,13 +324,55 @@ def write(folder):
     empty = np.zeros((16, 16, 4), np.uint8)
     own = {CAR+"_DOORLINE": stock[art.PAINT], CAR+"_TIRE": stock[art.TIRE], CAR+"_BADGING": (empty, 0, 1), **lit}
     everywhere = {"CARBOTTOM": stock[art.UNDER], "LICENSE_PLATE": stock[art.PLATE], MAKER+"_WHITE_WIDE": empty}
-    mounts = [((axle, side*.7, demo_car.RADIUS), demo_car.RADIUS, .2, side*.94*car.b)
+    sticker, white = np.full((16, 32, 4), 255, np.uint8), np.full((8, 8, 4), 235, np.uint8)
+    sticker[:, :8, 3] = 0
+    yellow = white*np.array([1, .8, .1, 1])
+    logo = np.zeros((64, 128, 4), np.uint8)
+    logo[:, :, 2], logo[:, :, 3] = 250, 255
+    alone = np.zeros_like(logo)
+    alone[28:36, 100:120, 2] = 255
+    vinyls = dict(zip((CAR+"_STRIPES", CAR+"_STRIPES_MASK", CAR+"_LOGO", CAR+"_LOGO_MASK"), (*stripes(), logo, alone)))
+    painted = {"NOVA_WHEEL": metal, "NOVA_WHEEL_INNER_MASK": metal, "NOODLES_RECT": sticker, "VAN_SKIN1": white, "VAN_SKIN2": white//4, "VAN_SKIN3": yellow,
+               "VAN_BRAKELIGHT_ON": stock[art.LAMP]}
+    many = [(slot, name) for slot, name in ((1, f"{CAR}_KIT03_FRONT_BUMPER"), (11, f"{CAR}_KIT02_SPOILER"), (17, f"NOVA_STYLE00_{TYRE}"), (15, "EXHAUST_STYLE01"))]
+    rides = [("Anvil_Coupe_1", CAR, [*many, (19, "LEFT_DOOR"), (30, "RED_PAINT"), (31, "LONG_STRIPES"), (32, "BIG_LOGO"), (33, "LONG_STRIPES"), (42, "LIME_INK"),
+                                     (43, "NAVY_INK"), (38, "NAVY_PAINT"), (41, "LIME_PAINT"), (84, "NOODLES"), (115, "SMOKE"), (116, "GLOW")]),
+             ("BIRCH_COUPE_2", CAR, [(6, "WIDE BODY"), (30, "NAVY_PAINT"), (100, "NOODLES")]), ("CEDAR_3", CAR, [(30, "LIME_PAINT")]),
+             ("NOBODY", CAR, [(30, "NO SUCH PAINT")])]
+    mounts = [((axle, side*.7, demo_car.RADIUS), demo_car.RADIUS, .2, side*.94*car.b, side*1.02*car.b)
               for axle, side in ((car.axles[0], 1), (car.axles[0], -1), (car.axles[1], -1), (car.axles[1], 1))]
-    files = {"Global/GLOBALB.BUN": globalb(parts, [("OTHER", 25, mounts), (CAR, TYRE, mounts)],
-                                           [material(name) for name in ("CARSKIN", "REGPAINTBLUE", "CHROME", "MAGSILVER", "PIPE_INSIDE", "HEADLIGHTGLASS")], everywhere),
-             "Cars/TEXTURES.BIN": textures({"NOVA_WHEEL": metal}), f"Cars/{CAR}/GEOMETRY.BIN": bytes(geometry.raw), f"Cars/{CAR}/TEXTURES.BIN": textures(own),
+    corners = [((x, side*.7, .36), .36, 0, side*.97, 0) for x, side in ((1.3, 1), (1.3, -1), (-1.6, -1), (-1.6, 1))]
+    files = {"Global/GLOBALB.BUN": globalb(parts, [("OTHER", 25, mounts), (CAR, TYRE, mounts), ("VAN", 0, corners, (30., (1, 2, 3))),
+                                                   ("BUS", 0, corners, (0., (1,)))],
+                                           [*(material(name) for name in ("CARSKIN", "REGPAINTBLUE", "CHROME", "MAGSILVER", "PIPE_INSIDE", "HEADLIGHTGLASS")),
+                                            material("GREENGLASS", high=(.2, .8, .4))], everywhere),
+             "FrontEnd/FrontB.lzc": presets(rides), "Cars/VAN/GEOMETRY.BIN": bytes(street.raw), "Cars/VAN/TEXTURES.BIN": textures({"VAN_TIRE": stock[art.TIRE]}),
+             f"Cars/{CAR}/VINYLS.BIN": textures(vinyls), "Cars/TEXTURES.BIN": textures(painted), f"Cars/{CAR}/GEOMETRY.BIN": bytes(geometry.raw), f"Cars/{CAR}/TEXTURES.BIN": textures(own),
              **{f"Cars/{name}/GEOMETRY.BIN": bytes(shape.raw) for name, shape in shared.items()}}
     for name, raw in files.items():
         (folder/name).parent.mkdir(parents=True, exist_ok=True)
         (folder/name).write_bytes(raw)
     return car
+
+
+def package(folder):
+    """The same files in folder/data, and in folder/package what the converters need of a v19 package with this car."""
+    data, root = Path(folder)/"data", Path(folder)/"package"
+    car, stream = write(data), data/visuals.STREAM
+    stream.parent.mkdir()
+    stream.write_bytes(b"a city")
+    for name, value in {"diagnostics/course.manifest.json": dict(sha256={visuals.STREAM: sha256(b"a city").hexdigest()}),
+                        "garage/index.json": dict(cars=[CAR]), "nsfu.images.json": {}}.items():
+        (root/name).parent.mkdir(parents=True, exist_ok=True)
+        (root/name).write_text(json.dumps(value))
+    return car, data, root
+
+
+def another(root, folder):
+    """The same package, but built from another city."""
+    folder = Path(folder)/"package"
+    for name in ("diagnostics/course.manifest.json", "garage/index.json", "nsfu.images.json"):
+        (folder/name).parent.mkdir(parents=True, exist_ok=True)
+        (folder/name).write_bytes((root/name).read_bytes())
+    (folder/"diagnostics/course.manifest.json").write_text(json.dumps(dict(sha256={visuals.STREAM: sha256(b"another city").hexdigest()})))
+    return folder

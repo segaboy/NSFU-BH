@@ -17,7 +17,8 @@ typedef struct {
     uint8_t kind, event, stages, rivals;            /* An event of race.c. */
     uint8_t need[CAREER_NEEDS], any, traffic;       /* Events to win first, all of them or any. */
     uint8_t course[CAREER_STAGES], laps[CAREER_STAGES];
-    uint8_t skill[3][4];                            /* 0 to 9 by difficulty and rival. */
+    uint8_t skill[3][CAREER_RIVALS];                /* 0 to 9 by difficulty and rival. */
+    uint8_t ride[CAREER_RIVALS];                    /* The places of their cars in HubCast, or CAREER_NEVER for any. */
     /* Three levels of nine parts, from 32 on of three looks, cars from 64 on, and from 96 on of ten parts of the body. */
     uint8_t reward[CAREER_REWARDS];
     uint32_t purse[3], limit[3], factor[3], band;   /* Limits in 1/60 s, for a race against the clock. */

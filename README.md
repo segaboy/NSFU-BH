@@ -17,7 +17,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.19.0
+## Play 0.20.0
 
 **One menu for the whole garage.** The package for board v20 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -36,6 +36,10 @@ See [the career](docs/career.md).
 **Change the body.** The garage is a showroom now. The car turns in it and wears every
 bumper, skirt, hood, roof scoop, spoiler, light, rim and exhaust that the PC game's shop
 has for it. It keeps them in the race. See [the body parts](docs/bodywork.md).
+
+**Everyone brings their own car.** The rivals drive the cars that they have in the PC
+game, with their body parts, paint, vinyls and neon lights, and its taxis, vans and
+pickups share the road. Every race has others. See [rivals and traffic](docs/rivals.md).
 
 **Paint your car.** The garage has every paint of the PC game in gloss, metallic and
 pearl, its window tints and its neon lights. The car wears what you point at. See
@@ -211,12 +215,13 @@ A fresh build can replace `--reuse $old --chassis $data --scenery $data` with `-
 
 ### The v20 board
 
-Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the sprints, the other drag strips and drift tracks, the other direction of every track that has one, and the [career](docs/career.md). `scripts/kits.py` adds the [body parts and rims](docs/bodywork.md) of every car. The v19 package stays the regular game. The drive needs BootHush revision `ce9dcd9` or newer.
+Board v20 adds a media drive. `scripts/hub.py` turns a finished v19 package with its garage into one game with an [in-game menu](docs/menu.md) for every track, event, car and tune. `scripts/courses.py` adds the sprints, the other drag strips and drift tracks, the other direction of every track that has one, and the [career](docs/career.md). `scripts/kits.py` adds the [body parts and rims](docs/bodywork.md) of every car, and `scripts/rivals.py` the [rivals and the traffic](docs/rivals.md). The v19 package stays the regular game. The drive needs BootHush revision `ce9dcd9` or newer.
 
 ```powershell
 python -B scripts/courses.py --package $pkg --data $data --boothush $bh
 python -B scripts/check_courses.py $pkg --jobs 4
 python -B scripts/kits.py --package $pkg --data $data
+python -B scripts/rivals.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```

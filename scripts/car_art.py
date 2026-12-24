@@ -140,16 +140,22 @@ def _solids(raw, names):
     return result
 
 
-def _car_type(raw, car):
-    """The row of a car in the car types table, and its number there."""
+def car_types(raw):
+    """The names of all cars in the car types table, with their rows."""
     for tag, a, b in chunks(raw):
         if tag != 0x34600:
             continue
         a = aligned(a, 16)
         require((b-a) % 3216 == 0, "bad car types table")
-        for number, start in enumerate(range(a, b, 3216)):
-            if raw[start:start+32].split(b"\0")[0] == car.encode("ascii"):
-                return raw[start:start+3216], number
+        for start in range(a, b, 3216):
+            yield raw[start:start+32].split(b"\0")[0].decode("ascii"), raw[start:start+3216]
+
+
+def _car_type(raw, car):
+    """The row of a car in the car types table, and its number there."""
+    for number, (name, row) in enumerate(car_types(raw)):
+        if name == car:
+            return row, number
     raise ValueError(f"missing car type {car}")
 
 
