@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT/"scripts"))
 import bodywork
 import career
 import cast
+import check_courses
 import check_hub
 import demo
 import hub
@@ -470,6 +471,13 @@ class Drives(unittest.TestCase):
         self.assertEqual((first, frame), ([(85000, 1), (185000, 0)], 5))
         self.assertEqual(check_hub.schedule([(2, 1)], frame), ([(check_hub.moment(5)-15000, 2)], 6))
 
+    def test_neighbours_share_a_view_of_the_memory(self):
+        places = [("ram", 9000, 100), ("ram", 100, 8), ("vram", 104, 8), ("ram", 4192, 4), ("ram", 4192, 8), ("ram", 104, 4)]
+        shown, found = check_hub.views(places)
+        # The place that ends 4,100 bytes behind the first one needs another view.
+        self.assertEqual(shown, [["ram", 100, 4096], ["ram", 4192, 8], ["ram", 9000, 100], ["vram", 104, 8]])
+        self.assertEqual(found, [(2, 0), (0, 0), (3, 0), (0, 4092), (1, 0), (0, 4)])
+
 
 @unittest.skipUnless(os.environ.get("BOOTHUSH_ROOT") and os.environ.get("NSFU_EXE") and ARM,
                      "set BOOTHUSH_ROOT and NSFU_EXE and install Clang for ARM for the live menu")
@@ -518,6 +526,13 @@ class Menu(unittest.TestCase):
         self.assertEqual(results["locked vinyl"], dict(vinyl="TEAR 1", points=900))
         self.assertEqual(results["sounds"]["car"], "HATCH")
         self.assertEqual((results["music"]["songs"], results["sound page"]["song"]), (5, "SLOW LANE"))
+
+    def test_the_menu_leads_to_the_same_race(self):
+        (_, facts), = check_courses.check(self.root/"v19", [1201], disc=self.root/"menu")
+        if isinstance(facts, Exception):
+            raise facts
+        self.assertEqual((facts["place"], facts["perfect"], facts["cleared"], facts["late"]), (1, 5, 2, 0))
+        self.assertLess(facts["menu"]["p95_ms"], facts["menu"]["slowest_ms"])
 
     def test_replay_counts_the_frames_of_every_program(self):
         keys, _ = check_hub.schedule(check_hub.BOOT+check_hub.OPEN_RACE+check_hub.start(tracks=1)+[(check_hub.GAS, 1)])

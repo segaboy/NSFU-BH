@@ -244,7 +244,6 @@ Board v20 added a media drive, and v21 a sample player: the Dreamcast's sound ch
 
 ```powershell
 python -B scripts/courses.py --package $pkg --data $data --boothush $bh
-python -B scripts/check_courses.py $pkg --jobs 4
 python -B scripts/kits.py --package $pkg --data $data
 python -B scripts/rivals.py --package $pkg --data $data
 python -B scripts/vinyls.py --package $pkg --data $data
@@ -253,6 +252,7 @@ python -B scripts/sounds.py --package $pkg --data $data
 python -B scripts/songs.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
+python -B scripts/check_courses.py $pkg --menu "$local\menu-01" --jobs 4
 ```
 
 `build.py --v20 --fixture` makes a smaller test program with a main menu and three [training courses](docs/disc.md).

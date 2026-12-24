@@ -81,6 +81,7 @@ COUNTDOWN = 81  # Frames from a restart to GO.
 RACING, RESULTS = 2, (4, 5)  # Phases.
 GEARBOX = "nes.mmc5_exram_1k", 0xf0  # The five shift points that front_gears of src/front.h writes.
 DRIVES = hub.COURSES+"/drives.json"  # Which courses the drives of courses.py belong to, and how long they are.
+VIEW, VIEWS = 4096, 128  # After a run BootHush gives at most 128 views of its memory, each of up to 4 KiB.
 # The notes of the street program, and one line of each of the sixteen rows of tiles that they are about.
 WALLS = [(visuals.DEST["pictures.bin"], visuals.OFFSET["pictures.bin"], city.CELL**2),
          *(("ps1.vram_1m", 2048*(city.CELL*row+9)+2*768, 16*city.CELL) for row in range(16))]
@@ -499,10 +500,22 @@ class Game:
         return name if (self.original/name).is_file() else f"garage/{self.cars[car]['name']}-{row['name']}-{tune}.json"
 
 
+def views(places):
+    """Views of the memory that show all of these places, and for each place its view and where it lies in it."""
+    shown, found = [], {}
+    for i, (bank, at, size) in sorted(enumerate(places), key=lambda row: row[1]):
+        if not shown or shown[-1][0] != bank or at+size > shown[-1][1]+VIEW:
+            shown.append([bank, at, 0])
+        shown[-1][2] = max(shown[-1][2], at+size-shown[-1][1])
+        found[i] = len(shown)-1, at-shown[-1][1]
+    return shown, [found[i] for i in range(len(places))]
+
+
 class Run:
     """One boot of the board, stopped after its keys. With log, it also reads what the test driver pressed.
 
-    expected has places in memory with the bytes that belong there. The ones in peek are only read."""
+    expected has places in memory with the bytes that belong there. The ones in peek are only read. The walls
+    of the street are in every run that has views left for them."""
     def __init__(self, package, manifest, events, until, folder, expected=(), save=None, log=False, peek=()):
         images = machine.read(package/manifest)
         board_id = images["board_id"]
@@ -515,15 +528,17 @@ class Run:
         inspect = [("3do.dram_2m", 0x180000, 4*len(STATE)), ("3do.dram_2m", 0x18a000, 4096),
                    ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*(RECORDS+EXTRAS)),
                    ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS+SKIN+SOUNDS+len(SONG))),
-                   ("3do.dram_2m", hub.AT["RUN"], 52), *WALLS,
+                   ("3do.dram_2m", hub.AT["RUN"], 52),
                    *((bank, at, len(raw)) for bank, at, raw in expected),
                    *((bank, at+i, min(4096, size-i)) for bank, at, size in peek for i in range(0, size, 4096)),
                    *(("3do.dram_2m", line.LOG+4096*i, 4096) for i in range(line.FRAMES//2048 if log else 0))]
+        street = WALLS if len(views(inspect+WALLS)[0]) <= VIEWS else []
+        shown, found = views(inspect+street)
         cmd = [package/machine.CLI, "--machine", "custom", "--board", machine.board_file(package, board_id+".lock.json"),
                *machine.strict_args(board_id), "--images", package/manifest, "--input", folder/"keys.json",
                "--ticks", str(round(80*until)+10**7), "--until-us", str(round(until)), "--timeout-ms", "900000",
                "--check-stream", *([*keep, save] if save else [])]
-        for bank, at, size in inspect:
+        for bank, at, size in shown:
             cmd += ["--inspect-bank", f"{bank}:0x{at:x}:{size}"]
         began = perf_counter()
         done = subprocess.run(list(map(str, cmd)), cwd=package, capture_output=True, timeout=930, creationflags=NO_WINDOW)
@@ -531,8 +546,9 @@ class Run:
         require(done.returncode == 0, f"BootHush exit {done.returncode}: {(done.stderr or done.stdout)[:400]}")
         self.report = json.loads(done.stdout)
         require(self.report["status"] == "guest_time_limit", f"unexpected end: {self.report['status']}")
+        seen = [bytes.fromhex(row["bytes"]) for row in self.report["inspections"]]
         state, stamps, costs, event, records, session, career, *found = [
-            bytes.fromhex(row["bytes"]) for row in self.report["inspections"]]
+            seen[view][at:at+size] for (view, at), (_, _, size) in zip(found, inspect+street)]
         self.state = dict(zip(STATE, struct.unpack(f"<{len(STATE)}i", state)))
         self.stamps = [us for us, in struct.iter_unpack("<I", stamps) if us]
         self.costs = [us for us, in struct.iter_unpack("<I", costs) if us]
@@ -554,7 +570,7 @@ class Run:
         self.blocks = [(worn >> kind & 1)*known[(self.rows >> kind & 1)*len(known)//2+kind] for kind in range(len(known)//2)]
         live, number, stage, status, *rows = struct.unpack("<13I", career)
         self.career = dict(live=live, event=number, stage=stage, state=status, places=rows[:4], points=rows[4:8], paid=rows[8])
-        self.walls, found = found[:len(WALLS)], found[len(WALLS):]
+        found, self.walls = found[:len(found)-len(street)], found[len(found)-len(street):]
         self.missing = [(bank, hex(at)) for (bank, at, raw), seen in zip(expected, found) if raw != seen]
         rest = iter(found[len(expected):])
         self.peeked = [b"".join(islice(rest, -(-size//4096))) for _, _, size in peek]
@@ -585,6 +601,8 @@ def busy(run):
 
 def walls(game, run):
     """The notes of the street program have to be right, or a wall shows the picture of another one."""
+    if not run.walls:
+        return
     load = game.courses[run.session["course"]]["parts"][hub.PARTS.index("pictures.bin")]
     store, (notes, *lines) = game.read(load["lba"], load["sectors"]), run.walls
     require(notes[:4] == store[:4], "the pictures of another course are in memory")
@@ -693,27 +711,28 @@ def copy(game, folder, change):
     return out
 
 
-def chauffeur(game, folder, number):
-    """A copy of the package in which the test driver of src/line.h races one course. In the menu it leaves the keys alone."""
-    course = [row["name"] for row in game.courses].index(str(number))
-    program = (game.original/line.DRIVERS/f"{number}.arm").read_bytes()
-    if not course:
-        # The first circuit starts with the board. The loader never reads it.
-        out = copy(game, folder, lambda raw: None)
-        manifest = machine.read(out/"nsfu.images.json")
-        row = next(row for row in manifest["images"] if row["path"] == "race.arm")
-        row["path"], row["sha256"] = "driver.arm", sha256(program).hexdigest()
-        (out/"driver.arm").write_bytes(program)
-        dump(out/"nsfu.images.json", manifest)
-        return out
+def chauffeur(game, folder, *numbers):
+    """A copy of the package in which the test driver of src/line.h races these courses. In the menu it leaves the keys alone."""
+    names = [row["name"] for row in game.courses]
+    programs = {names.index(str(number)): (game.original/line.DRIVERS/f"{number}.arm").read_bytes() for number in numbers}
 
     def change(raw):
-        # It is longer than the program in its place, so it goes to the end.
-        struct.pack_into("<2I", raw, 16+course*hub.COURSE.size+44, len(raw)//hub.SECTOR, -(-len(program)//hub.SECTOR))
-        raw += program+bytes(-len(program) % hub.SECTOR)
+        for course, program in programs.items():
+            # It is longer than the program in its place, so it goes to the end.
+            struct.pack_into("<2I", raw, 16+course*hub.COURSE.size+44, len(raw)//hub.SECTOR, -(-len(program)//hub.SECTOR))
+            raw += program+bytes(-len(program) % hub.SECTOR)
         struct.pack_into("<I", raw, 4, len(raw)//hub.SECTOR)
 
-    return copy(game, folder, change)
+    first = programs.pop(0, None)
+    out = copy(game, folder, change)
+    if first:
+        # The first circuit starts with the board. The loader never reads it.
+        manifest = machine.read(out/"nsfu.images.json")
+        row = next(row for row in manifest["images"] if row["path"] == "race.arm")
+        row["path"], row["sha256"] = "driver.arm", sha256(first).hexdigest()
+        (out/"driver.arm").write_bytes(first)
+        dump(out/"nsfu.images.json", manifest)
+    return out
 
 
 # ------------------------------------------------------------------------ cases

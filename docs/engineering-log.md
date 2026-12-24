@@ -61,6 +61,16 @@ takes parts of each input now.
 
 Nobody has driven with a real gamepad yet. The checks replay its positions.
 
+### Every course from the menu
+
+`check_courses.py` raced the courses of the v19 package only. The menu package has more to do
+in each frame: rivals with bodies of their own, traffic, recordings, and a song that comes from
+the disc. With [`--menu`](menu.md#checks) the test driver now goes through the menu to every
+course as well. It has to drive the same race there, and no frame may come late.
+
+On the seven made-up courses each race has the same place, time, hits and points. The slowest
+frame of a race takes up to 1.1 ms longer than in the v19 package, and 29.9 ms of 33.3 at most.
+
 ## 2026-12-23 / 0.21.0
 
 ### Vinyls for the player's car

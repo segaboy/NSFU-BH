@@ -208,6 +208,12 @@ whether a course can be driven at all.
 python -B scripts/check_courses.py $pkg --jobs 4 --courses 1202 1206 1207 1303
 ```
 
+With `--menu` and the menu package it races each course again. The test driver goes through
+the menu this time, and the race has the rivals, the traffic, the sounds and the songs of the
+disc. It has to be the same race as in the v19 package, in its place, time, hits and points,
+and again no frame may come late. The last column shows how long the slowest frame took, and
+which time 95 of 100 frames keep.
+
 `scripts/check_hub.py` boots the package headlessly, replays keys and compares
 the memories with the disc.
 
