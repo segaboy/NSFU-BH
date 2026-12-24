@@ -16,8 +16,17 @@ sys.path.insert(0, str(ROOT/"scripts"))
 import career
 import convert
 import demo
+import style
 
 COURSES = [str(row[0]) for row in demo.STREETS]
+
+
+def looks_of(draw, events):
+    """What the looks of a car are worth, and the stars that some of the events ask for."""
+    worth = [sorted(draw.sample(range(1, 90), 3)) for _ in style.LOOKS]
+    asked = {event["id"]: draw.randint(1, 4) for event in events["events"]
+             if event["id"] and event["kind"] != career.SAFETY and draw.random() < (.6 if event["kind"] == career.TOURNAMENT else .1)}
+    return worth, asked
 
 
 def made_up(draw):
@@ -41,10 +50,11 @@ def made_up(draw):
                                   ["car", draw.choice(list(cars))]))
                      for _ in range(draw.randint(0, 5))]))
     first = dict(events[0], id=0, kind=0, needs=[], stages=events[0]["stages"][:1], purse=[20000]*3, rewards=[["car", "CAR0"]])
+    dear = draw.choice((1, 1, 30))  # Some players can hardly pay for the looks of their car.
     return dict(events=[first, *events], final=events[-1]["id"], cars=cars,
                 prices=[[draw.randrange(100, 3000) for _ in range(3)] for _ in range(9)],
-                looks=[[0]*3, *([draw.randrange(50, 900) for _ in range(3)] for _ in range(2))],
-                coats=[[draw.randrange(50, 900) for _ in range(3)] for _ in range(10)])
+                looks=[[0]*3, *([dear*draw.randrange(50, 900) for _ in range(3)] for _ in range(2))],
+                coats=[[dear*draw.randrange(50, 900) for _ in range(3)] for _ in range(10)])
 
 
 class Rules(unittest.TestCase):
@@ -59,19 +69,20 @@ class Rules(unittest.TestCase):
         subprocess.run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", ROOT/"src",
                         ROOT/"tests/career.c", "-o", cls.exe], check=True, timeout=60)
 
-    def play(self, table, moves):
+    def play(self, table, moves, worth=None, asked=()):
         """The guest's answers to moves, one row each."""
-        path = Path(self.folder.name)/"table.bin"
-        path.write_bytes(table)
+        path, points = Path(self.folder.name)/"table.bin", demo.style()
+        path.write_bytes(table+style.pack(dict(points, worth=worth or points["worth"]), (), asked))
         text = "".join(f"{name} {a} {b} {d}\n" for name, a, b, d in moves)
         out = subprocess.run([self.exe, path], input=text, capture_output=True, text=True, check=True, timeout=60).stdout
         return [line.split() for line in out.splitlines()]
 
     def compare(self, events, steps, draw):
         """Make moves in Python, then let the guest repeat them. Returns the player."""
-        cars, me = list(events["cars"]), career.Career(events)
+        cars, (worth, asked) = list(events["cars"]), looks_of(draw, events)
+        me = career.Career(events, asked, worth, style.stars(worth))
         safety = [event["id"] for event in events["events"] if event["kind"] == career.SAFETY]
-        codes = {None: "0", "locked": "1", "money": "2", "safety": "3", "parts": "4"}
+        codes = {None: "0", "locked": "1", "money": "2", "safety": "3", "parts": "4", "stars": "5"}
         car = draw.choice(me.by_car and [car for car, by in me.by_car.items() if by in (0, career.NEVER)])
         level = draw.randrange(3)
         me.begin(car, level)
@@ -81,21 +92,28 @@ class Rules(unittest.TestCase):
             opened = me.opened()
             expected.append([answer, *map(str, (me.cash, me.earned, cars.index(me.car),
                                                 sum(level << 2*part for part, level in enumerate(me.fitted)),
-                                                len(me.missing()), sum(1 << safety.index(number) for number in me.used))),
+                                                len(me.missing()), sum(1 << safety.index(number) for number in me.used), *me.stars())),
                              *(f"{number}:{codes[me.lock(number)]}" for number in opened)])
         note("0")
+        def look(kind, number, level):
+            note(codes[me.look(kind, number, level)])
+            moves.append(("look", kind, number, level))
         for _ in range(steps):
             opened = [number for number in me.opened() if me.lock(number) is None]
             what = draw.random()
-            if what < .35:
+            if what < .05:
+                # All that a tournament asks for but stars, and the free looks.
+                for part, level in me.missing():
+                    note(codes[me.buy(part, level)])
+                    moves.append(("buy", part, level, 0))
+                look(0, 3, 3)
+            elif what < .35:
                 part, level = draw.randrange(9), draw.randrange(4)
                 note(codes[me.buy(part, level)])
                 moves.append(("buy", part, level, 0))
             elif what < .5:
                 kind, number = draw.randrange(3), draw.randrange(8)
-                level = number and 1+number % 3
-                note(codes[me.look(kind, number, level)])
-                moves.append(("look", kind, number, level))
+                look(kind, number, number and 1+number % 3)
             elif what < .6:
                 kind, number = draw.randrange(10), draw.randrange(8)
                 level = number and 1+number % 3
@@ -110,7 +128,7 @@ class Rules(unittest.TestCase):
                 note(str(me.finish(number, level, won)))
                 moves.append(("finish", number, level, int(won)))
         table, _ = career.pack(events, COURSES, cars)
-        for move, wanted, found in zip(moves, expected, self.play(table, moves), strict=True):
+        for move, wanted, found in zip(moves, expected, self.play(table, moves, worth, asked), strict=True):
             self.assertEqual(found, wanted, move)
         return me
 
@@ -195,6 +213,27 @@ class Rules(unittest.TestCase):
             self.assertIsNone(me.buy(part, level))
         self.assertIsNone(me.lock(7))
 
+    def test_a_tournament_asks_for_stars(self):
+        events, points = demo.career(), demo.style()
+        asked = style.asked(events, points, [{0, 1, 2, 3}]*(len(career.COATS)+len(career.LOOKS)))
+        self.assertEqual(asked, {7: 1})
+        me = career.Career(events, asked, points["worth"], style.stars(points["worth"]))
+        me.begin("COUPE", 0)
+        for number in (1, 2, 3, 4, 5, 6):
+            me.finish(number, 0, True)
+        me.cash = 100000
+        for part, level in me.missing():
+            me.buy(part, level)
+        self.assertEqual((me.stars()[0], me.lock(7), me.opened()), (0, "stars", [7]))
+        me.cash = me.stars()[1]-1
+        self.assertEqual((me.opened(), me.lock(12)), ([7, 12], None))  # Nothing that the player can pay for would help.
+        me.cash = 100000
+        best = [max([level for level in (1, 2, 3) if me.free(me.by_coat[3*kind+level-1])], default=0) for kind in range(10)]
+        for kind, level in enumerate(best):
+            if level:
+                self.assertIsNone(me.dress(kind, 1, level))
+        self.assertEqual((me.stars()[0] >= 1, me.lock(7)), (True, None))
+
 
 class Table(unittest.TestCase):
     def test_layout(self):
@@ -266,6 +305,7 @@ def stored(event, cars):
         struct.pack_into("<"+form, raw, offset, *values)
 
     put(0, "3I", event["id"], event["kind"], career.MODES.index(event["mode"]))
+    put(0x18, "I", event["stars"])
     for name, offset in (("limit", 0x1c), ("purse", 0x28), ("factor", 0x13c)):
         put(offset, "3f", *event[name])
     for i, (what, value, *level) in enumerate(event["rewards"]):

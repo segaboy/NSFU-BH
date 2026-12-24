@@ -149,5 +149,6 @@ def layers(name):
         for i, level in enumerate(levels):
             share, cover = rule(along, across, part, i)
             cover = np.where(part < 0, 0, cover)
-            found.append(dict(raw=skins.pack(share, cover, inks), name=f"{title} {i+1}", group=group, level=level))
+            found.append(dict(raw=skins.pack(share, cover, inks), name=f"{title} {i+1}", group=group, level=level,
+                              points=900+300*group+6000*(level-1)))
     return skins.doors(car.lines()), found

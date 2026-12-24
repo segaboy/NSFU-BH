@@ -31,6 +31,7 @@ import nightscape
 import polygons
 import powertrain
 import rear
+import style as points
 import visuals
 
 CARS = ("COUPE", "HATCH")
@@ -515,7 +516,7 @@ def career():
     """A made-up career on the made-up courses: two ways to begin, a tournament and a last race."""
     def event(number, mode, stages, needs, purse, *rewards, title, text, rivals=3, skill=2, **more):
         names = "ANVIL", "BIRCH", "COMET"
-        return dict(dict(id=number, kind=0, mode=mode, title=title, text=text, stages=stages, needs=needs, any=False,
+        return dict(dict(id=number, kind=0, stars=0, mode=mode, title=title, text=text, stages=stages, needs=needs, any=False,
                          rivals=[dict(name=name, car=convert.solid_key(name.encode()), skill=[max(0, skill-i), skill, skill+2]) for i, name in
                                  enumerate(names[:rivals])],
                          traffic=2, band=1., limit=[0., 0., 0.], purse=[purse, 1.5*purse, 2*purse], factor=[1.]*3,
@@ -543,12 +544,30 @@ def career():
               factor=[.5, 1., 1.],
               text="Slide through all zones of the yard."),
         event(7, "circuit", [[1003, 2], [2001, 1], [1002, 1]], [3, 4, 5, 6], 2000, ("part", 2, 2), ("part", 2, 3),
-              title="THREE STREETS CUP", kind=1, skill=4,
+              title="THREE STREETS CUP", kind=1, skill=4, stars=1,
               text="Three races in a row. Points count, and all your parts have to be fitted."),
         event(9, "circuit", [[1002, 2]], [7], 5000, title="NIGHT SHIFT", skill=6, traffic=3,
               text="The last race. Win it and every part and car in town is yours to buy."),
         event(12, "circuit", [[1003, 1]], [], 200, title="PIZZA RUN", kind=8, skill=0, traffic=0,
               text="Short of money? One lap pays the bill.")])
+
+
+def style():
+    """Made-up style points: what each item of style.py pays in which kinds of race, and what looks are worth."""
+    def item(kinds, rate, limit=0., lasting=False, least=0., pause=.5, top=1, climb=0, most=-1):
+        return dict(lasting=lasting, kinds=kinds, least=least, pause=pause, limit=limit, cap=0., rate=rate, top=top, climb=climb, most=most)
+
+    road, every = points.CIRCUIT | points.SPRINT, 15
+    found = {points.WALL: item(points.DRIFT, -6., -30.), points.CHAIN: item(points.DRIFT, 90., top=4, climb=1),
+             points.SLIDE: item(road, 160., 12., True, .4, .3), points.VICTORY: item(every, 600.), points.PURGE: item(road, 80., most=1),
+             points.TRAFFIC: item(road | points.DRAG, -200.), points.LEAD: item(road, 150., top=4, climb=1),
+             points.SECTION: item(road | points.DRAG, 60., top=5, climb=1), points.LAP: item(points.CIRCUIT, 180., top=3, climb=1),
+             points.RACE: item(road | points.DRAG, 500.), points.MISS: item(road | points.DRAG, 70., top=4, climb=1),
+             points.DRAFT: item(road | points.DRAG, 90., 10., True, .5, .3), points.TIME: item(road, 40.),
+             points.START: item(points.DRAG, 120., most=1), points.WRECK: item(points.DRAG, -1.), points.ENGINE: item(points.DRAG, -1.)}
+    found.update({points.LONG+i: item(points.DRIFT, 70.*2**i, least=600.*2**i) for i in range(7)})
+    return dict(items=[found.get(i, item(0, 0.)) for i in range(points.ITEMS)],
+                worth=[[8+2*(i % 5), 20+4*(i % 5), 45+6*(i % 5)] for i in range(len(points.LOOKS))])
 
 
 def looks():
@@ -641,6 +660,7 @@ def garage(package, boothush):
                                 for number in MORE})
         (package/story.FILE).write_text(json.dumps(career(), indent=1)+"\n", encoding="utf-8")
         (package/wardrobe.FILE).write_text(json.dumps(looks())+"\n", encoding="utf-8")
+        (package/points.FILE).write_text(json.dumps(style())+"\n", encoding="utf-8")
         bodywork.keep(package, g.digest(base), {car: demo_car.choices(car) for car in CARS})
         cast.keep(package, g.digest(base), *demo_cast.cars())
         skins.keep(package, g.digest(base), {car: demo_vinyls.layers(car) for car in CARS})

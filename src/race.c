@@ -89,6 +89,7 @@ static int section(int distance);
 #include "parts.h"
 #include "riders.h"
 #include "career_race.h"
+#include "style_race.h"
 #else
 #define career_live() 0
 #define career_lineup()
@@ -162,6 +163,7 @@ static void restart(void) {
 #ifdef NSFU_HUB
     JOB->room=0;
     unsaved=1;
+    style_restart();
 #endif
 #ifdef NSFU_PACK
     crash=0;
@@ -314,6 +316,7 @@ static void update(int keys) {
 #endif
 #ifdef NSFU_HUB
     if(!JOB->phase) { front_update(down); front_hide(); return; }
+    if(driver.finish) down=style_result(down);
     if(driver.finish && career_live()) { career_result(down); return; }
     if(driver.finish && hub_live() && (down&(64|512))) { front_open(PAGE_RACE,RACE_START); return; }
 #endif
@@ -451,6 +454,9 @@ static void update(int keys) {
             driver.distance=-BACKSTOP;
             if(driver.speed<0) driver.speed=0;
         }
+#endif
+#ifdef NSFU_HUB
+        style_step(live,nitro);
 #endif
         if(driver.finish) break;
 #else

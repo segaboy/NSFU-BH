@@ -126,6 +126,5 @@ of the garage takes 23.4 ms with a converted car, and the slowest one of a race 
 | --- | --- |
 | The car rolls through a tunnel | It turns in a hall |
 | Wide bodies and unique parts are prizes of the career | Not there yet |
-| Style points and reputation decide what is open | A win unlocks a level. Points and stars are missing |
 | Decals, and paint for rims, calipers and engine | Not there yet |
 | Wheels turn, and calipers show through the spokes | A blur in the race, and no calipers |

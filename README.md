@@ -49,6 +49,10 @@ pearl, its window tints and its neon lights. The car wears what you point at. Se
 the colours that you pick, and the car wears them in the race. See
 [the vinyls](docs/vinyls.md).
 
+**Drive with style.** Clean sections, close passes, slides and drifts earn style points, as
+in the PC game. A page behind the results adds them up, a car with more looks gets more of
+them, and in the career they unlock the vinyls. See [style points](docs/style.md).
+
 **Fit every part on its own.** The garage has a level for each of nine parts, from
 the engine to the brakes, and shows at once what it does for the car. The
 suspension now counts too.

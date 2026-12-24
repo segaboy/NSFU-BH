@@ -23,6 +23,7 @@ import looks as wardrobe
 import parts
 import showroom
 import skins
+import style as points
 from garage import convert, digest, local, machine, require
 
 SECTOR = 2048
@@ -40,7 +41,7 @@ MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADE
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
 CAR = struct.Struct("<12sI16s16s16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
-MORE = "career", "briefings", "looks", "room", "room", "room", "cast"  # The loads behind the cars, as in HubCatalogue.
+MORE = "career", "briefings", "looks", "room", "room", "room", "cast", "style"  # The loads behind the cars, as in HubCatalogue.
 INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+16*len(MORE)
 
 
@@ -70,6 +71,7 @@ class Package:
         self.rides = cast.load(self.root, digest(base))
         self.vinyls = skins.load(self.root, digest(base))
         require(not self.vinyls or (self.blocks and (self.root/wardrobe.FILE).is_file()), "vinyls need cars of blocks and their inks")
+        self.prizes = points.prizes(self.vinyls) if (self.root/points.FILE).is_file() else []
         self.slots = [row["path"] for row in self.manifest["images"]]
         self.fixed = {row["path"]: row["sha256"] for row in self.manifest["images"]
                       if row["path"] not in (*PARTS, "gear.bin", "mesh.pvr")}
@@ -182,11 +184,14 @@ def vinyls(disc, package, car):
     found = package.vinyls.get(car)
     if not found:
         return bytes(16)
+
+    def unlock(row):
+        return points.prize(package.prizes, row["points"]) if package.prizes else 0
     places = {}
     for name in dict.fromkeys([found["lines"], *(row["sha256"] for row in found["vinyls"])]):
         raw = read(dict(sha256=name, path=local(package.root, f"{skins.FOLDER}/{name}.bin")))
         places[name] = struct.unpack("<2I8x", disc.load(raw, VIDEO, 0))
-    return disc.load(skins.listed(found, skins.numbered(package.vinyls), places, disc.targets.index(VIDEO)), g.DRAM, AT["VINYLS"])
+    return disc.load(skins.listed(found, skins.numbered(package.vinyls), places, disc.targets.index(VIDEO), unlock), g.DRAM, AT["VINYLS"])
 
 
 def career(disc, package, courses, cars):
@@ -208,6 +213,26 @@ def looks(disc, package):
     if not (package.root/wardrobe.FILE).is_file():
         return bytes(16)
     return disc.load(wardrobe.pack(machine.read(local(package.root, wardrobe.FILE))), g.DRAM, AT["LOOKS"])
+
+
+def levels(package):
+    """The levels that every car finds for each kind of looks: the parts of its body, then paint, tint and light."""
+    cars = [[{part["level"] for part in parts} for parts in kinds[1:]] for kinds, _ in package.blocks.values()]
+    colors = machine.read(local(package.root, wardrobe.FILE)) if (package.root/wardrobe.FILE).is_file() else {}
+    return [set.intersection(*rows) for rows in zip(*cars or [[set()]*len(story.COATS)])]+[
+        {row["level"] for row in colors.get(kind+"s", [])} for kind in wardrobe.KINDS]
+
+
+def style(disc, package):
+    """The load of the style points and what they are good for. It is empty if the package has none."""
+    if not (package.root/points.FILE).is_file():
+        return bytes(16)
+    table, asked = machine.read(local(package.root, points.FILE)), {}
+    if (package.root/story.FILE).is_file():
+        asked = points.asked(machine.read(local(package.root, story.FILE)), table, levels(package))
+    raw = points.pack(table, package.prizes, asked)
+    require(AT["STYLE"]+len(raw) <= AT["LOADER"], "the style points do not fit their memory")
+    return disc.load(raw, g.DRAM, AT["STYLE"])
 
 
 def others(disc, package, cars):
@@ -269,7 +294,7 @@ def fill(disc, package):
     rows += career(disc, package, sorted(courses), cars)+looks(disc, package)
     # The garage pages have a room of their own if the car can be seen from all sides.
     rows += b"".join(disc.load(raw, VIDEO, 0) for raw in showroom.pictures()) if package.blocks else bytes(3*16)
-    rows += others(disc, package, cars)
+    rows += others(disc, package, cars)+style(disc, package)
     head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
     require(len(head) == INDEX, "the catalogue has another layout")
     disc.data[:len(head)] = head

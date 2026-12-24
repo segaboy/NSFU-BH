@@ -15,12 +15,16 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
 import bodywork
+import career
 import cast
 import check_hub
+import demo
 import hub
 import line
+import looks
 import replay
 import skins
+import style
 
 LLVM = os.environ.get("BOOTHUSH_ARM_LLVM_BIN")
 ARM = shutil.which("clang", path=LLVM or os.environ.get("PATH"))
@@ -40,8 +44,9 @@ int main(void) {
     printf("\"vinyls\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d,%d],", sizeof(HubVinyls), offsetof(HubVinyls, target),
            offsetof(HubVinyls, lines), offsetof(HubVinyls, sectors), offsetof(HubVinyls, vinyl), offsetof(HubVinyls, vinyl[1]),
            offsetof(HubVinyls, vinyl[0].lba), offsetof(HubVinyls, vinyl[0].unlock), HUB_VINYLS_MOST, HUB_VINYL_GROUPS);
-    printf("\"disc\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car),
-           offsetof(HubCatalogue, career), offsetof(HubCatalogue, looks), offsetof(HubCatalogue, room), offsetof(HubCatalogue, cast));
+    printf("\"disc\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car),
+           offsetof(HubCatalogue, career), offsetof(HubCatalogue, looks), offsetof(HubCatalogue, room), offsetof(HubCatalogue, cast),
+           offsetof(HubCatalogue, style));
     printf("\"cast\":[%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCast), offsetof(HubCast, target), offsetof(HubCast, rivals),
            offsetof(HubCast, weight), offsetof(HubCast, ride), sizeof(HubRide));
     printf("\"shapes\":[%zu,%zu,%zu,%zu],", sizeof(HubShapes), offsetof(HubShapes, first), offsetof(HubShapes, brand),
@@ -70,6 +75,7 @@ class Fake:
     circuit and two cars."""
     def __init__(self, root, tracks=(1001, 1002)):
         self.root, self.images, self.blocks, self.vinyls, self.rides = root, {}, {}, {}, dict(rivals=[], traffic=[])
+        self.prizes = []
         self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"},
                           parts={})
         for car in self.index["cars"]:
@@ -126,7 +132,7 @@ class Layout(unittest.TestCase):
             car=[hub.CAR.size, 12, 16, 32, 48, 64, 80],
             vinyls=[skins.LIST.size+skins.MOST*skins.VINYL.size, 4, 8, 12, skins.LIST.size, skins.LIST.size+skins.VINYL.size,
                     skins.LIST.size+16, skins.LIST.size+skins.VINYL.size-1, skins.MOST, len(skins.GROUPS)],
-            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size, end, *map(hub.behind, ("looks", "room", "cast"))],
+            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size, end, *map(hub.behind, ("looks", "room", "cast", "style"))],
             cast=[cast.HEAD.size+cast.MOST*cast.RIDE.size, 4, 8, 12, cast.HEAD.size, cast.RIDE.size],
             shapes=[4096, 8, 8+2*(most["KINDS"]+1), bodywork.HEAD.size],
             session=[skin+4*check_hub.SKIN, at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12, riders,
@@ -269,6 +275,26 @@ class Layout(unittest.TestCase):
         self.assertEqual([raw[(where & 0xffffff)*2048:][:cast.BYTES] for where, _ in rows], [*blocks[:3], *blocks[2:]])
         self.assertEqual(len({where & 0xffffff for where, _ in rows}), 5)
 
+    def test_the_style_points_know_what_every_car_can_wear(self):
+        targets, made = [*self.targets, hub.VIDEO], demo.style()
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(targets)
+            self.assertEqual((hub.style(disc, package), hub.levels(package)), (bytes(16), [set()]*len(style.LOOKS)))
+            for name, table in ((style.FILE, made), (career.FILE, demo.career()), (looks.FILE, demo.looks())):
+                (Path(tmp)/name).write_text(json.dumps(table))
+            for car, rims in (("COUPE", (0, 1, 3)), ("HATCH", (0, 1, 2))):
+                kinds = [[dict(sha256=None, level=0, brand="")] for _ in range(bodywork.KINDS)]
+                kinds[9] = [dict(sha256=None, level=level, brand="") for level in rims]
+                package.blocks[car] = kinds, [""]
+            package.prizes = [(900, "TEAR 1")]
+            load, levels = hub.style(disc, package), hub.levels(package)
+        self.assertEqual(levels, [{0}]*8+[{0, 1}, {0}]+[{1, 2, 3}]*3)
+        lba, count, target, offset = struct.unpack("<4I", load)
+        self.assertEqual((count, targets[target], offset), (2, hub.g.DRAM, hub.AT["STYLE"]))
+        found, asked = style.unpack(bytes(disc.data[lba*2048:])), style.asked(demo.career(), made, levels)
+        self.assertEqual((found["prizes"], found["stars"], found["worth"]), (package.prizes, style.stars(made["worth"]), made["worth"]))
+        self.assertEqual(found["asked"], {number: stars for number, stars in asked.items() if stars})
+
     def test_a_garage_without_parts_has_only_tunes(self):
         with TemporaryDirectory() as tmp:
             package, disc = Fake(Path(tmp)), hub.Disc(self.targets)
@@ -352,7 +378,7 @@ class Menu(unittest.TestCase):
 
     def test_menu(self):
         names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "options",
-                 "damaged disc", "other cars", "first event", "lost event"]
+                 "damaged disc", "other cars", "first event", "lost event", "locked vinyl"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
@@ -363,6 +389,7 @@ class Menu(unittest.TestCase):
         self.assertEqual(results["reverse"]["title"], "SOUTH LOOP")
         self.assertEqual(results["save file"], dict(car="HATCH", tune=1))
         self.assertEqual((results["first event"]["event"], results["first event"]["cash"]), (1, 500))
+        self.assertEqual(results["locked vinyl"], dict(vinyl="TEAR 1", points=900))
 
     def test_replay_counts_the_frames_of_every_program(self):
         keys, _ = check_hub.schedule(check_hub.BOOT+check_hub.OPEN_RACE+check_hub.start(tracks=1)+[(check_hub.GAS, 1)])

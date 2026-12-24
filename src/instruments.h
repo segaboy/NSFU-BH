@@ -634,6 +634,8 @@ static void front_draw(void);
 static void front_draw_pause(void);
 static void front_draw_exit(void);
 static void career_draw_result(void);
+static void style_draw_race(void);
+static void style_draw_page(void);
 #endif
 static void hud(void) {
     GP0=0xe1000000|H_TEX;
@@ -655,12 +657,16 @@ static void hud(void) {
 #endif
     h_map();
     h_dash();
+#ifdef NSFU_HUB
+    if(!driver.finish) style_draw_race();
+#endif
 #ifdef NSFU_DISC
     if(!JOB->phase || JOB->phase==3) { GP0=0xe1000000; return; } // menu.h draws these.
 #endif
     if(JOB->phase==1) h_start();
 #ifdef NSFU_HUB
     else if(JOB->phase==3 && hub_live()) front_draw_pause();
+    else if(style_page) style_draw_page();
     else if(career_live() && (JOB->phase==4 || JOB->phase==5)) career_draw_result();
 #endif
     else if(JOB->phase>=3 && JOB->phase<=5) {

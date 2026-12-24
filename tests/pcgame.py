@@ -134,7 +134,8 @@ def globalb(parts, cars, materials, pictures):
         for i, (hub, radius, width, *tracks) in enumerate(wheels):
             struct.pack_into("<3f4x2f4x2f", row, 0x120+0x30*i, *hub, radius, width, *tracks)
         rows += bytes(row)
-    raw = chunk(0x34600, bytes(8)+rows)+b"".join(materials)+chunk(0x80034602, b"".join(chunk(*box) for box in boxes))
+    prizes = chunk(0x34a08, bytes(8)+b"".join(struct.pack("<iH2xI20x", points, kind, key(name)) for points, kind, name in PRIZES))
+    raw = chunk(0x34600, bytes(8)+rows)+b"".join(materials)+chunk(0x80034602, b"".join(chunk(*box) for box in boxes))+prizes
     return raw+textures(pictures, len(raw))
 
 
@@ -214,6 +215,8 @@ VINYLS = (("GRIDLIGHT", "BIG_LOGO", "LOGO", 16, 1, 0, demo_vinyls.maker), ("Long
           ("Claws, big and small", "CLAWS_7", "CLAWS_7", 12, 3, 1, demo_vinyls.tribal), ("Claws, big and round", "CLAWS_8", "CLAWS_8", 12, 1, 1, demo_vinyls.tribal),
           ("Mazda Body 1", CAR+"_BODY_1", "BODY_1", 17, 1, 2, demo_vinyls.wild), ("Van Body 1", "VAN_BODY_1", "BODY_1", 17, 1, 2, demo_vinyls.wild),
           ("Prize", "SAMANTHA", "PRIZE", 15, 1, 0, demo_vinyls.flag), ("Lost", "LOST", "LOST", 5, 1, 2, None))
+# What style points unlock: how many it takes, the kind of the prize and its name. Points never bring the big logo.
+PRIZES = (1200, 0, "STRIPES1"), (700, 0, "TRIBAL1"), (3400, 0, "TRIBAL3"), (5100, 2, "ALLCARS_BODY_1"), (900, 0, "TEAR1")
 CORNER = 446, 64                  # The first row of the corner of a skin that has paints of its own, and its columns.
 
 

@@ -34,7 +34,17 @@ static void livery_open(void) {
 static uint32_t vinyl_dye(uint32_t layer,int i,unsigned ink) {
     return (layer&~(127u<<(10+7*i)))|ink<<(10+7*i);
 }
-static int vinyl_free(int at) { return !career_live() || !VINYLS->vinyl[at].unlock; }
+/* The points that it waits for, or none if they never bring it. */
+static unsigned vinyl_needs(int at) {
+    unsigned prize=VINYLS->vinyl[at].unlock;
+    return style_here() && prize && prize<=STYLE->prizes?STYLE->prize[prize-1].points:0;
+}
+static int vinyl_free(int at) {
+    unsigned points;
+    if(!career_live() || !VINYLS->vinyl[at].unlock) return 1;
+    points=vinyl_needs(at);
+    return points && EXTRAS->style>=points;
+}
 static int ink_free(unsigned ink) {
     return !career_live() || ink>=LOOKS->inks || career_look_free(CAREER,SAVE,LOOK_PAINT,LOOKS->ink[ink].level);
 }
@@ -195,8 +205,14 @@ static void front_draw_liveries(void) {
         vinyl_draw_inks(front_top+front_pitch*(VINYL_INK+SKIN_INKS)+4,livery_ink(vinyl_new,front_row-VINYL_INK));
         h_text(46,384,vinyl_inks?"WASD PICK   SPACE DONE":"SPACE OPENS THE COLORS",vinyl_inks?H_WHITE:H_COOL);
     } else if(front_row==VINYL_LAYER) h_text(46,384,"SPACE MOVES IT ONE DOWN",H_COOL);
-    int free=vinyl_allowed(vinyl_new);
-    h_shade(392,32,224,46);
+    int free=vinyl_allowed(vinyl_new), points=career_live() && style_here();
+    unsigned needs=at<0 || vinyl_free(at)?0:vinyl_needs(at);
+    h_shade(392,32,224,points?66:46);
     h_text(404,36,at<0?"NO VINYL IN THIS LAYER":VINYLS->vinyl[at].name,H_WHITE);
-    h_text(404,56,at<0?"LAYER 1 LIES ON TOP":free?"ON YOUR CAR":"LOCKED",free?H_COOL:H_HOT);
+    h_text(404,56,at<0?"LAYER 1 LIES ON TOP":free?"ON YOUR CAR":needs?"LOCKED UNTIL":vinyl_free(at)?"LOCKED COLOR":"LOCKED",
+           free?H_COOL:H_HOT);
+    if(needs) front_sum(606,56,needs,H_HOT);
+    if(!points) return;
+    h_text(404,76,"STYLE POINTS",H_COOL);
+    front_sum(606,76,EXTRAS->style,H_WHITE);
 }

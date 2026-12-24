@@ -25,6 +25,7 @@ import hub
 import instruments
 import line
 import looks
+import style
 import visuals
 
 # The drift track and the strip that the stock car of a v19 package has launchers for.
@@ -132,7 +133,8 @@ def prepare(package, data, boothush, numbers=COURSES, jobs=None):
     write(source.root, {number: (meta["title"], images) for number, (meta, images, _) in made.items()})
     line.keep(source.root, {number: driver for number, (_, _, driver) in made.items()})
     result = dict(courses=len(numbers), folder=str(source.root/hub.COURSES),
-                  career=career.write(source.root, data, source.index["cars"]), looks=looks.write(source.root, data))
+                  career=career.write(source.root, data, source.index["cars"]), looks=looks.write(source.root, data),
+                  style=style.write(source.root, data))
 
     def obstacles(number):
         return -len(made[number][0]["closures"])

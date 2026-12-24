@@ -17,10 +17,11 @@ Pick **Vinyls** in the garage or in the shop of the [career](career.md).
 
 Every change is on the car in less than half a second, and it stays there. A vinyl can
 only be in one layer. In the quick races every car keeps its own four, and all of them
-are open. The career has one car, whose vinyls cost nothing, but some of them are locked
-at first. The page still shows those, except for the single pieces and the names of
-makers, and leaving the row takes a locked one off again. A vinyl stays on the car when
-the player trades it for another one, if that one can have it too.
+are open. The career has one car, whose vinyls cost nothing, but it takes
+[style points](style.md) to unlock them. The page still shows the locked ones with the
+points that they need, except for the single pieces and the names of makers, and leaving
+the row takes a locked one off again. A vinyl stays on the car when the player trades it
+for another one, if that one can have it too.
 
 ## Build
 
@@ -87,7 +88,7 @@ one goes.
 | `0x1a2800` | The list for the car on display: name, number, place, colours and kind of up to 255 vinyls |
 | PowerVR2, `0x2de000` and `0x77e000` | Two pictures of 512 KiB, one on the screen and one in work |
 | PowerVR2, `0x4a6000` and `0x4c8000` | Two desks for the files of the layers. One arrives while the other is mixed |
-| `0x1a0400` | The second part of the save page: four words for each car and four for the career |
+| `0x1a0400` | The second part of the save page: four words for each car and four for the career. Behind them are the player's [style points](style.md) |
 
 A layer in the save page is one word, with the number of its vinyl and three colours. A
 vinyl has the same number on every car. The car goes without a layer that cannot be read,

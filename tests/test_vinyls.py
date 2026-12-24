@@ -87,6 +87,7 @@ class Package(unittest.TestCase):
     def test_the_shop_offers_what_the_car_has(self):
         """No prizes, nothing of another car, and none without a picture."""
         self.assertEqual([tuple(row[name] for name in ("name", "group", "level", "inks")) for row in self.cars[CAR]["vinyls"]], SHOWN)
+        self.assertEqual([row["points"] for row in self.cars[CAR]["vinyls"]], [1200, 3400, 700, None, 5100])
         self.assertEqual((self.facts["vinyls"], self.facts["inks"], self.facts["lost"]), (5, [1, 2, 1, 1], ["LOST"]))
         shared = kits.Shared(self.data)
         self.assertEqual([name for name, _ in vinyls.offers(shared.parts, "VAN")][-1], "BODY 1")

@@ -10,8 +10,8 @@ body.json         a part of each kind for the body of the car, from bumpers to e
 vinyls.json       vinyls of some kinds, two layers in colours of their own, then the same race with them
 rivals.json       the beginning of the same race four times, each time against other cars
 new-career.json   a new career: its first car, its events, and the beginning of a race
-career-race.json  a drag race of a career that is under way, its purse and the parts shop. career-race.sav is
-                  the save file that it begins with
+career-race.json  a drag race of a career that is under way, its purse, its style points and the parts shop.
+                  career-race.sav is the save file that it begins with
 
 In the others the test driver races in a copy of the package. The tour repeats its buttons.
 """
@@ -22,8 +22,8 @@ import subprocess
 
 import career as story
 from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, LOOK, NEON, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE,
-                       UP, WINDOWS, Game, Palette, Run, Sheet, car_and_cash, chauffeur, dump, moment, recorded, require,
-                       save_career, schedule, started)
+                       UP, WINDOWS, Game, Palette, Run, Sheet, car_and_cash, chauffeur, dump, moment, next_win, recorded,
+                       require, save_career, schedule, started)
 import line
 import looks
 import nsfu_machine as machine
@@ -40,6 +40,7 @@ FIRST_S = 34              # Countdown and drive of the first race of a career.
 MILE_S = 48               # A slow car has reached the end of a strip by then.
 LONGEST_S = 60            # The limit of replay.py for a film.
 SHOWN_S = 31              # A page of the garage may take that long in a film that also shows a race.
+PAGE = 135                # Frames for the page with the style points of a drag race, which has ten rows at most.
 
 
 def press(key, times=1, rest=11):
@@ -236,7 +237,7 @@ def visitors(game, folder):
 
 def beginning(game, folder):
     """Write new-career.json. Returns its length in seconds."""
-    me = story.Career(machine.read(game.original/story.FILE))
+    me = game.player()
     me.won.add(0)
     cash = round(me.events[0]["purse"][0])
     # The third car that the player can have, or the last one before it.
@@ -253,17 +254,14 @@ def beginning(game, folder):
     return keep(game, "new-career", keys, film.until)
 
 
-def drag_night(me):
-    """Win events in their order and buy parts in between until a drag race is on the map. Returns its number."""
+def drag_night(me, offers=()):
+    """Win events in their order until a drag race is on the map, and buy what they ask for. Returns its number.
+    offers are the looks for the car, see career.Career.groom()."""
     while me.opened():
-        ready = [number for number in me.opened() if not me.lock(number)]
-        for number in ready:
-            if me.events[number]["mode"] == "drag" and me.events[number]["kind"] != story.TOURNAMENT:
+        for number in me.opened():
+            if me.events[number]["mode"] == "drag" and me.events[number]["kind"] != story.TOURNAMENT and not me.lock(number):
                 return number
-        for part, level in me.missing():
-            me.buy(part, level)
-        if ready:
-            me.finish(ready[0], 0, True)
+        next_win(me, offers)
     raise ValueError("the career has no other drag race")
 
 
@@ -279,14 +277,16 @@ def shopping(me, most=2):
     return steps
 
 
-def afterwards(me, seconds):
-    """From the results to the shop and up to two new parts, or fewer if there is no time for them.
+def afterwards(me, seconds, scored=False):
+    """From the results to the shop and up to two new parts, or fewer if there is no time for them. With style points, their
+    page comes in between. The rows appear one after the other, or together if there is no time for that either.
 
     Returns the career with its new parts, the keys and the number of frames.
     """
-    way = [(0, 110)]+press(SPACE, rest=40)+press(DOWN, len(me.opened()), 8)+[(0, 10)]+press(SPACE, rest=20)
-    for most in (2, 1, 0):
+    slow, fast = press(SPACE, rest=PAGE), press(SPACE, rest=45)+press(SPACE, rest=60)
+    for most, page in ((2, slow), (1, slow), (0, slow), (0, fast)):
         buyer = deepcopy(me)
+        way = [(0, 90)]+page*scored+press(SPACE, rest=40)+press(DOWN, len(me.opened()), 8)+[(0, 10)]+press(SPACE, rest=20)
         keys, frames = schedule(way+shopping(buyer, most)+[(0, 20)]+press(PAUSE, rest=30))
         if frames <= 30*seconds:
             break
@@ -295,12 +295,12 @@ def afterwards(me, seconds):
 
 def evening(game, folder, tries=3):
     """Write career-race.json and career-race.sav. Returns the length of the tour in seconds."""
-    me, save = story.Career(machine.read(game.original/story.FILE)), folder/"career-race.sav"
+    me, save = game.player(), folder/"career-race.sav"
     cars = [car["name"] for car in game.cars]
     me.won.add(0)
     me.begin(next(car for car in cars if car in me.showroom() and me.worth[car] <= round(me.events[0]["purse"][0])), 0)
     for attempt in range(tries):
-        number, races = drag_night(me), len(me.won)-1
+        number, races = drag_night(me, game.offers(cars.index(me.car))), len(me.won)-1
         save_career(game, save, me, races=races)
         row = me.opened().index(number)
         steps = BOOT+[(0, 30)]+press(SPACE, rest=40)+press(DOWN, row, 10)+press(SPACE, rest=80)+[(SPACE, 3)]
@@ -313,7 +313,7 @@ def evening(game, folder, tries=3):
     else:
         raise ValueError("the test driver won none of the drag races")
     done = began+1e6*(COUNTDOWN/30+drive.state["elapsed"]/60)
-    me, more, frames = afterwards(me, LONGEST_S-done/1e6)
+    me, more, frames = afterwards(me, LONGEST_S-done/1e6, game.style["sectors"] > 0)
     keys = [row for row in keys if row[0] < done]+[(done+us-FIRST+15000, value) for us, value in more]
     until = done+frames*1e5/3
     film = run(game, folder, "film", keys, until, save)

@@ -214,7 +214,10 @@ def keep(package, base, cars):
         for row in vinyls:
             require(0 <= row["group"] < len(GROUPS) and 0 <= row["level"] <= 3 and 0 < len(row["name"]) < 14 and row["name"].isascii(),
                     f"a bad vinyl of {car}")
-            rows.append(dict(name=row["name"], group=row["group"], level=row["level"], inks=about(row["raw"])["inks"], sha256=file(row["raw"])))
+            points = row.get("points", 0)  # What the player needs for it. Zero is a free one, and None one that points never unlock.
+            require(points is None or 0 <= points < 1 << 31, f"a bad prize of {car}")
+            rows.append(dict(name=row["name"], group=row["group"], level=row["level"], points=points, inks=about(row["raw"])["inks"],
+                             sha256=file(row["raw"])))
         index["cars"][car] = dict(lines=file(lines), vinyls=rows)
     (folder/"index.json").write_text(json.dumps(index, indent=1)+"\n", encoding="utf-8")
 
@@ -244,7 +247,7 @@ def numbered(cars):
 def listed(car, numbers, places, target, unlock=lambda row: 0):
     """The HubVinyls of a car. places has the first sector and the number of sectors of each layer.
 
-    unlock tells which row of the career's style points a vinyl needs, or zero.
+    unlock tells which prize of style.py a vinyl is, counted from one. Zero is a free one.
     """
     lba, sectors = places[car["lines"]]
     rows = []

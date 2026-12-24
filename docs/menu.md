@@ -18,6 +18,7 @@ in memory behind it.
 | Body and rims | Ten kinds of [body parts](bodywork.md), from bumpers to exhausts. The car wears the one on display |
 | Vinyls | Four layers of [vinyls](vinyls.md) in the colours of the player's choice |
 | Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
+| [Style points](style.md) | What a race paid for how it was driven. This page comes behind the results |
 | Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks |
 | Options | Manual gears, mph, a closer camera, and the map, the places and the mirror on or off. See [below](#options) |
 
@@ -41,7 +42,8 @@ circuits and sprints, the other five drag strips, all six strips in reverse and
 the other seven drift tracks. It reads the game data and draws their scenery,
 so it takes a while. `--courses 1102 2001` picks some of them. `career.json` gets
 the events, prices and texts of the [career](career.md). It needs every course.
-`looks.json` gets the paints, window tints and neon lights of the [garage](looks.md).
+`looks.json` gets the paints, window tints and neon lights of the [garage](looks.md),
+and `style.json` the tables of the [style points](style.md).
 `kits.py` then converts the [body parts and rims](bodywork.md) of all cars, `rivals.py`
 the [cars of the rivals and the traffic](rivals.md), and `vinyls.py` the
 [vinyls](vinyls.md) for the player's car.
@@ -76,7 +78,7 @@ A v19 package from before this menu has to be built again first.
 | `vinyls` | A vinyl of each kind, other colours, four layers that change places, then the same race with them |
 | `rivals` | The beginning of a race four times, each time against [other cars](rivals.md) |
 | `new-career` | The first car, the first event on the map and the beginning of its race |
-| `career-race` | A drag race of a career that is under way, its purse and new parts from the shop. `career-race.sav` is the saved game that it begins with |
+| `career-race` | A drag race of a career that is under way, its purse, its style points and new parts from the shop. `career-race.sav` is the saved game that it begins with |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
 the v19 package, moved to the time at which the menu starts each race. `paint`, `body`,
@@ -120,6 +122,7 @@ share.
 | --- | --- |
 | `0x1a0000` | Save page, 4 KiB. The drive writes it to the save file. Its first KiB is the one of v19 |
 | `0x1a1000`, `0x1a2800` | The mixer for the [vinyls](vinyls.md#memory) and the list of those for the car on display |
+| `0x1a4000` | The table of the [style points](style.md#data) |
 | `0x1b0000` | Loader, `src/loader.c` |
 | `0x1b1000` | Session: the player's choices and what is in memory |
 | `0x1b2000` | Catalogue of the disc |
@@ -205,7 +208,8 @@ the memories with the disc.
 | first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
 | tournament | The points of the first race count, and the second one starts on its own course |
-| damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races, and without readable colors the garage has the four paints of the v19 package. A car goes without a body part or a vinyl that cannot be read |
+| style points, stars, locked vinyl | See [the style points](style.md#checks) |
+| damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races, and without readable colors the garage has the four paints of the v19 package. A car goes without a body part or a vinyl that cannot be read, and a race without style points |
 
 With `--original` the same drive also runs in the dedicated v19 build. Every
 value of the race must be equal, except clock readings and the wind streaks,
@@ -216,5 +220,5 @@ because the memory holds parts of two while the board works on one.
 The cases of the career, but for the first event, put a small career of their own
 on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs twelve of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs thirteen of
 these cases on the [made-up garage](demo.md).

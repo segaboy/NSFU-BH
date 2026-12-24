@@ -31,6 +31,7 @@ import parts
 import saves
 import shapes
 import skins
+import style as points
 from chassis import Levels
 from replay import FIELD_NAMES, FIELDS, METRO_FIELDS, METRO_NAMES, NO_WINDOW, dump, require
 
@@ -51,7 +52,7 @@ LOOK = OPTIONS+2  # The look of every car, as in src/looks.h.
 DRESS = LOOK+24  # The look in the career, and the paints, tints and lights that the player has paid for.
 COAT = DRESS+4  # The parts of the body of every car, as in src/bodywork.h.
 SHELL = COAT+48  # The same for the career, with the level of each part and all that the player owns.
-EXTRAS = 1+4*24+4  # Words behind these records in the save of v20: a mark, the vinyls of every car, and those in the career.
+EXTRAS = 1+4*24+4+1  # Words behind these records in the save of v20: a mark, the vinyls of every car and of the career, and style points.
 WINDOWS, NEON = 3, 4  # Groups on the page of looks, behind the finishes of the paint.
 RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
@@ -238,7 +239,7 @@ class Game:
             name, tunes, *blobs = hub.CAR.unpack_from(raw, at)
             self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes,
                                   **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes", "shapes", "vinyls"), blobs)}))
-        self.career, self.briefings, self.looks, *_, self.cast = loads(raw[hub.behind("career"):hub.INDEX])
+        self.career, self.briefings, self.looks, *_, self.cast, self.style = loads(raw[hub.behind("career"):hub.INDEX])
 
     def read(self, lba, sectors):
         with self.disc.open("rb") as file:
@@ -291,6 +292,22 @@ class Game:
         raw, line = texels.astype("<u2").tobytes(), 2*skins.SIDE
         spans = [line*(skins.TILE*i+4*(i % 4)) for i in range(skins.ROW)]
         return [[(hub.VIDEO, place+at, raw[at:at+4*line]) for at in spans] for place in SKINS]
+
+    def offers(self, car):
+        """The level of every part of the body and of every paint, tint and light, for career.Career.groom()."""
+        table = looks.unpack(self.read(self.looks["lba"], self.looks["sectors"])) if self.looks["sectors"] else {}
+        rows = self.wardrobe(car)[1:] if self.cars[car]["shapes"]["sectors"] else []
+        return ([[level for _, _, level, _ in row] for row in rows] or [[0]]*len(story.COATS))+[
+            [0, *(row["level"] for row in table.get(kind+"s", []))] for kind in looks.KINDS]
+
+    def points(self):
+        """What the disc says about style points, see style.unpack(). It is empty without them."""
+        return points.unpack(self.read(self.style["lba"], self.style["sectors"])) if self.style["sectors"] else {}
+
+    def player(self):
+        """A career.Career by the tables of this package. Without style points, no event asks for stars."""
+        table = self.points()
+        return story.Career(machine.read(self.original/story.FILE), *(table[name] for name in ("asked", "worth", "stars") if table))
 
     def riders(self):
         """The other cars of the disc: the first sector of each rival, and of each car of the traffic."""
@@ -357,7 +374,8 @@ class Run:
         self.costs = [us for us, in struct.iter_unpack("<I", costs) if us]
         self.event = struct.unpack("<40i", event)
         self.records, extras = (struct.unpack_from(f"<{count}I", records, at) for count, at in ((RECORDS, 0), (EXTRAS, 4*RECORDS)))
-        self.layers = [extras[i:i+skins.LAYERS] for i in range(1, EXTRAS, skins.LAYERS)]  # Of each car, and last those in the career.
+        self.layers = [extras[i:i+skins.LAYERS] for i in range(1, EXTRAS-1, skins.LAYERS)]  # Of each car, and last those in the career.
+        self.points = extras[-1]
         words = iter(struct.unpack(f"<{len(session)//4}I", session))
         self.session = dict(zip(SESSION, islice(words, len(SESSION))))
         self.session["have"] = tuple(islice(words, len(hub.PARTS)))
@@ -649,15 +667,19 @@ def painted(game, folder, seconds):
     return dict(result, look=hex(look))
 
 
-def kept_coat(records, at):
-    """The number of the part of each kind that two words of the save page hold."""
-    fields, shift = [], [0, 0]
+def coat_fields():
+    """Where the save page keeps the number of the part of each kind: one of two words, a shift and a mask."""
+    shift = [0, 0]
     for most in bodywork.CHOICES[1:]:
         size = most.bit_length()-1
         word = int(shift[0]+size > 32 or shift[1] > 0)
-        fields.append(records[at+word] >> shift[word] & most-1)
+        yield word, shift[word], most-1
         shift[word] += size
-    return [0, *fields]
+
+
+def kept_coat(records, at):
+    """The number of the part of each kind that two words of the save page hold."""
+    return [0, *(records[at+word] >> shift & mask for word, shift, mask in coat_fields())]
 
 
 def bodied(game, folder, seconds, car=0):
@@ -803,8 +825,8 @@ def bits(numbers, words=1):
     return tuple(whole >> 32*i & 0xffffffff for i in range(words))
 
 
-def save_career(game, path, me, level=0, races=0):
-    """Write a save file for a career that has come as far as me, a career.Career."""
+def save_career(game, path, me, level=0, races=0, score=0):
+    """Write a save file for a career that has come as far as me, a career.Career. score are the player's style points."""
     page, at = [0]*RECORDS, game.manifest["save"]
     safety = [number for number, event in sorted(me.events.items()) if event["kind"] == story.SAFETY]
     page[0], page[2] = int.from_bytes(saves.MAGIC, "little"), 1
@@ -812,12 +834,37 @@ def save_career(game, path, me, level=0, races=0):
         1+[car["name"] for car in game.cars].index(me.car), level, me.cash, me.earned,
         *bits(3*part+step-1 for part, step in me.bought), sum(step << 2*part for part, step in enumerate(me.fitted)),
         *bits(me.won, 4), *bits(map(safety.index, me.used)), races, races)
-    path.write_bytes(saves.pack(at, struct.pack(f"<{RECORDS}I", *page).ljust(at["length"], b"\0")))
+    page[DRESS:SHELL] = [sum(number << shift for (number, _), shift in zip(me.color, (0, 8, 13))),
+                         *(bits(number for kind, number in me.looks if kind == which and which and number)[0] for which in range(3))]+[0]*48
+    if any(number for number, _ in me.coat):
+        first = [sum(map(len, game.wardrobe(page[CAREER]-1)[:kind+1])) for kind in range(len(me.coat))]
+        for (number, level), (word, shift, _), kind in zip(me.coat, coat_fields(), range(1, 1+len(me.coat))):
+            page[SHELL+word] |= number << shift
+            page[SHELL+2] |= level << 2*kind
+        page[SHELL+3:SHELL+19] = bits((first[kind]+number for kind, number in me.coats if number), 16)
+    more = struct.pack(f"<4s{EXTRAS-1}I", b"NHE1", *[0]*(EXTRAS-2), score)
+    path.write_bytes(saves.pack(at, (struct.pack(f"<{RECORDS}I", *page)+more).ljust(at["length"], b"\0")))
+
+
+def next_win(me, offers):
+    """Win the next event of a career, with every part and as many stars as it takes. offers are the looks for the car."""
+    for part, step in me.missing():
+        me.buy(part, step)
+    if all(me.lock(number) for number in me.opened()):
+        me.groom(offers, min(me.asked.get(number, 0) for number in me.opened()))
+    me.finish(next(number for number in me.opened() if not me.lock(number)), 0, True)
+
+
+def undress(me):
+    """The car as it came, whatever the player bought for its looks."""
+    me.coat, me.color = [(0, 0)]*len(me.coat), [(0, 0)]*len(me.color)
+    me.coats.clear()
+    me.looks.clear()
 
 
 def debut(game, folder, seconds):
     """A new career: its first car, and the first event on the map."""
-    me = story.Career(machine.read(game.original/story.FILE))
+    me = game.player()
     me.won.add(0)
     names, on_offer = [car["name"] for car in game.cars], me.showroom()
     car = next(i for i, name in enumerate(names) if name in on_offer)
@@ -844,18 +891,18 @@ def debut(game, folder, seconds):
 
 def light(game, folder, seconds):
     """The career's shop sells a neon light once, and none that is still locked or costs too much."""
-    me, raw = story.Career(machine.read(game.original/story.FILE)), game.read(game.looks["lba"], game.looks["sectors"])
+    me, raw = game.player(), game.read(game.looks["lba"], game.looks["sectors"])
     page, levels = Palette(raw), [row["level"] for row in looks.unpack(raw)["neons"]]
     me.won.add(0)
-    me.begin(next(car["name"] for car in game.cars if car["name"] in me.showroom()), 0)
+    car = next(i for i, car in enumerate(game.cars) if car["name"] in me.showroom())
+    me.begin(game.cars[car]["name"], 0)
 
     def on_sale(level):
         return me.free(me.by_look[3*looks.KINDS.index("neon")+level-1])
 
     while not any(map(on_sale, levels)):
-        for part, step in me.missing():
-            me.buy(part, step)
-        me.finish(next(number for number in me.opened() if not me.lock(number)), 0, True)
+        next_win(me, game.offers(car))
+    undress(me)
     first = next(i for i, level in enumerate(levels) if on_sale(level))
     price = me.look_prices[looks.KINDS.index("neon")][levels[first]-1]
     me.cash = 2*price-1  # Enough for one light, but not for two.
@@ -874,7 +921,7 @@ def light(game, folder, seconds):
 def outfit(game, folder, seconds):
     """The career's shop sells a part of the body once, and none that is still locked or costs too much. After a trade
     the other car has a part of the same level, or of the best one below it."""
-    me = story.Career(machine.read(game.original/story.FILE))
+    me = game.player()
     me.won.add(0)
     names = [car["name"] for car in game.cars]
     car = next(i for i, name in enumerate(names) if name in me.showroom() and me.worth[name] <= round(me.events[0]["purse"][0]))
@@ -888,9 +935,8 @@ def outfit(game, folder, seconds):
     # Go on until there is something to buy and another car to have.
     while me.opened() and not (len(me.showroom()) > 1 and any(on_sale(kind, level) and me.coat_prices[kind-1][level-1]
                                                               for kind, _, level in offers)):
-        for part, level in me.missing():
-            me.buy(part, level)
-        me.finish(next(number for number in me.opened() if not me.lock(number)), 0, True)
+        next_win(me, game.offers(car))
+    undress(me)
     first = next(row for row in offers if on_sale(row[0], row[2]) and me.coat_prices[row[0]-1][row[2]-1])
     price = me.coat_prices[first[0]-1][first[2]-1]
     me.cash = 2*price-1  # Enough for this part, but not for another one like it.
@@ -938,8 +984,9 @@ def outfit(game, folder, seconds):
     return result
 
 
-def retold(game, folder, mode, stages, purse):
+def retold(game, folder, mode, stages, purse, stars=0):
     """A copy of the package whose disc tells a career with one event, and a save file with the first car and all parts.
+    The car has so many stars, or as many as its looks can bring. The third result is the career.Career.
 
     The car is the one of the recorded drives, and the rivals are those of a quick race in Club.
     """
@@ -955,12 +1002,20 @@ def retold(game, folder, mode, stages, purse):
         for load, new in ((game.career, table), (game.briefings, briefings)):
             raw[load["lba"]*hub.SECTOR:load["lba"]*hub.SECTOR+len(new)] = new
 
-    me = story.Career(told)
+    style = game.points()
+    me = story.Career(told, (), *(style[name] for name in ("worth", "stars") if style))
     me.car, me.cash, me.earned, me.won = cars[0], 50, 50, {0}
     me.bought = {(part, step) for part in range(9) for step in (1, 2, 3)}
     me.fitted[Levels._fields.index("nitrous")] = 1
+    if stars:
+        me.groom(game.offers(0), stars)
     save_career(game, folder/"Test.sav", me)
-    return copy(game, folder, change), folder/"Test.sav"
+    return copy(game, folder, change), folder/"Test.sav", me
+
+
+def onward(game):
+    """The keys that leave the results of a race. With style points, the first one shows their page and the second one fills it."""
+    return tap(SPACE, 3 if game.style["sectors"] else 1)
 
 
 def one_record(run, name, save):
@@ -1010,9 +1065,9 @@ def replayed(game, folder, package, save, path, seconds, then):
 
 def prize(game, folder, seconds):
     """An event with a certain winner: the recorded slides on the drift track against rivals who score next to nothing."""
-    package, save = retold(game, folder, "drift", [[1302, 1]], 700)
+    package, save, _ = retold(game, folder, "drift", [[1302, 1]], 700)
     run = replayed(game, folder, package, save, game.original/"drift-track.json", line.TRACK_S,
-                   [(GAS, 450), (0, 10), *tap(SPACE), (0, 20)])  # A long lap takes more than the recording.
+                   [(GAS, 450), (0, 10), *onward(game), (0, 20)])  # A long lap takes more than the recording.
     got = car_and_cash(run)
     require((got["cash"], got["earned"], got["won"][0], got["races"], got["wins"]) == (750, 750, 3, 1, 1), f"the win pays {got}")
     require(run.career["state"] == RUN_WON and run.career["paid"] == 700 and run.career["places"][3] == 1, f"no win: {run.career}")
@@ -1024,7 +1079,7 @@ def prize(game, folder, seconds):
 def defeat(game, folder, seconds):
     """A blown engine on the strip pays nothing, and the event can be raced again."""
     course = game.forward(DRAG)[0]
-    package, save = retold(game, folder, "drag", [[int(game.courses[course]["name"]), 1]], 700)
+    package, save, _ = retold(game, folder, "drag", [[int(game.courses[course]["name"]), 1]], 700)
     run = play(game, BOOT+OPEN_EVENTS+START_EVENT+[(GAS, 330), (0, 10), *tap(RESTART), *drive(DRAG, seconds)], folder/"run",
                game.scenery(course), package=package, save=save)
     got = car_and_cash(run)
@@ -1037,14 +1092,83 @@ def cup(game, folder, seconds):
     """Two circuits: the recorded lap, its points, and the start of the second stage."""
     course, other = driven(game, "lap"), 0
     names = [int(row["name"]) for row in game.courses]
-    package, save = retold(game, folder, "circuit", [[names[course], 1], [names[other], 2]], 700)
+    package, save, _ = retold(game, folder, "circuit", [[names[course], 1], [names[other], 2]], 700)
     run = replayed(game, folder, package, save, game.original/"lap.json", machine.read(game.original/DRIVES)["lap"]["seconds"],
-                   [(0, 10), *tap(SPACE), (GAS, 200)])
+                   [(0, 10), *onward(game), (GAS, 200)])
     result, got = on_course(game, run, other, CIRCUIT, mix=1 << 8), run.career
     require((got["stage"], got["state"], run.state["laps"]) == (1, 0, 2), f"not in the second stage: {got}")
     require(sorted(got["places"]) == [1, 2, 3, 4] and got["points"] == [10-2*place for place in got["places"]],
             f"wrong points: {got}")
     return dict(result, first_place=got["places"][3], points=got["points"][3])
+
+
+def scored(game, folder, seconds):
+    """The recorded sprint pays style points, and with stars it pays as many times more. The save file keeps them.
+    The race is the same for both cars."""
+    stages, runs = [[int(game.courses[driven(game, "sprint")]["name"]), 1]], []
+    for name, wanted in (("plain", 0), ("starry", 5)):
+        place = folder/name
+        place.mkdir()
+        package, save, me = retold(game, place, "sprint", stages, 700, wanted)
+        run = replayed(game, place, package, save, game.original/"sprint.json", machine.read(game.original/DRIVES)["sprint"]["seconds"],
+                       [(0, 10)])
+        kept = play(game, BOOT+[(0, 30)], place/"again", save=save, package=package)
+        require(run.state["phase"] in RESULTS and 0 < run.points == kept.points, f"{run.points} points, and {kept.points} in the save file")
+        runs.append((run, me.stars()[0]))
+    (plain, _), (starry, stars) = runs
+    same = [(run.state[key], run.event[13]) for run in (plain, starry) for key in ("elapsed", "distance", "lateral", "hits", "place")]
+    require(same[:5] == same[5:], f"the stars change the race: {same}")
+    require(stars > 1 and starry.points == stars*plain.points, f"{starry.points} points with {stars} stars in place of {plain.points}")
+    return dict(points=plain.points, stars=stars, worst_us=max(max(plain.costs), max(starry.costs)))
+
+
+def unlocked(game, folder, seconds):
+    """In the career, a vinyl waits for its style points. One point less is not enough."""
+    me = game.player()
+    me.won.add(0)
+    car = next(i for i, car in enumerate(game.cars) if car["name"] in me.showroom())
+    me.begin(game.cars[car]["name"], 0)
+    prizes, (offers, _) = [need for need, _ in game.points()["prizes"]], game.vinyls(car)
+    hidden = [skins.GROUPS.index(name) for name in ("UNIQUE", "MAKERS")]  # The page has these only once they are unlocked.
+    vinyl = next(row for row in offers if 0 < row["unlock"] <= len(prizes) and row["group"] not in hidden)
+    need, tried = prizes[vinyl["unlock"]-1], []
+    for name, score in (("less", need-1), ("enough", need)):
+        save_career(game, folder/f"{name}.sav", me, score=score)
+        sheet = Sheet([row for row in offers if row["group"] not in hidden or not row["unlock"] or
+                       (row["unlock"] <= len(prizes) and prizes[row["unlock"]-1] <= score)])
+        shop = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 2)+tap(SPACE)+[(0, 20)]
+        run = play(game, BOOT+OPEN_EVENTS+shop+sheet.pick(vinyl)+[(0, 10)]+tap(PAUSE)+[(0, 40)], folder/name, save=folder/f"{name}.sav")
+        tried.append(run.layers[-1][0] & skins.NUMBERS)
+        require(run.points == score and not run.session["error"], f"{run.points} points in place of {score}")
+    require(tried == [0, vinyl["number"]], f"the car got the vinyls {tried} in place of none and {vinyl['number']}")
+    return dict(vinyl=vinyl["name"].rstrip(b"\0").decode(), points=need)
+
+
+def presentable(game, folder, seconds):
+    """An event that asks for stars does not start until the car has them."""
+    me = game.player()
+    me.won.add(0)
+    car = next(i for i, car in enumerate(game.cars) if car["name"] in me.showroom())
+    me.begin(game.cars[car]["name"], 0)
+    while not any(me.lock(number) == "stars" for number in me.opened()):
+        next_win(me, game.offers(car))
+    number = next(number for number in me.opened() if me.lock(number) == "stars")
+    me.cash = 900_000  # Not much less than the save page may hold.
+    for part, step in me.missing():
+        me.buy(part, step)
+    event, mode = me.events[number], story.EVENTS[me.events[number]["mode"]]
+    course = [row["name"] for row in game.courses].index(str(event["stages"][0][0]))
+    keys = BOOT+OPEN_EVENTS+tap(DOWN, me.opened().index(number))+START_EVENT
+    save_career(game, folder/"Test.sav", me)
+    run = play(game, keys+[(0, 60)], folder/"plain", save=folder/"Test.sav")
+    require((run.state["phase"], run.session["boots"], run.career["event"]) == (0, 0, number), f"it started without stars: {run.career}")
+    me.groom(game.offers(car), me.asked[number])
+    require(me.lock(number) is None, f"this car cannot get {me.asked[number]} stars")
+    save_career(game, folder/"Test.sav", me)
+    run = play(game, keys+drive(mode, seconds), folder/"run", game.scenery(course), folder/"Test.sav")
+    result = on_course(game, run, course, mode, car, mix=sum(step << 2*part for part, step in enumerate(me.fitted)),
+                       rivals=len(event["rivals"]))
+    return dict(result, event=number, stars=me.asked[number])
 
 
 def finish(game, folder, seconds):
@@ -1062,12 +1186,12 @@ def lap(game, folder, seconds):
     course = driven(game, "lap")
     forward = names.index("1"+names[course][1:])
     run = race(game, folder, "lap", dict(tracks=game.forward(CIRCUIT).index(forward), turn=1), forward,
-               [(0, 4), *tap(SPACE), (0, 10), *start(turn=1), (GAS, 180)])
+               [(0, 4), *onward(game), (0, 10), *start(turn=1), (GAS, 180)])
     return dict(on_course(game, run, forward, CIRCUIT), **one_record(run, names[course], folder/"Test.sav"))
 
 
 def damaged(game, folder, seconds):
-    """A course, a car, one of its parts, a career and colors that cannot be read, and a disc without its catalogue."""
+    """A course, a car, one of its parts, a career, colors and style points that cannot be read, and a disc without its catalogue."""
     past = struct.pack("<I", game.sectors)
     course = 16+hub.COURSE.size+44+16*2                                            # The surface of the second course.
     # The mesh of the second car, or its list of blocks. A bumper of the first car is one that it can go without.
@@ -1075,7 +1199,7 @@ def damaged(game, folder, seconds):
     if game.cars[1]["shapes"]["sectors"]:
         car += 3*16
         part = game.cars[0]["shapes"]["lba"]*hub.SECTOR+bodywork.HEAD.size+2*bodywork.SHAPE.size
-    events, colors = hub.behind("career"), hub.behind("looks")
+    events, colors, style = map(hub.behind, ("career", "looks", "style"))
 
     def spoil(at, value):
         def change(raw):
@@ -1090,8 +1214,9 @@ def damaged(game, folder, seconds):
                                    # Without its career, the menu begins with the quick races.
                                    ("career", events, past, tap(SPACE)+start()+[(GAS, 150)]),
                                    ("colors", colors, past, OPEN_RACE+start()+[(GAS, 150)]),
+                                   ("points", style, past, OPEN_RACE+start()+[(GAS, 150)]),
                                    ("catalogue", 0, bytes(4), [(GAS, 150)])):
-        if not dict(career=game.career["sectors"], colors=game.looks["sectors"], part=part).get(name, 1):
+        if not dict(career=game.career["sectors"], colors=game.looks["sectors"], points=game.style["sectors"], part=part).get(name, 1):
             continue
         (folder/name).mkdir()
         package = copy(game, folder/name, spoil(at, value))
@@ -1106,7 +1231,7 @@ def damaged(game, folder, seconds):
             wanted = [row[0][0] if kind != 1 else 0 for kind, row in enumerate(game.wardrobe(0))]
             require(run.state["phase"] == 2 and run.state["late"] == 0 and run.blocks == wanted,
                     f"a car must go without a bad part, and keep the others: {run.blocks}")
-        elif name in ("career", "colors"):
+        elif name in ("career", "colors", "points"):
             require(run.state["phase"] == 2 and run.state["late"] == 0 and not run.career["live"],
                     f"bad {name} must leave the quick races playable")
         else:
@@ -1142,7 +1267,7 @@ def cases(game, other=1):
         found["first event"] = debut
         if game.looks["sectors"]:
             found["neon light"] = light
-        if game.cars[0]["shapes"]["sectors"] and any(map(any, story.Career(machine.read(game.original/story.FILE)).coat_prices)):
+        if game.cars[0]["shapes"]["sectors"] and any(map(any, game.player().coat_prices)):
             found["body shop"] = outfit
         if (game.original/"drift-track.json").is_file():
             found["prize money"] = prize
@@ -1150,6 +1275,12 @@ def cases(game, other=1):
             found["lost event"] = defeat
         if (game.original/DRIVES).is_file() and "lap" in machine.read(game.original/DRIVES):
             found["tournament"] = cup
+        if game.style["sectors"]:
+            found["locked vinyl"] = unlocked
+            if any(game.player().asked.values()):
+                found["stars"] = presentable
+            if (game.original/DRIVES).is_file() and "sprint" in machine.read(game.original/DRIVES):
+                found["style points"] = scored
     if game.forward(SPRINT):
         found["sprint"] = partial(there, other=game.forward(SPRINT)[0], events=-1)
     if game.original and (game.original/DRIVES).is_file():

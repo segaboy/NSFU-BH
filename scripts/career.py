@@ -3,7 +3,8 @@
 
 The events, prices and texts come from the player's own game data. How they are stored and what they
 mean follows Michael Malura's re-nfsu, engine/assets/track_data.cpp and engine/game/career.cpp. See
-NOTICE. Changed for NSFU-BH: magazines, reputation, vinyls and wide bodies are left out. src/career.h has
+NOTICE. Changed for NSFU-BH: magazines and wide bodies are left out, and the stars of the
+events belong to style.py. src/career.h has
 the rules for the guest. Career below has them once more, for the tests.
 """
 import json
@@ -87,7 +88,7 @@ def _event(raw, at, language, cars):
     require(number < SLOTS and mode < len(MODES) and 0 < stages <= STAGES and
             all(count <= most for count, most in zip(counts, (RIVALS, STAGES, NEEDS, REWARDS))),
             f"unsupported career event {number}")
-    event = dict(id=number, kind=kind, mode=MODES[mode],
+    event = dict(id=number, kind=kind, mode=MODES[mode], stars=struct.unpack_from("<I", raw, at+0x18)[0],
                  title=clean(instruments.string(language, f"EVENT_{number}_TITLE", 256) or ""),
                  text=(instruments.string(language, f"EVENT_{number}_DESCRIPTION", 1024) or "").replace("^", " "),
                  stages=[], rivals=[], rewards=[], any=struct.unpack_from("<H", raw, at+0xa8)[0] == 1,
@@ -162,6 +163,7 @@ def check(career):
         require(len(event["needs"]) <= NEEDS and set(event["needs"]) <= set(known), f"{where} waits for an unknown event")
         require(all(0 < len(rival["name"]) < 12 for rival in event["rivals"]), f"{where}: names")
         require(0 <= event["traffic"] <= 3 and all(0 <= purse < 1e6 for purse in event["purse"]), f"{where}: purse")
+        require(0 <= event.get("stars", 0) <= 5, f"{where} asks for too many stars")
         require(event["mode"] != "trial" or all(10 < limit < 1800 for limit in event["limit"]), f"{where}: time limit")
         require(len(event["title"]) < TITLE and len(wrap(event["text"])) <= LINES, f"{where} has a long text")
 
@@ -223,8 +225,9 @@ EVENT_FIELDS = 2+4+6+2+4+4+12+8+3+3+3+1
 
 
 class Career:
-    """The rules, in the words of the player's save page."""
-    def __init__(self, career):
+    """The rules, in the words of the player's save page. asked has the stars for the looks of the car that an event
+    wants, by its number. worth and steps say what the looks bring and what each star takes, see scripts/style.py."""
+    def __init__(self, career, asked=(), worth=(), steps=()):
         self.events = {event["id"]: event for event in career["events"]}
         self.final = career["final"]
         self.prices, self.look_prices, self.worth = career["prices"], career["looks"], career["cars"]
@@ -233,6 +236,8 @@ class Career:
         self.cash = self.earned = 0
         self.car, self.bought, self.fitted, self.looks = None, set(), [0]*len(CATEGORIES), set()
         self.coat, self.coats = [(0, 0)]*len(COATS), set()  # The number and level of each part of the body, and all that are paid for.
+        self.color = [(0, 0)]*len(LOOKS)  # The same for its paint, its tint and its light. They are paid for in self.looks.
+        self.asked, self.look_worth, self.steps = dict(asked), worth, steps
         self.won, self.used = set(), set()
 
     def begin(self, car, level):
@@ -255,6 +260,18 @@ class Career:
         return [(part, level) for part in range(len(CATEGORIES)) for level in (1, 2, 3)
                 if self.free(self.by_part[3*part+level-1]) and (part, level) not in self.bought]
 
+    def stars(self):
+        """The whole stars of the car, and the price of the cheapest look that brings it closer to the next one."""
+        levels, best = [level for _, level in self.coat+self.color], None
+        points = [row[level-1] if level else 0 for row, level in zip(self.look_worth, levels)]
+        for i, row in enumerate(self.look_worth):
+            kind = i-len(COATS)
+            prices, by = (self.coat_prices[i], self.by_coat[3*i:3*i+3]) if kind < 0 else (self.look_prices[kind], self.by_look[3*kind:3*kind+3])
+            for level in (1, 2, 3):
+                if row[level-1] > points[i] and (self.free(by[level-1]) or (kind == 0 and (level == 1 or (level == 2 and self.free(by[2]))))):
+                    best = prices[level-1] if best is None else min(best, prices[level-1])
+        return sum(sum(points) >= step for step in self.steps), best or 0
+
     def ready(self, event):
         if event["id"] == 0 or event["kind"] == SAFETY or event["id"] in self.won:
             return False
@@ -262,7 +279,7 @@ class Career:
         return any(done) if event["any"] else all(done)
 
     def opened(self):
-        """The events on the map. A player who can neither race nor pay for the parts gets a safety race."""
+        """The events on the map. A player who can neither race nor pay for the parts or looks gets a safety race."""
         found = [number for number, event in self.events.items() if self.ready(event)]
         if self.stuck(found):
             safety = [number for number, event in self.events.items() if event["kind"] == SAFETY]
@@ -272,14 +289,19 @@ class Career:
         return sorted(found)[:OPEN]
 
     def stuck(self, found):
-        return (bool(found) and all(self.events[number]["kind"] == TOURNAMENT for number in found) and
-                sum(self.prices[part][level-1] for part, level in self.missing()) > self.cash)
+        if not found or any(self.events[number]["kind"] != TOURNAMENT for number in found):
+            return False
+        has, price = self.stars()
+        return (sum(self.prices[part][level-1] for part, level in self.missing()) > self.cash or
+                (all(self.asked.get(number, 0) > has for number in found) and price > self.cash))
 
     def lock(self, number):
-        """Why an open event cannot start: a safety race comes first, or a tournament needs all parts."""
+        """Why an open event cannot start: the car needs stars, a safety race comes first, or a tournament needs all parts."""
         event = self.events[number]
         if event["kind"] == SAFETY:
             return None
+        if self.asked.get(number, 0) > self.stars()[0]:
+            return "stars"
         if any(self.events[other]["kind"] == SAFETY for other in self.opened()):
             return "safety"
         return "parts" if event["kind"] == TOURNAMENT and self.missing() else None
@@ -324,6 +346,7 @@ class Career:
             return "money"
         self.cash -= cost
         self.looks.add((kind, number))
+        self.color[kind] = number, level
         return None
 
     def dress(self, kind, number, level):
@@ -337,6 +360,17 @@ class Career:
         self.coats.add((kind, number))
         self.coat[kind] = number, level
         return None
+
+    def groom(self, offers, stars):
+        """Buy the best looks on offer, one kind after the other, until the car has so many stars. offers has the level
+        of each number of each kind, first the parts of the body, then paint, tint and light. Their first number is none."""
+        for i, levels in enumerate(offers):
+            for number in sorted(range(len(levels)), key=lambda number: -levels[number]):
+                if self.stars()[0] >= stars:
+                    return
+                kind = i-len(COATS)
+                if not (self.look(kind, number, levels[number]) if kind >= 0 else self.dress(i, number, levels[number])):
+                    break
 
     def trade(self, car):
         """Another car for the difference in price. The parts move over."""

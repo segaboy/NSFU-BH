@@ -34,6 +34,9 @@ typedef struct Drive {
      * for which the last touch of a rail still counts. */
     int loose, scrape;
     int drifting; /* Set in the drift events. Slides reach farther and last. */
+    /* How much the hardest hit has changed the speed, in Q8 m/s: any, one by
+     * a car and one by the traffic. The style points read and clear them. */
+    int knock[3];
 #endif
 } Drive;
 
@@ -84,6 +87,7 @@ static inline void drive_init(Drive *d) {
 #ifdef NSFU_PACK
     drive_settle(d);
     d->drifting = 0;
+    d->knock[0] = d->knock[1] = d->knock[2] = 0;
 #endif
     d->place = 1;
     d->countdown = 3*54; /* RaceConfig::countdown_step = 0.9 s */
@@ -365,6 +369,7 @@ static inline void drive_rail(Drive *d, int width, int sine, int turning, int le
     if (vn <= 0) return;
     int impulse = ((vn*282 >> 8)*(256 - (drive_mag(arm) >> 1))) >> 8;
     if (impulse < 24) impulse = 24;
+    if (impulse > d->knock[0]) d->knock[0] = impulse;
     d->side_speed -= impulse*side;
     d->spin -= drive_clamp(drive_scale(drive_scale(impulse*arm,8)*side*NSFU_LEVER,4),-120*256,120*256);
     int loss = (77*impulse + 128) >> 8;

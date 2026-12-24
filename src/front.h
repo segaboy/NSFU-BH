@@ -368,6 +368,7 @@ static void front_boot(void) {
             career_check(CAREER,SAVE,disc->cars);
         if(disc->looks.sectors) hub_read(&disc->looks);
         if(disc->cast.sectors) hub_read(&disc->cast);
+        if(disc->style.sectors) hub_read(&disc->style);
     }
     JOB->riders=HUB_DISC->cast.sectors && CAST->magic==CAST_MAGIC;
     if(career_live()) career_mix=SAVE->fitted;
@@ -680,6 +681,21 @@ static void front_title(int x,int y,const char *p,unsigned ink) {
         x+=c==' '?10:c=='I'?14:20;
     }
 }
+/* A number with a comma behind the thousands. Returns where it begins. */
+static int front_sum(int right,int y,unsigned value,unsigned ink) {
+    int digits=0;
+    do {
+        if(digits==3 || digits==6) {
+            right-=5;
+            h_char(right,y,',',ink);
+        }
+        right-=10;
+        h_char(right-2,y,'0'+value%10,ink);
+        value/=10;
+        ++digits;
+    } while(value);
+    return right;
+}
 static void front_arrow(int x,int y,int side,unsigned rgb) {
     tri(rawxy(x+side*7,y+6),rawxy(x,y),rawxy(x,y+12),rgb);
 }
@@ -864,6 +880,7 @@ static void front_draw_controls(void) {
 #include "looks_menu.h"
 #include "coat_menu.h"
 #include "livery_menu.h"
+#include "style_menu.h"
 static void front_draw(void) {
     static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","OPTIONS","PARTS","CONTROLS","LOOKS","BODY","VINYLS",
         "CAREER","","SHOP","CAREER"};
@@ -873,6 +890,10 @@ static void front_draw(void) {
     if(front_dark()) h_line(0,0,640,480,0x080808);
     h_slash(20,34,8,34,0x55eafa);
     front_title(44,36,front_page==PAGE_EVENT?career_kind(career_event()):heading[front_page],H_WHITE);
+    if(style_here() && (coat || front_page==PAGE_GARAGE || front_page==PAGE_LOOKS || front_page==PAGE_SHOP)) {
+        h_shade(200,44,102,26);
+        style_draw_stars(206,48,style_shine());
+    }
     front_top=front_page==PAGE_EVENT?216:122;
     front_pitch=front_page==PAGE_SHOP?23:front_page==PAGE_VINYLS?26:30;
     h_slash(36,76,wide?560:262,3,0x2d7f9c);
@@ -929,5 +950,5 @@ static void front_draw_pause(void) {
 static void front_draw_exit(void) {
     h_line(220,262,200,24,0x071526);
     h_text(236,266,"SPACE",H_GOLD);
-    h_text(306,266,"MAIN MENU",H_WHITE);
+    h_text(306,266,style_waits()?"STYLE POINTS":"MAIN MENU",H_WHITE);
 }

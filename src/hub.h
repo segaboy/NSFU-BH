@@ -12,6 +12,7 @@
 #define HUB_CATALOGUE 0x1b2000u
 #define HUB_SKIN 0x1a1000u         /* What mixes the picture on the paint of a car with vinyls. See livery.h. */
 #define HUB_VINYLS 0x1a2800u       /* The vinyls that fit the car on display. */
+#define HUB_STYLE 0x1a4000u        /* What the races pay in style points, and what these are good for. See style.h. */
 #define HUB_CAREER 0x1b8000u       /* The career's table of events. See career.h. */
 #define HUB_SHAPES 0x1be800u       /* The blocks that the car on display can wear. Behind the looks. */
 #define HUB_CAST 0x1bf800u         /* The other cars that the disc has for the races. */
@@ -95,6 +96,7 @@ typedef struct {
     HubLoad looks;                 /* The colors of looks.h, in the same way. */
     HubLoad room[3];               /* A picture for each camera of room.h, if the cars have blocks. */
     HubLoad cast;                  /* Without it, every race has the cars of the first images. */
+    HubLoad style;                 /* The table of style.h. Without it, a race pays no points. */
 } HubCatalogue;
 enum { HUB_INDEX_SECTORS=(sizeof(HubCatalogue)+2047)/2048 };
 typedef struct {
@@ -122,7 +124,7 @@ typedef struct {
 #define HUB ((volatile HubSession *)HUB_SESSION)
 #define HUB_DISC ((const HubCatalogue *)HUB_CATALOGUE)
 _Static_assert(sizeof(HubCourse)==316 && sizeof(HubCar)==96 && sizeof(HubShapes)==4096 && sizeof(HubVinyls)==6136,"catalogue layout");
-_Static_assert(HUB_VINYLS+sizeof(HubVinyls)<=HUB_LOADER,"the vinyls reach the loader");
+_Static_assert(HUB_VINYLS+sizeof(HubVinyls)<=HUB_STYLE,"the vinyls reach the style points");
 _Static_assert(HUB_SHAPES+sizeof(HubShapes)<=HUB_CAST && HUB_CAST+sizeof(HubCast)<=HUB_KIT,"the blocks or the other cars reach the kit");
 _Static_assert(HUB_SESSION+sizeof(HubSession)<=HUB_RUN,"the session reaches the career");
 _Static_assert(HUB_CATALOGUE+HUB_INDEX_SECTORS*2048<=HUB_CAREER,"the catalogue reaches the career");

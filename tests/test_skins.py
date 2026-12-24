@@ -169,7 +169,8 @@ class Lists(unittest.TestCase):
         good = self.row("TEAR 1", 0)
         for name, rows in {"none": [], "too many": [self.row(f"TEAR {i}", 0) for i in range(256)], "out of order": [self.row("BODY 1", 17), good],
                            "twice": [good, good], "a long name": [self.row("FOURTEEN CHARS", 0)], "no name": [self.row("", 0)],
-                           "another alphabet": [self.row("TÊAR", 0)], "an unknown group": [self.row("X", 18)], "a level": [self.row("X", 0, 0, 4)]}.items():
+                           "another alphabet": [self.row("TÊAR", 0)], "an unknown group": [self.row("X", 18)], "a level": [self.row("X", 0, 0, 4)],
+                           "a prize": [dict(good, points=-1)]}.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 self.kept(COUPE=rows)
         many = {f"CAR{i}": dict(vinyls=[dict(group=0, name=f"{i} {k}") for k in range(128)]) for i in range(8)}

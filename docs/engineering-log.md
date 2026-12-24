@@ -30,6 +30,28 @@ The save page had 16 free words, and the layers of 24 cars need 100. It has 4 Ki
 The converter has seen eight made-up vinyls in the PC game's own file formats, but no real
 one yet.
 
+### Style points and stars
+
+A race paid nothing for a clean lap or a close pass, and all vinyls were free in the
+career. Now a race pays [style points](style.md) by the rules of the PC game, and they
+unlock the vinyls there. A car gets up to five stars for its looks. They multiply the
+points, and some tournaments ask for them.
+
+| Question | Answer |
+| --- | --- |
+| Where do the rules run? | On the ARM60, behind each step of a race. They see what has happened and change nothing, so the same drive gives the same race with and without them |
+| What do they cost? | 0.3 ms in a frame, with the messages on the screen |
+| Are they the rules of the PC game? | Those of re-nfsu are there a second time, in Python and floating point. 48 made-up races of 50 seconds go through both, and every kind of news pays the same to within 2 % |
+| What had to change? | All cars drive in the player's direction, so a close pass needs half the difference in speed. A car turns 24 degrees from its way at most, so a chained drift counts from two thirds of the angles on |
+| Can a career get stuck? | In the PC game it can, when only a tournament is left that asks for stars and there is no money for looks. Here a safety race helps, and no tournament asks for more stars than its player can have, whatever the car |
+
+Three new menu checks play the page: a car with four stars gets four times the points for
+the same sprint, a vinyl opens at exactly its points, and a tournament waits for its star.
+The film of a career race now shows the page with the points as well.
+
+The converter has seen made-up tables in the PC game's own file formats, but no real ones
+yet.
+
 ## 2026-12-23 / 0.20.0
 
 ### Rivals and traffic in their own cars

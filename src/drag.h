@@ -15,6 +15,9 @@ typedef struct {
     DragPush push;
 } Drag;
 static Drag drag;
+#ifdef NSFU_HUB
+static void style_step(int live,int nitro);
+#endif
 /* A rival has the player's car and rules, with a gearbox and two seconds of
  * nitrous of its own. It uses GAS/256 of the engine and shifts up to MISS rpm
  * early. The start is an upshift too. */
@@ -354,6 +357,9 @@ static void drag_frame(int down,int gas,int brake,int turn) {
         drag_rivals();
         drag_player(gas,brake,turn,JOB->boosting);
         drag_contact();
+#ifdef NSFU_HUB
+        style_step(1,0);
+#endif
     }
     pack_publish();
 }

@@ -23,7 +23,7 @@ static void career_car(void) {
 }
 static void career_page(int page,int row) {
     career_car();
-    career_count=career_open(CAREER,SAVE,career_list);
+    career_count=career_open(CAREER,SAVE,career_stars(),career_list);
     front_page=page;
     front_row=row;
     unsaved=1;
@@ -102,7 +102,7 @@ static void career_update(int down) {
         }
     } else if(front_page==PAGE_EVENT) {
         if(space && front_row==EVENT_START) {
-            if(career_lock(CAREER,SAVE,career_list,career_count,RUN->event)!=CAREER_FINE) return;
+            if(career_lock(CAREER,SAVE,career_stars(),career_list,career_count,RUN->event)!=CAREER_FINE) return;
             career_start(RUN,RUN->event);
             career_launch();
         } else if(front_row==EVENT_LEVEL && (step || space)) SAVE->level=(unsigned)front_wrap((int)SAVE->level+(step?step:1),3);
@@ -174,18 +174,7 @@ static void career_paused(int down) {
 /* ------------------------------------------------------------- drawing --- */
 
 static void career_money(int right,int y,unsigned value,unsigned ink) {
-    int digits=0;
-    do {
-        if(digits==3 || digits==6) {
-            right-=5;
-            h_char(right,y,',',ink);
-        }
-        right-=10;
-        h_char(right-2,y,'0'+value%10,ink);
-        value/=10;
-        ++digits;
-    } while(value);
-    h_char(right-12,y,'$',ink);
+    h_char(front_sum(right,y,value,ink)-12,y,'$',ink);
 }
 static const char *career_kind(const CareerEvent *e) {
     static const char *const names[]={"CIRCUIT","DRIFT ATTACK","KNOCKOUT","DRIFT","DRAG","SPRINT"};
@@ -194,13 +183,16 @@ static const char *career_kind(const CareerEvent *e) {
 static unsigned career_pays(const CareerEvent *e) {
     return career_purse(CAREER,career_list,career_count,(unsigned)(e-CAREER->event),(int)SAVE->level);
 }
-/* Three lines at the top right. */
+/* Two or three lines at the top right. */
 static void career_cash(void) {
-    h_shade(392,30,224,44);
+    h_shade(392,30,224,style_here()?64:44);
     h_text(404,34,"CASH",H_COOL);
     career_money(606,34,SAVE->cash,H_GOLD);
     h_text(404,54,"EVENTS WON",H_COOL);
     h_number(606,54,SAVE->wins,SAVE->wins>99?3:SAVE->wins>9?2:1,H_WHITE);
+    if(!style_here()) return;
+    h_text(404,74,"STYLE POINTS",H_COOL);
+    front_sum(606,74,EXTRAS->style,H_WHITE);
 }
 static void career_draw_begin(void) {
     unsigned worth=CAREER->worth[HUB->car];
@@ -250,9 +242,11 @@ static int career_text(int x,int y,const char *p,int limit) {
     return y+18;
 }
 static void career_draw_event(void) {
+    static const char *const needs[]={"","YOUR CAR NEEDS 1 STAR","YOUR CAR NEEDS 2 STARS","YOUR CAR NEEDS 3 STARS",
+        "YOUR CAR NEEDS 4 STARS","YOUR CAR NEEDS 5 STARS"};
     const CareerEvent *e=career_event();
     const HubCourse *c=HUB_DISC->course+e->course[RUN->stage];
-    int lock=career_lock(CAREER,SAVE,career_list,career_count,RUN->event), level=(int)SAVE->level, y=250;
+    int lock=career_lock(CAREER,SAVE,career_stars(),career_list,career_count,RUN->event), level=(int)SAVE->level, y=250;
     h_shade(24,84,592,118);
     h_text(46,88,e->title,H_GOLD);
     if(career_told==1+RUN->event/4)
@@ -262,7 +256,8 @@ static void career_draw_event(void) {
     front_line(EVENT_START,lock==CAREER_FINE?"START":"NOT YET",0,0);
     career_money(280,front_top+30,career_pays(e),H_GOLD);
     y=front_top+60;
-    if(lock!=CAREER_FINE) h_text(46,y,lock==CAREER_PARTS_FIRST?"BUY THE NEW PARTS FIRST":"RACE FOR MONEY FIRST",H_HOT);
+    if(lock!=CAREER_FINE) h_text(46,y,lock==CAREER_STARS_FIRST?needs[bound(STYLE->asked[RUN->event],0,5)]:
+                                 lock==CAREER_PARTS_FIRST?"BUY THE NEW PARTS FIRST":"RACE FOR MONEY FIRST",H_HOT);
     else if(e->limit[0]) {
         h_text(46,y,"TIME LIMIT",H_COOL);
         h_clock(208,y,(int)e->limit[level],H_WHITE);

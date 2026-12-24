@@ -23,6 +23,7 @@ from garage import digest, local
 import kits
 import shapes
 import skins
+import style
 from textures import TextureIndex
 import visuals
 
@@ -98,7 +99,7 @@ def convert_car(shared, car):
             continue
         inks = min(skins.INKS, part.more.get(INKS, 0) or 1) if part.more.get(REMAP) else 0
         raw, away = layer(*map(np.asarray, pair), own, inks)
-        rows.append(dict(raw=raw, name=name, group=part.number, level=min(part.level, 3)))
+        rows.append(dict(raw=raw, name=name, group=part.number, level=part.level, key=part.key))
         off.append(away)
     require(rows, f"{car} has no vinyls")
     return skins.doors(np.asarray(lines)), rows, dict(off=[round(float(value), 1) for value in (np.mean(off), max(off))], lost=lost)
@@ -106,15 +107,18 @@ def convert_car(shared, car):
 
 # ----------------------------------------------------------------- package
 
+ROW = "name", "group", "level", "key"
+
+
 def job(data, cache, car):
     """One car, for a process of its own."""
     library = visuals.Library(data, cache)
 
     def make():
         lines, rows, facts = convert_car(kits.Shared(library.root), car)
-        return dict(facts=facts, vinyls=[[row[name] for name in ("name", "group", "level")] for row in rows]), [lines, *(row["raw"] for row in rows)]
+        return dict(facts=facts, vinyls=[[row[name] for name in ROW] for row in rows]), [lines, *(row["raw"] for row in rows)]
     rows, (lines, *layers) = kits._kept(library, "vinyls-"+car, [car], make, [*SCRIPTS, f"Cars/{car}/VINYLS.BIN"])
-    return lines, [dict(zip(("name", "group", "level"), row), raw=raw) for row, raw in zip(rows["vinyls"], layers, strict=True)], rows["facts"]
+    return lines, [dict(zip(ROW, row), raw=raw) for row, raw in zip(rows["vinyls"], layers, strict=True)], rows["facts"]
 
 
 def write(package, data, jobs=1):
@@ -130,7 +134,9 @@ def write(package, data, jobs=1):
     with ProcessPoolExecutor(jobs) as pool:
         made = [pool.submit(job, data, root.parent/"art-cache", car) for car in cars]
         found = {car: work.result() for car, work in zip(cars, made)}
-    skins.keep(root, base, {car: (lines, rows) for car, (lines, rows, _) in found.items()})
+    prizes = style.thresholds(art.source(data, kits.GLOBAL))
+    skins.keep(root, base, {car: (lines, [dict(row, level=min(row["level"], 3), points=style.unlocked(prizes, car, row["group"], row["level"], row["key"]))
+                                          for row in rows]) for car, (lines, rows, _) in found.items()})
     return {car: dict(vinyls=len(rows), inks=np.bincount([skins.about(row["raw"])["inks"] for row in rows], minlength=skins.INKS+1).tolist(),
                       largest=max(len(row["raw"]) for row in rows), megabytes=round(sum(len(row["raw"]) for row in rows)/1e6, 1), **facts)
             for car, (_, rows, facts) in found.items()}
