@@ -154,10 +154,9 @@ def build(args):
         defines.extend(visuals.flags(abi))
         sources=source.images(tmp) if reuse else visuals.images(
             args.data,args.track,args.car,out.parent/"art-cache",tmp,ta=version>=16,vdp2=version>=17)
-        for name,target,raw in sources:
+        for name,raw in sources:
             (out/name).write_bytes(raw)
-            manifest["images"].append(dict(target_id=target,offset=(0x100000 if name=="mesh.pvr" else 0),path=name,data_only=True,
-                sha256=sha256(raw).hexdigest()))
+            manifest["images"].append(visuals.image(name,raw))
         if version>=16:
             import grid
             defines.append("-DNSFU_PACK")

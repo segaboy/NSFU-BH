@@ -7,11 +7,31 @@ import json
 from pathlib import Path
 import struct
 
+import city
 import grid
 import polygons
 import powertrain
 import visuals
 from convert import require
+
+
+def _looks(old):
+    """In an older city a panel has only the number of its page. Say where the GPU finds the page and its palette."""
+    result=bytearray(old)
+    for at in range(0,len(old),city.STRIDE):
+        count=min(struct.unpack_from("<I",old,at)[0],city.DRAWN[0][0])  # The street program never drew more.
+        end=at+4+count*city.QUAD.size
+        result[end:at+city.STRIDE]=bytes(at+city.STRIDE-end)
+        struct.pack_into("<I",result,at,count)
+        for i in range(count):
+            word,=struct.unpack_from("<I",old,at+4+i*city.QUAD.size)
+            window=word>>24==0xe2
+            page=word>>20&15 if window else word
+            require(page<3,"unknown texture page")
+            x,y,row=visuals.PAGES[1+page]
+            struct.pack_into("<I",result,at+4+i*city.QUAD.size,word if window else 0xe2000000)
+            struct.pack_into("<I",result,at+city.LOOKS_AT+4*i,row<<22|0x80|y//256<<4|x//64)
+    return bytes(result)
 
 
 class Previous:
@@ -67,15 +87,15 @@ class Previous:
         def old(name):
             item=self.index["courses"][str(track)][name]
             return self.read(Path("garage")/item["path"],item["sha256"])
-        city=old("city.bin")
-        key=(len(city)//580,sum(r[0] for r in struct.iter_unpack("<I576x",city)))
+        panels=old("city.bin")
+        key=(len(panels)//580,sum(r[0] for r in struct.iter_unpack("<I576x",panels)))
         possible=self.catalog.get(key,[])
         require(len(possible)<=1,"ambiguous local scene, rebuild from original source")
         if not possible:
             # Retain the old PVR2 composite and legacy walls without inventing
             # unverified buildings. Transparent Saturn plane on these routes.
             return {"night.rgb565":old("night.rgb565"),"surface.vram":old("surface.vram"),
-                    "city.bin":city,"sky.vdp2":bytes(524288)}
+                    "city.bin":_looks(panels),"sky.vdp2":bytes(524288),"pictures.bin":bytes(4)}
         f=possible[0]
         raw=f.read_bytes()
         require(sha256(f.stem.encode()+raw[32:]).digest()==raw[:32],"changed cache")
@@ -83,11 +103,12 @@ class Previous:
         # Check unchanged per-sector counts and corresponding instrument map.
         prior=old("surface.vram")
         surface=data[983040:2031616]
-        require(all(city[i:i+4]==data[2555904+i:2555908+i] for i in range(0,len(city),580))
+        require(all(panels[i:i+4]==data[2555904+i:2555908+i] for i in range(0,len(panels),580))
                 and all(prior[i:i+256]==surface[i:i+256] for i in range(256*2048+1792,1048576,2048)),
                 "local route signature mismatch")
         return {"night.rgb565":data[:983040],"surface.vram":surface,
-                "sky.vdp2":data[2031616:2555904],"city.bin":data[2555904:]}
+                "sky.vdp2":data[2031616:2555904],"city.bin":_looks(data[2555904:2555904+len(panels)]),
+                "pictures.bin":data[2555904+len(panels):] or bytes(4)}
 
     def images(self,tmp):
         blobs=self.course(1001)
@@ -96,7 +117,7 @@ class Previous:
         meta=json.loads((tmp/"art.json").read_bytes())
         meta["converted_images"]={k:sha256(v).hexdigest() for k,v in blobs.items()}
         (tmp/"art.json").write_text(json.dumps(meta,indent=2),encoding="utf-8")
-        return [(name,visuals.DEST[name],raw) for name,raw in blobs.items()]
+        return list(blobs.items())
 
     def field(self,out,tmp,manifest):
         data=self.read("fleet.pvr",self.checks["fleet.pvr"])

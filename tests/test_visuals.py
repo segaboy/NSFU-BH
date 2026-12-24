@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 import replay
 try:
+    import numpy as np
     import visuals
 except ModuleNotFoundError as e:
     if e.name not in ("numpy","PIL"):
@@ -34,6 +35,15 @@ class TextureTests(unittest.TestCase):
         for bad in (pairs[:-1],pairs[:-1]+[(bytes(10),bytes(512))]):
             with self.assertRaises(ValueError):
                 visuals.surface(bad)
+
+    def test_palettes_below_the_picture(self):
+        pairs=[(bytes([i+1])*65536,b"" if 0<i<4 else bytes([i+11])*512) for i in range(6)]
+        below=np.random.default_rng(1).bytes(1280*visuals.city.ROWS)
+        data=visuals.surface(pairs,below)
+        self.assertEqual(b"".join(data[2048*y:2048*y+1280] for y in range(480,480+visuals.city.ROWS)),below)
+        # The road, the lights and the instruments keep theirs. The picture and the rest are empty.
+        self.assertEqual([y for y in range(512) if any(data[2048*y:2048*y+1280])],[*range(480,501),504,511])
+        self.assertEqual({data[2048*y:2048*y+512] for y in (500,504,511)},{bytes([i+11])*512 for i in (0,4,5)})
 
     def test_saturn(self):
         view=dict(lights=[[18,58],[158,58]],exhaust=[[132,89]])
@@ -85,6 +95,28 @@ class SceneryTests(unittest.TestCase):
             library.assert_called_once_with("data","cache",ta=True,vdp2=True)
             library.return_value.course.assert_called_once_with(1008)
             self.assertIs(streets,library.return_value.course.return_value)
+
+    def test_an_older_city_says_where_its_pictures_are(self):
+        import converted
+        # Two sectors, one with more panels than the street program draws. The second one is of 0.17.
+        old=bytearray(2*580)
+        for at,pages in ((0,[0,1,2]*4),(580,[0xe2012345,0xe2200000])):
+            struct.pack_into("<I",old,at,len(pages))
+            for i,page in enumerate(pages):
+                struct.pack_into("<I32s",old,at+4+36*i,page,bytes([i+1]*32))
+        new=converted._looks(bytes(old))
+        self.assertEqual(len(new),len(old))
+        # Palette rows 501 to 503 and the pages at x = 768 and 896, and below the first one.
+        looks=[501<<22|0x8c,502<<22|0x8e,503<<22|0x9c]
+        for at,windows,pages in ((0,[0xe2000000]*10,[0,1,2]*3+[0]),(580,[0xe2012345,0xe2200000],[0,2])):
+            self.assertEqual(struct.unpack_from("<I",new,at)[0],len(pages))
+            for i,(window,page) in enumerate(zip(windows,pages)):
+                self.assertEqual(struct.unpack_from("<I32s",new,at+4+36*i),(window,bytes([i+1]*32)))
+                self.assertEqual(struct.unpack_from("<I",new,at+364+4*i)[0],looks[page])
+            self.assertFalse(any(new[at+364+4*len(pages):at+580]))
+        struct.pack_into("<I",old,4,3)
+        with self.assertRaises(ValueError):
+            converted._looks(bytes(old))
 
 
 @unittest.skipUnless(os.environ.get("NSFU_TEST_V15"),"requires local v15 package")

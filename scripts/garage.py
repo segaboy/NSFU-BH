@@ -334,6 +334,7 @@ def audit(package):
             slot = "mesh.pvr" if BOARDS[index["board"]] >= 16 else "car.vram"
             art = dict(index["courses"][track], **{slot: index["views"][car]})
             require(set(art) == {slot,"city.bin","surface.vram","night.rgb565"} | ({"sky.vdp2"} if BOARDS[index["board"]]>=17 else set())
+                    | ({"pictures.bin"} & set(slots))
                     and all(set(i)=={"path","sha256"} for i in art.values()),"bad garage art map")
         # Reconstruct the expected map without trusting any timing or CPU fields.
         refs = [dict(path=images[i]["path"], sha256=images[i]["sha256"])

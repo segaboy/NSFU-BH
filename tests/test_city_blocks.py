@@ -69,7 +69,7 @@ class Blocks(unittest.TestCase):
         cc = shutil.which("clang",path=os.getenv("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("cc")
         if not cc:
             self.skipTest("requires a C compiler")
-        blob = city._pack(city._architecture([[wall()],[]], [800,800]),{1:(1,0,0,63,31)})
+        blob = city._pack(city._architecture([[wall()],[]], [800,800]),{1:(0x7805000d,0,0,63,31)})
         with tempfile.TemporaryDirectory() as folder:
             src = Path(folder) / "city.c"
             exe = Path(folder) / "city.exe"
@@ -90,7 +90,7 @@ HARNESS = r"""
 #endif
 typedef struct { int16_t x,y,z; uint16_t uv; } Vertex;
 typedef struct { unsigned page; Vertex v[4]; } Panel;
-typedef struct { unsigned count; Panel panels[16]; } Sector;
+typedef struct { unsigned count; Panel panels[10]; unsigned look[10],unused[44]; } Sector;
 typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 static int center=320,horizon=190,inv[2048];
 static int quads,faces,lights;
@@ -108,7 +108,7 @@ static int px(int cm,int s) {return cm*s/25600;}
 static int row(int cm,int s) {return horizon+px(cm,s);}
 #define RGB(x) (x)
 #define pt(x,y) (x)
-#define face(color,tex,clut,...) (wrong+=command!=0xe2100000||tex!=0x8e||clut!=502,++faces)
+#define textured(color,page,clut,...) (wrong+=command!=0xe2000000||((page)&0xffff)!=0x0d||(clut)!=0x7805,++faces)
 #define quad(...) (++quads)
 static void store_light(int x,int y,int s,int style) {
     assert(x>320 && x<640 && y>190 && s>0 && style==1);

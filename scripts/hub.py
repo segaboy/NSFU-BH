@@ -23,7 +23,7 @@ from garage import convert, digest, local, machine, require
 SECTOR = 2048
 DISC = "NSFU-BH.disc"
 # The order of HubCourse.part.
-PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2")
+PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2", "pictures.bin")
 SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=1024)
 CIRCUIT, DRIFT, DRAG, SPRINT = 0, 3, 4, 5  # The events of src/race.c.
 COURSES = "courses"  # The folder of courses.py.
@@ -210,7 +210,7 @@ def fill(disc, package):
 def session(sectors):
     """The first HubSession: the first course and car, which the images hold."""
     mesh = 0x100000
-    return struct.pack("<4s20I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors)
+    return struct.pack(f"<4s{15+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors)
 
 
 def prepare(package, out, boothush, exe=None, shortcut=None):

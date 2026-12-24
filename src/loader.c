@@ -9,6 +9,10 @@
 
 static unsigned load(unsigned index) {
     const HubCourse *next=HUB_DISC->course+index;
+    // The street program keeps notes of the walls that it has loaded into the
+    // texture pages. Old notes are wrong for new pages, so both load together.
+    if(HUB->have[HUB_SURFACE]!=next->part[HUB_SURFACE].lba || HUB->have[HUB_PICTURES]!=next->part[HUB_PICTURES].lba)
+        HUB->have[HUB_SURFACE]=HUB->have[HUB_PICTURES]=0;
     for(int i=0;i<HUB_PARTS;i++) {
         const HubLoad *part=next->part+i;
         // A race program changes its own data, so it always loads again.

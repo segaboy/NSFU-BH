@@ -29,7 +29,7 @@ typedef struct { int x,top,base; unsigned over,under; } WallEdge;
 // Gouraud fill, so a near wall is drawn as four storeys of its own texture.
 // An upper tier stands above the light (lamp is -1). A larger number is
 // the one colour of a wall that is drawn at once.
-static void wall(const WallEdge *a,const WallEdge *b,unsigned tex,unsigned clut,int lamp) {
+static void wall(const WallEdge *a,const WallEdge *b,unsigned look,int lamp) {
     static const unsigned level[8]={0x454856,0x5a5c68,0x7c7a80,0xaea49e,
                                     0x505260,0x74706f,0xaa9c8e,0xe6ccac};
     if(a->x==b->x) return;
@@ -40,8 +40,8 @@ static void wall(const WallEdge *a,const WallEdge *b,unsigned tex,unsigned clut,
         if(z0<=0 && z1<=0) continue;
         unsigned l=storey_uv(a->over,a->under,k+step),r=storey_uv(b->over,b->under,k+step);
         unsigned light=step==4?(unsigned)lamp:level[lamp<0?0:k+lamp];
-        face(0x2c000000|RGB(light),tex,clut,pt(a->x,y0),pt(b->x,y1),pt(a->x,z0),pt(b->x,z1),
-             roof_uv(y0,z0,storey_uv(a->over,a->under,k),l),roof_uv(y1,z1,storey_uv(b->over,b->under,k),r),l,r);
+        textured(0x2c000000|RGB(light),look,look>>16,pt(a->x,y0),pt(b->x,y1),pt(a->x,z0),pt(b->x,z1),
+                 roof_uv(y0,z0,storey_uv(a->over,a->under,k),l),roof_uv(y1,z1,storey_uv(b->over,b->under,k),r),l,r);
     }
 }
 static void urban_city(const Ground *g,int budget) {
@@ -49,11 +49,6 @@ static void urban_city(const Ground *g,int budget) {
     int count=bound((int)sector->count,0,budget);
     for(int i=count-1;i>=0;--i) {
         const Panel *p=&sector->panels[i];
-        // A texture window command that also names the page. In the older format only a page.
-        unsigned window=p->page,page=window;
-        if((int)window<0) page=(window>>20)&15;
-        else window=0xe2000000;
-        if(page>=3) continue;
         const Vertex *v=p->v;
         if(g->z+v[0].z-((v[0].x*g->dir)>>10)<240 &&
            g->z+v[1].z-((v[1].x*g->dir)>>10)<240) continue;
@@ -63,9 +58,9 @@ static void urban_city(const Ground *g,int budget) {
         int floor0=row(above-v[2].y,a.s),floor1=row(above-v[3].y,b.s);
         if(floor0<0 && floor1<0) continue;
         int t=row(above-v[0].y,a.s),r=row(above-v[1].y,b.s);
-        unsigned tex=page==2?0x9c:0x8c+2*page,clut=501+page;
+        unsigned look=sector->look[i];
         unsigned tint=g->z<4700?0x908d92:g->z<8400?0x81848f:0x71788a;
-        GP0=window;
+        GP0=p->page;  // The texture window of this picture.
         int style=v[2].z+30000;
         int block=(unsigned)style<8;
         // Previous converted garages use the same two 8.90 m wall edges
@@ -97,10 +92,10 @@ static void urban_city(const Ground *g,int budget) {
             WallEdge mid={m.x,row(above-((v[0].y+v[1].y)>>1),m.s),
                           row(above-(shop?360:(v[2].y+v[3].y)>>1),m.s),
                           halfway(near.over,far.over),halfway(l,u)};
-            wall(&near,&mid,tex,clut,lamp);
+            wall(&near,&mid,look,lamp);
             near=mid;
         }
-        wall(&near,&far,tex,clut,lamp);
+        wall(&near,&far,look,lamp);
         if(!block) continue;
         int back=old?v[0].x+side*480:v[3].z;
         if(back!=v[0].x && g->z<9800) {
@@ -111,9 +106,9 @@ static void urban_city(const Ground *g,int budget) {
             // the one of the street wall begins, so writing reads the same way on both.
             if((v[0].x>0?end.x>a.x:end.x<a.x) && a.x>=0 && a.x<640) {
                 ++JOB->returns;
-                face(0x2c60483e,tex,clut,pt(a.x,t),pt(end.x,top),pt(a.x,floor0),pt(end.x,base),
-                     roof_uv(t,floor0,v[1].uv,v[3].uv),roof_uv(top,base,v[0].uv,v[2].uv),
-                     v[3].uv,v[2].uv);
+                textured(0x2c60483e,look,look>>16,pt(a.x,t),pt(end.x,top),pt(a.x,floor0),pt(end.x,base),
+                         roof_uv(t,floor0,v[1].uv,v[3].uv),roof_uv(top,base,v[0].uv,v[2].uv),
+                         v[3].uv,v[2].uv);
             }
         }
         if((t>0 || r>0) && g->z<8200) {
@@ -127,8 +122,8 @@ static void urban_city(const Ground *g,int budget) {
         int cf=row(above-v[2].y,c.s),df=row(above-v[3].y,d.s);
         // Glass runs behind the street wall. A side pier, underside and
         // luminous lip close the gap. Identical materials share a finish.
-        face(0x2cb89b94,tex,clut,pt(c.x,cy),pt(d.x,dy),pt(c.x,cf),pt(d.x,df),
-             l,u,v[2].uv,v[3].uv);
+        textured(0x2cb89b94,look,look>>16,pt(c.x,cy),pt(d.x,dy),pt(c.x,cf),pt(d.x,df),
+                 l,u,v[2].uv,v[3].uv);
         quad(pt(a.x,base0),pt(c.x,cy),pt(a.x,floor0),pt(c.x,cf),0x1a2130);
         quad(pt(b.x,base1),pt(d.x,dy),pt(b.x,floor1),pt(d.x,df),0x273044);
         quad(pt(a.x,base0),pt(b.x,base1),pt(c.x,cy),pt(d.x,dy),0x333646);

@@ -467,28 +467,28 @@ class Source:
         rear.write(rear._art(self.index, convert.source(self.street.number)[0]), tmp/"rear_art.h")
 
     def scenery(self):
-        """The four images that change with the street."""
+        """The five images that change with the street."""
         street, idx = self.street, self.index
         cards, pictures = _blocks(street)
         for high in (False, True):
             city._frontage(cards, street.widths, high)
         sectors = city._architecture(city._layered(cards), street.widths)
-        pages, cluts, places = city._atlas(sectors, pictures, ta=True, urban=True)
+        pages, palettes, places, store = city._loaded(sectors, pictures)
         face = {c: self.glyph(c, 29) for c in (*instruments.LETTERS, *instruments.SIGNS)}
         lcd = {c: self.glyph(c, 40) for c in "0123456789"}
         sheet = instruments.atlas(idx, face, lcd, street.name, self.nodes, self.span, street.number, street.finish)
         back, sky = nightscape._skyline(idx, street.number, True)
-        return {"night.rgb565": back, "sky.vdp2": sky, "city.bin": city._pack(sectors, places),
+        return {"night.rgb565": back, "sky.vdp2": sky, "city.bin": city._pack(sectors, places), "pictures.bin": store,
                 "surface.vram": visuals.surface([visuals.asphalt(idx) if street.number in convert.DRIFTS else visuals.road(idx),
-                                                 *zip(pages, cluts),
-                                                 visuals.effects(idx, []), instruments._pack(sheet)])}
+                                                 *((page, b"") for page in pages),
+                                                 visuals.effects(idx, []), instruments._pack(sheet)], palettes)}
 
     def images(self, tmp):
         mesh_image, info = player()
         blobs = {**self.scenery(), "car.vram": visuals.saturn(), "mesh.pvr": mesh_image}
         (tmp/"art.json").write_text(json.dumps(dict(inputs={}, assets={"mesh-"+CAR: info}, layout=visuals.PAGES),
                                                indent=2)+"\n", encoding="utf-8")
-        return [(name, visuals.DEST[name], raw) for name, raw in blobs.items()]
+        return list(blobs.items())
 
     @staticmethod
     def glyph(letter, size):
