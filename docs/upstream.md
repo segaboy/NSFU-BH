@@ -21,7 +21,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.20.0 status |
+| Feature | 0.21.0 status |
 | --- | --- |
 | Drag | All six strips in both directions for every car, with manual shifts, four lanes of the road network, barriers and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
@@ -32,6 +32,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 | Career | All events with their purses, difficulties, unlocks, tournaments, time trials and safety races, in the menu of board v20. See [the differences](career.md#differences-from-re-nfsu) |
 | Body parts | Bumpers, skirts, hoods, roof scoops, spoilers, lights, rims and exhausts of the player's car, in the garage and in the career's shop. See [the differences](bodywork.md#differences-from-the-pc-game) |
 | Rivals and traffic | All rivals of the PC game in their own cars with their parts, paint, vinyls, stickers, tints and neon lights, and its traffic in all skins, in the menu of board v20. See [the differences](rivals.md#differences-from-the-pc-game) |
+| Vinyls | All vinyls of the shop on the player's car, in four layers with their colours. See [the differences](vinyls.md#differences-from-the-pc-game) |
 | Colours | All paints, window tints and neon lights for the player's car, in the garage and in the career's shop. See [their limits](looks.md#not-there-yet) |
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
 | Cartridge | Stock RX7 / 1001 machine and guest verified with the cartridge SDK. Other profiles require the native folder |
@@ -78,6 +79,7 @@ Useful source identifiers at this revision include the following Git blobs.
 | game/rubber_band, traffic, collision | src/workers.py and src/race.c | A bounded pursuit correction and a recycling obstacle. The full RacerAITuning curves, road graph, per-wheel slip and multi-vehicle impulses are outstanding. | Guest replay and worker holds |
 | assets/car_parts.cpp, game/parts_shop.cpp, scene/car_model.cpp | scripts/kits.py | The shop's parts of every car, each reduced to a small block with its own page of pictures. See [body parts](bodywork.md). | Made-up car files, limits, seams and mounts |
 | assets/car_presets.cpp, assets/car_livery.cpp, gfx/car_skin.cpp | scripts/rivals.py and src/riders.h | What a rival has chosen, with paint, vinyls and decals baked onto one page of 256 texels. A program traces the shape. The quick race draws different models, as `pick_opponents` does, and the traffic comes by its weights. See [rivals](rivals.md). | Made-up presets, vinyls with masks and colours, shells within 3 cm, six cars in memory |
+| assets/car_livery.cpp, gfx/car_skin.cpp, game/livery_shop.cpp | scripts/vinyls.py, scripts/skins.py and src/skin.h | The shop's vinyls of every car, each packed to 16 entries. The guest mixes paint, four layers and the lines of the doors into one texture, once for each change. See [vinyls](vinyls.md). | Made-up vinyls with masks and colours, the guest's picture against the converter's to the last bit |
 | gfx, scene, fx, hud, audio | src/streets.c, src/display.h, workers and music | Board-native geometry, HUD and synthesized sound. Missing original shader passes, music streams and many frontend details. | Guest image and audio comparisons |
 
 The player starts at the line. Progress uses the unwrapped signed distance,
@@ -120,7 +122,7 @@ rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
 The board port also lacks some PC race settings, the career's magazines and
-movies, compatibility with PC saves, vinyls and decals for the player, full traffic
+movies, compatibility with PC saves, decals for the player, full traffic
 and the original audio library.
 
 ## Additions on the board

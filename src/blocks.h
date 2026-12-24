@@ -11,6 +11,10 @@ static const unsigned block_place[BLOCKS]={0,0x130000,0x148000,0x160000,0x170000
 static unsigned block_worn;        /* One bit for each block of the car on display. Without any it is the one mesh of chase.h. */
 static unsigned block_second;      /* And one that says whether it lies in the second row. */
 static unsigned block_changes;     /* Another number for every other car. */
+static unsigned block_skin;        /* The picture on all of the paint: its texture word for the PVR2. Without vinyls it is zero. */
+static unsigned block_style;       /* The paint in that picture. */
+#define SKIN_SURFACE 0x2091a0f6u   /* 512 by 512. */
+#define SKIN_WORD(at) (0x0c000000u|(at)>>3) /* Five, six and five bits, and no gaps. */
 
 static inline unsigned block_offset(int kind) { return block_row[block_second>>kind&1]+block_place[kind]; }
 static inline const Shape *block_at(int kind) { return (const Shape *)(PVR2_VRAM_BASE+block_offset(kind)); }
@@ -65,11 +69,20 @@ static void blocks_send(int all) {
         for(int i=0;i<3;i++) block_send(i<2?0xe0000000:0xf0000000,0,0,lens[1]);
     } else for(int kind=block_next(-1);kind<BLOCKS;kind=block_next(kind)) {
         const Shape *b=block_at(kind);
-        unsigned at=block_offset(kind), records=b->records<<(all?0:16)>>16;
+        unsigned at=block_offset(kind), records=b->records<<(all?0:16)>>16, first=at+b->list;
         int copies=kind==BLOCK_EXHAUST?(int)rear->pipes:1;
+        /* The paint is at the start of the list, and for the showroom at its end too. */
+        unsigned painted=block_skin?b->painted:0, near=painted&65535, far=all?painted>>16:0;
+        if(near|far) {
+            block_send(0x8484000e,0xc2000000,SKIN_SURFACE,block_skin);
+            if(near) { PVR(0x1000)=first; PVR(0x1004)=32*near; }
+            if(far) { PVR(0x1000)=first+32*(records-far); PVR(0x1004)=32*far; }
+            first+=32*near;
+            records-=near+far;
+        }
         for(int i=0;i<copies && records;i++) {
             block_send(0x8484000e,0xc2000000,b->surface,0x04000000|((at+b->texture)>>3));
-            PVR(0x1000)=at+b->list+(unsigned)i*b->stride;
+            PVR(0x1000)=first+(unsigned)i*b->stride;
             PVR(0x1004)=32*records;
         }
     }

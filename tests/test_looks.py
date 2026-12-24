@@ -37,8 +37,8 @@ def material(name, low, high, solid=.5, shine=(1., 1., 1.), sheen=(1., 1., 1.)):
 def game_file(parts, materials):
     """GLOBALB.BUN with a list of parts. Each part is a slot, a level, a brand and its attributes."""
     records, attributes = b"", b""
-    for slot, level, brand, more in parts:
-        records += looks.PART.pack(key(brand), slot, level, len(attributes)//8, len(more))
+    for slot, level, brand, more, *name in parts:
+        records += looks.PART.pack(key(*name) if name else 0, key(brand), slot, level, len(attributes)//8, len(more))
         attributes += b"".join(struct.pack("<2I", key(name), value) for name, value in more.items())
     lists = [(0x34603, struct.pack("<6I", 0, 0, 0, 0, len(parts), 0)), (0x34604, records), (0x34605, attributes), (0x34606, b"\0")]
     return chunk(0x34600, bytes(64))+b"".join(materials)+chunk(0x80034602, b"".join(chunk(*box) for box in lists))
@@ -58,8 +58,8 @@ class Converter(unittest.TestCase):
         before = looks.MATERIAL
         looks.MATERIAL = key(b"MATERIAL")
         try:
-            return looks.convert_looks(game_file([(slot, level, brand, {name.encode(): value for name, value in more.items()})
-                                                  for slot, level, brand, more in parts], materials))
+            return looks.convert_looks(game_file([(slot, level, brand, {name.encode(): value for name, value in more.items()}, *part)
+                                                  for slot, level, brand, more, *part in parts], materials))
         finally:
             looks.MATERIAL = before
 
@@ -70,7 +70,9 @@ class Converter(unittest.TestCase):
             (30, 4, b"GLOSS", {}), (30, 1, b"RIMS", {}), (7, 1, b"GLOSS", {}),
             (115, 0, b"", {}), (115, 1, b"", made_of(b"SMOKE")), (115, 2, b"", made_of(b"RUBY")),
             (116, 0, b"", {}), (116, 1, b"", {**rgb(0, 0, 255, ALPHA=255), **rgb(0, 0, 0, suffix="2", ALPHA2=255)}),
-            (116, 3, b"", {**rgb(200, 100, 0, ALPHA=128), **rgb(0, 200, 0, suffix="2", ALPHA2=255)})],
+            (116, 3, b"", {**rgb(200, 100, 0, ALPHA=128), **rgb(0, 200, 0, suffix="2", ALPHA2=255)}),
+            (30, 2, b"VINYL", rgb(9, 9, 9), b"VINYL_L2_COLOR01"), (30, 1, b"VINYL", rgb(2, 2, 2), b"VINYL_L1_COLOR02"),
+            (30, 1, b"VINYL", rgb(1, 1, 1), b"VINYL_L1_COLOR01"), (30, 1, b"VINYL", rgb(3, 3, 3), b"ANOTHER")],
             [material(b"SHINY", (.4,)*3, (.8,)*3, shine=(.5,)*3, sheen=(.2,)*3),
              material(b"FLAKE", (.1,)*3, (.8,)*3, shine=(1., 1., .5), sheen=(.1,)*3),
              material(b"SHELL", (.8, .1, .4), (.4, .4, .8)), material(b"SMOKE", (0,)*3, (.1,)*3, solid=.25),
@@ -83,6 +85,9 @@ class Converter(unittest.TestCase):
         self.assertEqual((metal["facing"], metal["turned"]), ([255, 128, 0], [64, 32, 0]))
         self.assertEqual((metal["shine"], metal["sheen"]), ([255, 255, 128], [64]*3))
         self.assertEqual((pearl["facing"], pearl["turned"]), ([50, 50, 100], [200, 25, 100]))
+        # A vinyl on a finish is as bright as the finish itself. White gloss shows all of it.
+        self.assertEqual([row["strength"] for row in found["paints"]], [128, 128, 128, 85])
+        self.assertEqual(found["inks"], [dict(level=level, color=[i]*3) for level, i in ((1, 1), (1, 2), (1, 3), (2, 9))])
         self.assertEqual(found["tints"], [dict(level=1, glass=[51]*3, depth=63), dict(level=2, glass=[255, 0, 0], depth=255)])
         self.assertEqual(found["neons"], [dict(level=1, light=[0, 0, 255], other=[0]*3),
                                           dict(level=3, light=[100, 50, 0], other=[0, 200, 0])])
@@ -104,16 +109,20 @@ class Converter(unittest.TestCase):
 class Table(unittest.TestCase):
     def test_layout(self):
         source = (ROOT/"src/looks.h").read_text("utf-8")
-        most = {name: int(value) for name, value in re.findall(r"LOOK_(PAINTS|TINTS|NEONS)=(\d+)", source)}
+        most = {name: int(value) for name, value in re.findall(r"LOOK_(PAINTS|TINTS|NEONS|INKS)=(\d+)", source)}
         self.assertEqual(most, {kind.upper()+"S": most for kind, most in looks.MOST.items()})
         table = looks.pack(demo.looks())
         self.assertEqual(len(table), looks.BYTES)
-        self.assertEqual(looks.HEAD.unpack_from(table), (b"NHL1", 24, 12, 13, 8, 12))
+        self.assertEqual(looks.HEAD.unpack_from(table), (b"NHL2", 24, 12, 13, 8, 12, 72))
+        self.assertEqual(looks.pack(looks.unpack(table)), table)
+        self.assertEqual(looks.unpack(table), {name: [dict(row, **{key: list(value) for key, value in row.items() if isinstance(value, tuple)})
+                                                      for row in rows] for name, rows in demo.looks().items()})
 
     def test_what_the_guest_cannot_hold(self):
         for change in (lambda table: table["paints"].reverse(), lambda table: table["paints"].clear(),
                        lambda table: table["tints"].extend(table["tints"]*4), lambda table: table["neons"][0].update(level=0),
-                       lambda table: table["paints"][3].update(facing=[0, 256, 0])):
+                       lambda table: table["paints"][3].update(facing=[0, 256, 0]), lambda table: table["paints"][0].update(strength=0),
+                       lambda table: table["inks"].extend(table["inks"])):
             table = demo.looks()
             change(table)
             with self.assertRaises(ValueError):
@@ -151,9 +160,9 @@ class Mixer(unittest.TestCase):
                         "-I", ROOT/"src", ROOT/"tests/looks.c", "-o", cls.exe], check=True, timeout=60)
 
     def mix(self, table, steps):
-        """The table of light after each step of a paint, a tint and a number of slopes, and what the program says."""
+        """The table of light after each step of a paint, a tint, perhaps a picture on the paint, and a number of slopes, and what the program says."""
         (self.tmp/"table.bin").write_bytes(looks.pack(table))
-        text = "".join(f"{style} {tint} {rows}\n" for style, tint, rows in steps)
+        text = "".join(f"{style} {tint} {skin[0] if skin else 0} {rows}\n" for style, tint, *skin, rows in steps)
         out = subprocess.run([self.exe, self.tmp/"table.bin", self.tmp/"light.bin"], input=text, capture_output=True, text=True,
                              check=True, timeout=60).stdout.split("\n")
         light = np.fromfile(self.tmp/"light.bin", "<u4").reshape(len(steps), len(polygons.MATERIALS), 16, 64, 2)
@@ -161,16 +170,16 @@ class Mixer(unittest.TestCase):
 
     def test_the_first_paints(self):
         exact = [np.array(list(polygons.colours(paint))).reshape(len(polygons.MATERIALS), 16, 64, 2) for paint in polygons.PAINTS]
-        plain = dict(finish=0, level=1, shine=[128]*3, sheen=[128]*3)
-        table = dict(paints=[dict(plain, facing=list(c), turned=list(c)) for c in polygons.PAINTS], tints=[], neons=[])
+        plain = dict(finish=0, level=1, shine=[128]*3, sheen=[128]*3, strength=128)
+        table = dict(paints=[dict(plain, facing=list(c), turned=list(c)) for c in polygons.PAINTS], tints=[], neons=[], inks=[])
         found, _ = self.mix(table, [(style, 0, 32) for style in (0, 1, 2, 3, 4, 5, 6, 7, 0)])
         for style, light in enumerate(found):
             wanted = np.stack([exact[style % 4] >> shift & 255 for shift in (24, 16, 8, 0)], -1).astype(int)
             self.assertLessEqual(abs(light-wanted).max(), 1, f"paint {style}")
 
     def test_a_paint_in_two_colours_and_a_tint(self):
-        table = dict(paints=[dict(finish=2, level=3, facing=[200, 20, 60], turned=[30, 60, 200], shine=[255, 128, 0], sheen=[0]*3)],
-                     tints=[dict(level=1, glass=[255, 0, 0], depth=200)], neons=[])
+        table = dict(paints=[dict(finish=2, level=3, facing=[200, 20, 60], turned=[30, 60, 200], shine=[255, 128, 0], sheen=[0]*3, strength=128)],
+                     tints=[dict(level=1, glass=[255, 0, 0], depth=200)], neons=[], inks=[])
         found, out = self.mix(table, [(0, 0, 8), (4, 1, 12), (4, 1, 12), (4, 1, 12), (4, 1, 12), (4, 0, 32), (4, 1, 32)])
         self.assertEqual(out[:7], ["0 32", "1 12", "2 24", "3 32", "3 32", "4 32", "5 32"])
         self.assertTrue((found[4] == found[6]).all())  # In steps or at once.
@@ -183,6 +192,25 @@ class Mixer(unittest.TestCase):
         self.assertEqual(paint[:, :, 1, 3].max(), 0)                      # No blue light in its reflections.
         self.assertTrue((glass[:, :, 0, 1:] == 155).all())                # The tint covers some of the glass.
         self.assertTrue((glass[:, :, 1, 1] > found[-2][2][:, :, 1, 1]+20).all())
+
+    def test_a_picture_on_the_paint(self):
+        """The picture has the colours. The table keeps the finish, and adds what the second colour of a pearl has more."""
+        same = dict(level=1, shine=[128]*3, sheen=[128]*3, strength=128)
+        table = dict(paints=[dict(same, finish=0, facing=[200, 20, 60], turned=[200, 20, 60]),
+                             dict(same, finish=2, facing=[200, 20, 60], turned=[30, 220, 60], shine=[0]*3, sheen=[0]*3)], tints=[], neons=[], inks=[])
+        found, out = self.mix(table, [(0, 0, 32), (0, 0, 1, 32), (2, 0, 1, 32), (4, 0, 1, 32), (5, 0, 1, 32), (5, 0, 0, 32)])
+        self.assertEqual(out[:6], [f"{i} 32" for i in range(6)])
+        exact = np.array(list(polygons.colours(polygons.PAINTS[0], True))).reshape(len(polygons.MATERIALS), 16, 64, 2)
+        wanted = np.stack([exact >> shift & 255 for shift in (24, 16, 8, 0)], -1).astype(int)
+        self.assertLessEqual(abs(found[1]-wanted).max(), 2)
+        for light in found[1:4]:
+            self.assertTrue((light == found[1]).all())                    # Of these three paints only the picture differs.
+        paint = found[4][1]
+        self.assertTrue((np.ptp(paint[:, :, 0, 1:], axis=-1) == 0).all())  # Grey light on every slope,
+        self.assertEqual(paint[:, :, 1, [1, 3]].max(), 0)                  # and nothing but green on top of it,
+        self.assertGreater(paint[15, 0, 1, 2], paint[3, 0, 1, 2]+20)       # most of all from above.
+        others = [0, 2, 3, 4, 5]
+        self.assertTrue((found[4][others] == found[5][others]).all())
 
     def test_the_words_of_the_save_page(self):
         table = demo.looks()
@@ -205,6 +233,7 @@ class Private(unittest.TestCase):
                          [10, 20, 30])
         self.assertEqual([sum(row["finish"] == finish for row in found["paints"]) for finish in range(3)], [60, 30, 30])
         self.assertEqual((len(found["tints"]), len(found["neons"])), (18, 24))
+        self.assertGreater(len(found["inks"]), 3)
 
 
 if __name__ == "__main__":

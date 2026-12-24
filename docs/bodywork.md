@@ -47,7 +47,7 @@ small block.
 | Offers | The list of parts names the slot, the level, the maker and the model of each one. A car gets those that carry its own name, all rims of its size and all exhausts |
 | Visible | A camera looks at the car from all sides, with every choice of the other parts. A face that never shows is left out. What the chase camera of a race can see is marked |
 | Simplify | Edges collapse until the part is within its budget. The line along which two parts meet stays where it is, or one could look through the car there |
-| Texture | The faces are laid out on one small page. Materials, badges, grilles and lamps are painted on it, and paint stays white. The colour comes from the [table of light](looks.md#data) |
+| Texture | The faces are laid out on one small page. Materials, badges, grilles and lamps are painted on it, and paint stays white. The colour comes from the [table of light](looks.md#data). Paint has a second set of places, on the skin of the original car, for [vinyls](vinyls.md#paint-with-a-picture) |
 | Rims | The spokes of a rim would take thousands of triangles. A rim becomes a picture on four rings of 14 corners. In a race it is a blur, and the sharp one lies on it in the showroom |
 | Strips | Triangles become strips, because a corner that two of them share costs its time only once |
 
@@ -127,5 +127,5 @@ of the garage takes 23.4 ms with a converted car, and the slowest one of a race 
 | The car rolls through a tunnel | It turns in a hall |
 | Wide bodies and unique parts are prizes of the career | Not there yet |
 | Style points and reputation decide what is open | A win unlocks a level. Points and stars are missing |
-| Vinyls, decals, and paint for rims, calipers and engine | Not there yet |
+| Decals, and paint for rims, calipers and engine | Not there yet |
 | Wheels turn, and calipers show through the spokes | A blur in the race, and no calipers |

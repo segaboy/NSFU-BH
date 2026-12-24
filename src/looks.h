@@ -8,8 +8,8 @@
 #include <stdint.h>
 
 #define HUB_LOOKS 0x1bd800u        /* Behind the career, see hub.h. */
-#define LOOK_MAGIC 0x314c484eu     /* NHL1 */
-enum { LOOK_PAINTS=160, LOOK_TINTS=31, LOOK_NEONS=31, LOOK_BASIC=4 };
+#define LOOK_MAGIC 0x324c484eu     /* NHL2 */
+enum { LOOK_PAINTS=160, LOOK_TINTS=31, LOOK_NEONS=31, LOOK_INKS=128, LOOK_BASIC=4 };
 enum { LOOK_GLOSS, LOOK_METAL, LOOK_PEARL, LOOK_WINDOWS, LOOK_LIGHTS, LOOK_GROUPS };
 /* A look is one word with three numbers that count from one. Zero is the
  * first kind of paint, clear windows and no light. */
@@ -18,19 +18,21 @@ enum { LOOK_PAINT, LOOK_TINT, LOOK_NEON, LOOK_FIELDS };
 typedef struct {
     uint8_t facing[3], finish;     /* The color of a face that looks at you, */
     uint8_t turned[3], level;      /* and of one that looks up. */
-    uint8_t shine[3], spare;       /* How the street lights show in it. 128 is the gloss paint. */
+    uint8_t shine[3], strength;    /* How the street lights show in it. 128 is the gloss paint. Vinyls on it are as bright as the last says. */
     uint8_t sheen[3], end;         /* The light from above, in the same way. */
 } LookPaint;
 typedef struct { uint8_t glass[3], level, depth, spare[3]; } LookTint; /* Depth is how much of the glass it covers. */
 typedef struct { uint8_t light[3], level, other[3], spare; } LookNeon; /* The light swings between two colors. */
+typedef struct { uint8_t color[3], level; } LookInk; /* For the vinyls of skin.h. */
 typedef struct {
     uint32_t magic;
-    uint8_t count[LOOK_GROUPS], spare[3];
+    uint8_t count[LOOK_GROUPS], inks, spare[2];
     LookPaint paint[LOOK_PAINTS];
     LookTint tint[LOOK_TINTS];
     LookNeon neon[LOOK_NEONS];
+    LookInk ink[LOOK_INKS];
 } LookTable;
-_Static_assert(sizeof(LookTable)==12+16*LOOK_PAINTS+8*(LOOK_TINTS+LOOK_NEONS),"layout of the looks");
+_Static_assert(sizeof(LookTable)==12+16*LOOK_PAINTS+8*(LOOK_TINTS+LOOK_NEONS)+4*LOOK_INKS,"layout of the looks");
 #ifndef LOOKS
 #define LOOKS ((const LookTable *)HUB_LOOKS)
 #endif
@@ -78,21 +80,31 @@ static void look_row(unsigned *out,const short *weight,const uint8_t *facing,con
 }
 
 enum { LOOK_ROWS=32 };             /* The slopes of the paint and the ones of the glass behind them. */
-static unsigned look_mixed;        /* What the table shows once it is complete: a paint and a tint. */
+static unsigned look_mixed;        /* What the table shows once it is complete: a paint, a tint, and whether a picture has its color. */
 static int look_next=LOOK_ROWS;    /* It is born with the first paint and clear windows. */
 static unsigned look_changes;      /* Another number for every other state of the table. */
-static inline int look_left(unsigned style,unsigned tint) { return look_next<LOOK_ROWS || (style|tint<<8)!=look_mixed; }
-/* Mix some more slopes of a look into the table. The paint counts from the first of the four. */
-static void look_mix(const LookTable *t,unsigned style,unsigned tint,int rows) {
+static inline int look_left(unsigned style,unsigned tint,int skin) {
+    return look_next<LOOK_ROWS || (style|tint<<8|(unsigned)skin<<16)!=look_mixed;
+}
+/* Mix some more slopes of a look into the table. The paint counts from the first of the four. With skin, the paint
+ * shows a picture that has the colors already. Then the table only has its finish, and the light on it. */
+static void look_mix(const LookTable *t,unsigned style,unsigned tint,int skin,int rows) {
     static const uint8_t none[]={0,0,0}, even[]={128,128,128};
-    unsigned wanted=style|tint<<8;
+    unsigned wanted=style|tint<<8|(unsigned)skin<<16;
     if(wanted!=look_mixed) { look_mixed=wanted; look_next=0; }
     if(look_next>=LOOK_ROWS) return;
     ++look_changes;
     for(;rows && look_next<LOOK_ROWS;rows--,look_next++) {
         unsigned *out=finish_lut+(16+look_next)*128;
         const short *weight=look_level[look_next];
-        if(look_next<16 && style<LOOK_BASIC) {
+        if(look_next<16 && skin) {
+            /* The second color of a pearl can only come on top. */
+            const LookPaint *p=style<LOOK_BASIC?0:t->paint+style-LOOK_BASIC;
+            const uint8_t grey[]={look_satin[look_next],look_satin[look_next],look_satin[look_next]};
+            uint8_t more[3];
+            for(int c=0;c<3;c++) more[c]=p && p->turned[c]>p->facing[c]?(uint8_t)((p->turned[c]-p->facing[c])*3>>2):0;
+            look_row(out,weight,grey,grey,p?p->shine:even,p?p->sheen:even,more);
+        } else if(look_next<16 && style<LOOK_BASIC) {
             look_row(out,weight,look_basic[style],look_basic[style],even,even,none);
         } else if(look_next<16) {
             const LookPaint *p=t->paint+style-LOOK_BASIC;

@@ -71,5 +71,5 @@ edges of the car, and three streaks in the wet. The car lies above them in its o
 
 ## Not there yet
 
-The rivals keep their own fixed colours. Rims, exhausts and engines cannot be painted, and
-vinyls are missing.
+Rims, exhausts and engines cannot be painted. The rivals have the paint of
+[their own cars](rivals.md), and [vinyls](vinyls.md) have a page of their own.

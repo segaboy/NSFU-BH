@@ -81,7 +81,7 @@ The rules follow Michael Malura's re-nfsu, `engine/game/career.cpp` and
 | re-nfsu | Here |
 | --- | --- |
 | Magazines, style points and reputation | Left out |
-| Visual parts | [Body parts, rims](bodywork.md), paint, window tints and neon lights. Vinyls, decals and the prizes among them are not there yet |
+| Visual parts | [Body parts, rims](bodywork.md), paint, window tints, neon lights and [vinyls](vinyls.md). Decals and the prizes among the parts are not there yet |
 | The player starts first | The player starts last, as in the quick race |
 | Up to twelve civilian cars | Up to three, one for each level of traffic |
 | Rivals close gaps along a curve | Each event's factor scales how hard they pursue |

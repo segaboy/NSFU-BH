@@ -17,7 +17,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.20.0
+## Play 0.21.0
 
 **One menu for the whole garage.** The package for board v20 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -44,6 +44,10 @@ pickups share the road. Every race has others. See [rivals and traffic](docs/riv
 **Paint your car.** The garage has every paint of the PC game in gloss, metallic and
 pearl, its window tints and its neon lights. The car wears what you point at. See
 [the colours](docs/looks.md).
+
+**Put vinyls on it.** Up to four of the PC game's vinyls lie on top of each other, each in
+the colours that you pick, and the car wears them in the race. See
+[the vinyls](docs/vinyls.md).
 
 **Fit every part on its own.** The garage has a level for each of nine parts, from
 the engine to the brakes, and shows at once what it does for the car. The

@@ -72,6 +72,33 @@ class Converter(unittest.TestCase):
         np.testing.assert_allclose(found["light"][:, 0] % 16, np.clip(normal[:, 2]*10+5, 0, 15), atol=1.6)
         self.assertEqual(set(found["light"][:, 0]//16), {1})
 
+    def test_the_paint_has_a_place_on_the_picture_of_the_car(self):
+        surface = ball()
+        middle = surface.xyz[surface.faces].mean(1)
+        near = middle[:, 0] < .1
+        surface.mat[middle[:, 2] < .6] = car_art.UNDER
+        # A seam in the middle of a smooth surface: the picture has its left side next to the right one.
+        left = middle[:, 1] > 0
+        surface.uv[:] = surface.xyz[surface.faces][:, :, [0, 2]]*[.4, -.6]+[.3, .9]
+        surface.uv[left, :, 0] += .5
+        raw, facts = shapes.block(surface, near, grey, (128, 128))
+        found = shapes.unpack(raw)
+        paint, faces = found["paint"], found["faces"]
+        self.assertEqual(found["painted"], (paint[:found["near_records"]].sum(), paint[found["near_records"]:].sum()))
+        self.assertEqual(facts["painted"], found["painted"][0])
+        self.assertTrue(all(found["painted"]) and not paint.all())
+        np.testing.assert_array_equal(paint, found["light"][:, 0]//16 == 1)
+        self.assertTrue((paint[faces] == paint[faces[:, :1]]).all())
+        place = found["place"]
+        wanted = place[:, [0, 2]]*[.4, -.6]+[.3, .9]
+        away = found["skin"]-wanted
+        np.testing.assert_allclose(away[paint, 1], 0, atol=1e-3)
+        side = found["place"][faces].mean(1)[:, 1] > 0
+        self.assertTrue(np.isclose(away[faces][:, :, 0], np.where(side, .5, 0)[:, None], atol=1e-3)[paint[faces[:, 0]]].all())
+        # Only the paint of a part that the car has once shows it.
+        plain = shapes.unpack(shapes.block(surface, near, grey, (128, 128), copies=2)[0])
+        self.assertEqual((plain["painted"], plain["records"] <= found["records"]), ((0, 0), True))
+
     def test_what_no_choice_of_parts_shows_is_left_out(self):
         inside, shell, small = ball(.2), ball(.5), ball(.3)
         views = [(0, 1.5, 7.8), (180, 1.5, 7.8)]
@@ -154,6 +181,23 @@ class Guest(unittest.TestCase):
                     for spot, place in zip(spots, block["mount"], strict=True):
                         depth = case["away"]+np.cos(case["turn"])*place[0]+np.sin(case["turn"])*place[1]
                         self.assertLess(abs(spot[0]-case.get("x", 320)-400*(np.sin(case["turn"])*place[0]-np.cos(case["turn"])*place[1])/depth), 1)
+
+    def test_the_paint_changes_its_picture(self):
+        surface = ball()
+        middle = surface.xyz[surface.faces].mean(1)
+        surface.mat[middle[:, 2] < .6] = car_art.UNDER
+        for near in (middle[:, 0] < .1, middle[:, 2] < .6, middle[:, 2] > .6, middle[:, 2] < 9):
+            raw, _ = shapes.block(surface, near, grey, (128, 128))
+            files = [self.folder/name for name in ("block", "once", "twice")]
+            files[0].write_bytes(raw)
+            before = shapes.unpack(raw)
+            for source, result in zip(files, files[1:]):
+                subprocess.run([self.folder/"shape", source, result], check=True, timeout=20)
+                result.write_bytes(result.read_bytes()+raw[before["texture"]:])
+            after = shapes.unpack(files[1].read_bytes())
+            np.testing.assert_array_equal(after["uv"], np.where(before["paint"][:, None], before["skin"], before["uv"]))
+            np.testing.assert_array_equal(after["skin"], np.where(before["paint"][:, None], before["uv"], 0))
+            self.assertEqual(files[2].read_bytes(), raw)
 
     def test_a_full_circle(self):
         run = subprocess.run([self.folder/"shape", "37"], capture_output=True, text=True, check=True, timeout=20)

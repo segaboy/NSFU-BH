@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import car_art as art
+from convert import require
 import mesh
 import shapes
 
@@ -23,11 +24,8 @@ OFFERS = {"front bumper": (1, 2, 3), "rear bumper": (1, 2, 3), "skirts": (1, 2),
 BRANDS = {"rims": ("", "NOVA", "NOVA", "KITE", "KITE")}
 
 
-def patch(grid, mat, inside=(0, 0, .5), doors=False):
-    """A grid of points as a smooth surface that faces away from a place inside the car.
-
-    Only a surface with doors reaches the part of the paint's picture that shows their lines.
-    """
+def patch(grid, mat, inside=(0, 0, .5)):
+    """A grid of points as a smooth surface that faces away from a place inside the car."""
     grid = np.asarray(grid, float)
     n, m = grid.shape[:2]
     along, across = (np.gradient(grid, axis=axis) for axis in (0, 1))
@@ -35,7 +33,7 @@ def patch(grid, mat, inside=(0, 0, .5), doors=False):
     outward = np.einsum("ijk,ijk->", normals, grid-np.asarray(inside))
     normals = (normals if outward > 0 else -normals).reshape(-1, 3)
     u, v = np.meshgrid(np.linspace(0, 1, n), np.linspace(0, 1, m), indexing="ij")
-    uv = np.column_stack((u.ravel()*(1 if doors or mat != art.PAINT else .3), v.ravel()))
+    uv = np.column_stack((u.ravel(), v.ravel()))
     a = np.arange(n*m).reshape(n, m)
     faces = np.concatenate([np.stack(corners, -1).reshape(-1, 3) for corners in
                             ((a[:-1, :-1], a[1:, :-1], a[1:, 1:]), (a[:-1, :-1], a[1:, 1:], a[:-1, 1:]))])
@@ -66,6 +64,13 @@ def box(low, high, mat):
         ((x0, y0, z0), (x0, y1, z0), (x0, y0, z1), (x0, y1, z1)), ((x1, y0, z0), (x1, y1, z0), (x1, y0, z1), (x1, y1, z1)),
         ((x0, y0, z0), (x1, y0, z0), (x0, y0, z1), (x1, y0, z1)), ((x0, y1, z0), (x1, y1, z0), (x0, y1, z1), (x1, y1, z1)),
         ((x0, y0, z1), (x1, y0, z1), (x0, y1, z1), (x1, y1, z1)))))
+
+
+# The picture for all of the paint is as if somebody had unfolded the car: rows for its left side, for what looks up,
+# and for its right side. Both ends of the car lie before and behind what looks up. Below them is a corner for a spoiler.
+SIDE, SCALE = 512, 84             # Texels, and texels of a metre.
+LEFT, TOP, RIGHT, CORNER = 6, 134, 314, 446  # The first row of each.
+START, FLOOR, CEILING, WIDE = 12, .1, 1.5, 1.03  # The column of the first place, two heights, and half the width of the middle rows.
 
 
 class Car:
@@ -105,13 +110,55 @@ class Car:
         """The part of the sill between the wheels."""
         return min(self.axles)+.37, max(self.axles)-.37
 
+    # ------------------------------------------------- the picture of its paint
+
+    def fold(self, end):
+        """The height below which the front, or the tail if end is negative, lies on the picture as if it were unfolded."""
+        return self.top(self.nose if end > 0 else self.tail)
+
+    def dress(self, surface, spoiler=False):
+        """The same surface with the places of its paint on the picture. The paint of a spoiler has a corner of its own."""
+        (x, y, z), normal = np.moveaxis(surface.xyz[surface.faces], -1, 0), mesh._unit(surface.normals.mean(1))
+        side, end = abs(normal[:, 1]) > .72, np.sign(normal[:, :1])
+        folded = np.where(~side & (abs(normal[:, 0]) > .5), 1, 0)[:, None]*end*np.maximum(0, np.where(end > 0, self.fold(1), self.fold(-1))-z)
+        row = np.where(side[:, None], np.where(normal[:, 1:2] > 0, LEFT+(z-FLOOR)*SCALE, RIGHT+(CEILING-z)*SCALE), TOP+(WIDE-y)*SCALE)
+        places = np.stack((START+(x-self.tail+.75+folded)*SCALE, row), -1)
+        if spoiler:
+            places = np.stack((START+(y+1)*20, CORNER+24+(x-self.tail)*20), -1)
+        paint = surface.mat == art.PAINT
+        require(((places[paint] > 0) & (places[paint] < SIDE)).all(), "paint outside of the picture")
+        return mesh.Surface(surface.xyz, surface.faces, surface.mat, np.where(paint[:, None, None], places/SIDE, surface.uv), surface.normals)
+
+    def unfolded(self, fine=1):
+        """What lies at each texel of the picture: how far along the car, how far across from its middle and which rows, or -1.
+        fine is the number of samples of a texel along each axis."""
+        row, column = (np.mgrid[:fine*SIDE, :fine*SIDE]+.5)/fine
+        along, across, part = (column-START)/SCALE+self.tail-.75, np.zeros(row.shape), np.full(row.shape, -1)
+        for i, (first, high, value) in enumerate(((LEFT, CEILING-FLOOR, WIDE+CEILING-FLOOR-(row-LEFT)/SCALE), (TOP, 2*WIDE, WIDE-(row-TOP)/SCALE),
+                                                  (RIGHT, CEILING-FLOOR, -WIDE-(row-RIGHT)/SCALE))):
+            here = (row > first-3) & (row < first+high*SCALE+3)
+            across[here], part[here] = value[here], i
+        return along, across, part
+
+    def lines(self):
+        """The lines of the doors on the picture, with a transparency of their own, as in the PC game."""
+        im = Image.new("RGBA", (4*SIDE, 4*SIDE), (0, 0, 0, 0))
+        pen, (a, b) = ImageDraw.Draw(im), self.between()
+        a, b, belt = a+.28, b-.05, self.deck-.15
+        for row in (lambda z: LEFT+(z-FLOOR)*SCALE, lambda z: RIGHT+(CEILING-z)*SCALE):
+            def spot(x, z):
+                return 4*(START+(x-self.tail+.75)*SCALE), 4*row(z)
+            pen.line([spot(*p) for p in ((a, belt), (a-.06, .55), (a+.1, .28), (b-.04, .28), (b, .5), (b-.02, belt))], (12, 14, 20, 255), 6)
+            pen.line([spot(a+.1, belt-.1), spot(a+.26, belt-.1)], (12, 14, 20, 255), 12)
+        return np.asarray(im.resize((SIDE, SIDE), Image.BOX))
+
     # ------------------------------------------------------------- blocks
 
     def body(self):
         a, b = self.between()
         sides = [patch([self.ring(x, slice(0, 4)) for x in self.stations(first, last)], art.PAINT)
                  for first, last in ((self.back, a), (b, self.front))]
-        sides.append(patch([self.ring(x, slice(1, 4)) for x in self.stations(a, b)], art.PAINT, doors=True))
+        sides.append(patch([self.ring(x, slice(1, 4)) for x in self.stations(a, b)], art.PAINT))
         sides.append(patch([self.ring(x, slice(3, 5)) for x in np.linspace(*self.glass, 6)], art.PAINT))
         # The tail above the rear bumper.
         trunk = patch([self.ring(x, slice(3, 7)) for x in (self.tail, self.back, (self.back+self.glass[1])/2, self.glass[1])], art.PAINT)
@@ -254,15 +301,12 @@ class Car:
                     patch([circle(r, -.02), circle(.7*r, -.015)], METAL, (.5, 0, 0)), patch([circle(.7*r, -.015), circle(.002, .02)], DARK, (.5, 0, 0)))
 
 
-def pictures(rim=0, lamp=0):
-    """What the materials show. The door lines have their own transparency, as in the PC game."""
+def pictures(rim=0, lamp=0, car=None):
+    """What the materials show. Without a car the paint has no lines."""
     def blank(size, colour):
         im = Image.new("RGBA", size, colour)
         return im, ImageDraw.Draw(im)
 
-    lines, pen = blank((256, 64), (0, 0, 0, 0))
-    for x in (.38, .62):
-        pen.line((256*x, 4, 256*x, 60), (12, 14, 20, 255), 2)
     tyre, pen = blank((64, 32), (58, 58, 62, 255))
     for x in range(0, 64, 8):
         pen.line((x, 0, x+4, 32), (30, 30, 32, 255), 2)
@@ -283,7 +327,8 @@ def pictures(rim=0, lamp=0):
     plate, pen = blank((64, 16), (232, 226, 200, 255))
     pen.rectangle((8, 4, 55, 11), (40, 50, 90, 255))
     floor, _ = blank((8, 8), (40, 42, 46, 255))
-    return {art.PAINT: np.asarray(lines), art.TIRE: np.asarray(tyre), art.LAMP: np.asarray(light), mesh.HEADLAMP: np.asarray(front),
+    lines = np.zeros((8, 8, 4), np.uint8) if car is None else car.lines()
+    return {art.PAINT: lines, art.TIRE: np.asarray(tyre), art.LAMP: np.asarray(light), mesh.HEADLAMP: np.asarray(front),
             mesh.WHEEL_METAL: np.asarray(wheel), art.PLATE: np.asarray(plate), art.UNDER: np.asarray(floor)}
 
 
@@ -309,6 +354,7 @@ def blocks(name):
         "rims": [car.wheels()],
         "exhaust": [car.exhaust(i) for i in styles("exhaust")],
     }
+    parts = {kind: [None if surface is None else car.dress(surface, kind == "spoiler") for surface in row] for kind, row in parts.items()}
     pipes = parts.pop("exhaust")  # They have no place before a bumper gives them one.
     race, turning = (shapes.visible(parts, views) for views in (shapes.CHASE, shapes.CHASE+shapes.ROUND))
     everywhere = [np.ones(len(pipe.faces), bool) for pipe in pipes]
@@ -321,7 +367,7 @@ def blocks(name):
         surface, keep = parts[kind][i], turning[kind][i]
         if surface is None:
             return None
-        table = pictures(rim=i if kind == "rims" else 0, lamp=i if kind.endswith("lights") else 0)
+        table = pictures(rim=i if kind == "rims" else 0, lamp=i if kind.endswith("lights") else 0, car=car)
         more.update({"rear bumper": dict(pipes=car.pipes(i)), "taillights": dict(mounts=car.brakes()),
                      "exhaust": dict(copies=2, mounts=[(0, 0, 0)])}.get(kind, {}))
         return shapes.block(shapes.only(surface, keep), race[kind][i][keep], lambda *rows: mesh._surface_colour(table, *rows),

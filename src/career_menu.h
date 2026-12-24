@@ -44,6 +44,7 @@ static void career_new(int level) {
     career_begin(CAREER,SAVE,level);
     career_mix=0;
     coat_strip(&RECORDS->shell);
+    for(int i=0;i<SKIN_LAYERS;i++) EXTRAS->own[i]=0;
     RECORDS->dress.worn=0;
     for(int i=0;i<CAREER_LOOKS;i++) RECORDS->dress.owned[i]=0;
 }
@@ -110,6 +111,7 @@ static void career_update(int down) {
         if(front_row>=SHOP_COAT) {
             if(space && front_row==SHOP_LOOKS) look_open();
             if(space && front_row==SHOP_COAT && coat_here()) coat_open();
+            if(space && front_row==SHOP_VINYLS) livery_open();
             return;
         }
         if(step) career_answer=CAREER_FINE;
@@ -131,7 +133,7 @@ static void career_update(int down) {
 /* The rows of a page, and what happens to a preview when the player leaves its row. */
 static int career_rows(void) {
     return front_page==PAGE_BEGIN?BEGIN_ROWS:front_page==PAGE_CAREER?career_count+2:front_page==PAGE_EVENT?EVENT_ROWS:
-           SHOP_LOOKS+look_here();
+           livery_here()?SHOP_VINYLS+1:SHOP_LOOKS+look_here();
 }
 static void career_moved(void) {
     if(front_page==PAGE_BEGIN) career_answer=CAREER_FINE;
@@ -295,6 +297,7 @@ static void career_draw_shop(void) {
     for(int i=0;i<PARTS;i++) front_line(SHOP_PARTS+i,front_parts[i],front_levels[part_level(career_mix,i)],0);
     front_line(SHOP_COAT,"BODY AND RIMS",coat_here()?0:"NOT ON THIS DISC",1);
     if(look_here()) front_line(SHOP_LOOKS,"PAINT AND LIGHTS",0,0);
+    if(livery_here()) front_line(SHOP_VINYLS,"VINYLS",0,0);
     front_draw_facts();
     if(part<0) {
         kind=HUB->car+1==SAVE->car?0:3;

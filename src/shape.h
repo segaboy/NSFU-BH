@@ -10,14 +10,16 @@
 
 enum { BLOCK_BODY, BLOCK_FRONT, BLOCK_REAR, BLOCK_SKIRTS, BLOCK_HOOD, BLOCK_SCOOP, BLOCK_SPOILER, BLOCK_HEADLIGHTS,
        BLOCK_TAILLIGHTS, BLOCK_RIMS, BLOCK_EXHAUST, BLOCKS };
-#define SHAPE_MAGIC 0x3142434eu    /* NCB1 */
+#define SHAPE_MAGIC 0x3242434eu    /* NCB2 */
 enum { SHAPE_USES=8, SHAPE_POINTS=1024 };
 /* A block has two lists of points. The first one is for a race, and the second
  * one has all details for the showroom. Where two numbers share a word, the
  * lower one is for the race. Its triangles come first among all of them.
  * Behind the head and the spots, each list has the places of its points and
  * then a word for each of their uses: a record of the list of triangles in
- * the upper 12 bits, and in the lower 15 bits how the light falls on it. */
+ * the upper 12 bits, and in the lower 15 bits how the light falls on it.
+ * The paint is the first of the triangles for the race and the last of the
+ * others. With vinyls it shows a picture for the whole car, see skin.h. */
 typedef struct {
     volatile uint32_t magic, points, records;
     uint32_t spots;                /* Places in front of the points. */
@@ -27,8 +29,10 @@ typedef struct {
     int32_t pipe[2][3];            /* Where a rear bumper has its exhausts. */
     uint32_t pipes, copies;        /* How many of them, and how many lists an exhaust has. */
     volatile uint32_t uses[SHAPE_USES]; /* Points with one use, then the ones with two and so on. */
+    volatile uint32_t painted;     /* Records of the paint for the race, and above bit 16 the others. */
+    uint32_t skin;                 /* Where the paint has its places on the picture for the whole car. */
 } Shape;
-_Static_assert(sizeof(Shape)==96,"layout of a block");
+_Static_assert(sizeof(Shape)==104,"layout of a block");
 
 /* Lengths are Q10 metres, places on the screen sixteenths of a pixel. */
 typedef struct {
@@ -118,6 +122,17 @@ static void shape_draw(const Shape *b,uint32_t *list,const Pose *p,const int32_t
     use=shape_light(list,turn,&place,use,b->uses[5]<<fold>>16,6);
     use=shape_light(list,turn,&place,use,b->uses[6]<<fold>>16,7);
     shape_light(list,turn,&place,use,b->uses[7]<<fold>>16,8);
+}
+/* Exchange the places of the paint on the texture of the block with the ones on the picture for the whole car. */
+static inline void shape_swap(const Shape *b,uint32_t *list) {
+    const uint32_t painted=b->painted, near=painted&65535, far=painted>>16;
+    uint32_t *other=(uint32_t *)((char *)b+b->skin), *v=list+4;
+    for(uint32_t i=0;i<near+far;i++,v+=8,other+=2) {
+        if(i==near) v=list+8*((b->records>>16)-far)+4;
+        const uint32_t x=v[0], y=v[1], u=other[0], w=other[1];
+        v[0]=u; v[1]=w;
+        other[0]=x; other[1]=y;
+    }
 }
 /* The pixel of one of the places in front of the points. */
 static inline void shape_spot(const int32_t *place,const Pose *p,int *x,int *y) {

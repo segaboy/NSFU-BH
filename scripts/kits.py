@@ -135,8 +135,13 @@ class Shared:
     def __init__(self, data):
         self.data, raw = data, art.source(data, GLOBAL)
         self.raw, self.parts, self.materials = raw, listed(raw), looks.materials(raw)
+        self.names = looks.boxes(raw)[0][0x34606]
         gloss = [of["front"].max() for of in self.materials.values() if "PAINT" in of["name"]]
         self.gain = 1/max([*gloss, 1e-3]) if gloss else 1.
+
+    def text(self, offset):
+        """What an attribute with the place of a text says."""
+        return self.names[offset:self.names.find(b"\0", offset)].decode("latin-1")
 
 
 class Look:

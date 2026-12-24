@@ -552,12 +552,12 @@ def career():
 
 
 def looks():
-    """Made-up colours: a wheel of gloss, metallic and pearl paints, some tints and some lights."""
+    """Made-up colours: a wheel of gloss, metallic and pearl paints, some tints and lights, and inks for vinyls."""
     def wheel(i, count, strength=1., bright=1.):
         return [round(255*v) for v in hsv_to_rgb(i/count, strength, bright)]
 
     def paint(finish, level, facing, turned, shine, sheen):
-        return dict(finish=finish, level=level, facing=facing, turned=turned, shine=shine, sheen=sheen)
+        return dict(finish=finish, level=level, facing=facing, turned=turned, shine=shine, sheen=sheen, strength=(128, 104, 112)[finish])
 
     gloss = [paint(0, 1+i//8, c, c, [128]*3, [128]*3) for i, c in enumerate(
         [[255]*3, [150]*3, [70]*3, [24]*3, *(wheel(i, 20) for i in range(20))])]
@@ -565,7 +565,9 @@ def looks():
     pearl = [paint(2, 1+i//5, wheel(i, 13, .8, .85), wheel(i+4, 13, .8, .9), wheel(i+4, 13, .3), wheel(i+4, 13, .5)) for i in range(13)]
     return dict(paints=gloss+metal+pearl,
                 tints=[dict(level=1+i//3, glass=wheel(i, 7, .8, .9) if i else [40]*3, depth=60+20*i) for i in range(8)],
-                neons=[dict(level=1+i//4, light=wheel(i%6, 6), other=wheel((i+3*(i > 5))%6, 6)) for i in range(12)])
+                neons=[dict(level=1+i//4, light=wheel(i%6, 6), other=wheel((i+3*(i > 5))%6, 6)) for i in range(12)],
+                inks=[dict(level=1+i//24, color=[(255, 36, 24), (250, 250, 250), (20, 20, 24)][i] if i < 3 else
+                           wheel(i%12, 12, 1-.35*(i//24), 1-.3*(i//12%2))) for i in range(72)])
 
 
 def garage(package, boothush):
@@ -578,9 +580,11 @@ def garage(package, boothush):
     import looks as wardrobe
     import demo_car
     import demo_cast
+    import demo_vinyls
     import drift_course
     import line
     import parts
+    import skins
     package = Path(package).resolve(strict=True)
     base = g.local(package, "nsfu.images.json").read_bytes()
     manifest = json.loads(base)
@@ -639,6 +643,7 @@ def garage(package, boothush):
         (package/wardrobe.FILE).write_text(json.dumps(looks())+"\n", encoding="utf-8")
         bodywork.keep(package, g.digest(base), {car: demo_car.choices(car) for car in CARS})
         cast.keep(package, g.digest(base), *demo_cast.cars())
+        skins.keep(package, g.digest(base), {car: demo_vinyls.layers(car) for car in CARS})
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
                 courses.record(package, name, number)

@@ -605,6 +605,9 @@ static void render(void) {
 #endif
 #ifdef NSFU_AUX19
     uint32_t ready=TIME;
+#ifdef NSFU_HUB
+    livery_idle(publish_at);
+#endif
     while((int32_t)(TIME-publish_at)<0) IDLE();
     display_wait=TIME-ready;
     if(seq<=4096) PORT(0x18a000+(seq-1)*4)=TIME;
@@ -709,7 +712,7 @@ void boot(void) {
     if(hub_live() && HUB->boots) due=TIME+60000; // The other processors are awake.
 #endif
 #ifdef NSFU_TA
-    look_mix(LOOKS,(unsigned)JOB->style,look_get(look_worn,LOOK_TINT),LOOK_ROWS);
+    look_mix(LOOKS,car_style(),look_get(look_worn,LOOK_TINT),car_skin,LOOK_ROWS);
 #endif
     while((int32_t)(TIME-due+50000)<0) IDLE();
 #ifdef NSFU_HUB
@@ -726,6 +729,9 @@ void boot(void) {
     menu_open();
 #endif
     for(;;) {
+#ifdef NSFU_HUB
+        livery_idle(due);
+#endif
         while((int32_t)(TIME-due)<0) IDLE();
         uint32_t start=TIME;
         int keys=PORT(ARM60_PLAY_CONTROLS);

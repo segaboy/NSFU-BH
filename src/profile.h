@@ -40,6 +40,21 @@ typedef struct {
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
 
+/* What follows in the save of board v20, whose drive keeps more than the battery of v19. */
+typedef struct {
+    unsigned magic;
+    unsigned layer[24][4]; // The vinyls on every car of the menu, and on the one in the career. See livery.h.
+    unsigned own[4];
+} Extras;
+#define EXTRAS_MAGIC 0x3145484eU /* NHE1 */
+#define EXTRAS ((volatile Extras *)0x1a0400u)
+_Static_assert(sizeof(Extras)<=3072,"the save is too small");
+static inline void extras_open(volatile Extras *e) {
+    if (e->magic==EXTRAS_MAGIC) return;
+    for (unsigned i=0;i<sizeof(Extras)/4;i++) ((volatile unsigned *)e)[i]=0;
+    e->magic=EXTRAS_MAGIC;
+}
+
 /* 1001 to 1008 are circuits and 1102 to 1109 sprints. In reverse they start
  * with a two. */
 static inline int record_index(const char *name) {

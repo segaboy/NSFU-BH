@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Runs src/looks.h on the PC for tests/test_looks.py. The first argument is
  * the table of the disc, and the second one receives the table of light after
- * every row "style tint rows" of the input. */
+ * every row "style tint skin rows" of the input. */
 #include <stdio.h>
 #include "optics.h"
-static unsigned char table[4096];
+static unsigned char table[4096]; /* More than there is, so that another layout shows. */
 #define LOOKS ((const LookTable *)table)
 #include "looks.h"
 
@@ -15,9 +15,9 @@ int main(int argc,char **argv) {
     f=size==sizeof(LookTable)?fopen(argv[2],"wb"):0;
     if(!f) return 1;
     unsigned style,tint;
-    int rows;
-    while(scanf("%u %u %d",&style,&tint,&rows)==3) {
-        look_mix(LOOKS,style,tint,rows);
+    int skin,rows;
+    while(scanf("%u %u %d %d",&style,&tint,&skin,&rows)==4) {
+        look_mix(LOOKS,style,tint,skin,rows);
         printf("%u %d\n",look_changes,look_next);
         fwrite(finish_lut,1,sizeof(finish_lut),f);
     }

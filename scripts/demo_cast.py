@@ -103,7 +103,7 @@ def painter(images, paint):
 def _rival(name, style):
     car = demo_car.Car(name)
     low = min(style, 2)
-    body = join(car.body(), car.bumper(1, style), car.bumper(-1, style), car.skirts(low), car.hood(low))
+    body = car.dress(join(car.body(), car.bumper(1, style), car.bumper(-1, style), car.skirts(low), car.hood(low)))
     spoiler = car.spoiler(style) if style else None
     wheels = [(x, side*.94*car.b, demo_car.RADIUS, .2) for x in car.axles for side in (1, -1)]
     model = rivals.shell(body, wheels, None if spoiler is None else (spoiler.xyz.min(0), spoiler.xyz.max(0)))
@@ -123,7 +123,7 @@ def _made(kind, number):
     if kind == "rival":
         name, car, style, first, second, how, neon = RIVALS[number]
         surface, model, wheels = _rival(car, style)
-        images, row = demo_car.pictures(rim=number % 5, lamp=style % 2), dict(name=name, key=rivals.key(name), car=car)
+        images, row = demo_car.pictures(number % 5, style % 2, demo_car.Car(car)), dict(name=name, key=rivals.key(name), car=car)
     else:
         name, weight, first = TRAFFIC[number]
         surface, model, wheels = _vehicle(name)

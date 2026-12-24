@@ -1,5 +1,35 @@
 # NSFU-BH engineering log
 
+## 2026-12-23 / 0.21.0
+
+### Vinyls for the player's car
+
+The rivals came with their vinyls baked on. The player's car could only change its paint.
+Now it wears up to four of the PC game's [vinyls](vinyls.md), and the player picks them and
+their colours while the car stands in the showroom.
+
+| Question | Answer |
+| --- | --- |
+| Can the board draw four layers on a car? | It could, by drawing the car five times. The ARM60 turns every point of it, and there is no time for more. So the menu mixes paint and vinyls into one picture, and the car is drawn once, as before |
+| When is there time to mix a picture of 512 KiB? | In the few milliseconds that each frame of the menu waits for the next one. The picture lies in 1,024 tiles, and one tile takes 0.29 ms at most. A change is on the car in less than half a second |
+| What does the car show in the meantime? | The picture from before. There are two places for it, and the car changes between two frames |
+| Does the disc hold them all? | A car has about 220 vinyls of 512 × 512 texels. Packed to 16 colours in tiles, one takes a quarter of such a texture at most, and much less if it leaves most of the car free |
+| Where do the places on the skin come from? | The converter already had them, to bake the paint of the rivals. Each block of the car now stores them beside the ones of its small texture, and the guest exchanges both when the first vinyl comes |
+| How does a pearl shine through a picture? | The picture has the colour that one sees from the front, and the light has the rest. The second colour of the pearl is added on top of it |
+| Does a race run differently? | No. It takes the same time, and the checks compare it with the v19 package, value by value |
+
+A new check puts four vinyls on the car and compares the picture in the memory of the
+PowerVR2 with the converter's model, texel by texel. It found two faults that stopped the
+board. A game that started with a saved vinyl wrote the first picture over the car that was
+still on display. And the nitrous read the places of its two flames from memory that the
+picture now takes.
+
+The save page had 16 free words, and the layers of 24 cars need 100. It has 4 KiB now, and
+`scripts/saves.py` carries an older file over.
+
+The converter has seen eight made-up vinyls in the PC game's own file formats, but no real
+one yet.
+
 ## 2026-12-23 / 0.20.0
 
 ### Rivals and traffic in their own cars

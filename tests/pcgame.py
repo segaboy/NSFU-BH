@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
 import car_art as art
 import convert
 import demo_car
+import demo_vinyls
 import kits
 import looks
 import visuals
@@ -67,19 +68,24 @@ def _key(name):
     return name if isinstance(name, int) else key(name)
 
 
-def textures(pictures, before=0):
+def textures(pictures, before=0, paletted=False):
     """A TEXTURES.BIN of RGBA pictures. A picture may come with what its transparency is for and how it blends.
-    before is the number of bytes in front of it in its file."""
+    before is the number of bytes in front of it in its file. A paletted one has up to 256 colours, as all vinyls."""
     records, formats, hashes, pixels = b"", b"", b"", b""
     for name, picture in pictures.items():
         picture, alpha, blend = picture if isinstance(picture, tuple) else (picture, 0, 0)
-        raw = np.asarray(picture, np.uint8)[:, :, [2, 1, 0, 3]].tobytes()
-        height, width = np.shape(picture)[:2]
-        records += struct.pack("<12x24sI8x5IHH6xB6xBB37x", name.encode()[:23], key(name), len(pixels), 0, len(raw), 0, len(raw),
+        raw, colours = np.asarray(picture, np.uint8)[:, :, [2, 1, 0, 3]], b""
+        height, width = raw.shape[:2]
+        if paletted:
+            found, index = np.unique(raw.reshape(-1, 4), axis=0, return_inverse=True)
+            assert len(found) <= 256, name
+            raw, colours = index.astype(np.uint8), found.tobytes().ljust(1024, b"\0")
+        raw = raw.tobytes()
+        records += struct.pack("<12x24sI8x5IHH6xB6xBB37x", name.encode()[:23], key(name), len(pixels), len(pixels)+len(raw), len(raw), len(colours), len(raw),
                                width, height, 1, alpha, blend)
         hashes += struct.pack("<I4x", key(name))
-        formats += struct.pack("<20xI8x", 21)
-        pixels += raw
+        formats += struct.pack("<20xI8x", 41 if paletted else 21)
+        pixels += raw+colours
     head = chunk(0x33310001, struct.pack("<I28s64xI", 4, b"MADEUP", 17))+chunk(0x33310002, hashes)+chunk(0x33310004, records)
     head = chunk(0xb3310000, head+chunk(0x33310005, formats))
     node = chunk(0x33320001, struct.pack("<12xI", 17))
@@ -195,14 +201,38 @@ def van():
     return demo_car.join(box, pane, *lamps), wheel(4, .36)
 
 
-def stripes(size=(64, 128)):
-    """A vinyl that takes three colours, with its mask: the shares of two of them, and a soft edge."""
-    height, width = size
-    picture, mask = np.zeros((*size, 4), np.uint8), np.zeros((*size, 4), np.uint8)
-    picture[:height//2, :, 0] = picture[height//2:, :, 1] = picture[:, :, 3] = mask[:, :, 3] = 255
-    mask[height//4:3*height//4, :, 2] = 255
-    mask[height//4-1, :, 2] = 64
-    return picture, mask
+def broad(along, across, part, i):
+    """A band of the first colour over the middle of the car and along its sides, with an edge of the second one."""
+    away = np.where(part == 1, abs(across)-.45, abs(abs(across)-1.95)-.13)
+    return demo_vinyls.two(away < 0, abs(away) < .02)
+
+
+# What the shop calls a vinyl, the names of its part and of its picture, its group and level, how many colours it takes, and
+# the rule for the places it covers. One is a prize that the shop never offers, one belongs to another car, and nobody has a
+# picture of the last one.
+VINYLS = (("GRIDLIGHT", "BIG_LOGO", "LOGO", 16, 1, 0, demo_vinyls.maker), ("Long Stripes", "LONG_STRIPES", "STRIPES", 2, 1, 3, broad),
+          ("Claws, big and small", "CLAWS_7", "CLAWS_7", 12, 3, 1, demo_vinyls.tribal), ("Claws, big and round", "CLAWS_8", "CLAWS_8", 12, 1, 1, demo_vinyls.tribal),
+          ("Mazda Body 1", CAR+"_BODY_1", "BODY_1", 17, 1, 2, demo_vinyls.wild), ("Van Body 1", "VAN_BODY_1", "BODY_1", 17, 1, 2, demo_vinyls.wild),
+          ("Prize", "SAMANTHA", "PRIZE", 15, 1, 0, demo_vinyls.flag), ("Lost", "LOST", "LOST", 5, 1, 2, None))
+CORNER = 446, 64                  # The first row of the corner of a skin that has paints of its own, and its columns.
+
+
+def vinyls(car):
+    """The parts and the pictures of a skin for each vinyl of the car: colours or shares of them, and how much of the paint it covers."""
+    place = car.unfolded()
+    found = {}
+    for number, (_, part, _, _, _, _, rule) in enumerate(VINYLS):
+        if rule:
+            colours, cover = rule(*place, number % 2)
+            around = float(rule is demo_vinyls.wild)  # This one fills the whole picture, also where no paint is.
+            found[part] = np.rint(colours).astype(np.uint8), np.rint(128*np.where(place[2] < 0, around, cover)).astype(np.uint8)
+    return found
+
+
+def painted(colours, cover):
+    """Both pictures as the game has them. The mask is grey, and the lowest byte of a texel counts."""
+    rest = np.full((*cover.shape, 1), 255, np.uint8)
+    return np.dstack((colours, rest)), np.dstack((cover, cover, cover, rest))
 
 
 def write(folder):
@@ -223,7 +253,7 @@ def write(folder):
         geometry.add(name, named(split(surface, more), names), markers)
         return name
 
-    body = car.body()
+    body = car.dress(car.body())
     corners = body.xyz[body.faces]
     roof = (body.mat == art.PAINT) & (corners[:, :, 2].min(1) > car.h-.0451)
     mirrors = (corners[:, :, 2].min(1) > car.deck-.0201) & (abs(corners[:, :, 1]).min(1) > .839*car.b)
@@ -246,7 +276,7 @@ def write(folder):
                 part(name, kits.SLOTS[kind], model=name+"_A")   # Nobody has this model, as with many stock spoilers.
                 continue
             style = min(i, 2 if kind in ("skirts", "hood") else 3)
-            whole = shape(style)
+            whole = car.dress(shape(style), kind == "spoiler")
             if kind == "rear bumper":
                 markers = [(side+"_EXHAUST", marker(place)) for side, place in zip(("LEFT", "RIGHT"), car.pipes(style))]
                 markers.append(("REAR_LICENSE_PLATE", marker((tail, 0, .52))))
@@ -293,8 +323,8 @@ def write(folder):
     for name, rgb in (("RED", (210, 30, 40)), ("LIME", (120, 230, 20)), ("NAVY", (20, 30, 90))):
         part(name+"_PAINT", 30, 1, len(parts), owner="", brand="GLOSS", MATERIAL=key("REGPAINTBLUE"), **dict(zip(("RED", "GREEN", "BLUE"), rgb)))
         part(name+"_INK", 30, 1, len(parts), owner="", **dict(zip(("RED", "GREEN", "BLUE"), rgb)))
-    part("STRIPES", 31, 1, 0, TEXTURE_NAME=key("LONG_STRIPES"), TEXTURE="STRIPES", REMAP=1)
-    part("LOGO", 31, 1, 1, TEXTURE_NAME=key("BIG_LOGO"), TEXTURE="LOGO")
+    for title, name, picture, group, level, colours, _ in VINYLS:
+        parts.append((title, "", name, "", 31, level, group, [None], dict(TEXTURE_NAME=key(name), TEXTURE=picture, REMAP=int(colours > 0), NUMREMAPCOLOURS=colours)))
     part("NOODLES", 58, 0, 0, owner="", NAME=key("NOODLES"))
     part("SMOKE", 115, 1, 1, owner="", MATERIAL=key("GREENGLASS"))
     part("GLOW", 116, 1, 1, owner="", RED=0, GREEN=200, BLUE=100, ALPHA=255)
@@ -303,7 +333,7 @@ def write(folder):
     label = {art.PAINT: ("DECAL", "DUMMY_DECAL2")}
     for slot, word in ((22, "LEFT_DOOR"), (27, "WIDE1_LEFT_QUARTER")):
         part(word, slot, model=solid(f"{CAR}_{word}_A", door, names=label), SIZE=key("MEDIUM"), SHAPE=key("RECT"))
-    wide = [car.bumper(1, 3), car.bumper(-1, 2), car.skirts(2), only(body, ~(shell | roof | mirrors | plate))]
+    wide = [*map(car.dress, (car.bumper(1, 3), car.bumper(-1, 2), car.skirts(2))), only(body, ~(shell | roof | mirrors | plate))]
     wide = demo_car.join(*(demo_car.mesh.Surface(s.xyz*np.where(s.xyz[:, 2:] < car.deck-.02, [1, 1.08, 1], 1), s.faces, s.mat, s.uv, s.normals) for s in wide))
     part("WIDE BODY", 6, 4, 1, solid(CAR+"_WIDE1_A", wide, markers=[("REAR_LICENSE_PLATE", marker((tail, 0, .52)))]))
     street, (hull, tyre) = Geometry(), van()
@@ -322,18 +352,21 @@ def write(folder):
     metal = np.full((16, 16, 4), 210, np.uint8)
     metal[:, :, 3] = 255
     empty = np.zeros((16, 16, 4), np.uint8)
-    own = {CAR+"_DOORLINE": stock[art.PAINT], CAR+"_TIRE": stock[art.TIRE], CAR+"_BADGING": (empty, 0, 1), **lit}
+    own = {CAR+"_DOORLINE": car.lines(), CAR+"_TIRE": stock[art.TIRE], CAR+"_BADGING": (empty, 0, 1), **lit}
     everywhere = {"CARBOTTOM": stock[art.UNDER], "LICENSE_PLATE": stock[art.PLATE], MAKER+"_WHITE_WIDE": empty}
     sticker, white = np.full((16, 32, 4), 255, np.uint8), np.full((8, 8, 4), 235, np.uint8)
     sticker[:, :8, 3] = 0
     yellow = white*np.array([1, .8, .1, 1])
-    logo = np.zeros((64, 128, 4), np.uint8)
-    logo[:, :, 2], logo[:, :, 3] = 250, 255
-    alone = np.zeros_like(logo)
-    alone[28:36, 100:120, 2] = 255
-    vinyls = dict(zip((CAR+"_STRIPES", CAR+"_STRIPES_MASK", CAR+"_LOGO", CAR+"_LOGO_MASK"), (*stripes(), logo, alone)))
-    painted = {"NOVA_WHEEL": metal, "NOVA_WHEEL_INNER_MASK": metal, "NOODLES_RECT": sticker, "VAN_SKIN1": white, "VAN_SKIN2": white//4, "VAN_SKIN3": yellow,
-               "VAN_BRAKELIGHT_ON": stock[art.LAMP]}
+    pictures = {part: painted(*pair) for part, pair in vinyls(car).items()}
+    layers = {f"{CAR}_{picture}{end}": image for _, name, picture, *_ in VINYLS if name in pictures and not name.startswith("VAN")
+              for end, image in zip(("", "_MASK"), pictures[name])}
+    # Four places in a corner of a skin are for parts with a paint of their own.
+    corner = np.zeros((demo_car.SIDE, demo_car.SIDE, 4), np.uint8)
+    corner[:, :, 3], (row, column) = 0xbf, CORNER
+    for i, rgb in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 0, 255))):
+        corner[row:, i*column//4:(i+1)*column//4, :3] = rgb
+    common = {"NOVA_WHEEL": metal, "NOVA_WHEEL_INNER_MASK": metal, "NOODLES_RECT": sticker, "VAN_SKIN1": white, "VAN_SKIN2": white//4, "VAN_SKIN3": yellow,
+              "VAN_BRAKELIGHT_ON": stock[art.LAMP], "DUMMY_SKIN1": corner}
     many = [(slot, name) for slot, name in ((1, f"{CAR}_KIT03_FRONT_BUMPER"), (11, f"{CAR}_KIT02_SPOILER"), (17, f"NOVA_STYLE00_{TYRE}"), (15, "EXHAUST_STYLE01"))]
     rides = [("Anvil_Coupe_1", CAR, [*many, (19, "LEFT_DOOR"), (30, "RED_PAINT"), (31, "LONG_STRIPES"), (32, "BIG_LOGO"), (33, "LONG_STRIPES"), (42, "LIME_INK"),
                                      (43, "NAVY_INK"), (38, "NAVY_PAINT"), (41, "LIME_PAINT"), (84, "NOODLES"), (115, "SMOKE"), (116, "GLOW")]),
@@ -347,7 +380,8 @@ def write(folder):
                                            [*(material(name) for name in ("CARSKIN", "REGPAINTBLUE", "CHROME", "MAGSILVER", "PIPE_INSIDE", "HEADLIGHTGLASS")),
                                             material("GREENGLASS", high=(.2, .8, .4))], everywhere),
              "FrontEnd/FrontB.lzc": presets(rides), "Cars/VAN/GEOMETRY.BIN": bytes(street.raw), "Cars/VAN/TEXTURES.BIN": textures({"VAN_TIRE": stock[art.TIRE]}),
-             f"Cars/{CAR}/VINYLS.BIN": textures(vinyls), "Cars/TEXTURES.BIN": textures(painted), f"Cars/{CAR}/GEOMETRY.BIN": bytes(geometry.raw), f"Cars/{CAR}/TEXTURES.BIN": textures(own),
+             f"Cars/{CAR}/VINYLS.BIN": textures(layers, paletted=True), "Cars/TEXTURES.BIN": textures(common), f"Cars/{CAR}/GEOMETRY.BIN": bytes(geometry.raw),
+             f"Cars/{CAR}/TEXTURES.BIN": textures(own),
              **{f"Cars/{name}/GEOMETRY.BIN": bytes(shape.raw) for name, shape in shared.items()}}
     for name, raw in files.items():
         (folder/name).parent.mkdir(parents=True, exist_ok=True)

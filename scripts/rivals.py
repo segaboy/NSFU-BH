@@ -522,7 +522,6 @@ class Street(kits.Shared):
                 self.vinyl.setdefault(part.more[kits.TEXTURE], part)
         lights = [looks.colour(part.more)*(part.more.get(key("ALPHA"), 255) & 255) for part in self.parts if part.slot == NEON and part.level]
         self.brightest = max([light.max() for light in lights], default=1.)
-        self.names = looks.boxes(self.raw)[0][0x34606]
         self.plate = art._solids(art.source(data, "Cars/PLATES/GEOMETRY.BIN"), {"PLATE": kits.PLATE})["PLATE"]
         self.of_car = functools.lru_cache(4)(lambda car: [part for part in self.parts if part.car == car])
         self.models = functools.lru_cache(4)(lambda folder: kits.Models(data, f"Cars/{folder}/GEOMETRY.BIN"))
@@ -533,9 +532,6 @@ class Street(kits.Shared):
         """The part of a slot with this key: the car's own one if there are several."""
         found = self.of.get((slot, value), [None])
         return next((part for part in found if part is not None and part.car == car), found[0])
-
-    def text(self, offset):
-        return self.names[offset:self.names.find(b"\0", offset)].decode("latin-1")
 
     def tint(self, part):
         """The colour of a paint in white light, and how much of it the finish shows."""

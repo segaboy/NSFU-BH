@@ -63,6 +63,14 @@ class Tours(unittest.TestCase):
         self.assertEqual((none.cash, sum(none.fitted), self.me.cash), (cash, 0, cash))
         self.assertLess(shortest, shorter)
 
+    def test_a_page_with_much_on_offer_hurries(self):
+        few, many = ([(tour.DOWN, 3), (0, 20)]*times for times in (tour.SHOWN_S, 2*tour.SHOWN_S))
+        self.assertEqual(tour.hurried(few), few)
+        quick = tour.hurried(many)
+        self.assertEqual([keys for keys, _ in quick], [keys for keys, _ in many])
+        self.assertTrue(all(frames == 3 for keys, frames in quick if keys) and all(frames >= 3 for _, frames in quick))
+        self.assertLessEqual(sum(frames for _, frames in quick), 30*tour.SHOWN_S)
+
     def test_a_saved_career(self):
         self.me.finish(1, 0, True)
         self.me.buy(2, 1)

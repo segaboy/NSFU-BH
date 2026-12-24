@@ -7,6 +7,7 @@ menu.json         the garage, a race and the drift track. Both drives are the on
 options.json      manual gears, mph, the close camera and the keys, then a race with them
 paint.json        some paints of each finish, window tints and neon lights, then the race of the v19 package with them
 body.json         a part of each kind for the body of the car, from bumpers to exhausts, then the same race with them
+vinyls.json       vinyls of some kinds, two layers in colours of their own, then the same race with them
 rivals.json       the beginning of the same race four times, each time against other cars
 new-career.json   a new career: its first car, its events, and the beginning of a race
 career-race.json  a drag race of a career that is under way, its purse and the parts shop. career-race.sav is
@@ -21,21 +22,24 @@ import subprocess
 
 import career as story
 from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, LOOK, NEON, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE,
-                       UP, WINDOWS, Game, Palette, Run, car_and_cash, chauffeur, dump, moment, recorded, require, save_career,
-                       schedule, started)
+                       UP, WINDOWS, Game, Palette, Run, Sheet, car_and_cash, chauffeur, dump, moment, recorded, require,
+                       save_career, schedule, started)
 import line
+import looks
 import nsfu_machine as machine
 from replay import TOURS
+import skins
 
 DRIVES = ("race.json", "drift-track.json")
 RACE_S, DRIFT_S = 13, 20  # Countdown and drive.
 LOAD_S = 2.5              # More than a course takes to load.
 CHOSEN_S = 30             # Countdown and drive of the race with manual gears.
-PAINTED_S = 16            # The same for the race with a new paint or new parts.
+PAINTED_S = 16            # The same for the race with a new paint, new parts or vinyls.
 RIVALS_S, RIVALS = 10, 4  # Countdown and drive against other cars, and how often.
 FIRST_S = 34              # Countdown and drive of the first race of a career.
 MILE_S = 48               # A slow car has reached the end of a strip by then.
 LONGEST_S = 60            # The limit of replay.py for a film.
+SHOWN_S = 31              # A page of the garage may take that long in a film that also shows a race.
 
 
 def press(key, times=1, rest=11):
@@ -43,11 +47,22 @@ def press(key, times=1, rest=11):
     return [(key, 3), (0, rest)]*times
 
 
-GARAGE = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(RIGHT, 2, 30)+press(LEFT, 2, 20) +
-          press(DOWN, 2, 6)+press(SPACE, rest=20)+press(DOWN, 2, 6)+press(RIGHT, 3, 15)+press(PAUSE, rest=15) +
-          press(UP)+press(RIGHT, rest=15)+press(DOWN, 3, 6)+press(RIGHT, rest=20)+press(DOWN)+press(SPACE, rest=30) +
-          [(SPACE, 3)])
+def hurried(steps):
+    """The same steps with shorter rests, should they take longer than SHOWN_S. What a page offers depends on the game data."""
+    rests = sum(frames for keys, frames in steps if not keys)
+    left = rests-max(0, sum(frames for _, frames in steps)-30*SHOWN_S)
+    return [(keys, frames if keys else max(3, frames*left//rests)) for keys, frames in steps]
+
+
 TRACK = "1302"  # Where the drift drive was recorded.
+
+
+def garage(game):
+    """Look at two cars, fit some parts, choose a paint and start a race."""
+    return (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(RIGHT, 2, 30)+press(LEFT, 2, 20) +
+            press(DOWN, 2, 6)+press(SPACE, rest=20)+press(DOWN, 2, 6)+press(RIGHT, 3, 15)+press(PAUSE, rest=15) +
+            press(UP)+press(RIGHT, rest=15)+press(DOWN, 3, 6)+press(RIGHT, rest=20)+press(DOWN, len(game.below())) +
+            press(SPACE, rest=30)+[(SPACE, 3)])
 
 
 def again(tracks):
@@ -67,7 +82,7 @@ def write(game, folder):
         require(not result.state["fault"] and result.session["magic"], f"the tour stops at its {name}")
         return result
 
-    keys, frame = schedule(GARAGE)
+    keys, frame = schedule(garage(game))
     # The race must run before it tells when it began.
     _, began = started(run([*keys, (moment(frame)-15000, GAS)], frame+COUNTDOWN+15, "race"))
     keys += recorded(game.original/DRIVES[0], began, RACE_S)
@@ -147,8 +162,8 @@ def dressing(game, folder):
         if cells and group >= 2:
             steps += press(SPACE, rest=12)
             picks.append((group, cells[-1]))
-    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=25)+press(DOWN, 4, 6)+press(SPACE, rest=35)+steps+[(0, 15)] +
-             press(PAUSE, rest=25)+press(DOWN)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
+    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=25)+press(DOWN, 4, 6)+press(SPACE, rest=35)+hurried(steps)+[(0, 15)] +
+             press(PAUSE, rest=25)+press(DOWN, len(game.below()))+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
     keys, frame = schedule(steps)
     _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
     keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
@@ -164,14 +179,41 @@ def tailoring(game, folder):
         # The plate turns until one sees the part. Try two of them and go back to the first one, or as many as there are.
         steps += [(0, 22)]+press(RIGHT, min(2, len(row)-1), 20)+press(LEFT, int(len(row) > 2), 16)+press(DOWN, rest=8)
         picks.append(min(1, len(row)-1))
-    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, 3, 6)+press(SPACE, rest=20)+steps+[(0, 30)] +
-             press(PAUSE, rest=25)+press(DOWN, 2, 6)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
+    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, 3, 6)+press(SPACE, rest=20)+hurried(steps)+[(0, 30)] +
+             press(PAUSE, rest=25)+press(DOWN, 1+len(game.below()), 6)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
     keys, frame = schedule(steps)
     _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
     keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
     film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
     require(film.blocks == [row[pick][0] for row, pick in zip(rows, picks)], "the car has other parts")
     return keep(game, "body", keys, film.until)
+
+
+def decorating(game, folder):
+    """Write vinyls.json. Returns its length in seconds."""
+    (offers, _), inks = game.vinyls(0), len(looks.unpack(game.read(game.looks["lba"], game.looks["sectors"]))["inks"])
+    kinds, sheet = list(dict.fromkeys(row["group"] for row in offers)), Sheet(offers)
+
+    def show(rest):
+        return lambda key, times=1: press(key, times, rest)
+
+    # The first vinyl of some kinds, one after the other. Then two layers, each of a kind that most cars have.
+    steps = sheet.pick(next(row for row in offers if row["group"] == kinds[min(6, len(kinds)-1)]), show(25))
+    for layer, wish, shares in ((0, "LIGHTNING", (.75, .3)), (1, "STRIPES", (.2, .5))):
+        steps += sheet.turn(layer, show(8)) if layer else []
+        left = sheet.on_offer(skins.GROUPS.index(wish)) or sheet.on_offer()
+        steps += sheet.pick(left[-1], show(8))+[(0, 20)]
+        for i, share in list(enumerate(shares))[:left[-1]["inks"]]:
+            steps += sheet.dye(i, int(share*inks), show(7))+[(0, 12)]
+    steps += sheet.lower(show(35))
+    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, 5, 6)+press(SPACE, rest=35)+hurried(steps) +
+             press(PAUSE, rest=25)+press(DOWN)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
+    keys, frame = schedule(steps)
+    _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
+    keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
+    film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
+    require(film.layers[0] == sheet.words() and film.skin, "the car has other vinyls")
+    return keep(game, "vinyls", keys, film.until)
 
 
 def visitors(game, folder):
@@ -293,7 +335,7 @@ def record(package, original, folder):
     events = drivers and game.career["sectors"]
     jobs = {name: job for name, (job, possible) in zip(TOURS, (
         (write, True), (choices, drivers), (dressing, game.looks["sectors"]), (tailoring, game.cars[0]["shapes"]["sectors"]),
-        (visitors, game.cast["sectors"]), (beginning, events), (evening, events)),
+        (decorating, game.cars[0]["vinyls"]["sectors"]), (visitors, game.cast["sectors"]), (beginning, events), (evening, events)),
         strict=True) if possible}
 
     def tour(name):

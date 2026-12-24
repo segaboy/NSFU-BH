@@ -176,7 +176,7 @@ class Cars(unittest.TestCase):
         for name, chart, colour, low, high in (
                 ("CEDAR_3", "top", LIME, .5, 1), ("CEDAR_3", "side", NAVY, 0, .02), ("BIRCH_COUPE_2", "top", NAVY, .3, 1),
                 ("BIRCH_COUPE_2", "side", LIME, 0, .02), ("Anvil_Coupe_1", "side", LIME, .06, .4), ("Anvil_Coupe_1", "side", RED, .1, .5),
-                ("Anvil_Coupe_1", "rear", LIME, .1, .4), ("Anvil_Coupe_1", "slope", LIME, .1, .4), ("VAN 3", "top", (255, 204, 26), .5, 1), ("VAN 1", "top", (1, 1, 1), .5, 1)):
+                ("Anvil_Coupe_1", "rear", LIME, .2, .5), ("Anvil_Coupe_1", "slope", LIME, .1, .4), ("VAN 3", "top", (255, 204, 26), .5, 1), ("VAN 1", "top", (1, 1, 1), .5, 1)):
             with self.subTest(name=name, chart=chart, colour=colour):
                 share = self.share(name, chart, colour)
                 self.assertTrue(low <= share <= high, share)

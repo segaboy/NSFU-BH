@@ -88,16 +88,24 @@ def surface(material):
     return own, glow, shine, sheen
 
 
-def colours(paint=PAINTS[0]):
+def satin():
+    """How bright neutral paint is on each of the 16 slopes. The textures of mesh.py have this in them. The picture
+    for a car with vinyls does not, so there the table of light has it."""
+    z = (np.arange(16)-5)/10
+    return (182+42*z+32*np.exp(-((z-.35)/.14)**2))/255
+
+
+def colours(paint=PAINTS[0], skin=False):
     """The colour and the highlight of every material, slope and direction. The directions come twice, so
-    one phase per frame moves the lamps along the car."""
+    one phase per frame moves the lamps along the car. With skin, the picture on the paint has its colour."""
     def argb(a, rgb):
         r,g,b = np.clip(np.rint(rgb),0,255).astype(int).T
         return (a<<24)|(r<<16)|(g<<8)|b
     bright, light = lamps()
     for material in MATERIALS:
-        for own,glow,shine,sheen in zip(*surface(material)):
-            base = np.multiply.outer(own+glow*bright, paint if material == "paint" else (255,)*3)
+        rows = zip(*surface(material))
+        for share, (own,glow,shine,sheen) in zip(satin() if skin and material == "paint" else np.ones(16), rows):
+            base = np.multiply.outer(own+glow*bright, paint if material == "paint" and not skin else (255*share,)*3)
             yield from [*zip(argb(255,base),argb(0,light*shine+sheen))]*2
 
 
@@ -133,6 +141,7 @@ def optics(path):
         +array("pixels[]",(np.arange(10240)/16).astype("<f4").view("<u4").reshape(-1,16))
         +array("finish_lut[]",colours(),"unsigned")  # The guest mixes other colours into it.
         +array("look_basic[][3]",[["{%d,%d,%d}"%paint] for paint in PAINTS],"const unsigned char")
+        +array("look_satin[]",[np.rint(255*satin()).astype(int)],"const unsigned char")
         +array("look_level[][7]",[["{"+",".join(map(str,row))+"}"] for row in levels],"const short")
         +array("look_light[][4]",[["{"+",".join(map(str,row))+"}"] for row in lights],"const unsigned char"),
         encoding="ascii")

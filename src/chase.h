@@ -20,6 +20,12 @@ static int car_hidden; /* front.h drives without the car for a while. */
 #ifdef NSFU_PACK
 #include "blocks.h"
 #include "room.h"
+#define car_skin (block_skin!=0)
+/* The paint in the table of light. A picture with vinyls has one of its own. */
+static unsigned car_style(void) { return car_skin?block_style:(unsigned)JOB->style; }
+#else
+#define car_skin 0
+#define car_style() ((unsigned)JOB->style)
 #endif
 // Reuse the transformed list when the driver and illumination hold still.
 // The TA still receives and renders a full list into its target every frame.
@@ -29,9 +35,6 @@ static void pvr_transform(void) {
     static unsigned last_mesh,last_look;
     const volatile int *model=PVR_MODEL;
     volatile unsigned *const list=PVR_LIST;
-    int vertices=model[0];
-    pipes=model[2];
-    model+=4;
 #ifdef NSFU_PACK
     int steer=JOB->body_yaw;
 #else
@@ -58,10 +61,12 @@ static void pvr_transform(void) {
 #endif
     int phase=((JOB->distance>>8)&31)-16;
     int shine=(32+(yaw>>3)+((16-mag(phase))>>2))&31;
-    // The paint first, then the glass. The menu takes a few more frames for that.
-    const unsigned style=(unsigned)JOB->style, tinted=look_get(look_worn,LOOK_TINT);
-    if(look_left(style,tinted) && (JOB->phase || spare)) {
-        look_mix(LOOKS,style,tinted,JOB->phase?16:11);
+    // The paint first, then the glass. The menu takes a few more frames for that. But when a picture on the
+    // paint has come or gone, its color must change with it.
+    const unsigned style=car_style(), tinted=look_get(look_worn,LOOK_TINT);
+    const int at_once=JOB->phase || (int)(look_mixed>>16)!=car_skin;
+    if(look_left(style,tinted,car_skin) && (at_once || spare)) {
+        look_mix(LOOKS,style,tinted,car_skin,at_once?16:11);
         spare=0;
     }
 #ifdef NSFU_PACK
@@ -72,6 +77,10 @@ static void pvr_transform(void) {
         return;
     }
 #endif
+    // Behind the blocks of a car lies no mesh any more.
+    int vertices=model[0];
+    pipes=model[2];
+    model+=4;
     const unsigned *light=finish_lut+shine*2;
     if(cx==last_cx && cy==last_cy && camera==last_camera && yaw==last_yaw && light==last_light
        && last_mesh==pvr_mesh && last_look==look_changes

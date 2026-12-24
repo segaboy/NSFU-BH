@@ -22,6 +22,7 @@ import garage as g
 import looks as wardrobe
 import parts
 import showroom
+import skins
 from garage import convert, digest, local, machine, require
 
 SECTOR = 2048
@@ -29,7 +30,7 @@ DISC = "NSFU-BH.disc"
 # The order of HubCourse.part.
 PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2")
 VIDEO = "dreamcast.vram_8m"
-SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=1024)
+SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=4096)  # The Records of src/profile.h and the Extras behind them.
 CIRCUIT, DRIFT, DRAG, SPRINT = 0, 3, 4, 5  # The events of src/race.c.
 COURSES = "courses"  # The folder of courses.py.
 SIDES = {1302: "DriftCourse", 1201: "DragCourse"}  # Its two courses with a launcher of their own.
@@ -37,7 +38,7 @@ HEADER = "".join((g.SRC/name).read_text("utf-8") for name in ("hub.h", "looks.h"
 AT = {name: int(value, 16) for name, value in re.findall(r"#define HUB_(\w+) (0x[0-9a-f]+)u", HEADER)}
 MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADER)}
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
-CAR = struct.Struct("<12sI16s16s16s16s")
+CAR = struct.Struct("<12sI16s16s16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
 MORE = "career", "briefings", "looks", "room", "room", "room", "cast"  # The loads behind the cars, as in HubCatalogue.
 INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+16*len(MORE)
@@ -67,6 +68,8 @@ class Package:
         self.blocks = bodywork.load(self.root, digest(base))
         require(not self.blocks or set(self.blocks) == set(self.index["cars"]), "some cars have no blocks")
         self.rides = cast.load(self.root, digest(base))
+        self.vinyls = skins.load(self.root, digest(base))
+        require(not self.vinyls or (self.blocks and (self.root/wardrobe.FILE).is_file()), "vinyls need cars of blocks and their inks")
         self.slots = [row["path"] for row in self.manifest["images"]]
         self.fixed = {row["path"]: row["sha256"] for row in self.manifest["images"]
                       if row["path"] not in (*PARTS, "gear.bin", "mesh.pvr")}
@@ -174,6 +177,18 @@ def shapes(disc, package, car):
     return disc.load(bodywork.listed(kinds, brands, places, disc.targets.index(VIDEO)), g.DRAM, AT["SHAPES"])
 
 
+def vinyls(disc, package, car):
+    """The load of the list of a car's vinyls. It is empty if the package has none for it."""
+    found = package.vinyls.get(car)
+    if not found:
+        return bytes(16)
+    places = {}
+    for name in dict.fromkeys([found["lines"], *(row["sha256"] for row in found["vinyls"])]):
+        raw = read(dict(sha256=name, path=local(package.root, f"{skins.FOLDER}/{name}.bin")))
+        places[name] = struct.unpack("<2I8x", disc.load(raw, VIDEO, 0))
+    return disc.load(skins.listed(found, skins.numbered(package.vinyls), places, disc.targets.index(VIDEO)), g.DRAM, AT["VINYLS"])
+
+
 def career(disc, package, courses, cars):
     """The loads of the career's table and briefings. They are empty if the package cannot carry one."""
     path = package.root/story.FILE
@@ -189,7 +204,7 @@ def career(disc, package, courses, cars):
 
 
 def looks(disc, package):
-    """The load of the paints, tints and neon lights. It is empty if the package has none."""
+    """The load of the paints, tints, neon lights and inks. It is empty if the package has none."""
     if not (package.root/wardrobe.FILE).is_file():
         return bytes(16)
     return disc.load(wardrobe.pack(machine.read(local(package.root, wardrobe.FILE))), g.DRAM, AT["LOOKS"])
@@ -248,7 +263,8 @@ def fill(disc, package):
         rows += CAR.pack(text(car, 12), len(tunes),
                          bytes(16) if any(blocks) else disc.load(read(mesh), mesh["target_id"], mesh["offset"]),
                          disc.load(kit, g.DRAM, AT["KIT"]),
-                         disc.load(package.mixes(car), g.DRAM, AT["ROWS"]) if "parts" in index else bytes(16), blocks)
+                         disc.load(package.mixes(car), g.DRAM, AT["ROWS"]) if "parts" in index else bytes(16), blocks,
+                         vinyls(disc, package, car))
     rows = rows.ljust(COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"], b"\0")
     rows += career(disc, package, sorted(courses), cars)+looks(disc, package)
     # The garage pages have a room of their own if the car can be seen from all sides.
@@ -263,8 +279,8 @@ def fill(disc, package):
 def session(sectors):
     """The first HubSession: the first course and car, which the images hold."""
     mesh = 0x100000
-    return struct.pack("<4s58I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
-                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+1))
+    return struct.pack("<4s60I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+3))
 
 
 def prepare(package, out, boothush, exe=None, shortcut=None):

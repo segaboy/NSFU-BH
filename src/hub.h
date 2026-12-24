@@ -10,6 +10,8 @@
 #define HUB_SESSION 0x1b1000u
 #define HUB_RUN 0x1b1100u          /* The event of the career on its way. See career_race.h. */
 #define HUB_CATALOGUE 0x1b2000u
+#define HUB_SKIN 0x1a1000u         /* What mixes the picture on the paint of a car with vinyls. See livery.h. */
+#define HUB_VINYLS 0x1a2800u       /* The vinyls that fit the car on display. */
 #define HUB_CAREER 0x1b8000u       /* The career's table of events. See career.h. */
 #define HUB_SHAPES 0x1be800u       /* The blocks that the car on display can wear. Behind the looks. */
 #define HUB_CAST 0x1bf800u         /* The other cars that the disc has for the races. */
@@ -39,6 +41,7 @@ typedef struct {
     unsigned tunes;
     HubLoad mesh, kit, mixes;      /* Without a table of parts, mixes has no sectors. */
     HubLoad shapes;                /* The list of its blocks. Without one the car is its mesh. */
+    HubLoad vinyls;                /* The list of its vinyls, which only a car of blocks can have. */
 } HubCar;
 /* The blocks of shape.h to choose from. The first of each kind is the stock one. */
 enum { HUB_KINDS=11, HUB_BRANDS=16, HUB_SHAPES_MOST=484 };
@@ -54,6 +57,22 @@ typedef struct {
 } HubShapes;
 #define SHAPES ((const HubShapes *)HUB_SHAPES)
 #define SHAPES_MAGIC 0x3153484eu   /* "NHS1" */
+/* The vinyls to choose from, in the order of their numbers and so of their groups. Each is one layer of skin.h. */
+enum { HUB_VINYLS_MOST=255, HUB_VINYL_GROUPS=18 };
+typedef struct {
+    unsigned magic, target;        /* The drive's number for the memory of the PVR2. */
+    unsigned lines;                /* The lines of the doors, which lie on all layers: their first sector, */
+    uint16_t sectors, count;       /* how many these are, and how many vinyls follow. */
+    struct {
+        char name[14];
+        uint16_t number;           /* The same one on every car, counted from one. */
+        unsigned lba;
+        uint8_t sectors, inks;     /* How many colors it takes. */
+        uint8_t group, unlock;     /* Its kind, and the row of the career that unlocks it, or zero. */
+    } vinyl[HUB_VINYLS_MOST];
+} HubVinyls;
+#define VINYLS ((const HubVinyls *)HUB_VINYLS)
+#define VINYLS_MAGIC 0x3156484eu   /* "NHV1" */
 /* The cars that the rivals of the PC game drive, and then its traffic. Each is a page of pictures and a list for field.h. */
 enum { HUB_RIDES=253, HUB_RIDE_SECTORS=75, HUB_RIDERS=6 };
 typedef struct {
@@ -96,11 +115,14 @@ typedef struct {
     unsigned next[HUB_RIDERS];     /* The other cars of the next race: their places in HubCast, counted from one. */
     unsigned ride[HUB_RIDERS];     /* The ones in the memory of the PVR2. */
     unsigned rides;                /* How many were loaded so far. */
+    unsigned skin;                 /* Where the picture on the paint lies in the memory of the PVR2, or zero. */
+    unsigned swapped;              /* A bit for each kind of block, and behind them the same for the second row: its paint has its places on that picture. */
 } HubSession;
 
 #define HUB ((volatile HubSession *)HUB_SESSION)
 #define HUB_DISC ((const HubCatalogue *)HUB_CATALOGUE)
-_Static_assert(sizeof(HubCourse)==316 && sizeof(HubCar)==80 && sizeof(HubShapes)==4096,"catalogue layout");
+_Static_assert(sizeof(HubCourse)==316 && sizeof(HubCar)==96 && sizeof(HubShapes)==4096 && sizeof(HubVinyls)==6136,"catalogue layout");
+_Static_assert(HUB_VINYLS+sizeof(HubVinyls)<=HUB_LOADER,"the vinyls reach the loader");
 _Static_assert(HUB_SHAPES+sizeof(HubShapes)<=HUB_CAST && HUB_CAST+sizeof(HubCast)<=HUB_KIT,"the blocks or the other cars reach the kit");
 _Static_assert(HUB_SESSION+sizeof(HubSession)<=HUB_RUN,"the session reaches the career");
 _Static_assert(HUB_CATALOGUE+HUB_INDEX_SECTORS*2048<=HUB_CAREER,"the catalogue reaches the career");

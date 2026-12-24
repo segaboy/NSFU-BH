@@ -9,6 +9,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from hashlib import sha256
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -27,7 +28,9 @@ import line
 import looks
 import nsfu_machine as machine
 import parts
+import saves
 import shapes
+import skins
 from chassis import Levels
 from replay import FIELD_NAMES, FIELDS, METRO_FIELDS, METRO_NAMES, NO_WINDOW, dump, require
 
@@ -39,6 +42,7 @@ SESSION = """magic boots frames late racing course wanted event pro car tune mes
 error""".split()
 BLOCKS = 3+2*hub.MOST["KINDS"]  # Words behind the parts of the course: which blocks are on display, and all in memory.
 RIDERS = 2*hub.MOST["RIDERS"]+1  # Words behind those: the other cars of the next race, those in memory, and a count.
+SKIN = 2  # The last words: where the picture on the paint lies, and the blocks that have their places on it.
 RECORDS = 256
 CAREER = 130  # The first word of the career on the save page. The order is that of Career in src/career.h.
 CAREER_WORDS = 13
@@ -47,6 +51,7 @@ LOOK = OPTIONS+2  # The look of every car, as in src/looks.h.
 DRESS = LOOK+24  # The look in the career, and the paints, tints and lights that the player has paid for.
 COAT = DRESS+4  # The parts of the body of every car, as in src/bodywork.h.
 SHELL = COAT+48  # The same for the career, with the level of each part and all that the player owns.
+EXTRAS = 1+4*24+4  # Words behind these records in the save of v20: a mark, the vinyls of every car, and those in the career.
 WINDOWS, NEON = 3, 4  # Groups on the page of looks, behind the finishes of the paint.
 RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
@@ -76,6 +81,7 @@ def step(count):
 
 
 ROWS = 0x100000, 0x5a0000  # Of the blocks in the memory of the PowerVR2, as in src/blocks.h.
+SKINS = 0x2de000, 0x77e000  # Of the picture on the paint of a car with vinyls, as in src/livery.h.
 FIELD = [0x380000+i*cast.BYTES for i in range(5)]+[0x480000]  # The other cars in the same memory, as in src/field.h.
 BOOT = [(0, 15)]
 # From below, for the career comes first on a disc that has one.
@@ -139,6 +145,72 @@ class Palette:
         return press(DOWN if down > 0 else UP, abs(down))+press(RIGHT if right > 0 else LEFT, abs(right))
 
 
+class Sheet:
+    """The page with the vinyls of a car: its layers, and where its cursor is. No layer is locked."""
+    LAYER, KIND, VINYL, INK = range(4)  # Its rows. The last one is the first of the colours.
+    COLUMNS = 16
+
+    def __init__(self, offers):
+        self.offers = offers
+        self.layers = [[None, [1, 0, 2]] for _ in range(skins.LAYERS)]  # A vinyl, and its colours. These are the first ones.
+        self.row, self.layer = self.KIND, 0
+
+    def on_offer(self, group=None):
+        """The page leaves out what another layer has."""
+        taken = [row["number"] for i, (row, _) in enumerate(self.layers) if row and i != self.layer]
+        return [row for row in self.offers if row["number"] not in taken and group in (None, row["group"])]
+
+    def go(self, row, press=tap):
+        keys = press(DOWN if row > self.row else UP, abs(row-self.row))
+        self.row = row
+        return keys
+
+    def turn(self, layer, press=tap):
+        """To another layer."""
+        keys = self.go(self.LAYER, press)+self.along(layer-self.layer, skins.LAYERS, press)
+        self.layer = layer
+        return keys
+
+    def lower(self, press=tap):
+        """Exchange the layer with the one below. The cursor stays with it."""
+        there = (self.layer+1) % skins.LAYERS
+        self.layers[self.layer], self.layers[there] = self.layers[there], self.layers[self.layer]
+        self.layer = there
+        return self.go(self.LAYER, press)+press(SPACE)
+
+    @staticmethod
+    def along(steps, count, press):
+        """The shorter way along a row whose ends meet."""
+        steps %= count
+        return press(RIGHT, steps) if 2*steps <= count else press(LEFT, count-steps)
+
+    def pick(self, vinyl, press=tap):
+        """First to its kind, which begins behind the choice of none, and there to the vinyl."""
+        kinds = [None, *dict.fromkeys(row["group"] for row in self.on_offer())]
+        now = self.layers[self.layer][0]
+        steps = kinds.index(vinyl["group"])-kinds.index(now and now["group"])
+        kind = self.on_offer(vinyl["group"])
+        keys = self.go(self.KIND, press)+self.along(steps, len(kinds), press)
+        if steps:
+            now = kind[0]
+        keys += self.go(self.VINYL, press)+self.along(kind.index(vinyl)-kind.index(now), len(kind), press)
+        self.layers[self.layer][0] = vinyl
+        return keys
+
+    def dye(self, i, ink, press=tap):
+        """Another colour, in the table that Space opens."""
+        inks = self.layers[self.layer][1]
+        (row, column), (new, there) = divmod(inks[i], self.COLUMNS), divmod(ink, self.COLUMNS)
+        # The last line can be short, so go along the upper one of both.
+        line, inks[i] = min(row, new), ink
+        return (self.go(self.INK+i, press)+press(SPACE)+press(UP, row-line)+press(RIGHT if there > column else LEFT, abs(there-column)) +
+                press(DOWN, new-line)+press(SPACE))
+
+    def words(self):
+        """What the save page has for the layers."""
+        return tuple(row["number"] | inks[0] << 10 | inks[1] << 17 | inks[2] << 24 if row else 0 for row, inks in self.layers)
+
+
 class Game:
     """A v20 package, its disc catalogue and the v19 package that it came from."""
     def __init__(self, package, original=None):
@@ -165,7 +237,7 @@ class Game:
             at = 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size
             name, tunes, *blobs = hub.CAR.unpack_from(raw, at)
             self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes,
-                                  **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes", "shapes"), blobs)}))
+                                  **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes", "shapes", "vinyls"), blobs)}))
         self.career, self.briefings, self.looks, *_, self.cast = loads(raw[hub.behind("career"):hub.INDEX])
 
     def read(self, lba, sectors):
@@ -200,6 +272,25 @@ class Game:
         at = ROWS[row]+sum(list(shapes.ROOM.values())[:kind])
         return [(hub.VIDEO, at+first, raw[first:min(first+512, end)])
                 for first, end in ((0, triangles), (texture, len(raw)), ((texture+len(raw))//2 & ~3, len(raw)))]
+
+    def below(self, car=0):
+        """The rows of the garage and of the shop that follow the one with the body parts."""
+        return [name for name, load in (("paint", self.looks), ("vinyls", self.cars[car]["vinyls"])) if load["sectors"]]
+
+    def vinyls(self, car):
+        """The vinyls of a car, and the lines of its doors, which are a layer as well."""
+        load = self.cars[car]["vinyls"]
+        raw = self.read(load["lba"], load["sectors"])
+        _, _, lba, sectors, count = skins.LIST.unpack_from(raw)
+        names = "name", "number", "lba", "sectors", "inks", "group", "unlock"
+        rows = [dict(zip(names, skins.VINYL.unpack_from(raw, skins.LIST.size+i*skins.VINYL.size))) for i in range(count)]
+        return rows, dict(lba=lba, sectors=sectors)
+
+    def picture(self, texels):
+        """Windows on the picture on the paint, once for each of its places. They have four lines of each row of tiles."""
+        raw, line = texels.astype("<u2").tobytes(), 2*skins.SIDE
+        spans = [line*(skins.TILE*i+4*(i % 4)) for i in range(skins.ROW)]
+        return [[(hub.VIDEO, place+at, raw[at:at+4*line]) for at in spans] for place in SKINS]
 
     def riders(self):
         """The other cars of the disc: the first sector of each rival, and of each car of the traffic."""
@@ -242,8 +333,9 @@ class Run:
             dict(device_id="board.play_controls", pin="buttons", time_ns=round(1000*us), value=value)
             for us, value in events]))
         inspect = [("3do.dram_2m", 0x180000, 4*len(STATE)), ("3do.dram_2m", 0x18a000, 4096),
-                   ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*RECORDS),
-                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS)), ("3do.dram_2m", hub.AT["RUN"], 52),
+                   ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*(RECORDS+EXTRAS)),
+                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS+SKIN)),
+                   ("3do.dram_2m", hub.AT["RUN"], 52),
                    *((bank, at, len(raw)) for bank, at, raw in expected),
                    *(("3do.dram_2m", line.LOG+4096*i, 4096) for i in range(line.FRAMES//2048 if log else 0))]
         cmd = [package/machine.CLI, "--machine", "custom", "--board", machine.board_file(package, board_id+".lock.json"),
@@ -264,11 +356,14 @@ class Run:
         self.stamps = [us for us, in struct.iter_unpack("<I", stamps) if us]
         self.costs = [us for us, in struct.iter_unpack("<I", costs) if us]
         self.event = struct.unpack("<40i", event)
-        self.records = struct.unpack(f"<{RECORDS}I", records)
-        words = struct.unpack(f"<{len(session)//4}I", session)
-        self.session = dict(zip(SESSION, words), have=words[len(SESSION):-BLOCKS-RIDERS])
-        worn, self.rows, _, *known = words[-BLOCKS-RIDERS:-RIDERS]
-        self.next, self.rides = words[-RIDERS:][:RIDERS//2], words[-RIDERS:][RIDERS//2:-1]
+        self.records, extras = (struct.unpack_from(f"<{count}I", records, at) for count, at in ((RECORDS, 0), (EXTRAS, 4*RECORDS)))
+        self.layers = [extras[i:i+skins.LAYERS] for i in range(1, EXTRAS, skins.LAYERS)]  # Of each car, and last those in the career.
+        words = iter(struct.unpack(f"<{len(session)//4}I", session))
+        self.session = dict(zip(SESSION, islice(words, len(SESSION))))
+        self.session["have"] = tuple(islice(words, len(hub.PARTS)))
+        worn, self.rows, _, *known = islice(words, BLOCKS)
+        self.next, self.rides = (tuple(islice(words, RIDERS//2)) for _ in range(2))
+        _, self.skin, self.swapped = words
         # The first sector of each block on display, or zero.
         self.blocks = [(worn >> kind & 1)*known[(self.rows >> kind & 1)*len(known)//2+kind] for kind in range(len(known)//2)]
         live, number, stage, status, *rows = struct.unpack("<13I", career)
@@ -339,7 +434,10 @@ def twin(game, run, manifest, folder, save=None, apart=()):
     held = [value & ~SPACE for us, value in run.events if us <= began]
     events = [(0, held[-1])]+[(us-began+FIRST, value) for us, value in run.events if us > began]
     folder.mkdir()
-    save = save and shutil.copy(save, folder)
+    if save:
+        # The battery of v19 is shorter. It has the records, but not the vinyls.
+        save, page = folder/save.name, save.read_bytes()
+        save.write_bytes(saves.fitted(page, saves.PLACE))
     other = Run(game.original, manifest, events, run.until-began+FIRST, folder, save=save)
     free = CLOCKS | set(apart) | (TOTALS | STEPS if before else set()) | (SIGHTS if game.cast["sectors"] else set())
     # A hit shakes the camera up on even frames of the program and down on odd ones.
@@ -534,7 +632,9 @@ def painted(game, folder, seconds):
     save, page = folder/"Test.sav", Palette(game.read(game.looks["lba"], 1))
     picks = [(group, page.cells(group)//2) for group in (1, WINDOWS, NEON) if page.cells(group)]
     look = page.look(*picks)
-    keys = tap(UP, 2)+tap(SPACE)+[press for pick in picks for press in page.go(*pick)+tap(SPACE)]+tap(PAUSE)+tap(DOWN)+tap(SPACE)
+    away = len(game.below())  # From this row to the one that leads to the race.
+    keys = (tap(UP, 1+away)+tap(SPACE)+[press for pick in picks for press in page.go(*pick)+tap(SPACE)] +
+            tap(PAUSE)+tap(DOWN, away)+tap(SPACE))
     run = play(game, BOOT+OPEN_GARAGE+keys+start()+[(GAS, 30*seconds+120)], folder/"run",
                game.scenery(0)+game.windows(game.looks), save)
     result = on_course(game, run, 0, CIRCUIT)
@@ -569,7 +669,8 @@ def bodied(game, folder, seconds, car=0):
     wanted, places = [row[pick] for row, pick in zip(rows, picks)], []
     for kind, (lba, sectors, *_) in enumerate(wanted):
         places.append([game.block(kind, row, lba, sectors) if lba else [] for row in (0, 1)])
-    run = play(game, BOOT+OPEN_BODY+keys+[(0, 60)]+tap(PAUSE)+tap(DOWN, 2)+tap(SPACE)+start()+[(GAS, 30*seconds+120)], folder/"run",
+    leave = tap(PAUSE)+tap(DOWN, 1+len(game.below(car)))+tap(SPACE)
+    run = play(game, BOOT+OPEN_BODY+keys+[(0, 60)]+leave+start()+[(GAS, 30*seconds+120)], folder/"run",
                [*game.scenery(0), *(window for pair in places for windows in pair for window in windows)], save)
     # Each block has two places, and only the one on display counts.
     spare = {(bank, hex(at)) for kind, pair in enumerate(places) for bank, at, _ in pair[~run.rows >> kind & 1]}
@@ -586,6 +687,69 @@ def bodied(game, folder, seconds, car=0):
         other = play(game, BOOT+OPEN_GARAGE+tap(RIGHT)+[(0, 60)], folder/"other", save=save)
         require(other.blocks == [row[0][0] for row in game.wardrobe(1)], "another car wears them too")
     return dict(result, parts=picks[1:])
+
+
+def decorated(game, folder, seconds, car=0):
+    """A vinyl in each of the four layers, in other colours and on another paint. The picture on the car is the one that
+    skins.py mixes, and the race stays the same. The save file keeps the layers of each car. A layer that cannot be read is
+    left out, and a car whose list cannot be read has none."""
+    save, table = folder/"Test.sav", game.read(game.looks["lba"], game.looks["sectors"])
+    (offers, lines), page, table = game.vinyls(car), Palette(table), looks.unpack(table)
+    pick = 1 if page.cells(1) else 0, 1
+    paint, sheet = table["paints"][page.number(*pick)-1], Sheet(offers)
+    keys = tap(UP, 1+len(game.below(car)))+tap(SPACE)+page.go(*pick)+tap(SPACE)+tap(PAUSE)+tap(DOWN)+tap(SPACE)+[(0, 20)]
+    for i in range(skins.LAYERS):
+        # The last one of its kind, from kinds all over the list.
+        keys += sheet.turn(i) if i else []
+        kinds = list(dict.fromkeys(row["group"] for row in sheet.on_offer()))
+        vinyl = sheet.on_offer(kinds[(2*i+1)*len(kinds)//(2*skins.LAYERS)])[-1]
+        keys += sheet.pick(vinyl)
+        for k in range(vinyl["inks"]):
+            keys += sheet.dye(k, (sheet.layers[i][1][k]+17+i) % len(table["inks"]))
+    chosen = sheet.layers
+
+    def mixed(layers):
+        """What the car wears. The first layer lies on top, and the lines of the doors on all of them."""
+        layers = [(row, [table["inks"][ink]["color"] for ink in inks]) for row, inks in layers[::-1]]+[(lines, [[0]*3]*3)]
+        files = [(skins.trimmed(game.read(row["lba"], row["sectors"])), inks) for row, inks in layers]
+        return game.picture(skins.mixed(paint["facing"], files, paint["strength"]))
+
+    def worn(run, pictures):
+        """One of the two places has the picture."""
+        require(run.skin in SKINS, "the car has no vinyls")
+        spare = {(bank, hex(at)) for bank, at, _ in pictures[1-SKINS.index(run.skin)]}
+        run.missing = [gap for gap in run.missing if gap not in spare]
+        return run
+
+    pictures = mixed(chosen)
+    run = worn(play(game, BOOT+OPEN_GARAGE+keys+tap(PAUSE)+tap(DOWN)+tap(SPACE)+start()+[(GAS, 30*seconds+120)], folder/"run",
+                    [*game.scenery(0), *sum(pictures, [])], save), pictures)
+    result = on_course(game, run, 0, CIRCUIT)
+    wanted = sheet.words()
+    require(run.layers[car] == wanted and not any(map(any, run.layers[:car]+run.layers[car+1:])) and
+            struct.pack("<4I", *wanted) in save.read_bytes(), f"not saved: {run.layers[car]} in place of {wanted}")
+    if game.original:
+        twin(game, run, game.dedicated(0), folder/"twin", apart=("style",))
+    again = worn(play(game, BOOT+[(0, 90)], folder/"again", sum(pictures, []), save), pictures)
+    require(not again.missing, f"the vinyls did not come back: {again.missing[:4]}")
+
+    def spoil(raw):
+        """The third layer, and the list of the next car."""
+        past, row = struct.pack("<I", game.sectors), offers.index(chosen[2][0])
+        for at in (game.cars[car]["vinyls"]["lba"]*hub.SECTOR+skins.LIST.size+row*skins.VINYL.size+16,
+                   16+hub.MOST["COURSES"]*hub.COURSE.size+(car+1)*hub.CAR.size+5*16):
+            raw[at:at+4] = past
+
+    if len(game.cars) > car+1:
+        package, pictures = copy(game, folder, spoil), mixed(chosen[:2]+chosen[3:])
+        broken = worn(play(game, BOOT+[(0, 90)], folder/"broken", sum(pictures, []), save, package), pictures)
+        require(not broken.missing and broken.session["error"] == 2, f"a bad layer spoils the others: {broken.missing[:4]}")
+        # The page of the next car has nothing to offer, and its race goes on without any.
+        look = tap(RIGHT)+[(0, 45)]+tap(UP, 2)+tap(SPACE)+[(0, 20)]+tap(RIGHT, 3)+tap(PAUSE)
+        other = play(game, BOOT+OPEN_GARAGE+look+tap(DOWN)+tap(SPACE)+start()+[(GAS, 150)], folder/"other", package=package)
+        require((other.skin, other.swapped, other.session["mesh_car"], other.state["phase"]) == (0, 0, car+1, RACING) and
+                not any(word & skins.NUMBERS for row in other.layers for word in row), f"no race without a list: {other.session}")
+    return dict(result, vinyls=[row["name"] for row, _ in chosen])
 
 
 def company(game, folder, seconds):
@@ -643,14 +807,12 @@ def save_career(game, path, me, level=0, races=0):
     """Write a save file for a career that has come as far as me, a career.Career."""
     page, at = [0]*RECORDS, game.manifest["save"]
     safety = [number for number, event in sorted(me.events.items()) if event["kind"] == story.SAFETY]
-    page[0], page[2] = 0x0142484e, 1
+    page[0], page[2] = int.from_bytes(saves.MAGIC, "little"), 1
     page[CAREER:CAREER+CAREER_WORDS] = (
         1+[car["name"] for car in game.cars].index(me.car), level, me.cash, me.earned,
         *bits(3*part+step-1 for part, step in me.bought), sum(step << 2*part for part, step in enumerate(me.fitted)),
         *bits(me.won, 4), *bits(map(safety.index, me.used)), races, races)
-    raw = struct.pack(f"<{RECORDS}I", *page)
-    path.write_bytes("\n".join(("BHBAT01", at["target_id"], str(at["offset"]), str(at["length"]), sha256(raw).hexdigest(), ""))
-                     .encode("ascii")+raw)
+    path.write_bytes(saves.pack(at, struct.pack(f"<{RECORDS}I", *page).ljust(at["length"], b"\0")))
 
 
 def debut(game, folder, seconds):
@@ -683,9 +845,7 @@ def debut(game, folder, seconds):
 def light(game, folder, seconds):
     """The career's shop sells a neon light once, and none that is still locked or costs too much."""
     me, raw = story.Career(machine.read(game.original/story.FILE)), game.read(game.looks["lba"], game.looks["sectors"])
-    page = Palette(raw)
-    at = looks.BYTES-looks.NEON.size*looks.MOST["neon"]
-    levels = [looks.NEON.unpack_from(raw, at+i*looks.NEON.size)[3] for i in range(page.counts[NEON])]
+    page, levels = Palette(raw), [row["level"] for row in looks.unpack(raw)["neons"]]
     me.won.add(0)
     me.begin(next(car["name"] for car in game.cars if car["name"] in me.showroom()), 0)
 
@@ -702,7 +862,7 @@ def light(game, folder, seconds):
     others = [i for i, level in enumerate(levels) if i != first and (not on_sale(level) or level >= levels[first])]
     save_career(game, folder/"Test.sav", me)
     wanted = [first, *others[:1], *[i for i in others if not on_sale(levels[i])][:1], first]
-    keys = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 2)+tap(SPACE)
+    keys = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 1+len(game.below()))+tap(SPACE)
     run = play(game, BOOT+OPEN_EVENTS+keys+[press for i in wanted for press in page.go(NEON, i+1)+tap(SPACE)]+tap(PAUSE)+[(0, 30)],
                folder/"run", save=folder/"Test.sav")
     got = car_and_cash(run)["cash"], run.records[DRESS:DRESS+4]
@@ -738,12 +898,14 @@ def outfit(game, folder, seconds):
     locked = [row for row in offers if not on_sale(row[0], row[2])]
     save_career(game, folder/"Test.sav", me)
     # From the row of the first part of the shop to the page. At the end, take the part off again and put it back on.
-    painting = game.looks["sectors"] > 0
-    shop = OPEN_EVENTS+tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 2+painting)+tap(SPACE)
-    keys, here, worn = [], 1, [0]*len(rows)
+    below = len(game.below(car))
+    shop = OPEN_EVENTS+tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 2+below)+tap(SPACE)
+    keys, here, shown, worn = [], 1, 0, [0]*len(rows)
     for kind, number, _ in [first, *dear[:1], *locked[:1], (first[0], 0, 0), first]:
-        keys += tap(DOWN, (kind-here) % (len(rows)-1))+step(number-worn[kind])+[(0, 10)]+tap(SPACE)+[(0, 4)]
-        here = kind
+        if kind != here:
+            shown = worn[kind]  # The page forgets what was only on show.
+        keys += tap(DOWN, (kind-here) % (len(rows)-1))+step(number-shown)+[(0, 10)]+tap(SPACE)+[(0, 4)]
+        here, shown = kind, number
         if kind == first[0] and number in (0, first[1]):
             worn[kind] = number
     run = play(game, BOOT+shop+keys+tap(PAUSE)+[(0, 45)], folder/"run", save=folder/"Test.sav")
@@ -762,7 +924,7 @@ def outfit(game, folder, seconds):
         save_career(game, folder/"Trade.sav", me)
         buy = tap(DOWN, first[0]-1)+step(first[1])+[(0, 10)]+tap(SPACE)+tap(PAUSE)
         # The row with the car is the first one, right behind the last one.
-        run = play(game, BOOT+shop+buy+tap(DOWN, 1+painting)+tap(RIGHT)+[(0, 45)]+tap(SPACE)+[(0, 60)], folder/"trade",
+        run = play(game, BOOT+shop+buy+tap(DOWN, 1+below)+tap(RIGHT)+[(0, 45)]+tap(SPACE)+[(0, 60)], folder/"trade",
                    save=folder/"Trade.sav")
         rows = game.wardrobe(there)
         levels = [part[2] for part in rows[first[0]]]
@@ -923,7 +1085,8 @@ def damaged(game, folder, seconds):
     results = {}
     for name, at, value, steps in (("course", course, past, OPEN_RACE+start(tracks=1)+[(0, 45)]),
                                    ("car", car, past, OPEN_GARAGE+step(1)+[(0, 45)]),
-                                   ("part", part, past, OPEN_BODY+step(1)+[(0, 45)]+tap(PAUSE)+tap(DOWN, 2)+tap(SPACE)+start()+[(GAS, 150)]),
+                                   ("part", part, past, OPEN_BODY+step(1)+[(0, 45)]+tap(PAUSE)+tap(DOWN, 1+len(game.below()))+tap(SPACE) +
+                                    start()+[(GAS, 150)]),
                                    # Without its career, the menu begins with the quick races.
                                    ("career", events, past, tap(SPACE)+start()+[(GAS, 150)]),
                                    ("colors", colors, past, OPEN_RACE+start()+[(GAS, 150)]),
@@ -965,6 +1128,8 @@ def cases(game, other=1):
         found["paint"] = painted
     if game.cars[0]["shapes"]["sectors"]:
         found["body parts"] = bodied
+    if game.cars[0]["vinyls"]["sectors"]:
+        found["vinyls"] = decorated
     if game.cast["sectors"]:
         found["other cars"] = company
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
