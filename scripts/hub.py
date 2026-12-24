@@ -33,7 +33,7 @@ BOARD = machine.BOARD21
 SECTOR = 2048
 DISC = "NSFU-BH.disc"
 # The order of HubCourse.part.
-PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2")
+PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2", "pictures.bin")
 VIDEO, AUDIO = "dreamcast.vram_8m", "dreamcast.audio_ram_2m"
 # The sample player of v21 leaves the mix as loud as its sounds are. The tune of v19 gets twice as loud beside them.
 SAMPLER = "dreamcast.aica_arm7"
@@ -352,7 +352,7 @@ def fill(disc, package):
 def session(sectors):
     """The first HubSession: the first course and car, which the images hold."""
     mesh = 0x100000
-    return struct.pack("<4s72I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+    return struct.pack(f"<4s{67+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
                        0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5))
 
 

@@ -13,6 +13,7 @@ import numpy as np
 import PIL
 from PIL import Image
 
+import city
 import convert
 from convert import require
 import nightscape
@@ -21,12 +22,14 @@ from textures import TextureIndex
 STREAM = "Tracks/STREAML1RA.BUN"
 PAGES = [(640,0,500),(768,0,501),(896,0,502),(768,256,503),(640,256,504),(896,256,511)]
 DEST = {"sky.vdp2":"saturn.vdp2_vram_512k","mesh.pvr":"dreamcast.vram_8m","night.rgb565":"dreamcast.vram_8m","surface.vram":"ps1.vram_1m",
-        "city.bin":"saturn.work_ram_low_1m","car.vram":"saturn.vdp1_vram_512k"}
+        "city.bin":"saturn.work_ram_low_1m","car.vram":"saturn.vdp1_vram_512k","pictures.bin":"dreamcast.main_ram_16m"}
+OFFSET = {"mesh.pvr":0x100000,"pictures.bin":0x10000}
 
 
 def flags(abi):
     ta = (["-DNSFU_TA", "-DPVR2_FIFO_BASE="+str(int(abi["pvr2_fifo_base"])),
-           "-DPVR2_VRAM_BASE="+str(int(abi["pvr2_vram_base"]))] if abi.get("version",15)>=16 else [])
+           "-DPVR2_VRAM_BASE="+str(int(abi["pvr2_vram_base"])),
+           "-DPICTURES_BASE="+str(int(abi["st018_scratch_base"])+OFFSET["pictures.bin"])] if abi.get("version",15)>=16 else [])
     if abi.get("version",15)>=17:
         ta += ["-DSATURN_VDP2_BASE="+str(int(abi["saturn_vdp2_base"]))]
     return ta + ["-DNSFU_CITY","-DNSFU_INSTRUMENTS","-DNSFU_RADAR"] + ["-D"+key.upper()+"="+str(int(abi[key]))
@@ -108,16 +111,26 @@ def effects(idx, vehicles):
     return indexed(page)
 
 
-def surface(atlases):
+def surface(atlases,below=b""):
+    """The memory of the PS1's GPU. below has rows of 640 halfwords from city.TOP on, under the picture."""
     require(len(atlases)==len(PAGES),"expected six pages")
     buf = bytearray(1<<20)
+    for row in range(len(below)//1280):
+        off = 2048*(city.TOP+row)
+        buf[off:off+1280] = below[1280*row:1280*row+1280]
     for (x,y,c),(page,pal) in zip(PAGES,atlases):
-        require(len(page)==65536 and len(pal)==512,"bad texture page")
+        require(len(page)==65536 and len(pal) in (0,512),"bad texture page")
         for row in range(256):
             off = 2048*(y+row)+2*x
             buf[off:off+256] = page[row*256:row*256+256]
-        buf[c*2048:c*2048+512] = pal
+        buf[c*2048:c*2048+len(pal)] = pal
     return bytes(buf)
+
+
+def image(name,raw):
+    """An entry of the image list. The board takes main RAM without a program as plain data."""
+    entry = dict(target_id=DEST[name],offset=OFFSET.get(name,0),path=name,sha256=sha256(raw).hexdigest())
+    return entry if name=="pictures.bin" else dict(entry,data_only=True)
 
 
 def saturn(frames=None,info=None):
@@ -188,7 +201,7 @@ class Library:
             stamp.update((name+"="+self.dependencies[name]).encode())
         return stamp.hexdigest()
 
-    def cached(self,label,key,generate,most=4000000):
+    def cached(self,label,key,generate,most=5000000):
         path = self.cache/(key+".dat")
         if path.is_file() and not path.is_symlink() and 38<=path.stat().st_size<most:
             blob = path.read_bytes()
@@ -238,13 +251,14 @@ class Library:
         key = sha256((self.common+self.key(["strip.py",f"Tracks/TRACKB{number}.lzc",*files])
                       +"backward"*backward).encode()).hexdigest()
         def build():
-            import instruments, city
+            import instruments
             # The road of the circuits and sprints comes from their part of the city alone.
             idx = TextureIndex(self.root,files if number in convert.REGIONS else [STREAM])
-            pages,pal,data = city.bake(self.root,track,ta=self.ta,urban=self.ta)
-            require(0<len(data)<=1048576 and not len(data)%580,"invalid city size")
-            video = surface([asphalt(idx) if number in convert.DRIFTS else road(idx),*zip(pages,pal),
-                             effects(idx,self.variants),instruments.bake(self.root,track)])
+            pages,palettes,data,store = city.bake(self.root,track,ta=self.ta,urban=self.ta)
+            require(0<len(data)<=1048576 and not len(data)%580 and len(store)<=city.STORE,"invalid city size")
+            walls = [(page,b"") for page in pages] if self.ta else zip(pages,palettes)
+            video = surface([asphalt(idx) if number in convert.DRIFTS else road(idx),*walls,
+                             effects(idx,self.variants),instruments.bake(self.root,track)],palettes if self.ta else b"")
             if self.vdp2:
                 back,sky = nightscape.split_planes(self.root,track)
                 require(len(sky)==524288,"invalid skyline bank")
@@ -253,12 +267,16 @@ class Library:
             require(len(back)==983040,"invalid panorama size")
             counts = [c[0] for c in struct.iter_unpack("<I576x",data)]
             require(max(counts)<=16,"invalid geometry count")
-            return back+video+sky+data,dict(sectors=len(counts),panels=sum(counts),populated=sum(map(bool,counts)))
+            return back+video+sky+data+store,dict(sectors=len(counts),panels=sum(counts),populated=sum(map(bool,counts)))
         result = self.cached(str(track),key,build)
         blobs = {"night.rgb565":result[:983040],"surface.vram":result[983040:2031616]}
         if self.vdp2:
             blobs["sky.vdp2"]=result[2031616:2555904]
-        blobs["city.bin"]=result[2555904 if self.vdp2 else 2031616:]
+        start = 2555904 if self.vdp2 else 2031616
+        end = start+580*self.metadata[str(track)]["sectors"]
+        blobs["city.bin"]=result[start:end]
+        if self.ta:
+            blobs["pictures.bin"]=result[end:]
         return blobs
 
 
@@ -291,4 +309,4 @@ def images(data,track,car,cache,diagnostics,ta=False,vdp2=False):
         blobs["mesh.pvr"] = library.model(car)
     meta = dict(inputs=library.dependencies,assets=library.metadata,layout=PAGES)
     (diagnostics/"art.json").write_text(json.dumps(meta,indent=2)+"\n")
-    return [(label,DEST[label],value) for label,value in blobs.items()]
+    return list(blobs.items())

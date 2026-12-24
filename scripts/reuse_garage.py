@@ -17,7 +17,7 @@ import parts
 import powertrain
 from garage import digest, encoded, local, require
 
-LAYERS = {"night.rgb565", "surface.vram", "city.bin", "sky.vdp2"}
+LAYERS = {"night.rgb565", "surface.vram", "city.bin", "sky.vdp2", "pictures.bin"}
 
 
 def _unique(raw, needle):

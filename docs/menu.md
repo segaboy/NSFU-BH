@@ -148,12 +148,15 @@ share.
 `NSFU-BH.disc` starts with the catalogue. Behind it lie whole sectors of 2 KiB
 for each image. Equal images share their sectors.
 
-**Another track** needs five parts: the race program, the sky, the road and
-wall textures, the city geometry and the skyline. The race program says that
+**Another track** needs six parts: the race program, the sky, the road and
+wall textures, the city geometry, the skyline and the
+[pictures of the walls](city.md#pictures-loaded-on-the-way). The race program says that
 it is loading and jumps to the loader. The loader skips the parts that are
 already in memory, clears the race state and starts the new program. On the
 made-up garage this takes 0.4 seconds between two pictures. After three failed
-reads of a part it brings the old track back, and the menu shows the error.
+reads of a part it brings the old track back, and the menu shows the error. The
+street program changes the wall textures while the car drives and keeps notes of
+that beside the pictures, so these two parts always load together.
 
 **Another car** loads while the menu goes on. Its [blocks](bodywork.md#memory), or the
 mesh of a car without them, go to the places in the PowerVR2's memory that the
@@ -210,7 +213,7 @@ the memories with the disc.
 
 | Case | What must hold |
 | --- | --- |
-| another circuit, back again | All images of the chosen course are in memory, the field races, no picture is missing and none is late |
+| another circuit, back again | All images of the chosen course are in memory, the field races, no picture is missing and none is late. In every case the wall textures are those that the street program has noted |
 | another car | Mesh, body, tune and shift points belong to the car |
 | drift attack, knockout, drift track, drag | The right event runs on the right course |
 | last drift track, last drag | The same at the other end of the list, and for a strip in reverse |

@@ -11,6 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
+import city
 import demo
 import grid
 import replay
@@ -47,14 +48,17 @@ class Streets(unittest.TestCase):
 class Images(unittest.TestCase):
     def test_images_fit_their_memories(self):
         banks = {"city.bin": 1 << 20, "surface.vram": 1 << 20, "night.rgb565": 0x100000, "sky.vdp2": 512 << 10,
-                 "car.vram": 512 << 10, "mesh.pvr": grid.BASE-0x100000}
+                 "car.vram": 512 << 10, "mesh.pvr": grid.BASE-0x100000, "pictures.bin": city.STORE}
         with TemporaryDirectory() as tmp:
             source = demo.Source()
             source.headers(Path(tmp))
-            images = {name: (target, raw) for name, target, raw in source.images(Path(tmp))}
+            images = dict(source.images(Path(tmp)))
             self.assertEqual(set(images), set(banks))
-            for name, (target, raw) in images.items():
-                self.assertEqual(target, visuals.DEST[name])
+            for name, raw in images.items():
+                entry = visuals.image(name, raw)
+                self.assertEqual((entry["target_id"], entry["path"]), (visuals.DEST[name], name))
+                # The board takes main RAM of the Dreamcast as data only without this word.
+                self.assertEqual("data_only" in entry, name != "pictures.bin")
                 self.assertTrue(0 < len(raw) <= banks[name], (name, len(raw)))
             self.assertTrue(json.loads((Path(tmp)/"course.manifest.json").read_text())["made_up"])
 

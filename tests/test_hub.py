@@ -29,6 +29,7 @@ import songbank
 import soundbank
 import stickers
 import style
+import visuals
 
 LLVM = os.environ.get("BOOTHUSH_ARM_LLVM_BIN")
 ARM = shutil.which("clang", path=LLVM or os.environ.get("PATH"))
@@ -112,14 +113,14 @@ class Fake:
     def add(self, name, course, event, look, car, tune):
         images = {"race.arm": program(course, event, CIRCLE), "night.rgb565": b"sky", "surface.vram": b"road"+look,
                   "city.bin": b"city"+look*3000, "sky.vdp2": b"clouds", "body.bin": car.encode()*9,
-                  "tune.bin": b"%s %d" % (car.encode(), tune), "mesh.pvr": b"mesh of "+car.encode()}
+                  "tune.bin": b"%s %d" % (car.encode(), tune), "mesh.pvr": b"mesh of "+car.encode(),
+                  "pictures.bin": b"walls"+look*2000}
         rows = {}
         for part, raw in images.items():
             path = self.root/hub.digest(raw)
             path.write_bytes(raw)
-            target = "dreamcast.powervr2_vram_8m" if part == "mesh.pvr" else hub.g.DRAM
-            rows[part] = dict(path=path, sha256=hub.digest(raw), target_id=target, raw=raw,
-                              offset=0x100000 if part == "mesh.pvr" else 0)
+            target = {"mesh.pvr": "dreamcast.powervr2_vram_8m", "pictures.bin": visuals.DEST["pictures.bin"]}.get(part, hub.g.DRAM)
+            rows[part] = dict(path=path, sha256=hub.digest(raw), target_id=target, raw=raw, offset=visuals.OFFSET.get(part, 0))
         self.images[name] = rows
 
     def profile(self, name):
@@ -130,7 +131,7 @@ class Fake:
 
 
 class Layout(unittest.TestCase):
-    targets = [hub.g.DRAM, "dreamcast.powervr2_vram_8m"]
+    targets = [hub.g.DRAM, "dreamcast.powervr2_vram_8m", visuals.DEST["pictures.bin"]]
 
     @unittest.skipUnless(shutil.which("clang", path=LLVM) or shutil.which("cc"), "requires a C compiler")
     def test_the_builder_and_the_guest_agree(self):
@@ -146,6 +147,7 @@ class Layout(unittest.TestCase):
         skin, tail = riders+4*check_hub.RIDERS, skins.LIST.size+skins.MOST*skins.VINYL.size
         sound, choices = skin+4*check_hub.SKIN, 8+4*check_hub.SOUNDS
         song = sound+4*check_hub.SOUNDS
+        self.assertEqual((hub.PARTS[most["SURFACE"]], hub.PARTS[most["PICTURES"]]), ("surface.vram", "pictures.bin"))
         at = {name: 4*i for i, name in enumerate(check_hub.SESSION)}
         self.assertEqual(seen, dict(
             course=[hub.COURSE.size, 8, 32, 44, 44+16*most["PARTS"]],
@@ -166,7 +168,7 @@ class Layout(unittest.TestCase):
             session=[song+4*len(check_hub.SONG), at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12, riders,
                      riders+4*most["RIDERS"], skin, skin+8, sound, song],
             program=[28, 16]))
-        self.assertEqual(len(hub.session([1, 2, 3, 4, 5])), song+4*len(check_hub.SONG))
+        self.assertEqual(len(hub.session(range(len(hub.PARTS)))), song+4*len(check_hub.SONG))
         self.assertEqual((cast.MOST, cast.SECTORS), (most["RIDES"], most["RIDE_SECTORS"]))
         self.assertEqual(end, hub.behind("career"))
 
@@ -210,7 +212,7 @@ class Layout(unittest.TestCase):
             blob, target, offset = sector(mixes)
             self.assertEqual((blob, target, offset), (package.mixes(name), hub.g.DRAM, hub.AT["ROWS"]))
         # The session names the sectors of the first course. Equal images share theirs.
-        self.assertEqual(have, [struct.unpack_from("<I", raw, 16+44+16*k)[0] for k in range(5)])
+        self.assertEqual(have, [struct.unpack_from("<I", raw, 16+44+16*k)[0] for k in range(len(hub.PARTS))])
         self.assertEqual(have[1], struct.unpack_from("<I", raw, 16+hub.COURSE.size+44+16)[0])
         self.assertIs(first, package.images[names[0]])
 

@@ -22,6 +22,7 @@ from time import perf_counter
 import bodywork
 import cast
 import career as story
+import city
 import garage as g
 import hub
 import line
@@ -37,6 +38,7 @@ import stickers
 import style as points
 from chassis import Levels
 from replay import FIELD_NAMES, FIELDS, METRO_FIELDS, METRO_NAMES, NO_WINDOW, dump, require
+import visuals
 
 GAS, BRAKE, LEFT, RIGHT, SHIFT_UP, PAUSE, NITRO, RESTART, SPACE = 1, 2, 4, 8, 32, 64, 128, 256, 512
 UP, DOWN = GAS, BRAKE
@@ -79,6 +81,9 @@ COUNTDOWN = 81  # Frames from a restart to GO.
 RACING, RESULTS = 2, (4, 5)  # Phases.
 GEARBOX = "nes.mmc5_exram_1k", 0xf0  # The five shift points that front_gears of src/front.h writes.
 DRIVES = hub.COURSES+"/drives.json"  # Which courses the drives of courses.py belong to, and how long they are.
+# The notes of the street program, and one line of each of the sixteen rows of tiles that they are about.
+WALLS = [(visuals.DEST["pictures.bin"], visuals.OFFSET["pictures.bin"], city.CELL**2),
+         *(("ps1.vram_1m", 2048*(city.CELL*row+9)+2*768, 16*city.CELL) for row in range(16))]
 
 
 def tap(key, times=1):
@@ -336,12 +341,17 @@ class Game:
         """Places in memory that hold a loaded image, with the bytes that belong there."""
         raw = self.read(load["lba"], load["sectors"])
         if part == "surface.vram":
-            # The first 640 columns are the picture. The texture pages lie to the right.
-            spans = [(2048*y+1280, 768) for y in range(20, 512, 60)]
+            # The first 640 columns are the picture, with the palettes of the walls below. To the right are the pages
+            # of the road and the lights, and below also the one of the instruments. A race loads the walls between them.
+            spans = [(2048*y+x, 256) for y in range(20, 512, 60) for x in ((1280, 1792) if y >= 256 else (1280,))]
+            # The palettes leave a gap for the mask of the spray.
+            spans += [(2048*(city.TOP+row)+x, size) for row in (0, city.ROWS//2, city.ROWS-1) for x, size in ((0, 1024), (1056, 224))]
         else:
             # A race program changes the variables at its end.
             size = len(raw)*3//4 if part == "race.arm" else len(raw)
-            spans = [(size*i//8 & ~255, 1024) for i in range(8)]
+            # The street program keeps notes in the first cell of the pictures.
+            start = 1024 if part == "pictures.bin" else 0
+            spans = [(max(start, size*i//8 & ~255), 1024) for i in range(8)]
         return [(self.targets[load["target"]], load["offset"]+at, raw[at:at+size]) for at, size in spans]
 
     def wardrobe(self, car):
@@ -505,7 +515,7 @@ class Run:
         inspect = [("3do.dram_2m", 0x180000, 4*len(STATE)), ("3do.dram_2m", 0x18a000, 4096),
                    ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*(RECORDS+EXTRAS)),
                    ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS+SKIN+SOUNDS+len(SONG))),
-                   ("3do.dram_2m", hub.AT["RUN"], 52),
+                   ("3do.dram_2m", hub.AT["RUN"], 52), *WALLS,
                    *((bank, at, len(raw)) for bank, at, raw in expected),
                    *((bank, at+i, min(4096, size-i)) for bank, at, size in peek for i in range(0, size, 4096)),
                    *(("3do.dram_2m", line.LOG+4096*i, 4096) for i in range(line.FRAMES//2048 if log else 0))]
@@ -544,6 +554,7 @@ class Run:
         self.blocks = [(worn >> kind & 1)*known[(self.rows >> kind & 1)*len(known)//2+kind] for kind in range(len(known)//2)]
         live, number, stage, status, *rows = struct.unpack("<13I", career)
         self.career = dict(live=live, event=number, stage=stage, state=status, places=rows[:4], points=rows[4:8], paid=rows[8])
+        self.walls, found = found[:len(WALLS)], found[len(WALLS):]
         self.missing = [(bank, hex(at)) for (bank, at, raw), seen in zip(expected, found) if raw != seen]
         rest = iter(found[len(expected):])
         self.peeked = [b"".join(islice(rest, -(-size//4096))) for _, _, size in peek]
@@ -572,6 +583,17 @@ def busy(run):
     return 0 < run.until-(run.stamps[-1]-LEAD+1e5/3) < max(run.costs)
 
 
+def walls(game, run):
+    """The notes of the street program have to be right, or a wall shows the picture of another one."""
+    load = game.courses[run.session["course"]]["parts"][hub.PARTS.index("pictures.bin")]
+    store, (notes, *lines) = game.read(load["lba"], load["sectors"]), run.walls
+    require(notes[:4] == store[:4], "the pictures of another course are in memory")
+    size, (plan, _, *have) = city.CELL, city.HEADER.unpack_from(notes)
+    wrong = [spot for spot, cell in enumerate(have) if plan and cell and
+             lines[spot//16][size*(spot % 16):][:size] != store[size**2*cell+9*size:][:size]]
+    require(not wrong, f"{len(wrong)} tiles hold another picture than the street program thinks")
+
+
 def play(game, steps, folder, expected=(), save=None, package=None, peek=()):
     """Replay steps from power on and stop at the end of the last one, when the frame's work is done."""
     events, frame = schedule(steps)
@@ -591,6 +613,7 @@ def play(game, steps, folder, expected=(), save=None, package=None, peek=()):
         published = session["frames"]+state["frame"]
         require(run.report["video"]["published_frames"] == published, "a picture is missing")
         require(session["late"] == state["late"] == 0, "a frame came late")
+        walls(game, run)
     return run
 
 
@@ -1587,7 +1610,9 @@ def damaged(game, folder, seconds):
         return change
 
     results = {}
-    for name, at, value, steps in (("course", course, past, OPEN_RACE+start(tracks=1)+[(0, 45)]),
+    # The way back leads to the walls of a street that the car has driven along.
+    driven = OPEN_RACE+start()+[(GAS, 30*seconds+120)]+LEAVE
+    for name, at, value, steps in (("course", course, past, driven+start(tracks=1)+[(0, 45)]),
                                    ("car", car, past, OPEN_GARAGE+step(1)+[(0, 45)]),
                                    ("part", part, past, OPEN_BODY+step(1)+[(0, 45)]+tap(PAUSE)+tap(DOWN, 1+len(game.below()))+tap(SPACE) +
                                     start()+[(GAS, 150)]),

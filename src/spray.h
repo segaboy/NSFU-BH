@@ -57,8 +57,8 @@ static void tread_draw(unsigned head,int haze,int yaw) {
 // Once for each program. It takes some milliseconds, which the frame that
 // starts a race does not have.
 static void spray_open(void) {
-    // The first 640 columns below scanout are free past the 256-word
-    // city palettes. Build a soft, stippled 32x32 mask in the gap.
+    // The palettes of the walls leave columns 512 to 527 below scanout
+    // free. Build a soft, stippled 32x32 mask there.
     GP0=0xa0000000; GP0=rawxy(256,510); GP0=rawxy(32,1);
     for(unsigned i=0;i<32;i+=2) {
         unsigned a=i?0x8000+i*1057:0;

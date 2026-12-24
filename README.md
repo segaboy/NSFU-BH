@@ -94,8 +94,10 @@ the bends gently. Pro drives close to the limit of the tyres.
 
 **Buildings show their pictures as large as the PC game does.** Bricks, windows and
 shop signs beside the street used to be stretched over eight metres or more. Lit
-windows and neon tubes now shine on the wall that they belong to. See
-[the city](docs/city.md#pictures-that-repeat).
+windows and neon tubes now shine on the wall that they belong to. The pictures load
+while the car drives, so they have almost four times as many pixels as in 0.17.0, and
+rows of bricks stay straight beside the car. See
+[the city](docs/city.md#pictures-loaded-on-the-way).
 
 **The street has depth.** Barriers, marker posts and cabinets line the kerb.
 Lamps light the road, the pavement and the building fronts. Lane lines stay
@@ -190,7 +192,7 @@ The ARM60 runs 60 Hz fixed-point simulation. Every 1/30 second it polls the cont
 
 The default client and capture are **16:9**. The game occupies the left 75% at **4:3**. At 1920×1080 it uses 1440×1080 while the panel uses 480×1080. The overview pins the race CPU, scene CPU and Genesis bridge, ranks the remaining slots by measured recent activity, and reports active processors outside the visible page. CHG counts sampled changes, CMD counts commands. Memory bars measure distinct bytes loaded or written since boot. These are neither heap statistics nor CPU utilization. Host rates are unavailable in offline frames. Use the other pages for jobs, traffic and individual device information.
 
-The original meshes, road, marker and vehicle parameters are reduced offline. Near scenery uses reduced textured panels positioned along the route. The distant skyline rearranges materials from the disc. See the [mesh notes](docs/mesh.md) and [city renderer](docs/city.md) for limitations and the CPU and GPU division of work. Three rivals and three recycling traffic vehicles share a route-relative road model. Contact uses the shortest gap around the circuit, with unwrapped progress for standings. Tight side-by-side contact is approximate. The original game's full physics, world geometry, traffic, visual parts, music recordings, movies and multiplayer remain incomplete, and the career has [its differences](docs/career.md#differences-from-re-nfsu). The sound of the v19 package is guest synthesis. All 40 processor interfaces are present. All 254 entries showed activity in the recorded drive. Some models implement only the operations needed for these jobs. See the [v19 wiring audit](docs/board-v19.md) and [processor evidence](docs/processors.md).
+The original meshes, road, marker and vehicle parameters are reduced offline. Near scenery uses reduced textured panels positioned along the route. The distant skyline rearranges materials from the disc. See the [mesh notes](docs/mesh.md) and [city renderer](docs/city.md) for limitations and the CPU and GPU division of work. Three rivals and three recycling traffic vehicles share a route-relative road model. Contact uses the shortest gap around the circuit, with unwrapped progress for standings. Tight side-by-side contact is approximate. The original game's full physics, world geometry, movies, speech and multiplayer remain incomplete. Its body parts, rivals, traffic, recordings and songs are in the menu package only, and the career has [its differences](docs/career.md#differences-from-re-nfsu). The sound of the v19 package is guest synthesis. All 40 processor interfaces are present. All 254 entries showed activity in the recorded drive. Some models implement only the operations needed for these jobs. See the [v19 wiring audit](docs/board-v19.md) and [processor evidence](docs/processors.md).
 
 ## Build on Windows
 
@@ -198,7 +200,7 @@ Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firm
 
 ### The v19 board
 
-The port uses the v19 board in the main BootHush repository, checked out beside this one. It needs a revision that contains `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`, and the board generator and runtime must come from the same checkout. The 0.13.0 to 0.15.0 packages were built from that revision itself, and 0.16.0 from `c7f60d4`, which also has the media drive of board v20. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
+The port uses the v19 board in the main BootHush repository, checked out beside this one. It needs a revision that contains `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`, and the board generator and runtime must come from the same checkout. The 0.13.0 to 0.15.0 packages were built from that revision itself, 0.16.0 and 0.17.0 from `c7f60d4`, which also has the media drive of board v20, and 0.22.0 from `e9409c3`, which has board v21 and needs less of the host's time for the same results. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
 
 ```powershell
 $workspace = (Get-Item ..)

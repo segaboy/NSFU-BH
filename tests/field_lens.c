@@ -17,7 +17,7 @@ static unsigned vram[0x500000/4],ports[0x2000/4];
 static uintptr_t base_address;
 #define BASE base_address
 #include "board.h"
-static RaceBus race;
+static union { RaceBus bus; char page[0x1000]; } race; // The street program keeps its notes behind the bus.
 #define SATPTR(n) (ports+(n))
 #define SATREG(n) ports[(n)/4]
 #define part(...) ((void)0)
@@ -25,7 +25,6 @@ static unsigned *car_list;
 static int spare;
 #include "chase.h"
 
-typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 typedef struct { int x,y,w,s; } Projected;
 static Ground line[24];
 static int front,center,horizon;

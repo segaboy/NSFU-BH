@@ -29,8 +29,9 @@
 #define HUB_MAGIC 0x3142484eu      /* "NHB1" */
 #define HUB_DRIVE(reg) PORT(0x1a000000u+(reg))
 
-enum { HUB_PARTS=5, HUB_COURSES=64, HUB_CARS=24, HUB_TUNES=4, HUB_POINTS=96,
+enum { HUB_PARTS=6, HUB_COURSES=64, HUB_CARS=24, HUB_TUNES=4, HUB_POINTS=96,
        HUB_BODY_BYTES=8192, HUB_TUNE_BYTES=1024, HUB_PENDING=8, HUB_ANY=255,
+       HUB_SURFACE=2, HUB_PICTURES=5,  /* Parts of a course: the texture pages and what they are loaded from. */
        HUB_OWN=HUB_TUNES };        /* The tune behind the last one is the player's own mix of parts. */
 
 /* A run of sectors and the memory that it belongs in. */
@@ -189,7 +190,7 @@ typedef struct {
 
 #define HUB ((volatile HubSession *)HUB_SESSION)
 #define HUB_DISC ((const HubCatalogue *)HUB_CATALOGUE)
-_Static_assert(sizeof(HubCourse)==316 && sizeof(HubCar)==96 && sizeof(HubShapes)==4096 && sizeof(HubVinyls)==8180 && sizeof(HubMakers)==14224,"catalogue layout");
+_Static_assert(sizeof(HubCourse)==332 && sizeof(HubCar)==96 && sizeof(HubShapes)==4096 && sizeof(HubVinyls)==8180 && sizeof(HubMakers)==14224,"catalogue layout");
 _Static_assert(HUB_VINYLS+sizeof(HubVinyls)<=HUB_STYLE,"the vinyls reach the style points");
 _Static_assert(HUB_MAKERS+sizeof(HubMakers)<=HUB_LOADER,"the makers reach the loader");
 _Static_assert(HUB_SHAPES+sizeof(HubShapes)<=HUB_CAST && HUB_CAST+sizeof(HubCast)<=HUB_KIT,"the blocks or the other cars reach the kit");

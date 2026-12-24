@@ -1,8 +1,9 @@
 # Static city conversion
 
 [city.py](../scripts/city.py) reads the local PC track stream and selected route.
-It returns three PS1 texture pages, three palettes and the scenery records for
-that circuit. All output is private, including the quantized textures and
+It returns three PS1 texture pages, their palettes, the scenery records for
+that circuit and, for v19, a [store of wall pictures](#pictures-loaded-on-the-way).
+All output is private, including the quantized textures and
 positions. No media files are included in the source tree.
 
 The converter requires NumPy and Pillow. The synthetic tests run without game
@@ -75,7 +76,8 @@ boosts signs and alternates ranks from opposite sides. The guest can shorten
 the list at distance. A missing sector has count zero.
 
 A quad starts with the 32-bit page number from 0 through 2, or on v19 with a
-[texture window](#pictures-that-repeat) that also names the page. Its four vertices
+[texture window](#pictures-that-repeat). There a sector has no more than ten quads,
+and [the words behind them](#a-palette-for-each-picture) name the page and the palette. Its four vertices
 follow in PS1 strip order. Each vertex consists of three signed 16-bit
 centimeter offsets from the sector sample, then two unsigned 8-bit atlas
 coordinates. The axes are right, up and forward along the route tangent.
@@ -135,7 +137,7 @@ the footprint. The shop bays, trim and perpendicular walls are fitted
 geometry. The conversion lifts existing bright window and sign texels
 before palette quantization and preserves transparent cutouts.
 
-The sector stride stays at 580 bytes. The pages are still 0, 1 and 2.
+The sector stride stays at 580 bytes.
 Ordinary details, signs and foliage retain the four original vertices.
 For a street block, the top two vertices give the leading and trailing
 outer corners. The lower pair supplies the two recessed glass X positions
@@ -163,8 +165,7 @@ texture window command of the PS1 GPU.
 
 | Bits | Meaning |
 | --- | --- |
-| 31 to 24 | `0xe2`, the command. An older city has a page number here, with bit 31 clear. |
-| 23 to 20 | The page. The GPU ignores these bits. |
+| 31 to 20 | `0xe20`, the command |
 | 19 to 15, 14 to 10 | Where the tile begins, V and U, in steps of 8 pixels |
 | 9 to 5, 4 to 0 | Which coordinate bits come from there, V and U. A tile of S pixels has 32 − S / 8. Zero turns the window off for this direction. |
 
@@ -172,9 +173,9 @@ The coordinates of such a quad count from the first copy and end at 255. A
 picture that repeats often can therefore only have a small tile. None repeats
 more than eight times on a panel. Smaller patterns become larger. The [street program](../src/architecture.h)
 sends the window before each wall and turns it off after the last one. A window
-needs its tile at a multiple of the tile's own size. `_places` divides the pages
-in halves until a tile fits, so every tile lies like that. Its edges are scaled
-together with the opposite ones, which hides the seam.
+needs its tile at a multiple of the tile's own size, and `_places` looks only
+there. The edges of a tile are scaled together with the opposite ones, which hides
+the seam.
 
 `_fronts` lays the picture of a facade out along the whole of it, at the source's
 metres per repetition. A front ends with a whole copy. With less than three of
@@ -188,15 +189,88 @@ record says so in its blend byte, and the wall has the same name without the
 ending. The converter adds the two pictures. Glows around lamps are left out.
 Fences and guard rails over the street do not count as a bridge.
 
-Tiles have sides of 8 to 128 pixels, and each direction has its own. `_views`
-looks at every panel from seven places along the real course, with the lens and
-the drawing limits of the street program. `_sizes` then gives the memory of the
-three pages out in steps, each to the picture that gains the most from it. What
+A tile is 32, 64 or 128 pixels wide and 32, 64 or 128 high. It has one size on the
+whole course. `_views` looks at every panel from seven places along the real course, with
+the lens and the drawing limits of the street program. `_shapes` then gives the
+memory out in steps, each to the picture that gains the most from it. What
 counts is the area on the screen, how far the tile is from the picture, and how
 large its pixels become. Pictures with writing count twice.
 
 The GPU draws without perspective, so a picture bends along a wall that comes
-close to the camera. Such a wall has an extra corner halfway.
+close to the camera. `wall` in `src/architecture.h` therefore draws the far half of
+such a wall by itself, then half of the rest, and so on, until both ends of a piece
+are about as far away. The corners in between lie where perspective puts them. The
+GPU also draws every panel as two triangles, and a picture bends where they meet. So
+a piece with one end much taller on the screen than the other is cut into two or
+four strips. House fronts, shop windows, side walls and signs all go this way.
+
+## A palette for each picture
+
+Until 0.17 all the pictures of a page shared 255 colours, up to 150 pictures on one
+page. Now each picture has a palette of its own with 16 or with 256 colours. With 16
+a pixel takes half the memory, so a tile can have twice as many of them. Bricks,
+windows and leaves lose nothing by it. Signs with many colours and walls with a
+soft light on them get 256.
+
+The street program finds page and palette behind the quads of a sector:
+
+| Offset | Content |
+| --- | --- |
+| 0 | How many quads there are, at most ten |
+| 4 | The quads, 36 bytes each |
+| 364 | A word for each quad, as a polygon of the PS1 has them: the palette in bits 16 to 30, X / 16 + 64 Y, and the texture page in bits 0 to 8 |
+| 404 | Unused, 176 bytes |
+
+The palettes lie below the visible picture, in the first 640 halfwords of rows 480
+to 499. A row has room for two large palettes and seven small ones. Columns 512 to
+527 stay free, for [spray.h](../src/spray.h) has the mask of the spray there. That is
+enough for 780 pictures, 40 of them with 256 colours. The road, the lights and the
+instruments keep their palettes in rows 500, 504 and 511.
+
+`_losses` finds out what a picture loses with each size and what it loses with 16
+colours. `_shapes` compares what a step brings with the bytes that it takes. A
+picture that repeats more than four times across a panel can only be 32 pixels wide.
+It gets 256 colours, because a cell with 16 is 64 pixels wide.
+
+[converted.py](../scripts/converted.py) adds the words to the scenery of an older
+package. There each page still has one palette, in rows 501 to 503.
+
+## Pictures loaded on the way
+
+The GPU's memory has room for 192 cells of the walls. A cell takes 1 KiB, 16 halfwords in
+each of 32 rows. That is 64 × 32 pixels with 16 colours and 32 × 32 with 256. Until
+0.17 all walls of a course had to share this room. Now it holds what stands around
+the car. The rest waits in Dreamcast main RAM. The ST018 has a window of 1 MiB there,
+and the disc drive of v20 and v21 can fill it.
+
+`pictures.bin` starts 64 KiB into the window and has up to 960 KiB:
+
+| Part | Content |
+| --- | --- |
+| First cell | The byte where the plan begins. The last sector that has all of its pictures. Then the number of the cell that lies in each of 16 × 16 places of the GPU's memory, from x = 768 on |
+| Other cells | 1 KiB each, and the first one has the number 1. The cells of a picture follow row by row |
+| Plan | Ten words for each sector, one for a panel: the first cell of its picture in bits 0 to 9, its place in bits 10 to 17, its width and height in cells in bits 18 to 20 and 21 to 23 |
+
+[pictures.h](../src/pictures.h) runs before the street is drawn. It looks 18 sectors
+ahead, two more than the street has, and sends the GPU each cell that is not in its
+place. There is nothing to do until the car reaches another sector. If that is the
+next one, only the ten panels that have just come into view can lack anything. Once
+a frame has sent eight cells it starts no other picture. On all 52 courses six
+would do at 96 m/s, and at 24 m/s backwards.
+
+When a race starts again, the car jumps. The next four sectors then get everything at
+once, and the walls behind them follow within a few frames. A frame has time for
+about 80 cells, so `_loaded` leaves the first four sectors of a course no more than 72.
+
+The notes in the first cell say what is in the pages, so it does not matter how the
+car got there. But they have to be right. The [loader](menu.md#how-it-works)
+therefore reads the pages and the store together or leaves both alone.
+
+`_stays` finds out for each picture where the car can be while it has to be in
+memory. `_shapes` sees to it that there is room for all that is needed at any
+one place. `_places` gives each picture a place for every stretch of the road that needs
+it, the large ones first. It never moves during one. If one of them finds no place
+that is large enough, `_shapes` has to make do with less on that stretch.
 
 ## Roadside
 

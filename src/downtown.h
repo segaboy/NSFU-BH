@@ -4,9 +4,13 @@
 #pragma once
 typedef struct { int16_t x,y,z; uint16_t uv; } Vertex;
 typedef struct { unsigned page; Vertex v[4]; } Panel;
+#ifdef NSFU_PACK
+// For each panel the palette and the texture page of its picture, as the GPU takes them.
+typedef struct { unsigned count; Panel panels[10]; unsigned look[10],unused[44]; } Sector;
+#else
 typedef struct { unsigned count; Panel panels[16]; } Sector;
+#endif
 _Static_assert(sizeof(Sector)==580,"city layout");
-typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 typedef struct { int x,y,w,s; } Projected;
 // NEAREST is for things beside the road, in steps of 12.5 cm. The road itself
 // goes on to CLOSEST cm. Its last strip begins at least UNDER cm from the lens.
@@ -24,11 +28,10 @@ static const View *view=view_of;
 #define CLOSEST (NEAREST*25/2+1)
 #define UNDER 300
 #endif
-#if defined(NSFU_PACK) && defined(NSFU_AUX19)
-// The fleet samples sectors 0..15 and the following endpoint. Reclaim the
-// unused suffix of the old sprite camera's array for ST018 lighting code.
-static Ground line[17];
+#ifdef NSFU_PACK
+static Ground *const line=NOTES->line;
 #else
+typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 static Ground line[24];
 #endif
 static int center,horizon,front;
@@ -76,12 +79,16 @@ __attribute__((noinline)) static void shared_quad(unsigned a,unsigned b,unsigned
 #define quad shared_quad
 #endif
 #define UV(u,v) ((unsigned)(u)|((unsigned)(v)<<8))
-#define CLUT(n) ((unsigned)(n)<<22)
-static inline void face(unsigned code,unsigned page,unsigned clut,
+// The GPU counts palettes in steps of 16 colors, 64 of them in a row of its memory.
+static inline void textured(unsigned code,unsigned page,unsigned clut,
         unsigned a,unsigned b,unsigned c,unsigned d,unsigned u,unsigned v,unsigned l,unsigned r) {
     GP0=code;
-    GP0=a; GP0=u|CLUT(clut); GP0=b; GP0=v|(page<<16);
+    GP0=a; GP0=u|(clut<<16); GP0=b; GP0=v|(page<<16);
     GP0=c; GP0=l; GP0=d; GP0=r;
+}
+static inline void face(unsigned code,unsigned page,unsigned row,
+        unsigned a,unsigned b,unsigned c,unsigned d,unsigned u,unsigned v,unsigned l,unsigned r) {
+    textured(code,page,row<<6,a,b,c,d,u,v,l,r);
 }
 // Effects page. Mode 1 adds light, mode 2 subtracts shadows.
 static void fx(int x,int y,int w,int h,unsigned color,int mode,int streak) {
@@ -156,6 +163,9 @@ static void city(const Ground *g,int budget) {
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 #include "roadside.h"
+#endif
+#ifdef PICTURES_BASE
+#include "pictures.h"
 #endif
 #ifdef NSFU_PACK
 // 1 is the mouth of a side street, 2 has a rail behind the pavement. Decide
@@ -417,6 +427,9 @@ static void project(void) {
     sky[1]=(192+(old_yaw>>2)+steer*3+((relative*7)>>8))&1023;
     sky[2]=bound(207-horizon,-8,8)&255;
     sky[0]=1;
+#endif
+#ifdef PICTURES_BASE
+    pictures(start,n);
 #endif
     GP0=0x02000000; GP0=0; GP0=rawxy(640,480);
     GP0=0xe1000200;
