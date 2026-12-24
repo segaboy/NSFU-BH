@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * The ARM60 sends the drag tree, lane radar and barriers to the PS1 GPU.
+ * The ARM60 sends the drag tree and the lane radar to the PS1 GPU.
  * Distances are signed, so a car crossing the line never appears at the start.
  */
 #pragma once
@@ -7,7 +7,13 @@ enum { H_GREEN=0x368055 };
 
 // Use the same protected circular aperture as the circuit map. Outside
 // this area the Dreamcast depth-tested cars can cover foreground artwork.
+// The four lanes are 16 pixels apart, however the street spreads them.
 static int h_drag_x(int lane) { return 46+16*lane; }
+static int h_drag_at(int lateral,int distance) {
+    int lane=drag_lane(lateral,distance);
+    return h_drag_x(lane)+bound(((lateral-drag_center(lane,distance))*18)>>10,-8,8);
+}
+static int h_drag_y(int at) { return bound(431-(at-(JOB->distance>>8))/3,385,442); }
 
 static void h_strip(void) {
     h_sprite(16,356,148,0,108,108,H_WHITE);
@@ -16,18 +22,22 @@ static void h_strip(void) {
         h_line(x-7,385,14,57,i==drag.lane?0x13476a:0x101f30);
         h_char(x-6,369,'1'+i,i==drag.lane?H_GOLD:H_COOL);
     }
-    int m=JOB->distance>>8;
-    for(int j=0;j<2;j++) {
-        const int *z=drag_closures[j];
-        int top=bound(431-((z[1]-m)/3),385,442);
-        int bottom=bound(431-((z[0]-m)/3),385,442);
-        if(bottom>top) for(int i=0;i<4;i++) if(z[2]&(1<<i)) {
+    for(unsigned j=0;j<sizeof(drag_closures)/sizeof(*drag_closures);j++) {
+        const short *z=drag_closures[j];
+        int top=h_drag_y(z[1]), bottom=h_drag_y(z[0]);
+        if(bottom>top) for(int i=0;i<4;i++) if(z[2]>>i&1) {
             int x=h_drag_x(i);
             h_line(x-7,top,14,bottom-top,0xaa3023);
             for(int y=top;y<bottom-2;y+=5) h_slash(x-7,y,13,2,0xffc044);
         }
     }
-    int finish=431-(((LENGTH>>8)-m)/3);
+    for(unsigned j=0;j<sizeof(drag_walls)/sizeof(*drag_walls);j++) {
+        const short *z=drag_walls[j];
+        int top=h_drag_y(z[1]), bottom=h_drag_y(z[0]);
+        if(bottom>top) for(int i=0;i<3;i++) if(z[2]>>i&1)
+            h_line(h_drag_x(i)+7,top,2,bottom-top,0xffc044);
+    }
+    int finish=431-((LENGTH-JOB->distance)>>8)/3;
     if(finish>=385 && finish<442) h_line(39,finish,62,2,0xffffff);
     int risk=0;
     for(int i=0;i<PACK_PLAYER;i++) {
@@ -35,14 +45,14 @@ static void h_strip(void) {
         int dz=(c->distance-JOB->distance)>>8;
         int y=431-dz/3;
         if(c->done || y<387 || y>438) continue;
-        int x=70+((c->lateral*18)>>10);
-        if(i>=PACK_TRAFFIC && drag_lane(c->lateral)==drag.lane && dz>0 &&
+        int x=h_drag_at(c->lateral,c->distance);
+        if(i>=PACK_TRAFFIC && drag_lane(c->lateral,c->distance)==drag.lane && dz>0 &&
            dz*256<2*(driver.speed-c->speed)) risk=1;
         h_line(x-4,y-5,9,11,0x030912);
         h_line(x-3,y-4,7,9,i<3?h_paint[i]:0xe1e3e7);
         h_line(x-2,y-2,5,2,0x192936);
     }
-    int x=70+((JOB->lateral*18)>>10);
+    int x=h_drag_at(JOB->lateral,JOB->distance);
     tri(rawxy(x,423),rawxy(x-7,438),rawxy(x+7,438),0x091a2a);
     tri(rawxy(x,425),rawxy(x-5,436),rawxy(x+5,436),0x60faff);
     if(JOB->phase==2 && (risk || JOB->warning)) {
@@ -51,58 +61,37 @@ static void h_strip(void) {
     }
 }
 
-// Project across the same flat road plane and chase camera as the strip.
-// Posts repeat beyond the first row so turning into a closed lane is visible.
-static void h_drag_road(void) {
-    int cy=JOB->camera_y,cx=JOB->camera_x;
-    int base=670+((JOB->camera_z*100)>>10);
-    int x=(JOB->lateral*100)>>8;
-    int ahead=LENGTH-JOB->distance;
-    if(ahead>0 && ahead<145*256) {
-        int z=base+((ahead*100)>>8);
-        int scale=(inverse[bound(z>>3,1,2047)]*400)>>11;
-        int step=bound((90*scale)>>8,2,64), y=cy-((255*scale)>>8);
-        int left=cx-((x*scale)>>8)-8*step;
-        h_line(left,y,16*step,step*2,0x131d26);
-        for(int i=0;i<16;i++) h_line(left+i*step,y+(i&1)*step,step,step,0xe8fdff);
+// The next thing that ends a lane or parts the road, and how far away it is.
+static void h_drag_ahead(void) {
+    static const char *const label[]={"ROAD SPLITS","LEFT CLOSED","RIGHT CLOSED","LANES CLOSED"};
+    int best=235, kind=0, risk=0, here=drag_lane(JOB->lateral,JOB->distance), at=JOB->distance>>8;
+    for(unsigned j=0;j<sizeof(drag_walls)/sizeof(*drag_walls);j++) {
+        const short *z=drag_walls[j];
+        if(z[2] && z[0]>at && z[0]-at<best) best=z[0]-at;
     }
-    for(int j=0;j<2;j++) {
-        const int *zone=drag_closures[j];
-        int gap=zone[0]-(JOB->distance>>8);
-        if(gap>235 || JOB->distance>=zone[1]*256) continue;
-        int lane=(zone[2]&1)?0:3;
-        int risk=drag_lane(JOB->lateral)==lane || drag.lane==lane;
-        if(risk || gap<110) {
-            h_slash(215,150,205,21,0x101d2d);
-            h_text(226,153,lane?"RIGHT CLOSED":"LEFT CLOSED",risk?H_GOLD:H_COOL);
-            if(gap>0) {
-                h_number(388,153,gap,3,H_WHITE);
-                h_char(389,153,'M',H_WHITE);
-            }
-        }
-        if(gap>128) continue;
-        for(int at=zone[1]-1;at>=zone[0]-7;at-=8) {
-            int dz=(at<zone[0]?zone[0]:at)*256-JOB->distance;
-            if(dz<0 || dz>126*256) continue;
-            int z=base+((dz*100)>>8);
-            int scale=(inverse[bound(z>>3,1,2047)]*400)>>11;
-            int sx=cx+((((drag_center(lane)*100>>8)-x)*scale)>>8);
-            int ground=cy+((260*scale)>>8), w=bound((160*scale)>>8,5,128);
-            int h=bound((50*scale)>>8,2,40),y=ground-2*h;
-            if(sx+w<0 || sx-w>=640) continue;
-            h_line(sx-(w>>1),y,h>>1,2*h,0xa4b0ae);
-            h_line(sx+(w>>1),y,h>>1,2*h,0xa4b0ae);
-            h_line(sx-w,y,2*w,h,0x1c2024);
-            for(int k=0;k<4;k++) h_slash(sx-w+((k*w)>>1),y,w>>2,h,0xffad19);
-            h_line(sx-w,y,2*w,1,0xfff2ac);
-            if((JOB->frame&8)==0) h_line(sx-(h>>1),y-h,h,h,0xff3e0e);
-        }
+    for(unsigned j=0;j<sizeof(drag_closures)/sizeof(*drag_closures);j++) {
+        const short *z=drag_closures[j];
+        int gap=z[0]-z[3]-at, mine=(z[2]>>here&1) || (z[2]>>drag.lane&1);
+        // The wall that belongs to a closure starts with it.
+        if(!z[2] || at>=z[1] || gap>best+8 || (gap>=110 && !mine)) continue;
+        best=bound(gap,0,235);
+        risk=mine;
+        kind=z[2]==1?1:z[2]==8?2:3;
+    }
+    if(best>=235 || (!kind && best>=110)) return;
+    h_slash(215,150,205,21,0x101d2d);
+    h_text(226,153,label[kind],risk?H_GOLD:H_COOL);
+    if(best) {
+        h_number(388,153,best,3,H_WHITE);
+        h_char(389,153,'M',H_WHITE);
     }
 }
 
+// 200 pixels up to the redline. The ARM60 has no divide, and this comes with the car.
+static int h_drag_revs(int rpm) { return bound((rpm*NSFU_RPM_RATIO/3*10)>>16,0,200); }
 static void h_drag_rev(int y) {
     static const char *const label[]={"","SHORT","GOOD","PERFECT","OVER REV","DOWN"};
-    int gear=driver.gear, pos=bound(drag.rpm*200/DRAG_REDLINE,0,200);
+    int gear=driver.gear, pos=h_drag_revs(drag.rpm);
     int grade=gear<NSFU_GEARS?drag_quality(drag.rpm,gear,JOB->pro):0;
     h_slash(202,y,224,32,0x061625);
     h_text(226,y+1,"RPM",H_COOL);
@@ -118,10 +107,8 @@ static void h_drag_rev(int y) {
     h_line(218,y+19,201,8,0x263747);
     if(pos) h_line(218,y+20,pos,6,0x32c5ed);
     if(gear<NSFU_GEARS) {
-        int t=drag_target[gear], span=drag_window(gear,JOB->pro);
-        int start=(t-span*38/40)*200/DRAG_REDLINE;
-        int green=(t-span*19/40)*200/DRAG_REDLINE;
-        int end=bound((t+span/20)*200/DRAG_REDLINE,0,200);
+        int t=drive_target_rpm[gear], span=drag_window(gear,JOB->pro);
+        int start=h_drag_revs(t-span*38/40), green=h_drag_revs(t-span*19/40), end=h_drag_revs(t+span/20);
         h_line(218+start,y+19,green-start,8,0xf8bf2e);
         h_line(218+green,y+19,end-green,8,0x45ed75);
         if(end<200) h_line(218+end,y+19,200-end,8,0xfa492b);
@@ -131,14 +118,10 @@ static void h_drag_rev(int y) {
 
 static void h_drag(void) {
     h_corner(14,171,0);
-    h_sprite(20,19,56,188,34,16,H_COOL);
-    h_big(56,16,JOB->place,H_WHITE);
-    h_text(76,21,"/4",H_WHITE);
+    h_place();
     h_text(114,20,"DRAG",H_GOLD);
     h_standings();
-    h_sprite(220,18,56,240,200,16,H_WHITE);
-    h_line(253,40,133,2,0x2c475f);
-    if(JOB->progress) h_line(253,40,JOB->progress,2,0x66cfed);
+    h_title();
     h_corner(467,158,1);
     h_sprite(477,19,128,188,44,16,H_COOL);
     h_clock(540,19,JOB->elapsed,H_WHITE);
@@ -155,7 +138,7 @@ static void h_drag(void) {
     if(drag.heat>=16) h_line(533,88,drag.heat>>4,5,drag.heat>840?0xff431d:0xffb829);
     if(JOB->phase==1) h_drag_rev(221);
     if(JOB->phase==2) {
-        h_drag_road();
+        h_drag_ahead();
         h_drag_rev(111);
         // The original NES gearbox suggests a ratio while the player
         // retains manual control. Highlight a mismatch after a short shift.
@@ -192,8 +175,9 @@ static void h_drag_results(void) {
         if(drag.best) h_clock(372,115,drag.best,H_WHITE);
         else h_text(372,115,"--:--.--",H_WHITE);
         h_text(192,140,"TOP SPEED",H_COOL);
-        h_number(394,140,drag.top,3,H_WHITE);
-        h_text(403,140,"KM/H",H_WHITE);
+        int miles=option(OPTION_MILES);
+        h_number(394,140,miles?in_miles(drag.top):drag.top,3,H_WHITE);
+        h_text(403,140,miles?"MPH":"KM/H",H_WHITE);
         h_text(192,161,"PERFECT SHIFTS",H_COOL);
         h_number(410,161,drag.perfect,2,H_GREEN);
         h_char(411,161,'/',H_COOL);

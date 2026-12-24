@@ -156,7 +156,7 @@ def rear_samples(ram, program):
     distance, lateral = unpack_from("<ii", ram, 20)
     sector, = unpack_from("<i", ram, 120)
     road, count = unpack_from("<II", ram, 128)
-    require(32 <= count <= 4096 and road + count*8 <= len(program), "unmapped rear road")
+    require(24 <= count <= 4096 and road + count*8 <= len(program), "unmapped rear road")
     offsets = [0]
     heading = 0
     for n in range(1, 16):

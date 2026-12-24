@@ -35,12 +35,12 @@ static void pvr_transform(void) {
     int yaw=bound(steer>>6,-96,96);
     int cs=yaw_cs[192+yaw*2],sn=yaw_cs[193+yaw*2];
 #ifdef NSFU_PACK
-    static int last_pitch,last_roll,last_bob;
-    // Match the level ST018 road and vehicle lens. 6.70 m trailing
-    // distance, 2.60 m eye, Q10 metres and Q4 screen pixels.
+    static int last_pitch,last_roll,last_bob,last_eye;
+    // Match the level ST018 road and vehicle lens in Q10 metres and Q4
+    // screen pixels.
     // The TA takes no empty list. Out of view, every triangle ends up flat.
     int cx=car_hidden?1<<20:JOB->camera_x*16,cy=JOB->camera_y*16;
-    int camera=6861+JOB->camera_z;
+    int camera=VIEW->lens_q10+JOB->camera_z, eye=VIEW->eye_q10;
     // Small-angle suspension about the chassis center. Q8 degree to
     // Q14 radian conversion, quantized at 1/8 degree to reject chatter.
     int tilt=(JOB->pitch&~31)*286>>8;
@@ -57,11 +57,11 @@ static void pvr_transform(void) {
     if(cx==last_cx && cy==last_cy && camera==last_camera && yaw==last_yaw && light==last_light
        && last_mesh==pvr_mesh
 #ifdef NSFU_PACK
-       && last_pitch==tilt && last_roll==roll && last_bob==bob
+       && last_pitch==tilt && last_roll==roll && last_bob==bob && last_eye==eye
 #endif
        ) return;
 #ifdef NSFU_PACK
-    last_pitch=tilt; last_roll=roll; last_bob=bob;
+    last_pitch=tilt; last_roll=roll; last_bob=bob; last_eye=eye;
 #endif
     last_cx=cx; last_cy=cy; last_camera=camera; last_yaw=yaw; last_light=light;
     last_mesh=pvr_mesh;
@@ -72,7 +72,7 @@ static void pvr_transform(void) {
         model+=4;
         int side=(sn*x-cs*y)>>14, fwd=camera+((cs*x+sn*y)>>14);
 #ifdef NSFU_PACK
-        int vertical=2662-z-bob-((tilt*x+roll*y)>>14);
+        int vertical=eye-z-bob-((tilt*x+roll*y)>>14);
         int depth=fwd;
 #else
         int down=2867-z;

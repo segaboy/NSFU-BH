@@ -1,5 +1,154 @@
 # NSFU-BH engineering log
 
+## 2026-12-22 / 0.17.0
+
+### All drag strips and drift tracks
+
+The port had one of six drag strips and one of eight drift tracks, each for one
+car. The menu of board v20 now has all of them for every car: twelve strips,
+counting both directions, and eight drift tracks.
+
+A drift track is a loop like a circuit, so little had to change beyond the
+other parts of the city and tracks of only 30 sectors. A strip raised more questions.
+
+| Question | Answer |
+| --- | --- |
+| Where does the course run? | In the middle of the four lanes that its cars start in. The lanes belong to the road network and wander to either side of the route |
+| Which lanes are closed? | The converter measures it. It lays every wall of the collision data that stands on the road across the lanes, 2 m by 2 m. The first strip had two closures that somebody had read off the screen |
+| What about a wall between two lanes? | It parts them. The guest draws concrete there and refuses a change into it |
+| What if the walls leave no way through? | They are coarser than what they stand for. The converter then tries a narrower car. Where a street is closed from side to side, the outer lanes take the streets beside it. A strip that stays blocked is refused |
+| What if one lane of the road network ends in another? | The four lanes go on together, by the smallest move that keeps them apart. At first each one picked its next piece by itself, and seven of the twelve strips did not convert |
+| How does every car get its shift points? | From its torque curve at each tune level. They are part of the tune, and so is the class that sets how exact a shift has to be |
+
+The rivals used to follow a script made for the first strip. They now drive the
+player's own car under the player's rules, look 240 m ahead in their lane and in
+the lanes beside it, and let one another in where a lane ends.
+
+The race lab knows drag races too. Each modelled driver reacts and shifts as
+late or early as people of its kind do. On the strips of the made-up city:
+
+| Driver | Club wins | Pro wins | Runs that ended in a barrier or a blown engine |
+| --- | ---: | ---: | ---: |
+| Beginner | 44 % | 5 % | 7 % |
+| Average | 74 % | 12 % | 13 % |
+| Good | 91 % | 57 % | 14 % |
+| Strong | 92 % | 73 % | 12 % |
+| Test driver | 100 % | 100 % | 0 % |
+
+The last one is the driver in `src/line.h`. It could not use a gearbox before. The
+modelled people only look at the lanes beside their own. It also looks for a way
+through one of them into the lane behind it, which the others miss on one of the
+twelve strips.
+
+The finish gate, the barriers and the walls are painted by the ARM60 on the
+finished street. All three now ask one table, `src/ahead.h`, where the next 16
+sectors of the road lie on the screen.
+
+### A garage page with nine parts
+
+The PC game sells nine kinds of parts in three levels each. The port knew only
+four tunes, which raise all of them together. Now each part has its own level.
+
+The parts are not independent of each other. The power of an engine depends on
+its turbo and its ECU, the push at the wheels on the gearbox, and the grip on
+the weight. The guest cannot work this out itself: the ARM60 has no hardware
+divider and no floating point. A table with all 262,144 mixes would be far too
+big. The nine parts fall into two groups, though, and only the weight belongs to
+both. One row for each mix inside a group makes 1,280 rows for a car. A test
+compares 304 mixes of each made-up car with the converter, word for word.
+
+The suspension did nothing before. In a corner the load moves to the outer
+wheels, and there a tyre gives less grip for each newton. The converter now
+compares springs, bars and ride height with those of the stock car and scales
+the grip of both axles. The driving model leans the body accordingly. Stock cars
+drive as before.
+
+### The career
+
+The PC game's [career](career.md) is a table of events and a set of rules.
+`scripts/career.py` puts the table on the disc of board v20. The rules exist
+twice, in `src/career.h` for the guest and in Python for the tests. Both play 60
+random careers and have to agree after every step.
+
+| Question | Answer |
+| --- | --- |
+| Where is a tournament while the next course loads? | The table and the event on its way lie outside the memory that the loader replaces. Cash, car and parts are on the save page |
+| How does an event change a race? | `src/lineup.h` holds the rivals, their names and skill, the traffic and the time limit. A quick race fills in what it always had. With all modelled drivers, 29 made-up courses end exactly as before |
+| How good is a rival of skill 5? | Club and Pro were two sets of constants. A skill lies between them on a straight line, and each step up costs the modelled drivers wins |
+| What if a race has fewer than three rivals? | The missing cars count as finished and stand out of sight, so no list of the PowerVR2 runs empty |
+
+Four cases of `check_hub.py` play it on the board: a new career up to its first
+race, a win with its purse and the next boot, a blown engine, and the first two
+races of a tournament. A test driver also won a whole tournament on three made-up
+courses. The purse and the last event of the career followed.
+
+`hub.py` now records two tours of the career for its films. They hold a race that
+nobody could write down in advance, because its rivals and its car depend on the
+events before it. So the test driver races it in a copy of the package, and the
+tour repeats its buttons in the real one.
+
+### Options and a second camera
+
+The PC game lets the player shift, choose a camera and move the keys. The port had
+none of it. The menu's page with the keys is now a page of [options](menu.md#options).
+
+| Question | Answer |
+| --- | --- |
+| Who shifts? | The NES chose the gear, and the engine sound and the shift light follow its choice. With manual gears the player's gear goes to all processors in its place |
+| What if two actions want one key? | They swap. While the player tries the keys for one action, each of the others gets its own back |
+| Why is the close camera lower too? | At the old height the car would have slid down to the instruments. With both numbers cut by the same ratio its wheels stay on their row |
+| What else knew the camera? | The shadows, the headlights on the road, the spray, the tyre marks, the light streaks, the barriers on the strips, the finish gate and the other cars. They now read it from one table, `src/view.h` |
+
+The test driver can use the gear lever too. `hub.py` lets it race with manual gears
+and the close camera for a fourth tour, `options`.
+
+The pictures of the far camera are the same as before, apart from single drops of
+rain, whose generator runs freely. The street program of the ST018 grew by 152
+bytes to 13,972 of 15,360.
+
+### Pictures at their own size
+
+Beside the street, bricks and windows had become blocks of 20 pixels and more.
+The converter laid one copy of a picture over one or two sectors of 8 m, however
+small it is in the PC game.
+
+| Question | Answer |
+| --- | --- |
+| How does a wall show a picture several times? | With the [texture window](city.md#pictures-that-repeat) of the PS1 GPU. The first word of a panel is now the command that sets it. In older cities it is only the number of a page, and the street program still reads them |
+| Where do 192 KB of pictures for a whole course go? | To what a driver sees most. The converter looks at every panel from seven places along the road and gives each step in size to the picture that gains most |
+| Why did many buildings have no lit window? | The PC game adds them to the wall as a second picture. They stood in the street without a wall. Now they are part of its picture |
+| What if a picture repeats along a wall close to the camera? | The GPU knows no perspective and bends it. Such a wall has a corner halfway |
+
+Recorded races on twelve courses of the PC game run exactly as before. Their median
+frame takes up to 1.1 ms longer and the slowest one 27.2 ms of 33.3, and none is late.
+The boards before v19 keep their cities byte for byte.
+
+### Checks
+
+`check_courses.py` is new. It lets the test driver race every course to its finish
+line. The builders keep the race programs for it in the folder `drivers`.
+
+`check_hub.py` once reported another approach warning than in the dedicated v19
+build. Both runs had stopped 3.3 ms into a frame. The replies of the other processors
+had arrived in one of them and not yet in the other. Runs that are compared now end
+between two frames.
+
+### Faults that the game's own data showed
+
+| Fault | Cause | Now |
+| --- | --- | --- |
+| The narrow walls between two shop fronts showed the sign mirrored | Their picture began at the corner, where the one of the street wall begins, and folded back there | It ends at the corner, on both sides of the street |
+| A build with `--reuse` and `--chassis` refused its own old package | The class of a car's drag shifts stood in front of the old lines of its header. Such a build compares the beginning | The new line follows the old ones |
+| `garage.py --reuse` stopped at an unknown name | The check of an old package lacked an import | The import is there, and a test looks for unknown names in every script |
+| The career was not found in the game data | The converter looked in the wrong folder, and not inside the containers of the file | It does both. A test reads a made-up career from files like those of the PC game |
+| Five of the six strips had no course map | The PC game draws a map of one strip only | Their route lies on a plain ground |
+| One of the eight drift tracks was refused | The middle of a scoring zone lies on the start line | It is the last zone of the lap |
+| `replay.py --input` did not know the tour `options` | It had a list of its own | One list, which `tour.py` uses too |
+| Nobody got past a slow car on 1214, where only the outer lanes are open for a while and each has walls on both sides | A slow car only needed a lane that stays open | It also needs an open lane beside it where racers catch up with it. On such strips of the race lab most modelled drivers used to crash into it |
+| The frame that starts a career event took 33.8 ms | It also set the street behind the menu to its start and worked out the car's figures | The street goes on, and only the pages that show the figures work them out, once for each car. On the made-up game the frame takes 18.0 ms instead of 29.5 |
+| The frame that starts a quick race was the slowest of all, 29.0 ms on the made-up game | It also drew the mask of the spray into the picture memory and moved the street behind the menu | The mask is drawn once, when a program begins, and the street stands still in that frame. It takes 22.0 ms, and the slowest frame of all menu checks 25.2 instead of 29.4 |
+| The amber letters of the chosen row in the menu had a smeared edge | The sheet of letters has a dark blue edge around each. Amber ink takes the blue out of it, and black shows the picture behind | Dark colors of the sheet have something in each channel. A test puts them under all inks of the guest |
+
 ## 2026-12-22 / 0.16.0
 
 ### Sprints and reversed tracks

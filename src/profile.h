@@ -2,10 +2,14 @@
  * Eight-circuit challenge and personal records. All decisions run on ARM60.
  * The optional board battery supplies 1024 persisted bytes at 0x1a0000. */
 #pragma once
+#include "career.h"
+#include "options.h"
 #define RECORD_MAGIC 0x0142484eU
 /* The circuits, the same in reverse, the sprints and those in reverse. A
  * course that crosses its line again has a Drift Attack too. */
 enum { RECORD_CIRCUITS=8, RECORD_DRIFTS=16, RECORD_COURSES=32 };
+/* Six drag strips, the same in reverse, and eight drift tracks of one to three laps. */
+enum { RECORD_STRIPS=12, RECORD_YARDS=8, RECORD_LONGEST=60*60*30, RECORD_MOST=999999 };
 typedef struct {
     unsigned magic, paint, laps, wins, finishes, beaten;
     unsigned best[8];
@@ -13,11 +17,18 @@ typedef struct {
     unsigned drift_best[8];
     unsigned track_1302[3];
     unsigned drag_best[2];
-    unsigned menu_car, menu_tune, menu_pro; // Of front.h. The car counts from one.
+    unsigned menu_car, menu_tune, menu_pro; // Of front.h. The car counts from one. Tune 4 is the mix.
     // The courses behind the first eight.
     unsigned more_best[RECORD_COURSES-RECORD_CIRCUITS];
     unsigned more_drift[RECORD_DRIFTS-RECORD_CIRCUITS];
     unsigned more_beaten;
+    // The strips behind 1201 and the drift tracks beside 1302.
+    unsigned more_drag[RECORD_STRIPS-1][2];
+    unsigned more_track[RECORD_YARDS-1][3];
+    // The player's own mix of parts for every car of the menu, two bits for each part.
+    unsigned mix[24];
+    Career career;
+    unsigned options, keys; // Of options.h.
 } Records;
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
@@ -36,6 +47,27 @@ static inline volatile unsigned *record_best(volatile Records *p,int index) {
 static inline volatile unsigned *record_drifts(volatile Records *p,int index) {
     return index<RECORD_CIRCUITS?p->drift_best+index:p->more_drift+index-RECORD_CIRCUITS;
 }
+/* 1201, 1202, 1206, 1207, 1210 and 1214. In reverse they start with a two. */
+static inline int record_strip(const char *name) {
+    static const char tracks[]="010206071014";
+    if ((name[0]!='1' && name[0]!='2') || name[1]!='2' || !name[2] || !name[3] || name[4]) return -1;
+    for (int i=0;i<RECORD_STRIPS/2;i++)
+        if (name[2]==tracks[2*i] && name[3]==tracks[2*i+1]) return i+(name[0]=='2'?RECORD_STRIPS/2:0);
+    return -1;
+}
+/* The best run on Club and on Pro. */
+static inline volatile unsigned *record_run(volatile Records *p,int strip,int pro) {
+    return strip?p->more_drag[strip-1]+pro:p->drag_best+pro;
+}
+/* 1301 to 1308. */
+static inline int record_yard(const char *name) {
+    if (name[0]!='1' || name[1]!='3' || name[2]!='0' || name[3]<'1' || name[3]>'8' || name[4]) return -1;
+    return name[3]-'1';
+}
+/* The most points in a drift event of one to three laps. */
+static inline volatile unsigned *record_points(volatile Records *p,int yard,int laps) {
+    return (yard==1?p->track_1302:p->more_track[yard-(yard>1)])+laps-1;
+}
 static inline int record_won(volatile Records *p,int index) {
     return index<RECORD_CIRCUITS?p->beaten>>index&1:p->more_beaten>>(index-RECORD_CIRCUITS)&1;
 }
@@ -52,25 +84,33 @@ static inline void record_open(volatile Records *p) {
         p->paint=p->wins=p->finishes=p->beaten=0;
         p->laps=1;
         for (int i=0;i<8;i++) p->best[i]=p->drift_best[i]=0;
-        for(int i=0;i<3;i++) p->track_1302[i]=0;
-        p->drag_best[0]=p->drag_best[1]=0;
         p->menu_car=p->menu_tune=p->menu_pro=p->more_beaten=0;
         for (int i=RECORD_CIRCUITS;i<RECORD_COURSES;i++) {
             *record_best(p,i)=0;
             if (i<RECORD_DRIFTS) *record_drifts(p,i)=0;
         }
+        for (int i=0;i<2*RECORD_STRIPS;i++) *record_run(p,i>>1,i&1)=0;
+        for (int i=0;i<RECORD_YARDS;i++) for (int laps=1;laps<4;laps++) *record_points(p,i,laps)=0;
+        for (int i=0;i<24;i++) p->mix[i]=0;
+        for (unsigned i=0;i<sizeof(Career)/4;i++) ((volatile unsigned *)&p->career)[i]=0;
+        p->options=p->keys=0;
         p->magic=RECORD_MAGIC;
     }
-    for(int i=0;i<3;i++) if(p->track_1302[i]>999999) p->track_1302[i]=0;
-    for(int i=0;i<2;i++) if(p->drag_best[i]>60*60*30) p->drag_best[i]=0;
+    for (int i=0;i<2*RECORD_STRIPS;i++)
+        if (*record_run(p,i>>1,i&1)>RECORD_LONGEST) *record_run(p,i>>1,i&1)=0;
+    for (int i=0;i<RECORD_YARDS;i++) for (int laps=1;laps<4;laps++)
+        if (*record_points(p,i,laps)>RECORD_MOST) *record_points(p,i,laps)=0;
     p->beaten &= 255;
     p->more_beaten &= (1u<<(RECORD_COURSES-RECORD_CIRCUITS))-1;
-    p->menu_tune &= 3;
+    if (p->menu_tune>4) p->menu_tune=0;
+    for (int i=0;i<24;i++) p->mix[i] &= 0x3ffff;
     p->menu_pro &= 1;
+    p->options &= OPTION_ALL;
+    if (!keys_valid(p->keys)) p->keys=0;
     if (!p->laps || p->laps>3) p->laps=1;
     if (p->paint>=paint_count(p->beaten)) p->paint=0;
     for (int i=0;i<RECORD_COURSES;i++) {
-        if(*record_best(p,i)>60*60*30) *record_best(p,i)=0;
+        if(*record_best(p,i)>RECORD_LONGEST) *record_best(p,i)=0;
         if(i<RECORD_DRIFTS && *record_drifts(p,i)>486000) *record_drifts(p,i)=0;
     }
 }

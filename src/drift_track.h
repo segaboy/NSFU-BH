@@ -1,17 +1,26 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Drift Track 2. ARM60 score-only opponents, using the type 6 zones from
+ * The drift tracks. ARM60 score-only opponents, using the type 6 zones from
  * the owner's route. See Michael Malura's re-nfsu, RaceSimulation and NOTICE.
  */
 #pragma once
 #include "drift_score.h"
+#include "lineup.h"
 static DriftScore slide;
 static int points[3], zone_count;
+/* The save page has room for records of up to three laps. */
+static int track_kept(void) {
+#ifdef NSFU_RECORDS
+    return circuit>=0 && JOB->laps<=3;
+#else
+    return 0;
+#endif
+}
 static void track_reset(void) {
     drift_score_reset(&slide,0);
     zone_count=points[0]=points[1]=points[2]=0;
     personal=0;
 #ifdef NSFU_RECORDS
-    personal=RECORDS->track_1302[JOB->laps-1];
+    if(track_kept()) personal=*record_points(RECORDS,circuit,JOB->laps);
 #endif
 }
 
@@ -26,8 +35,8 @@ static void track_step(int foul) {
         if(driver.distance<lap*LENGTH+row[0]) break;
         int base=row[1+(lap!=0)];
         for(int i=0;i<3;i++) {
-            int scale=6+((i+zone_count)%3)+JOB->pro*6;
-            points[i]+=(base*scale+128)>>8;
+            int scale=6+((i+zone_count)%3)+rival_blend(0,6,lineup.skill[i]);
+            points[i]+=(((base*scale+128)>>8)*lineup.points)>>8;
         }
         ++zone_count;
     }
@@ -39,7 +48,7 @@ static void track_step(int foul) {
             personal=slide.score;
             new_record=1;
 #ifdef NSFU_RECORDS
-            RECORDS->track_1302[JOB->laps-1]=personal;
+            if(track_kept()) *record_points(RECORDS,circuit,JOB->laps)=personal;
 #endif
         }
     }

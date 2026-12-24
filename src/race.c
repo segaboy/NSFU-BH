@@ -23,7 +23,8 @@ extern volatile uint32_t bss_start[], bss_end[];
 #ifdef NSFU_DISC
 _Static_assert(SEGMENT_M == 8, "unexpected road scale");
 #else
-_Static_assert(COURSE_COUNT >= 32 && COURSE_COUNT <= 4096 && SEGMENT_M == 8, "unexpected road scale");
+// The street in view and the mirror reach 17 sectors, so an index wraps around at most once.
+_Static_assert(COURSE_COUNT >= 24 && COURSE_COUNT <= 4096 && SEGMENT_M == 8, "unexpected road scale");
 #endif
 static Drive driver;
 static Workers w;
@@ -36,9 +37,20 @@ static int half, tapped, batch, boost_batch;
 #ifndef NSFU_PACK
 static int ai_speed,ai_rem,other_rem;
 #endif
+#include "options.h"
 #ifdef NSFU_RECORDS
 #include "profile.h"
-static int circuit;
+static int circuit; // The place of this course among the records of its kind.
+#define option(flag) (RECORDS->options&(flag))
+#define own_keys RECORDS->keys
+#else
+#define option(flag) 0
+#define own_keys 0u
+#endif
+#if defined(NSFU_PACK) && defined(NSFU_GEARS)
+#define has_lever option(OPTION_LEVER)
+#else
+#define has_lever 0
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 #define NSFU_DRIFT
@@ -69,6 +81,13 @@ static int section(int distance);
 #endif
 #include "motion.h"
 #include "proximity.h"
+#endif
+#ifdef NSFU_HUB
+#include "parts.h"
+#include "career_race.h"
+#else
+#define career_live() 0
+#define career_lineup()
 #endif
 #include "display.h"
 #ifdef NSFU_DRIFT
@@ -103,12 +122,21 @@ static void restart(void) {
     history19_index=0;
 #endif
     JOB->laps=JOB->selection;
+#ifdef NSFU_MIRROR
+    JOB->pro=JOB->next_pro;
+#endif
 #ifdef NSFU_DRIFT
     mode=queued;
+    if(elimination) JOB->laps=3;
+#endif
+#ifdef NSFU_PACK
+    lineup_quick(JOB->pro);
+    if(career_live()) career_lineup();
+#endif
+#ifdef NSFU_DRIFT
 #ifdef NSFU_PACK
     driver.drifting=attack || solo;
 #endif
-    if(elimination) JOB->laps=3;
     ko_reset(&knockout);
     new_record=0;
 #ifdef NSFU_DRIFT_COURSE
@@ -117,9 +145,6 @@ static void restart(void) {
     drift_reset(&event);
     spray_reset();
     boost_fx_reset();
-#endif
-#ifdef NSFU_MIRROR
-    JOB->pro=JOB->next_pro;
 #endif
     JOB->pace=3;
     JOB->damage=JOB->lane=JOB->street=JOB->launch=JOB->wake=JOB->backup=0;
@@ -174,6 +199,13 @@ static void course_bind(void) {
     JOB->best=0;
 }
 #endif
+static void lever(int down) {
+#ifdef NSFU_DRAG_COURSE
+    if(!driver.countdown && (down&48)) drag_shift(down&16);
+#else
+    drive_lever(&driver,down&32,down&16);
+#endif
+}
 // Fifteen exchanges a second with the rest of the board.
 static void worker_batch(int nitro,int gas,int brake,int turn) {
     batch=1;
@@ -209,6 +241,7 @@ static void worker_batch(int nitro,int gas,int brake,int turn) {
 #endif
     tyres=driver.drift>64?2:mag(driver.slip_angle)>640;
 #endif
+    manual_gear=has_lever?driver.gear:0;
     unsigned err=workers_tick(&w,mag(drive_kmh(&driver)),gas,brake,tyres,nitro,crash,
                               driver.distance>JOB->opponent,0);
     if(err) fault(err);
@@ -249,7 +282,7 @@ static void worker_batch(int nitro,int gas,int brake,int turn) {
         return;
     }
 #endif
-    driver.gear=w.gear;
+    if(!manual_gear) driver.gear=w.gear;
     boost_batch=nitro && w.boost;
 #ifdef NSFU_PACK
     if(JOB->phase) pack_plan();
@@ -261,10 +294,16 @@ static void worker_batch(int nitro,int gas,int brake,int turn) {
 static void update(int keys) {
     int down=keys&~previous;
     previous=keys;
+    // In a race a key means what the player chose. The menus read the usual ones.
+    if(JOB->phase==1 || JOB->phase==2) {
+        keys=keys_mean(own_keys,keys);
+        down=keys_mean(own_keys,down);
+    }
     JOB->keys=keys;
     batch=0;
 #ifdef NSFU_HUB
     if(!JOB->phase) { front_update(down); front_hide(); return; }
+    if(driver.finish && career_live()) { career_result(down); return; }
     if(driver.finish && hub_live() && (down&(64|512))) { front_open(PAGE_RACE,RACE_START); return; }
 #endif
 #ifdef NSFU_DISC
@@ -317,11 +356,19 @@ static void update(int keys) {
         return;
     }
     tapped|=down;
-    int turn=!!(keys&40)-!!(keys&20), gas=keys&1, brake=!!(keys&2);
+    // The arrow keys steer too, unless they shift.
+    int turn=!!(keys&40)-!!(keys&20), gas=keys&1, brake=!!(keys&2), nitro=(keys|tapped)&128;
+    if(has_lever) {
+        turn=!!(keys&8)-!!(keys&4);
+        lever(down);
+    }
+#ifdef NSFU_PACK
+    if(lineup.dry) nitro=0;
+#endif
 #ifdef HOLD_THROTTLE
     gas=0;
 #endif
-    if(!half) worker_batch(((keys|tapped)&128) && gas && !driver.countdown,gas,brake,turn);
+    if(!half) worker_batch(nitro && gas && !driver.countdown,gas,brake,turn);
     half^=1;
     // The tank is charged per batch. Lifting off still cuts the thrust at once.
     JOB->boosting=boost_batch && gas;
@@ -414,7 +461,7 @@ static void update(int keys) {
     if(driver.best_lap && (!JOB->best || driver.best_lap<JOB->best)) JOB->best=driver.best_lap;
 #ifdef NSFU_RECORDS
     if(driver.best_lap) record_lap(RECORDS,circuit,driver.best_lap);
-    if(driver.finish) record_finish(RECORDS,circuit,driver.finish);
+    if(driver.finish && !career_live()) record_finish(RECORDS,circuit,driver.finish);
 #endif
     if(driver.finish) mute();
 }
@@ -440,7 +487,10 @@ static void snapshot(void) {
 #endif
     JOB->flame=w.flame; JOB->warning=w.warning; JOB->turn=w.turn;
     JOB->gate=w.gate; JOB->shift=w.shift; JOB->slip=w.slip;
-    JOB->gear=w.gear; JOB->rpm=w.rpm; JOB->boost=w.boost; JOB->shake=w.shake;
+    JOB->gear=manual_gear?manual_gear:w.gear; JOB->rpm=w.rpm; JOB->boost=w.boost; JOB->shake=w.shake;
+#ifdef NSFU_PACK
+    if(lineup.dry) JOB->boost=0;
+#endif
     JOB->rival=w.rival; JOB->lights=w.lights; JOB->skid=w.skid;
 #ifdef NSFU_DRAG_COURSE
     JOB->gear=driver.gear;
@@ -450,7 +500,7 @@ static void snapshot(void) {
     status[28]=drag.perfect; status[29]=drag.heat; status[30]=drag.critical;
     status[31]=drag.status; status[32]=drag.top; status[33]=drag.lane;
     status[34]=drag.lanes; status[35]=drag.launch; status[36]=drag.dodges;
-    status[37]=drag.best; status[38]=drag.winner; status[39]=drag.quality;
+    status[37]=drag.best; status[38]=drag.winner; status[39]=drag.push.quality;
 #endif
 
     JOB->speed=drive_kmh(&driver); JOB->hits=driver.hits;
@@ -480,8 +530,10 @@ static uint32_t publish_at, display_wait;
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 #include "foreground.h"
-#ifndef NSFU_DRAG_COURSE
+#include "ahead.h"
 #include "finish.h"
+#ifdef NSFU_DRAG_COURSE
+#include "barrier.h"
 #endif
 #endif
 static void render(void) {
@@ -504,8 +556,9 @@ static void render(void) {
 #endif
     JOB->render_us=TIME-start;
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-#ifndef NSFU_DRAG_COURSE
-    finish_draw(); // drag_hud.h has a wider one.
+    finish_draw();
+#ifdef NSFU_DRAG_COURSE
+    barrier_draw();
 #endif
     foreground_draw();
 #endif
@@ -596,14 +649,21 @@ void boot(void) {
 #endif
 #ifdef NSFU_RECORDS
     record_open(RECORDS);
+#ifdef NSFU_DRAG_COURSE
+    circuit=record_strip(COURSE_NAME);
+#elif defined(NSFU_DRIFT_COURSE)
+    circuit=record_yard(COURSE_NAME);
+#else
     circuit=record_index(COURSE_NAME);
+    if(circuit>=0) JOB->best=*record_best(RECORDS,circuit);
+#endif
     JOB->selection=RECORDS->laps;
     JOB->style=RECORDS->paint;
-    if(circuit>=0) JOB->best=*record_best(RECORDS,circuit);
 #else
     JOB->selection=1;
 #endif
 #ifdef NSFU_DRIFT
+    spray_open();
 #ifdef NSFU_DRIFT_COURSE
     queued=DRIFT_COURSE;
     JOB->selection=1;
@@ -617,7 +677,7 @@ void boot(void) {
     unsigned preference=PORT(DRIFT_BOOT);
     queued=preference==DRIFT_TAG?ATTACK:preference==0x214f4b4cu?KNOCKOUT:CIRCUIT;
 #endif
-#ifdef NSFU_RECORDS
+#if defined(NSFU_RECORDS) && !defined(NSFU_DRAG_COURSE) && !defined(NSFU_DRIFT_COURSE)
     if((unsigned)circuit<RECORD_DRIFTS) personal=*record_drifts(RECORDS,circuit);
 #endif
 #endif
@@ -631,7 +691,9 @@ void boot(void) {
 #endif
     while((int32_t)(TIME-due+50000)<0) IDLE();
 #ifdef NSFU_HUB
-    if(hub_live() && !HUB->racing) front_open(PAGE_MAIN,0);
+    /* Without a race to start, an error on the disc has ended the event of a career. */
+    if(hub_live() && !HUB->racing && career_live()) career_home();
+    else if(hub_live() && !HUB->racing) front_open(PAGE_MAIN,0);
     else
 #endif
     restart();

@@ -25,16 +25,17 @@ static void near_patch(int x,int drift,int y,int w,int h,unsigned color,int kind
 static void near_car(void) {
     int center=JOB->camera_x, horizon=JOB->horizon, steer=JOB->body_yaw>>8;
     int rear=center-((steer*7)>>2);
-    int floor=horizon+30-(JOB->camera_z>>5);
+    const View *v=VIEW;
+    int floor=AXLE_ROW(v);
     int brightness=0x353337+JOB->beam*0x030306;
-    near_patch(rear+steer,-steer,floor+165,81,23,0x464344,0);
+    near_patch(rear+steer,-steer,floor,ZOOM(v,81),ZOOM(v,23),0x464344,0);
     for(int sign=-1;sign<=1;sign+=2) {
-        int wheel=rear+sign*48, tilt=(sign*steer)>>2;
-        near_patch(wheel,0,floor+168+tilt,27,13,0x2a2728,0);
-        near_patch(center+sign*46+steer*4,-steer*3,horizon+70,115,42,brightness,1);
-        near_patch(wheel,-steer*2,floor+208+tilt,28,54,
+        int wheel=rear+sign*ZOOM(v,48), tilt=(sign*steer)>>2;
+        near_patch(wheel,0,floor+ZOOM(v,3)+tilt,ZOOM(v,27),ZOOM(v,13),0x2a2728,0);
+        near_patch(center+sign*v->beam[1]+steer*4,-steer*3,horizon+v->beam[0],v->beam[2],v->beam[3],brightness,1);
+        near_patch(wheel,-steer*2,floor+ZOOM(v,43)+tilt,ZOOM(v,28),ZOOM(v,54),
                    0x320306+bound(JOB->lights,0,5)*0x100101,2);
-        if(JOB->skid) near_patch(wheel,-steer*2,floor+230+tilt,16,72,0x171717,3);
+        if(JOB->skid) near_patch(wheel,-steer*2,floor+ZOOM(v,65)+tilt,ZOOM(v,16),ZOOM(v,72),0x171717,3);
         for(int i=0;i<JOB->wake;i++) {
             int shift=(JOB->frame*13+i*37)&127;
             int x=320+sign*(210+shift),y=horizon+shift;
@@ -44,8 +45,8 @@ static void near_car(void) {
     // The nitrous flame lights the road below it and shows in the wet.
     if(JOB->flame) for(int j=2;j<2+pipes;j++) {
         unsigned blue=JOB->flame*0x02060c;
-        near_patch(mount_x[j],-steer,mount_y[j]+14,44,26,blue,1);
-        near_patch(mount_x[j],-steer*2,floor+208,18,54,blue,2);
+        near_patch(mount_x[j],-steer,mount_y[j]+ZOOM(v,14),ZOOM(v,44),ZOOM(v,26),blue,1);
+        near_patch(mount_x[j],-steer*2,floor+ZOOM(v,43),ZOOM(v,18),ZOOM(v,54),blue,2);
     }
 }
 static void foreground_draw(void) {

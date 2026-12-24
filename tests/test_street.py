@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SIZES = {0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1}
+SIZES = {0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1, 0xe2: 1}
 # Packet words hold blue, green and red.
 ROAD, KERB, BARRIER, SIDE_STREET, GROUND = 0x8a, 0x817977, 0xffffff, 0x615d60, 0x3c3d42
 RAIL = 0x988c83
@@ -42,7 +42,9 @@ int main(int argc,char **argv) {
         int base=atoi(argv[3]);
         for(int k=0;k<4;k++) p->v[k]=(Vertex){900,k<2?base+1200:base,k&1?445:-445,UV(k&1?63:0,k<2?0:63)};
         p->v[2].z=-30000; p->v[3].z=1200;
-        if(argc>4) { p->v[0].x=p->v[1].x=2500; p->v[2].x=p->v[3].x=2615; }  // a shop behind the pavement
+        if(argc>4 && *argv[4]=='s') { p->v[0].x=p->v[1].x=2500; p->v[2].x=p->v[3].x=2615; }  // a shop behind the pavement
+        if(argc>4 && *argv[4]=='l') { for(int k=0;k<4;k++) p->v[k].x=-900; p->v[3].z=-1200; }  // on the left
+        if(argc>5) p->page=strtoul(argv[5],0,16);
         urban_city(&(Ground){0,atoi(argv[1]),0,800,0,0,atoi(argv[2])},10);
         reflections();
         for(unsigned i=0;i<words;i++) printf("%08x\n",cmds[i]);
@@ -51,11 +53,14 @@ int main(int argc,char **argv) {
     struct Route *path=(struct Route *)(BASE+0x1000);
     int *table=(int *)(BASE+0x2000);
     for(int i=0;i<2048;i++) table[i]=65536/(i?i:1);
-    // A bend, a crest and a street that narrows by a third in one sector.
-    for(int i=0;i<64;i++) path[i]=(struct Route){i>20&&i<34?90:0,i>40?30:-10,i%9<5?1000:660,3};
+    // A bend, a crest and a street that narrows by a third in one sector. Or steep hills.
+    const char *steep=getenv("STEEP");
+    for(int i=0;i<64;i++) path[i]=(struct Route){i>20&&i<34?90:0,steep?atoi(steep):i>40?30:-10,i%9<5?1000:660,3};
     JOB->road=0x1000; JOB->inverse=0x2000; JOB->count=64; JOB->phase=2;
     JOB->distance=atoi(argv[1]); JOB->segment=(JOB->distance>>11)&63;
-    JOB->lateral=atoi(argv[2]); JOB->camera_x=320; JOB->camera_y=207;
+    JOB->lateral=atoi(argv[2]); JOB->camera_x=320; JOB->camera_y=steep?190:207;
+    if(getenv("VIEW")) JOB->view=atoi(getenv("VIEW"));
+    if(getenv("BACK")) JOB->camera_z=atoi(getenv("BACK"));
     for(int i=0;i<6;i++) JOB->scene[i].speed=-1;
     project();
     for(unsigned i=0;i<words;i++) printf("%08x\n",cmds[i]);
@@ -92,9 +97,9 @@ class Street(unittest.TestCase):
         cls.scenes = [cls.scene(step*2048+step*331, (step % 5-2)*400) for step in range(48)]
 
     @classmethod
-    def scene(cls, distance, lateral):
-        out = subprocess.run([cls.exe, str(distance), str(lateral)], check=True, capture_output=True,
-                             text=True, timeout=10).stdout
+    def scene(cls, distance, lateral, **setting):
+        out = subprocess.run([cls.exe, str(distance), str(lateral)], check=True, capture_output=True, text=True, timeout=10,
+                             env={**os.environ, **{name: str(value) for name, value in setting.items()}}).stdout
         return list(packets([int(w, 16) for w in out.split()]))
 
     def test_lane_dash_always_lies_on_an_edge(self):
@@ -201,11 +206,35 @@ class Street(unittest.TestCase):
                 if bottom == 480:
                     self.assertEqual((xy(p[1])[1], xy(p[5])[1]), (480, 480))
 
+    def rows(self, distance, **setting):
+        """The rows where strips of the road begin, on hills with the horizon as high as it gets."""
+        return {xy(p[k])[1] for p in self.scene(distance, 0, **setting) for k in (1, 3) if p[0] >> 24 == 0x2c
+                and p[4] >> 16 == ROAD and p[0] & 0xffffff not in (BARRIER, SIDE_STREET)}
+
+    def test_road_reaches_the_lower_edge(self):
+        for view in (0, 1):
+            for steep in (-55, 0, 55):
+                for back in (0, 1100):
+                    for step in range(0, 2048, 97):
+                        rows = self.rows(10*2048+step, VIEW=view, STEEP=steep, BACK=back)
+                        self.assertEqual(max(rows), 480, (view, steep, back, step))
+
+    def test_close_camera(self):
+        """It stands 1.3 m nearer and half a metre lower, so the car's own row does not move."""
+        for step in range(0, 2048, 97):
+            far, close = ([eye*400/(row-190) for row in self.rows(5*2048+step, VIEW=view, STEEP=0) if 230 < row < 480]
+                          for view, eye in ((0, 260), (1, 210)))
+            far = [z for z in far if 500 < z < 2000]  # What both of them see from near enough.
+            self.assertGreater(len(far), 6)
+            for z in far:
+                self.assertLess(min(abs(z-130-other) for other in close), .02*z)
+        self.assertEqual(260*400//670, 210*400//540)
+
     def wall(self, z, flags, base):
         out = subprocess.run([self.exe, *map(str, (z, flags, base))], check=True, capture_output=True,
                              text=True, timeout=10).stdout
         found = list(packets([int(w, 16) for w in out.split()]))
-        return [p for p in found if p[4] >> 16 == 0x8c and p[0] >> 24 == 0x2c and p[0] & 0xffffff != 0x60483e]
+        return [p for p in found if p[0] >> 24 == 0x2c and p[4] >> 16 == 0x8c and p[0] & 0xffffff != 0x60483e]
 
     def test_street_light_falls_off_with_height(self):
         brightness = lambda p: sum(p[0].to_bytes(4, "little")[:3])
@@ -220,6 +249,48 @@ class Street(unittest.TestCase):
         self.assertTrue(all(brightness(a) > brightness(b) for a, b in zip(lit, dark)))
         self.assertEqual({brightness(p) for p in tier}, {brightness(dark[0])})
         self.assertEqual(len(self.wall(9000, 0, 0)), 1)
+
+    def test_side_walls_read_like_the_street_wall(self):
+        """Their picture used to fold back at the corner, so the name of a shop read backwards there."""
+        def rightward(p):
+            return (xy(p[1])[0] < xy(p[3])[0]) == (p[2] & 255 < p[4] & 255)
+        for place in ("right", "left"):
+            out = subprocess.run([self.exe, "6000", "0", "0", place], check=True, capture_output=True,
+                                 text=True, timeout=10).stdout
+            walls = [p for p in packets([int(w, 16) for w in out.split()])
+                     if p[0] >> 24 == 0x2c and p[4] >> 16 == 0x8c]
+            sides = [p for p in walls if p[0] & 0xffffff == 0x60483e]
+            self.assertEqual((len(sides), len(walls)), (1, 5))
+            self.assertEqual(len(set(map(rightward, walls))), 1, place)
+            # The upper and the lower edge show the same part of the picture.
+            self.assertEqual([sides[0][k] & 255 for k in (2, 4)], [sides[0][k] & 255 for k in (6, 8)])
+
+    def one_wall(self, z, page, place="right"):
+        out = subprocess.run([self.exe, str(z), "0", "0", place, f"{page:x}"], check=True, capture_output=True,
+                             text=True, timeout=10).stdout
+        return list(packets([int(w, 16) for w in out.split()]))
+
+    def test_texture_window_belongs_to_one_wall(self):
+        for page, sent, texpage, clut in ((0, 0xe2000000, 0x8c, 501), (2, 0xe2000000, 0x9c, 503),
+                                          (0xe2120318, 0xe2120318, 0x8e, 502)):
+            found = self.one_wall(6000, page)
+            self.assertEqual(found[0], [sent])
+            # Cars, signs and the road use the whole pages.
+            self.assertEqual([p for p in found if p[0] >> 24 == 0xe2][1:], [[0xe2000000]])
+            faces = [p for p in found if p[0] >> 24 == 0x2c]
+            self.assertEqual(len(faces), 5)
+            self.assertEqual({(p[4] >> 16, p[2] >> 22) for p in faces}, {(texpage, clut)})
+        self.assertEqual(self.one_wall(6000, 0xe2300000), [[0xe2000000]])  # There is no fourth page.
+
+    def test_near_wall_has_a_corner_halfway(self):
+        """The GPU bends a picture along a wall that comes close, and more so when it repeats."""
+        faces = [p for p in self.one_wall(1200, 0, "left") if p[0] >> 24 == 0x2c and p[0] & 0xffffff != 0x60483e]
+        # The lowest storey of either half.
+        near, far = (next(p for p in reversed(faces) if p[2] & 255 == u) for u in (0, 31))
+        self.assertEqual([p[k] & 255 for p in (near, far) for k in (2, 4)], [0, 31, 31, 63])
+        self.assertEqual((near[3], near[7]), (far[1], far[5]))
+        # In perspective the middle of the wall is much closer to its far end.
+        self.assertGreater(abs(xy(near[3])[0]-xy(near[1])[0]), 2*abs(xy(far[3])[0]-xy(far[1])[0]))
 
     def lights(self, scene):
         """Added light: streak or pool, colour, then the middle, top and half width."""

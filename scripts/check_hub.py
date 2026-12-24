@@ -18,23 +18,30 @@ import subprocess
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
+import career as story
 import garage as g
 import hub
+import line
 import nsfu_machine as machine
+import parts
+from chassis import Levels
 from replay import FIELD_NAMES, FIELDS, METRO_FIELDS, METRO_NAMES, NO_WINDOW, dump, require
 
-GAS, BRAKE, LEFT, RIGHT, PAUSE, NITRO, SPACE = 1, 2, 4, 8, 64, 128, 512
+GAS, BRAKE, LEFT, RIGHT, SHIFT_UP, PAUSE, NITRO, RESTART, SPACE = 1, 2, 4, 8, 32, 64, 128, 256, 512
 UP, DOWN = GAS, BRAKE
 CIRCUIT, ATTACK, KNOCKOUT, DRIFT, DRAG, SPRINT = range(6)
 STATE = FIELDS+METRO_FIELDS
 SESSION = """magic boots frames late racing course wanted event pro car tune mesh mesh_car kit_car fitted
 error""".split()
-RECORDS = 64
+RECORDS = 256
+CAREER = 130  # The first word of the career on the save page. The order is that of Career in src/career.h.
+CAREER_WORDS = 13
+OPTIONS = CAREER+CAREER_WORDS  # What the options page has set, and after it the keys, as in src/options.h.
+RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
 # wind streaks, whose generator runs freely from power on.
 CLOCKS = {"render_us", "max_us", "sim_us", "wind"}
-# These change while a frame is drawn. The totals also hold the last picture of a menu.
-DRAWN = {"visible", "reply", "alerts", *(f"{name}_tri" for name in METRO_NAMES)}
+# These also hold the last picture of a menu.
 TOTALS = {"four_frames", "intersections", "wet_lights", "sidewalks", "returns", *(f"{name}_frames" for name in METRO_NAMES)}
 # These count from the start of a program.
 STEPS = {"request", "reply", "frame", "tick"}
@@ -56,9 +63,13 @@ def step(count):
 
 
 BOOT = [(0, 15)]
-OPEN_RACE = tap(SPACE)
-OPEN_GARAGE = tap(DOWN)+tap(SPACE)
+# From below, for the career comes first on a disc that has one.
+OPEN_RACE = tap(UP, 4)+tap(SPACE)
+OPEN_GARAGE = tap(UP, 3)+tap(SPACE)
 LEAVE = tap(PAUSE)+[(0, 4)]+tap(SPACE)+[(0, 4)]  # From a race to its menu page.
+OPEN_EVENTS = tap(SPACE)+[(0, 10)]  # The career, once it has begun.
+BUY_CAR = OPEN_EVENTS+[(0, 30)]+tap(DOWN)+tap(SPACE)+[(0, 10)]  # A new career with the first car on offer.
+START_EVENT = (tap(SPACE)+[(0, 10)])*2  # From the row of an event to its briefing and to its race.
 
 
 def start(events=0, tracks=0, turn=0):
@@ -68,7 +79,15 @@ def start(events=0, tracks=0, turn=0):
 
 def fit(cars, tunes):
     """From the garage page to the race page with another car, which takes a moment to load."""
-    return step(cars)+[(0, 30)]+tap(DOWN)+step(tunes)+tap(DOWN, 2)+tap(SPACE)
+    return step(cars)+[(0, 30)]+tap(DOWN)+step(tunes)+tap(DOWN, 3)+tap(SPACE)
+
+
+def assemble(levels):
+    """From the garage page to the race page with a mix of parts for a car that had stock ones."""
+    # The smallest bottle of nitrous is always on board.
+    counts = levels._replace(nitrous=max(0, levels.nitrous-1))
+    return (tap(DOWN, 2)+tap(SPACE)+[press for count in counts for press in tap(RIGHT, count)+tap(DOWN)] +
+            [(0, 10)]+tap(PAUSE)+tap(DOWN, 2)+tap(SPACE))
 
 
 class Game:
@@ -90,13 +109,15 @@ class Game:
 
         self.courses, self.cars = [], []
         for i in range(courses):
-            name, title, event, car, metres, _, parts, _ = hub.COURSE.unpack_from(raw, 16+i*hub.COURSE.size)
+            name, title, event, metres, _, parts, _ = hub.COURSE.unpack_from(raw, 16+i*hub.COURSE.size)
             self.courses.append(dict(name=name.rstrip(b"\0").decode(), title=title.rstrip(b"\0").decode(),
-                                     event=event, car=car, metres=metres, parts=loads(parts)))
+                                     event=event, metres=metres, parts=loads(parts)))
         for i in range(cars):
             at = 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size
-            name, tunes, mesh, kit = hub.CAR.unpack_from(raw, at)
-            self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes, mesh=loads(mesh)[0], kit=loads(kit)[0]))
+            name, tunes, *blobs = hub.CAR.unpack_from(raw, at)
+            self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes,
+                                  **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes"), blobs)}))
+        self.career, self.briefings = loads(raw[hub.INDEX-2*16:hub.INDEX])
 
     def read(self, lba, sectors):
         with self.disc.open("rb") as file:
@@ -125,28 +146,31 @@ class Game:
     def dedicated(self, course, car=0, tune=0):
         """The manifest of the same race in the v19 package."""
         row = self.courses[course]
-        for folder, event in hub.SIDES:
-            if row["event"] == event:
-                return folder+".images.json"
+        side = hub.SIDES.get(int(row["name"]))
+        if side:
+            return side+".images.json"
         name = f"{hub.COURSES}/{row['name']}.json"
         return name if (self.original/name).is_file() else f"garage/{self.cars[car]['name']}-{row['name']}-{tune}.json"
 
 
 class Run:
-    """One boot of the board, stopped after its keys."""
-    def __init__(self, package, manifest, events, until, folder, expected=(), save=None):
-        board_id = machine.read(package/manifest)["board_id"]
+    """One boot of the board, stopped after its keys. With log, it also reads what the test driver pressed."""
+    def __init__(self, package, manifest, events, until, folder, expected=(), save=None, log=False):
+        images = machine.read(package/manifest)
+        board_id = images["board_id"]
+        keep = ["--save-file"] if "save" in images else ["--battery", f"3do.dram_2m:0x1a0000:{4*RECORDS}", "--battery-file"]
         dump(folder/"keys.json", dict(schema_version="boothush.input_replay.v1", events=[
             dict(device_id="board.play_controls", pin="buttons", time_ns=round(1000*us), value=value)
             for us, value in events]))
         inspect = [("3do.dram_2m", 0x180000, 4*len(STATE)), ("3do.dram_2m", 0x18a000, 4096),
                    ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*RECORDS),
-                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS))),
-                   *((bank, at, len(raw)) for bank, at, raw in expected)]
+                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS))), ("3do.dram_2m", hub.AT["RUN"], 52),
+                   *((bank, at, len(raw)) for bank, at, raw in expected),
+                   *(("3do.dram_2m", line.LOG+4096*i, 4096) for i in range(line.FRAMES//2048 if log else 0))]
         cmd = [package/machine.CLI, "--machine", "custom", "--board", machine.board_file(package, board_id+".lock.json"),
                *machine.strict_args(board_id), "--images", package/manifest, "--input", folder/"keys.json",
                "--ticks", str(round(80*until)+10**7), "--until-us", str(round(until)), "--timeout-ms", "900000",
-               "--check-stream", *(["--save-file", save] if save else [])]
+               "--check-stream", *([*keep, save] if save else [])]
         for bank, at, size in inspect:
             cmd += ["--inspect-bank", f"{bank}:0x{at:x}:{size}"]
         began = perf_counter()
@@ -155,7 +179,7 @@ class Run:
         require(done.returncode == 0, f"BootHush exit {done.returncode}: {(done.stderr or done.stdout)[:400]}")
         self.report = json.loads(done.stdout)
         require(self.report["status"] == "guest_time_limit", f"unexpected end: {self.report['status']}")
-        state, stamps, costs, event, records, session, *found = [
+        state, stamps, costs, event, records, session, career, *found = [
             bytes.fromhex(row["bytes"]) for row in self.report["inspections"]]
         self.state = dict(zip(STATE, struct.unpack(f"<{len(STATE)}i", state)))
         self.stamps = [us for us, in struct.iter_unpack("<I", stamps) if us]
@@ -164,7 +188,10 @@ class Run:
         self.records = struct.unpack(f"<{RECORDS}I", records)
         words = struct.unpack(f"<{len(SESSION)+len(hub.PARTS)}I", session)
         self.session = dict(zip(SESSION, words), have=words[len(SESSION):])
+        live, number, stage, status, *rows = struct.unpack("<13I", career)
+        self.career = dict(live=live, event=number, stage=stage, state=status, places=rows[:4], points=rows[4:8], paid=rows[8])
         self.missing = [(bank, hex(at)) for (bank, at, raw), seen in zip(expected, found) if raw != seen]
+        self.pressed = [keys for keys, in struct.iter_unpack("<H", b"".join(found[len(expected):]))][:self.state["frame"]]
         self.drive = self.report["devices"].get("board.media_drive")
         self.events, self.until = events, until
 
@@ -183,11 +210,25 @@ def schedule(steps, frame=0):
     return events, frame
 
 
+def busy(run):
+    """Whether the board was still at work on a frame when the run ended. Its memory then holds parts of two frames."""
+    # A frame begins 33 ms after the one before, and that one waited LEAD for its place on the screen.
+    return 0 < run.until-(run.stamps[-1]-LEAD+1e5/3) < max(run.costs)
+
+
 def play(game, steps, folder, expected=(), save=None, package=None):
     """Replay steps from power on and stop at the end of the last one, when the frame's work is done."""
     events, frame = schedule(steps)
     folder.mkdir()
+    kept = save and save.is_file() and save.read_bytes()
     run = Run(package or game.root, "nsfu.images.json", events, moment(frame)+30000, folder, expected, save)
+    if run.stamps and busy(run):
+        # Behind a load the frames begin at other times. Go on until the next one is on the screen.
+        if kept:
+            save.write_bytes(kept)
+        elif save:
+            save.unlink(missing_ok=True)
+        run = Run(package or game.root, "nsfu.images.json", events, run.stamps[-1]+1e5/3+1000, folder, expected, save)
     state, session = run.state, run.session
     require(not state["fault"], f"guest fault {state['fault']}")
     if session["magic"]:
@@ -209,18 +250,15 @@ def started(run):
     return before, run.stamps[0]-LEAD+round(before*1e5/3)
 
 
-def twin(game, run, manifest, folder):
+def twin(game, run, manifest, folder, save=None):
     """The same drive in a dedicated v19 build must give the same race, to the last bit."""
     before, began = started(run)
     held = [value & ~SPACE for us, value in run.events if us <= began]
     events = [(0, held[-1])]+[(us-began+FIRST, value) for us, value in run.events if us > began]
     folder.mkdir()
-    other = Run(game.original, manifest, events, run.until-began+FIRST, folder)
+    save = save and shutil.copy(save, folder)
+    other = Run(game.original, manifest, events, run.until-began+FIRST, folder, save=save)
     free = CLOCKS | (TOTALS | STEPS if before else set())
-    # Behind a load the frames begin at other times, so the run may end while one is drawn. A frame begins 33 ms
-    # after the one before, and that one waited LEAD for its place on the screen.
-    if run.until-run.stamps[-1] < 1e5/3-LEAD+max(run.costs):
-        free = free | DRAWN | TOTALS
     # A hit shakes the camera up on even frames of the program and down on odd ones.
     if before % 2 and run.state["shake"]:
         free = free | {"horizon", "camera_y"}
@@ -230,21 +268,23 @@ def twin(game, run, manifest, folder):
     return other
 
 
-def on_course(game, run, course, mode, car=0, tune=0, phases=(RACING,)):
-    """The race belongs to the course, and all of its images are in memory."""
+def on_course(game, run, course, mode, car=0, tune=0, phases=(RACING,), mix=None, rivals=3):
+    """The race belongs to the course, and all of its images are in memory. A mix of parts takes the place of a tune."""
     entry, state = game.courses[course], run.state
     metres = 8*state["count"]
     require(run.missing == [], f"{entry['title']} is not in memory: {run.missing[:4]}")
-    # The street of a sprint goes on behind its finish line.
-    require(metres > entry["metres"] if mode == SPRINT else metres == entry["metres"],
+    # A street that does not come back goes on behind its finish line.
+    require(metres > entry["metres"] if mode in (SPRINT, DRAG) else metres == entry["metres"],
             f"{metres} m of street for {entry['title']}")
     require(run.session["course"] == course and state["phase"] in phases and run.event[13] == mode,
             f"not racing on {entry['title']}: {run.session} mode {run.event[13]}")
-    require(run.session["fitted"] == car*hub.MOST["TUNES"]+tune and run.session["mesh_car"] == car and
-            run.session["error"] == 0, f"wrong car: {run.session}")
-    # The drift track has no rivals.
-    require(state["distance"] > 10*256 and (mode == DRIFT or all(state[f"{name}_frames"] for name in FIELD_NAMES[:3])),
-            f"nobody races on {entry['title']}")
+    fitted = car*hub.MOST["TUNES"]+tune if mix is None else 1 << 31 | car << 18 | mix
+    require(run.session["fitted"] == fitted and run.session["mesh_car"] == car and run.session["error"] == 0,
+            f"wrong car: {run.session}")
+    # The drift tracks have no rivals.
+    seen = [bool(state[f"{name}_frames"]) for name in FIELD_NAMES[:3]]
+    require(state["distance"] > 10*256 and (mode == DRIFT or seen == [i < rivals for i in range(3)]),
+            f"on {entry['title']} race {seen}")
     result = dict(title=entry["title"], frames=state["frame"], metres=state["distance"]//256, place=state["place"],
                   checkpoint=state["checkpoint"], reads=run.drive["reads"], sectors=run.drive["sectors_read"],
                   worst_us=max(run.costs))
@@ -269,6 +309,29 @@ def copy(game, folder, change):
     (out/game.disc.name).write_bytes(raw)
     dump(out/"nsfu.images.json", dict(game.manifest, media=dict(game.manifest["media"], sha256=sha256(raw).hexdigest())))
     return out
+
+
+def chauffeur(game, folder, number):
+    """A copy of the package in which the test driver of src/line.h races one course. In the menu it leaves the keys alone."""
+    course = [row["name"] for row in game.courses].index(str(number))
+    program = (game.original/line.DRIVERS/f"{number}.arm").read_bytes()
+    if not course:
+        # The first circuit starts with the board. The loader never reads it.
+        out = copy(game, folder, lambda raw: None)
+        manifest = machine.read(out/"nsfu.images.json")
+        row = next(row for row in manifest["images"] if row["path"] == "race.arm")
+        row["path"], row["sha256"] = "driver.arm", sha256(program).hexdigest()
+        (out/"driver.arm").write_bytes(program)
+        dump(out/"nsfu.images.json", manifest)
+        return out
+
+    def change(raw):
+        # It is longer than the program in its place, so it goes to the end.
+        struct.pack_into("<2I", raw, 16+course*hub.COURSE.size+44, len(raw)//hub.SECTOR, -(-len(program)//hub.SECTOR))
+        raw += program+bytes(-len(program) % hub.SECTOR)
+        struct.pack_into("<I", raw, 4, len(raw)//hub.SECTOR)
+
+    return copy(game, folder, change)
 
 
 # ------------------------------------------------------------------------ cases
@@ -314,12 +377,31 @@ def fitted(game, folder, seconds, car=1, tune=2):
     return dict(result, car=entry["name"], gear=run.state["gear"])
 
 
-def event(game, folder, seconds, mode):
+def own_parts(game, folder, seconds):
+    """A mix of parts, and one that equals a tune of the garage."""
+    raw = game.read(game.cars[0]["mixes"]["lba"], game.cars[0]["mixes"]["sectors"])
+    results = {}
+    for name, levels in (("mix", Levels(1, 0, 3, 2, 3, 1, 2, 3, 0)), ("tune", Levels(*[2]*9))):
+        expected = [(g.DRAM, g.TUNE, parts.fit(raw, levels))]
+        run = play(game, BOOT+OPEN_GARAGE+assemble(levels)+start()+[(GAS, 30*seconds+120)], folder/name, expected)
+        mix = sum(level << 2*i for i, level in enumerate(levels))
+        results[name] = on_course(game, run, 0, CIRCUIT, mix=mix)
+    if game.original:
+        twin(game, run, game.dedicated(0, 0, 2), folder/"twin")
+    return results
+
+
+def drive(mode, seconds):
+    """Full throttle. On the drag strip it blows the engine from the start, so launch late and shift once."""
+    return [(0, 110), (GAS, 55), (GAS | SPACE, 1), (GAS, 45)] if mode == DRAG else [(GAS, 30*seconds+120)]
+
+
+def event(game, folder, seconds, mode, tracks=0, turn=0):
     """An event of its own course, or another event on the first circuit."""
-    course = next((i for i, row in enumerate(game.courses) if row["event"] == mode), 0)
-    # Full throttle from the start blows the engine on the drag strip. Launch late and shift once.
-    drive = [(0, 110), (GAS, 55), (GAS | SPACE, 1), (GAS, 45)] if mode == DRAG else [(GAS, 30*seconds+120)]
-    run = play(game, BOOT+OPEN_RACE+start(events=mode)+drive, folder/"run", game.scenery(course))
+    course = (game.forward(mode) or [0])[tracks]
+    if turn:
+        course = [row["name"] for row in game.courses].index("2"+game.courses[course]["name"][1:])
+    run = play(game, BOOT+OPEN_RACE+start(mode, tracks, turn)+drive(mode, seconds), folder/"run", game.scenery(course))
     result = on_course(game, run, course, mode)
     if game.original and game.courses[course]["event"] == mode:
         twin(game, run, game.dedicated(course), folder/"twin")
@@ -337,6 +419,100 @@ def kept(game, folder, seconds):
     require((again.session["car"], again.session["tune"], again.session["mesh_car"], again.session["fitted"]) ==
             (car, tune, car, car*hub.MOST["TUNES"]+tune), f"the car did not come back: {again.session}")
     return dict(car=game.cars[car]["name"], tune=tune)
+
+
+def chosen(game, folder, seconds):
+    """Every switch of the options page, SPACE for the throttle and a race with the gear lever. The save file keeps it all."""
+    save, words = folder/"Test.sav", (63, 0x76043215)
+    switches = tap(UP)+tap(SPACE)+(tap(SPACE)+tap(DOWN))*6+tap(SPACE)+step(5)+tap(PAUSE)*2
+    pull = (30*seconds+120)//4
+    lever = [(0, 10), (SPACE, pull), *[(SPACE | SHIFT_UP, 2), (SPACE, pull-2)]*3]
+    run = play(game, BOOT+switches+tap(UP, 3)+tap(SPACE)+start()+lever, folder/"run", game.scenery(0), save)
+    result = on_course(game, run, 0, CIRCUIT)
+    page = struct.pack(f"<{RECORDS}I", *run.records)
+    require(run.records[OPTIONS:OPTIONS+2] == words and page in save.read_bytes(), f"not saved: {run.records[OPTIONS:OPTIONS+2]}")
+    require((run.state["gear"], run.state["keys"], run.state["view"]) == (4, GAS, 1),
+            f"gear {run.state['gear']}, keys {run.state['keys']}, view {run.state['view']}")
+    if game.original:
+        twin(game, run, game.dedicated(0), folder/"twin", save)
+    # The next boot reads the file, and a car whose lever nobody touches stays in its first gear.
+    again = play(game, BOOT+OPEN_RACE+start()+[(0, 10), (SPACE, 4*pull)], folder/"again", game.scenery(0), save)
+    on_course(game, again, 0, CIRCUIT)
+    require((again.state["gear"], again.state["keys"]) == (1, GAS), f"gear {again.state['gear']}, keys {again.state['keys']}")
+    return dict(result, gear=run.state["gear"], kmh=run.state["speed"], first_gear_kmh=again.state["speed"])
+
+
+def car_and_cash(run):
+    """The career on the save page."""
+    return dict(zip("car level cash earned bought fitted".split(), run.records[CAREER:]),
+                won=run.records[CAREER+6:CAREER+10], used=run.records[CAREER+10], races=run.records[CAREER+11],
+                wins=run.records[CAREER+12])
+
+
+def bits(numbers, words=1):
+    """Numbers as set bits of 32-bit words."""
+    whole = sum(1 << number for number in set(numbers))
+    return tuple(whole >> 32*i & 0xffffffff for i in range(words))
+
+
+def save_career(game, path, me, level=0, races=0):
+    """Write a save file for a career that has come as far as me, a career.Career."""
+    page, at = [0]*RECORDS, game.manifest["save"]
+    safety = [number for number, event in sorted(me.events.items()) if event["kind"] == story.SAFETY]
+    page[0], page[2] = 0x0142484e, 1
+    page[CAREER:CAREER+CAREER_WORDS] = (
+        1+[car["name"] for car in game.cars].index(me.car), level, me.cash, me.earned,
+        *bits(3*part+step-1 for part, step in me.bought), sum(step << 2*part for part, step in enumerate(me.fitted)),
+        *bits(me.won, 4), *bits(map(safety.index, me.used)), races, races)
+    raw = struct.pack(f"<{RECORDS}I", *page)
+    path.write_bytes("\n".join(("BHBAT01", at["target_id"], str(at["offset"]), str(at["length"]), sha256(raw).hexdigest(), ""))
+                     .encode("ascii")+raw)
+
+
+def debut(game, folder, seconds):
+    """A new career: its first car, and the first event on the map."""
+    me = story.Career(machine.read(game.original/story.FILE))
+    me.won.add(0)
+    names, on_offer = [car["name"] for car in game.cars], me.showroom()
+    car = next(i for i, name in enumerate(names) if name in on_offer)
+    me.begin(names[car], 0)
+    number = me.opened()[0]
+    event, mode = me.events[number], story.EVENTS[me.events[number]["mode"]]
+    (track, laps), rivals = event["stages"][0], len(event["rivals"])
+    course = [row["name"] for row in game.courses].index(str(track))
+    run = play(game, BOOT+BUY_CAR+START_EVENT+drive(mode, seconds), folder/"run",
+               game.scenery(course)+game.windows(game.career))
+    result = on_course(game, run, course, mode, car, mix=0, rivals=rivals)
+    require(car_and_cash(run) == dict(car=car+1, level=0, cash=me.cash, earned=me.earned, bought=0, fitted=0, won=(1, 0, 0, 0),
+                                      used=0, races=0, wins=0), f"another career on the save page: {car_and_cash(run)}")
+    require((run.career["live"], run.career["event"], run.career["state"]) == (1, number, 0), f"another event: {run.career}")
+    require(mode in (DRAG, SPRINT) or run.state["laps"] == laps, f"{run.state['laps']} laps in place of {laps}")
+    return dict(result, event=number, cash=me.cash)
+
+
+def retold(game, folder, mode, stages, purse):
+    """A copy of the package whose disc tells a career with one event, and a save file with the first car and all parts.
+
+    The car is the one of the recorded drives, and the rivals are those of a quick race in Club.
+    """
+    cars, courses = [car["name"] for car in game.cars], [row["name"] for row in game.courses]
+    event = dict(id=1, kind=int(len(stages) > 1), mode=mode, title="A TEST", text="It pays, or it does not.", needs=[], any=False,
+                 stages=stages, rivals=[dict(name=name, skill=[0]*3) for name in ("ONE", "TWO", "THREE")], traffic=3, band=1.,
+                 limit=[0.]*3, purse=[purse]*3, factor=[1/256]*3, rewards=[])
+    told = dict(events=[dict(event, id=0, kind=0, stages=stages[:1]), event], final=1,
+                cars=dict.fromkeys(cars, 1000), prices=[[100]*3]*9)
+    table, briefings = story.pack(told, courses, cars)
+
+    def change(raw):
+        for load, new in ((game.career, table), (game.briefings, briefings)):
+            raw[load["lba"]*hub.SECTOR:load["lba"]*hub.SECTOR+len(new)] = new
+
+    me = story.Career(told)
+    me.car, me.cash, me.earned, me.won = cars[0], 50, 50, {0}
+    me.bought = {(part, step) for part in range(9) for step in (1, 2, 3)}
+    me.fitted[Levels._fields.index("nitrous")] = 1
+    save_career(game, folder/"Test.sav", me)
+    return copy(game, folder, change), folder/"Test.sav"
 
 
 def one_record(run, name, save):
@@ -372,6 +548,57 @@ def race(game, folder, name, choices, last, then=()):
     return run
 
 
+def replayed(game, folder, package, save, path, seconds, then):
+    """The one event of a retold career with a recorded drive, and more steps after it."""
+    steps = BOOT+OPEN_EVENTS+START_EVENT
+    began = play(game, steps+[(0, 45)], folder/"start", package=package, save=save).stamps[0]-LEAD
+    done, (more, frames) = began+1e6*seconds, schedule(then)
+    keys = [*schedule(steps)[0], *recorded(path, began, seconds), *((done+us-FIRST, value) for us, value in more)]
+    (folder/"run").mkdir()
+    run = Run(package, "nsfu.images.json", keys, done+frames*1e5/3, folder/"run", save=save)
+    require(run.session["late"] == run.state["late"] == 0, "a frame came late")
+    return run
+
+
+def prize(game, folder, seconds):
+    """An event with a certain winner: the recorded slides on the drift track against rivals who score next to nothing."""
+    package, save = retold(game, folder, "drift", [[1302, 1]], 700)
+    run = replayed(game, folder, package, save, game.original/"drift-track.json", line.TRACK_S,
+                   [(GAS, 450), (0, 10), *tap(SPACE), (0, 20)])  # A long lap takes more than the recording.
+    got = car_and_cash(run)
+    require((got["cash"], got["earned"], got["won"][0], got["races"], got["wins"]) == (750, 750, 3, 1, 1), f"the win pays {got}")
+    require(run.career["state"] == RUN_WON and run.career["paid"] == 700 and run.career["places"][3] == 1, f"no win: {run.career}")
+    again = play(game, BOOT+[(0, 45)], folder/"again", save=save, package=package)
+    require(car_and_cash(again) == got, f"the save file lost the prize: {car_and_cash(again)}")
+    return dict(cash=got["cash"], paid=run.career["paid"])
+
+
+def defeat(game, folder, seconds):
+    """A blown engine on the strip pays nothing, and the event can be raced again."""
+    course = game.forward(DRAG)[0]
+    package, save = retold(game, folder, "drag", [[int(game.courses[course]["name"]), 1]], 700)
+    run = play(game, BOOT+OPEN_EVENTS+START_EVENT+[(GAS, 330), (0, 10), *tap(RESTART), *drive(DRAG, seconds)], folder/"run",
+               game.scenery(course), package=package, save=save)
+    got = car_and_cash(run)
+    result = on_course(game, run, course, DRAG, mix=got["fitted"])
+    require((got["cash"], got["won"][0], got["races"], got["wins"]) == (50, 1, 1, 0), f"a defeat pays {got}")
+    return dict(result, cash=got["cash"])
+
+
+def cup(game, folder, seconds):
+    """Two circuits: the recorded lap, its points, and the start of the second stage."""
+    course, other = driven(game, "lap"), 0
+    names = [int(row["name"]) for row in game.courses]
+    package, save = retold(game, folder, "circuit", [[names[course], 1], [names[other], 2]], 700)
+    run = replayed(game, folder, package, save, game.original/"lap.json", machine.read(game.original/DRIVES)["lap"]["seconds"],
+                   [(0, 10), *tap(SPACE), (GAS, 200)])
+    result, got = on_course(game, run, other, CIRCUIT, mix=1 << 8), run.career
+    require((got["stage"], got["state"], run.state["laps"]) == (1, 0, 2), f"not in the second stage: {got}")
+    require(sorted(got["places"]) == [1, 2, 3, 4] and got["points"] == [10-2*place for place in got["places"]],
+            f"wrong points: {got}")
+    return dict(result, first_place=got["places"][3], points=got["points"][3])
+
+
 def finish(game, folder, seconds):
     """The recorded sprint up to its results."""
     course = driven(game, "sprint")
@@ -394,8 +621,9 @@ def lap(game, folder, seconds):
 def damaged(game, folder, seconds):
     """A course and a car that cannot be read, and a disc without its catalogue."""
     past = struct.pack("<I", game.sectors)
-    course = 16+hub.COURSE.size+48+16*2                                            # The surface of the second course.
+    course = 16+hub.COURSE.size+44+16*2                                            # The surface of the second course.
     car = 16+hub.MOST["COURSES"]*hub.COURSE.size+hub.CAR.size+16                   # The mesh of the second car.
+    events = hub.INDEX-2*16
 
     def spoil(at, value):
         def change(raw):
@@ -405,7 +633,11 @@ def damaged(game, folder, seconds):
     results = {}
     for name, at, value, steps in (("course", course, past, OPEN_RACE+start(tracks=1)+[(0, 45)]),
                                    ("car", car, past, OPEN_GARAGE+step(1)+[(0, 45)]),
+                                   # Without its career, the menu begins with the quick races.
+                                   ("career", events, past, tap(SPACE)+start()+[(GAS, 150)]),
                                    ("catalogue", 0, bytes(4), [(GAS, 150)])):
+        if name == "career" and not game.career["sectors"]:
+            continue
         (folder/name).mkdir()
         package = copy(game, folder/name, spoil(at, value))
         expected = game.scenery(0)
@@ -414,6 +646,8 @@ def damaged(game, folder, seconds):
         if name == "catalogue":
             require(run.session["magic"] == 0 and run.state["phase"] == 2 and run.state["late"] == 0,
                     "a disc without a catalogue must leave the race in memory playable")
+        elif name == "career":
+            require(run.state["phase"] == 2 and not run.career["live"], "a bad career must leave the quick races playable")
         else:
             require(run.session["error"] == 2 and run.state["phase"] == 0 and run.session["course"] == 0 and
                     run.session["car"] == run.session["mesh_car"] == 0, f"no way back from a bad {name}: {run.session}")
@@ -426,10 +660,23 @@ def cases(game, other=1):
     and left of Circuit comes the last one."""
     found = {"another circuit": partial(there, other=other, tracks=other), "back again": partial(back, other=other),
              "another car": fitted, "drift attack": partial(event, mode=ATTACK), "knockout": partial(event, mode=KNOCKOUT),
-             "save file": kept, "damaged disc": damaged}
+             "save file": kept, "options": chosen, "damaged disc": damaged}
+    if game.cars[0]["mixes"]["sectors"]:
+        found["own parts"] = own_parts
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
         if game.forward(mode):
             found[name] = partial(event, mode=mode)
+        if len(game.forward(mode)) > 1:
+            # One step to the left of the first one is the last one. The strips run both ways.
+            found["last "+name] = partial(event, mode=mode, tracks=-1, turn=int(mode == DRAG))
+    if game.career["sectors"] and game.original and (game.original/story.FILE).is_file():
+        found["first event"] = debut
+        if (game.original/"drift-track.json").is_file():
+            found["prize money"] = prize
+        if game.forward(DRAG):
+            found["lost event"] = defeat
+        if (game.original/DRIVES).is_file() and "lap" in machine.read(game.original/DRIVES):
+            found["tournament"] = cup
     if game.forward(SPRINT):
         found["sprint"] = partial(there, other=game.forward(SPRINT)[0], events=-1)
     if game.original and (game.original/DRIVES).is_file():

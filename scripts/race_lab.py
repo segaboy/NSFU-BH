@@ -29,10 +29,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # the road. Zero only holds the throttle. A negative one is src/line.h.
 DRIVERS = {"Throttle alone": (0, 0), "Careful": (8, 12), "Average": (11, 12),
            "Good": (13, 12), "Strong": (14, 9), "Test driver": (-1, 0)}
+# The spread of a drag racer's key presses in seconds, the chance of a bigger
+# miss, and the bottle: 1 empties it once in some gear, 2 whenever it is half
+# full again. A negative spread is src/line.h.
+RACERS = {"Beginner": (.13, .2, 1), "Average": (.08, .08, 1), "Good": (.05, .02, 2), "Strong": (.03, 0, 2),
+          "Test driver": (-1, 0, 0)}
 # How long a drifter holds each slide and rests after it, in seconds, and how
 # many steps late they see the road. A negative hold is src/line.h.
 DRIFTERS = {"Beginner": (.6, 5, 15), "Average": (1.5, 2, 12), "Strong": (2.5, .5, 9), "Test driver": (-1, 0, 0)}
 FIELDS = ("pro", "place", "time", "rival1", "rival2", "rival3", "rails", "cars", "top_kmh", "slip", "alone")
+DRAG_FIELDS = ("pro", "runs", "wins", "place", "time", "rival1", "perfect", "lost", "top_kmh")
 SLIDE_FIELDS = ("score", "medal", "best_chain", "rails", "cars", "sliding", "time")
 
 
@@ -70,15 +76,37 @@ def drift_course(seed, count=51):
     return rows[:count]
 
 
+def strip(seed):
+    """What convert.extras() writes for a mile with a barrier on each side and an island in the middle."""
+    draw = random.Random(seed)
+    first, second = draw.sample((1, 8), 2)
+    start, island, end = draw.randint(350, 600), draw.randint(720, 850), draw.randint(1000, 1250)
+    lanes = []
+    for i in range(245):
+        swing = 600*max(0, 1-(abs(8*i-island-30)/110)**2)
+        lanes.append([round(x+math.copysign(swing, x)) for x in (-1344, -448, 448, 1344)])
+    meta = dict(finish=201, seam=221, lanes=lanes, closures=[[start, start+80, first, 0], [end, end+60, second, 40]],
+                walls=[[start, start+80, 1 if first == 1 else 4], [island, island+60, 2],
+                       [end-40, end+60, 1 if second == 1 else 4]])
+    return course_header([(0, 0, 700, 0)]*245, ends=convert.extras(meta))
+
+
+def narrows(start):
+    """A mile where only the outer lanes stay open for 250 m from start on, each between two walls."""
+    meta = dict(finish=201, seam=221, lanes=[[-1344, -448, 448, 1344]]*245, closures=[[start, start+250, 6, 0]],
+                walls=[[start-20, start+250, 5]])
+    return course_header([(0, 0, 700, 0)]*245, ends=convert.extras(meta))
+
+
 def course_header(rows, first=5536481, second=11072963, ends=()):
-    """ends is what convert.open_street() writes for a sprint."""
+    """ends is what convert.extras() writes for a sprint."""
     return "\n".join([f"#define COURSE_COUNT {len(rows)}", f"#define COURSE_SPLIT1_Q24 {first}",
                       f"#define COURSE_SPLIT2_Q24 {second}", *ends,
                       "static const struct Road { short bend,slope,width; unsigned short scenery; } course[] = {",
                       *("{%d,%d,%d,%d}," % row for row in rows), "};", ""])
 
 
-def simulate(course, car, arguments, define=()):
+def simulate(course, car, arguments, define=(), lab="race_lab.c"):
     cc = shutil.which("clang", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("cc")
     convert.require(cc, "a C compiler for this PC is needed")
     with tempfile.TemporaryDirectory() as folder:
@@ -87,7 +115,7 @@ def simulate(course, car, arguments, define=()):
             (Path(folder)/name).write_text(text, encoding="ascii")
         subprocess.run([cc, "-std=c11", "-O2", "-w", "-include", "car.h", f"-DLINE_MARGIN={line.MARGIN}",
                         f"-DLINE_LEAD={line.LEAD}", *(f"-D{x}" for x in define), "-I", folder, "-I", ROOT/"src",
-                        ROOT/"tests/race_lab.c", "-lm", "-o", exe], cwd=folder, check=True, timeout=60)
+                        ROOT/"tests"/lab, "-lm", "-o", exe], cwd=folder, check=True, timeout=60)
         run = subprocess.run([exe, *map(str, arguments)], capture_output=True, text=True, check=True, timeout=120)
     return [list(map(float, row.split())) for row in run.stdout.splitlines()]
 
@@ -97,6 +125,13 @@ def race(course, car="", laps=1, drivers=DRIVERS, define=()):
     rows = simulate(course, car, ["race", laps, *(x for who in drivers.values() for x in who)], define)
     return [dict(driver=name, **dict(zip(FIELDS, rows[2*i+pro], strict=True)))
             for i, name in enumerate(drivers) for pro in range(2)]
+
+
+def drags(course, car="", runs=100, racers=RACERS, define=()):
+    """Every drag racer on Club and Pro. A row is the mean of many runs."""
+    rows = simulate(course, car, [runs, *(x for who in racers.values() for x in who)], define, "drag_lab.c")
+    return [dict(driver=name, **dict(zip(DRAG_FIELDS, rows[2*i+pro], strict=True)))
+            for i, name in enumerate(racers) for pro in range(2)]
 
 
 def slides(course, car="", event="attack", drifters=DRIFTERS, define=()):
@@ -110,15 +145,15 @@ def private(data, tracks, cars, tunes):
     """Course and car headers from the owner's game files."""
     def read(name):
         return convert.unpack((data/name).read_bytes())
-    stream, engine = read("Tracks/STREAML1RA.BUN"), read("Global/GLOBALB.BUN")
-    for track in tracks:
-        meta = {}
-        rows = convert.road_geometry(read(f"Tracks/TRACKB{convert.source(track)[0]}.lzc"), stream, meta, track)
-        course = course_header(rows, meta["split1_q24"], meta["split2_q24"], convert.open_street(meta))
+    engine = read("Global/GLOBALB.BUN")
+    for course in tracks:
+        meta, track = {}, convert.source(course)[0]
+        rows = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), read(convert.world(track)[0]), meta, course)
+        header = course_header(rows, meta["split1_q24"], meta["split2_q24"], convert.extras(meta))
         for car in cars:
             record = powertrain.find_record(engine, car)
             for tune in tunes:
-                yield f"{track} {car} {tune}", course, powertrain.compile_record(record, tune)[0]
+                yield f"{course} {car} {tune}", header, powertrain.compile_record(record, tune)[0]
 
 
 def table(results):
@@ -136,6 +171,22 @@ def table(results):
         cells.append(f"{sum(row['time']-min(row[f'rival{i}'] for i in (1, 2, 3)) for row in rows)/count:.1f}")
         cells.append(f"{sum(row['alone'] for row in rows)/count:.1f}")
         lines.append(f"| {name} | "+" | ".join(map(str, cells))+" |")
+    return "\n".join(lines)
+
+
+def drag_table(results):
+    """Races won and lost to a wall or the heat, and the gap to the first rival."""
+    lines = ["| Drag races | Club wins | Seconds behind | Pro wins | Seconds behind | Seconds on the strip | Not finished |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for name in RACERS:
+        cells = []
+        for pro in range(2):
+            rows = [row for races in results.values() for row in races if row["driver"] == name and row["pro"] == pro]
+            runs = sum(row["runs"] for row in rows)
+            cells += [f"{100*sum(row['wins'] for row in rows)/runs:.0f}%",
+                      f"{sum(row['time']-row['rival1'] for row in rows)/len(rows):.1f}"]
+        cells += [f"{sum(row['time'] for row in rows)/len(rows):.1f}", f"{100*sum(row['lost'] for row in rows)/runs:.0f}%"]
+        lines.append(f"| {name} | "+" | ".join(cells)+" |")
     return "\n".join(lines)
 
 
@@ -158,19 +209,29 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("output", type=Path, help="new JSON file with every race")
     ap.add_argument("--data", type=Path, help="private game data. Without it roads and car are synthetic")
-    ap.add_argument("--event", choices=("race", "attack"), default="race", help="attack is a minute of Drift Attack")
-    ap.add_argument("--tracks", nargs="+", type=int, choices=convert.COURSES, default=convert.TRACKS, metavar="NUMBER",
-                    help="1001 to 1008 are circuits, 1102 to 1109 sprints, and 1000 more is the same in reverse")
+    ap.add_argument("--event", choices=("race", "attack", "drag"), default="race",
+                    help="attack is a minute of Drift Attack")
+    ap.add_argument("--tracks", nargs="+", type=int, metavar="NUMBER", choices=convert.COURSES,
+                    help="1001 to 1008 are circuits, 1102 to 1109 sprints, 1201 to 1214 drag strips, and 1000 more is "
+                         "the same in reverse")
     ap.add_argument("--cars", nargs="+", choices=convert.CARS, default=["RX7"])
     ap.add_argument("--tunes", nargs="+", type=int, choices=range(4), default=[0])
     ap.add_argument("--laps", type=int, choices=(1, 2, 3), default=1)
     ap.add_argument("--define", nargs="+", default=[], metavar="NAME=VALUE",
                     help="try another value for a constant of the guest's headers")
     args = ap.parse_args()
-    jobs = list(private(args.data, args.tracks, args.cars, args.tunes) if args.data else
-                ((f"road {seed}", course_header(road(seed)), "") for seed in range(1, 13)))
+    drag = args.event == "drag"
+    tracks = args.tracks or [track for track in convert.COURSES
+                             if track in convert.TRACKS or drag and convert.source(track)[0] in convert.DRAGS]
+    tracks = [track for track in tracks if (convert.source(track)[0] in convert.DRAGS) == drag]
+    if not tracks:
+        ap.error("this event has other tracks")
+    jobs = list(private(args.data, tracks, args.cars, args.tunes) if args.data else
+                ((f"road {seed}", strip(seed) if drag else course_header(road(seed)), "") for seed in range(1, 13)))
 
     def run(job):
+        if drag:
+            return drags(job[1], job[2], define=args.define)
         if args.event == "race":
             return race(job[1], job[2], args.laps, define=args.define)
         return slides(job[1], job[2], args.event, define=args.define)
@@ -179,4 +240,4 @@ if __name__ == "__main__":
         results = {job[0]: rows for job, rows in zip(jobs, pool.map(run, jobs), strict=True)}
     with args.output.open("x", encoding="utf-8") as f:
         json.dump(results, f, indent=1)
-    print((table if args.event == "race" else slide_table)(results))
+    print((table if args.event == "race" else drag_table if drag else slide_table)(results))

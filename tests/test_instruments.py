@@ -10,9 +10,10 @@ import unittest
 
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/"scripts"))
 from convert import TRACKS, solid_key
-from instruments import LCD, _font, _pack, _projection, _track_name, bake, radar
+from instruments import LCD, _font, _pack, _projection, _radar, _track_name, bake, radar
 
 
 def chunk(tag, payload):
@@ -61,8 +62,48 @@ class InstrumentTests(unittest.TestCase):
         words = struct.unpack("<256H", clut)
         self.assertEqual(page[0], 0)
         self.assertEqual([words[i] for i in page[:4]], [0, 31, 0x83e0, 0x7c00])
-        self.assertTrue(0 < words[page[4]] < 0x8000)
+        self.assertEqual(words[page[4]], 0x0421)
         self.assertEqual(words[page[5]], 0x8000)
+
+    def test_dark_words_survive_every_ink(self):
+        """The outline of a letter must not become black, for black shows what is behind the picture."""
+        inks = [int(value, 16) for value in re.findall(r"H_(?:COOL|WHITE|GOLD|HOT|GREEN)=(0x[0-9a-f]{6})",
+                                                       "".join((ROOT/"src"/name).read_text("utf-8") for name in ("instruments.h", "drag_hud.h")))]
+        self.assertEqual(len(inks), 5)
+        dark = [(0, 0, 0), (0, 0, 16), (8, 0, 0), (0, 24, 0), (0, 32, 32), (12, 12, 20)]
+        tex = Image.new("RGBA", (len(dark), 1))
+        tex.putdata([(*rgb, 255) for rgb in dark])
+        page, clut = _pack(tex)
+        for index in page:
+            word, = struct.unpack_from("<H", clut, 2*index)
+            levels = [word >> shift & 31 for shift in (0, 5, 10)]
+            for ink in inks:
+                self.assertTrue(any(level*(ink >> shift & 255) >> 7 for level, shift in zip(levels, (16, 8, 0))), (levels, hex(ink)))
+
+    def test_a_strip_without_a_map(self):
+        """The PC game has a map of each circuit, but only of one drag strip."""
+        class Maps:
+            def __init__(self, image=None):
+                self.image = image
+
+            def get(self, name):
+                return self.image
+
+            def require(self, name):
+                if not self.image:
+                    raise ValueError(f"missing texture {name}")
+                return self.image
+
+        route = [complex(54, 20+4*i) for i in range(17)]
+        plain = _radar(Maps(), route, 64, 2202, 16)
+        drawn = _radar(Maps(Image.new("RGBA", (256, 256), (120, 90, 60, 255))), route, 64, 2202, 16)
+        self.assertEqual(plain.size, (108, 108))
+        self.assertEqual(plain.getpixel((40, 60)), (9, 28, 43, 255))
+        self.assertEqual(drawn.getpixel((40, 60)), (120, 90, 60, 255))
+        for picture in (plain, drawn):
+            self.assertGreater(min(picture.getpixel((54, 60))), 200)  # On the route.
+        with self.assertRaisesRegex(ValueError, "missing texture TRACK1001_MAP"):
+            _radar(Maps(), route, 64, 1001, None)
 
     def test_unknown_route(self):
         for n in (True, 999, 1009, "1001"):

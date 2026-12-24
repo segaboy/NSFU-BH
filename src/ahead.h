@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The next 16 sectors of the road where the ST018 has just drawn them, for
+ * things that the ARM60 paints on the finished street. Units are cm, x from
+ * the middle of the picture, h up and z from the lens. Walls at the roadside
+ * and the crest of a hill bound what the driver can see of each row.
+ */
+#pragma once
+enum { AHEAD=17 };
+typedef struct { int x,z,h,left,right,crest; } RoadRow;
+static RoadRow ahead[AHEAD];
+
+/* A cut across the road on the screen, with half its width. boost_px turns cm there into pixels with its scale. */
+typedef struct { int mid, y, edge, scale; } RoadCut;
+static RoadCut road_cut(int x,int z,int h,int width) {
+    // Between two entries of the table, or things would jump near the car.
+    int q=z*41, k=q>>9;
+    int scale=((inverse[k]+(((inverse[k+1]-inverse[k])*(q&511))>>9))*400)>>5;
+    return (RoadCut){JOB->camera_x+boost_px(x,scale),JOB->camera_y+boost_px(VIEW->eye-h,scale),boost_px(width,scale),scale};
+}
+static void ahead_update(void) {
+    int j=JOB->segment, f=JOB->distance&2047;
+    int bend=bound(course[j].bend,-220,220), dir=-((bend*f)>>11);
+    RoadRow row={-((JOB->lateral*100)>>8)-((((2*dir+bend)*400)>>10)*f>>11),
+                 VIEW->lens-((f*100)>>8)+((JOB->camera_z*100)>>10),
+                 -((bound(course[j].slope,-55,55)*f)>>11),0,640,480};
+    for(int i=0;i<AHEAD;i++) {
+        const struct Road *r=course+j;
+        ahead[i]=row;
+        if(row.z>=600) {
+            RoadCut side=road_cut(row.x,row.z,row.h,r->width+220);
+            row.left=bound(side.mid-side.edge,row.left,640);
+            row.right=bound(side.mid+side.edge,0,row.right);
+            row.crest=bound(side.y+1,0,row.crest);
+        }
+        int next=bound(dir+bound(r->bend,-220,220),-980,980);
+        row.x+=((dir+next)*400)>>10;
+        row.z+=800;
+        row.h+=bound(r->slope,-55,55);
+        dir=next;
+        if(++j==COURSE_COUNT) j=0;
+    }
+}

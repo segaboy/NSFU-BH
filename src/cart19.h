@@ -116,12 +116,13 @@ static void cart19_draw(void) {
     int edge=320+pos+cart19_run(CART19_MMC3[tile]);
     int middle=320+pos+cart19_run(CART19_MMC3[tile+2]);
 
-    cart19_rect(250,426,140,4,0x0b1027);
-    cart19_rect(256,427,128,2,0x394962);
-    cart19_rect(319,425,2,6,0x8a9cb6);
-    if(pos) cart19_rect(pos<0?320+pos:320,427,mag(pos),2,color);
-    if(mag(peak-pos)>3) cart19_rect(319+peak,425,2,6,0xc6d4ec);
-    cart19_rect(edge,424,2,2,color);
-    cart19_rect(middle,426,2,4,color);
-    cart19_rect(edge,430,2,2,color);
+    const int y=JOB->view?448:424; // Below the car, which reaches lower for the close camera.
+    cart19_rect(250,y+2,140,4,0x0b1027);
+    cart19_rect(256,y+3,128,2,0x394962);
+    cart19_rect(319,y+1,2,6,0x8a9cb6);
+    if(pos) cart19_rect(pos<0?320+pos:320,y+3,mag(pos),2,color);
+    if(mag(peak-pos)>3) cart19_rect(319+peak,y+1,2,6,0xc6d4ec);
+    cart19_rect(edge,y,2,2,color);
+    cart19_rect(middle,y+2,2,4,color);
+    cart19_rect(edge,y+6,2,2,color);
 }

@@ -11,12 +11,13 @@ import math
 from pathlib import Path
 import struct
 import tempfile
+from typing import NamedTuple
 
 if __package__:
-    from .chassis import compile_chassis, defines
+    from .chassis import compile_chassis, defines, levels
     from .convert import chunks, unpack, require
 else:
-    from chassis import compile_chassis, defines
+    from chassis import compile_chassis, defines, levels
     from convert import chunks, unpack, require
 
 
@@ -51,9 +52,30 @@ def uniform(values, t):
     return values[i] * (1-f) + values[i+1] * f
 
 
-def compile_record(record, tune=0):
-    """physics/car_info.cpp parse_record and upgraded, then vehicle.cpp shift scan."""
-    require(len(record) == 0xc90 and tune in range(4), "bad record or tuning level")
+class Driveline(NamedTuple):
+    """What turns the wheels of a car at one tuning level, in the game's units."""
+    mass: float
+    drag: float
+    steering: float
+    split: float      # The rear axle's part of the force.
+    drive: float      # Final drive over wheel radius.
+    ratios: tuple
+    idle: float
+    redline: float
+    maximum: float
+    torque: list      # Of the engine and its turbo, from idle to the maximum.
+    nitro: float
+    launch: float     # The way from idle to the redline at which a drag race starts best.
+
+    def curve(self, rpm):
+        return uniform(self.torque, (rpm-self.idle)/(self.maximum-self.idle))
+
+
+def driveline(record, tune=0):
+    """physics/car_info.cpp parse_record and upgraded."""
+    require(len(record) == 0xc90, "bad record")
+    require(struct.unpack_from("<I", record, 0xc54)[0] == 0, "traffic car cannot be tuned")
+    fitted = levels(tune)
     p = memoryview(record)[0x110:]
 
     def val(index):
@@ -63,60 +85,108 @@ def compile_record(record, tune=0):
 
     def engine(offset):
         value = val(0x1f0 + offset)
-        if tune:
-            for base in (0x360, 0x420):  # engine and ECU
-                value += val(base + tune * 0x40 + offset)
+        for base, level in ((0x360, fitted.engine), (0x420, fitted.ecu)):
+            if level:
+                value += val(base + level * 0x40 + offset)
         return value
 
-    mass = val(0x110) * (val((tune + 0x2a) * 16) if tune else 1)
+    mass = val(0x110) * (val((fitted.weight + 0x2a) * 16) if fitted.weight else 1)
     steering = val(0x270)
-    trans = 0x2a0 + tune * 0x40 if tune else 0x1b0
-    split = val(trans + 0x10)
+    trans = 0x2a0 + fitted.gearbox * 0x40 if fitted.gearbox else 0x1b0
+    launch, split = val(trans), val(trans + 0x10)
     radius = (1 - split)*val(0x20) + split*val(0x80)
     final = (1 - split)*val(trans + 8) + split*val(trans + 12)
     ratios = [val(trans + 0x28 + 4*i) for i in range(6)]
-    if tune:
+    if fitted.gearbox:
         count = ratios.index(0) if 0 in ratios else 6
     else:
         count = struct.unpack_from("<i", p, 0x1c8)[0]
     require(1 <= count <= 6 and all(0.1 < r <= 10 for r in ratios[:count]), "invalid gear ratios")
-    require(0.1 < mass < 20 and 0.1 < radius < 1.5 and 0 <= split <= 1 and
+    require(0.1 < mass < 20 and 0.1 < radius < 1.5 and 0 <= split <= 1 and 0 <= launch <= 1 and
             0.1 < final < 10 and 0.1 <= steering <= 3, "invalid driveline")
     idle, redline, maximum = (engine(i) for i in (0, 4, 8))
     require(100 <= idle < redline <= maximum < 30000 and redline - idle >= 1000,
             "invalid engine rpm range")
-    torque = [engine(16 + 4*i) + val((0x4f0 + 0x30*tune if tune else 0x224) + 4*i) for i in range(9)]
+    turbo = 0x4f0 + 0x30*fitted.turbo if fitted.turbo else 0x224
+    torque = [engine(16 + 4*i) + val(turbo + 4*i) for i in range(9)]
     require(all(0 <= x <= 10 for x in torque) and any(torque), "invalid torque")
-    drag = val(0x260) / mass
-    require(0 <= drag <= .005, "invalid drag")
+    drag = val(0x260)
+    require(0 <= drag/mass <= .005, "invalid drag")
     # This quick race includes one nitrous kit even at stock power.
-    nitro = val((0x66 + max(tune, 1))*16 + 12)
+    nitro = val((0x66 + max(fitted.nitrous, 1))*16 + 12)
     require(0 <= nitro <= 5, "invalid nitrous strength")
-    ratios = ratios[:count]
-    spin = [ratio * final / radius * 9.5493 for ratio in ratios]
-    require(all(1 <= x <= 1024 for x in spin), "rpm conversion overflow")
+    return Driveline(mass, drag, steering, split, final/radius, tuple(ratios[:count]), idle, redline, maximum,
+                     torque, nitro, launch)
 
-    def curve(rpm):
-        return uniform(torque, (rpm - idle)/(maximum - idle))
 
-    shifts = []
-    for i in range(count-1):
-        step = ratios[i+1] / ratios[i]
-        rpm = (idle + redline) * .5
-        while rpm < redline and curve(rpm) >= curve(rpm*step) * step:
+def upshifts(car):
+    """The engine speed at which every gear but the last gives way to the next (0x46d1c0)."""
+    points = []
+    for low, high in zip(car.ratios, car.ratios[1:]):
+        step = high / low
+        rpm = (car.idle + car.redline) * .5
+        while rpm < car.redline and car.curve(rpm) >= car.curve(rpm*step) * step:
             rpm += 50
-        if rpm >= redline:
-            rpm = redline - 100
-        shifts.append(round(rpm * 3.6 / spin[i]))
+        points.append(rpm if rpm < car.redline else car.redline - 100)
+    return points
+
+
+def performance_class(car, limits):
+    """The class 0 to 3 that sets a drag race's shift windows, from MakeAccelerationTable
+    (0x581b30) and RebuildPhysicsInfo (0x57f2b0). limits is the top engine speed of each gear."""
+    step, limit = 1.341082, 98.346
+    accel = [0.0] * 75
+    gear = 0
+    count = 0
+    for i in range(len(accel)):
+        rpm = i * step * car.drive * car.ratios[gear] * 9.5493
+        if rpm >= limits[gear]:
+            gear += 1
+            if gear == len(car.ratios):
+                break
+        # Use the old gear's RPM and the new gear's wheel multiplier.
+        accel[i] = car.curve(rpm) * car.ratios[gear] * car.drive / car.mass
+        count += 1
+    # The original zero fill starts with the last sample it computed.
+    if count:
+        accel[count-1] = 0.0
+    ride = [uniform(accel, i / 63) for i in range(64)]
+    integral = 0.0
+    speed = 0.0
+    while speed < limit:
+        net = uniform(ride, speed / limit) - speed * speed * car.drag / car.mass
+        if net < 0:
+            break
+        integral += net * step
+        speed += step
+    return sum(integral <= threshold for threshold in (280, 390, 500))
+
+
+def launch_rpm(car):
+    """The best engine speed at the start of a drag race (0x46d390, drive row 23)."""
+    # Match the stored single-precision boundaries.
+    low, high = struct.unpack("<2f", struct.pack("<2f", .2, .8))
+    factor = 1 if car.split < low else 1.2 if car.split <= high else 1.1
+    return (car.idle + (car.redline - car.idle) * car.launch) * factor
+
+
+def compile_record(record, tune=0):
+    """The guest's header for one car and tune, and the km/h of its automatic upshifts."""
+    car = driveline(record, tune)
+    spin = [ratio * car.drive * 9.5493 for ratio in car.ratios]
+    require(all(1 <= x <= 1024 for x in spin), "rpm conversion overflow")
+    points = upshifts(car)
+    shifts = [round(rpm * 3.6 / x) for rpm, x in zip(points, spin)]
     require(all(a < b for a, b in zip([0] + shifts, shifts)), "invalid upshift sequence")
 
     # Use the same wheel force per unit mass as compute_performance_class.
-    power = [ratio * final / (radius * mass) for ratio in ratios]
-    require(max(power) * max(max(torque), nitro) <= 128, "wheel force overflow")
-    values = dict(GEARS=count, IDLE=round(idle), REDLINE=round(redline),
-                  RPM_SCALE=round(2**24/(maximum-idle)),
-                  NITRO_SCALE=round(2**24/(redline-idle)),
-                  STEER_Q8=round(256*steering), DRAG_Q20=round(drag * 2**20))
+    power = [ratio * car.drive / car.mass for ratio in car.ratios]
+    require(max(power) * max(max(car.torque), car.nitro) <= 128, "wheel force overflow")
+    limits = [*points, car.redline]
+    values = dict(GEARS=len(car.ratios), IDLE=round(car.idle), REDLINE=round(car.redline),
+                  RPM_SCALE=round(2**24/(car.maximum-car.idle)),
+                  NITRO_SCALE=round(2**24/(car.redline-car.idle)),
+                  STEER_Q8=round(256*car.steering), DRAG_Q20=round(car.drag/car.mass * 2**20))
     lines = ["/* Private generated data. Rebuild from the owner's game. */"]
     lines.extend(f"#define NSFU_{name} {value}" for name, value in values.items())
 
@@ -126,8 +196,11 @@ def compile_record(record, tune=0):
 
     table("shift_kmh", shifts + [1024])
     table("spin_q5", [32*x for x in spin])
-    table("force_q8", [pwr*x*256 for pwr in power for x in torque])
-    table("nitro_q8", [pwr*nitro*256 for pwr in power])
+    table("force_q8", [pwr*x*256 for pwr in power for x in car.torque])
+    table("nitro_q8", [pwr*car.nitro*256 for pwr in power])
+    table("target_rpm", [launch_rpm(car), *limits])
+    # What an old package does not have comes last. converted.py compares the beginning with its header.
+    lines.append(f"#define NSFU_DRAG_CLASS {performance_class(car, limits)}")
     lines.extend(defines(compile_chassis(record, tune)))
     return "\n".join(lines) + "\n", shifts
 

@@ -18,6 +18,8 @@ import reuse_garage
 from test_powertrain import synthetic_car
 
 BOARD = "idea0002-full-v11"
+DRAG = 80+len(chassis.FIELDS)  # The words of a tune image before its drag part.
+WORDS = f"<{DRAG+1+garage.TARGETS}i"
 
 
 def tune_fixture():
@@ -26,7 +28,9 @@ def tune_fixture():
     for field, size in garage.TABLES:
         values = ",".join(map(str, range(1, 1 + (size // 6) * 5)))
         lines.append(f"static const int drive_{field}[] = {{{values}}};")
-    return "\n".join(lines+chassis.defines(dict(zip(chassis.FIELDS, range(600, 612), strict=True))))
+    lines.append("static const int drive_target_rpm[] = {4500,6100,6200,6300,6400,7200};")
+    return "\n".join([*lines, *chassis.defines(dict(zip(chassis.FIELDS, range(600, 600+len(chassis.FIELDS)), strict=True))),
+                      "#define NSFU_DRAG_CLASS 3"])
 
 
 def fake_package(root):
@@ -75,15 +79,17 @@ class GarageTests(unittest.TestCase):
     def test_tune_word_order_and_padding(self):
         source = tune_fixture()
         payload = garage.tune_image(source)
-        words = struct.unpack("<92i", payload)
+        words = struct.unpack(WORDS, payload)
         self.assertEqual(words[:8], (5, 900, 7200, 1900, 2500, 200, 800, (60 << 16) // 7200))
         self.assertEqual(words[8:14], (1, 2, 3, 4, 5, 0))
         self.assertEqual(words[20:65], tuple(range(1, 46)))
         self.assertEqual(words[65:74], (0,) * 9)
-        self.assertEqual(words[80:], tuple(range(600, 612)))
+        self.assertEqual(words[80:DRAG], tuple(range(600, 600+len(chassis.FIELDS))))
+        self.assertEqual(words[DRAG:], (3, 4500, 6100, 6200, 6300, 6400, 7200, 7200))
         self.assertLess(garage.TUNE + len(payload), 0x180000)
         for bad in (source.replace("GEARS 5", "GEARS 7"), source.replace("REDLINE 7200", "REDLINE 0"),
                     source.replace("drive_force_q8", "unused"), source.replace("NSFU_BRAKE", "NSFU_OTHER"),
+                    source.replace("6400,7200", "7200"), source.replace("DRAG_CLASS 3", "DRAG_CLASS 4"),
                     source+"\n#define NSFU_EXTRA 1"):
             with self.assertRaises(ValueError):
                 garage.tune_image(bad)
@@ -91,9 +97,12 @@ class GarageTests(unittest.TestCase):
     def test_guest_reads_every_tune_word(self):
         road, _, _ = convert.fixture()
         code = garage.guest_header(road, dict(course="1001", split1_q24=100, split2_q24=200))
-        words = struct.unpack("<92i", garage.tune_image(tune_fixture()))
+        words = struct.unpack(WORDS, garage.tune_image(tune_fixture()))
         reads = dict(re.findall(r"^#define NSFU_(\w+) \(\*\(const int \*\)(\d+)\)$", code, re.M))
-        self.assertEqual(set(reads), set(garage.PARAMS) | set(chassis.FIELDS))
+        self.assertEqual(set(reads), set(garage.PARAMS) | set(chassis.FIELDS) | {"DRAG_CLASS"})
+        self.assertEqual(words[(int(reads["DRAG_CLASS"])-garage.TUNE)//4], 3)
+        targets, = re.findall(r"^#define drive_target_rpm \(\(const int \*\)(\d+)\)$", code, re.M)
+        self.assertEqual(words[(int(targets)-garage.TUNE)//4:], (4500, 6100, 6200, 6300, 6400, 7200, 7200))
         for value, name in enumerate(chassis.FIELDS, 600):
             self.assertEqual(words[(int(reads[name])-garage.TUNE)//4], value)
 
@@ -101,9 +110,13 @@ class GarageTests(unittest.TestCase):
         record = synthetic_car()
         fresh = garage.tune_image(powertrain.compile_record(record)[0])
         self.assertEqual(reuse_garage.tuning(fresh[:320], record, 0), fresh)
-        plain = struct.unpack("<92i", reuse_garage.tuning(fresh[:320], None, 0))
+        plain = struct.unpack(WORDS, reuse_garage.tuning(fresh[:320], None, 0))
         self.assertEqual(plain[:80], struct.unpack("<80i", fresh[:320]))
-        self.assertEqual(dict(zip(chassis.FIELDS, plain[80:])), chassis.synthetic())
+        self.assertEqual(dict(zip(chassis.FIELDS, plain[80:DRAG])), chassis.synthetic())
+        # Without the game data the upshift follows from the gearbox.
+        self.assertEqual(plain[DRAG:DRAG+2], (2, 3750))
+        self.assertAlmostEqual(plain[DRAG+2], 6900, delta=60)
+        self.assertEqual(plain[DRAG+3:], (7000,)*5)
         changed = bytes([fresh[0]^1])+fresh[1:320]
         for image in (changed, fresh, fresh[:316]):
             with self.assertRaises(ValueError):

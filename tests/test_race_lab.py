@@ -47,7 +47,7 @@ class Balance(unittest.TestCase):
                 self.assertLess(row["rails"], 4)
 
     def test_a_sprint_ends_at_its_finish_line(self):
-        ends = convert.open_street(dict(finish=300, seam=340))
+        ends = convert.extras(dict(finish=300, seam=340))
         course = race_lab.course_header(race_lab.road(2), ends=ends)
         for sprint, lap in zip(race_lab.race(course), self.races[1], strict=True):
             self.assertEqual(sprint["driver"], lap["driver"])
@@ -59,6 +59,27 @@ class Balance(unittest.TestCase):
     def test_rails_do_not_replace_the_brakes(self):
         for held, driven in zip(self.rows("Throttle alone", 0), self.rows("Average", 0), strict=True):
             self.assertGreater(held["alone"], driven["alone"]+3)
+
+
+@unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")
+class Drags(unittest.TestCase):
+    def test_the_test_driver_finds_its_way(self):
+        """It has to finish on every strip, or no film and no check could rely on it."""
+        def one(seed):
+            return race_lab.drags(race_lab.strip(seed), runs=1, racers=dict(test=race_lab.RACERS["Test driver"]))
+        with ThreadPoolExecutor(3) as pool:
+            for seed, races in enumerate(pool.map(one, range(24))):
+                for row in races:
+                    self.assertEqual((row["wins"], row["lost"], row["perfect"]), (1, 0, 1), (seed, row))
+
+    def test_four_cars_fit_through_two_lanes(self):
+        """A slow car in one of the two lanes would end the race of everyone behind it."""
+        racers = {name: race_lab.RACERS[name] for name in ("Average", "Strong", "Test driver")}
+        with ThreadPoolExecutor(3) as pool:
+            for races in pool.map(lambda start: race_lab.drags(race_lab.narrows(start), runs=30, racers=racers),
+                                  range(500, 1001, 100)):
+                for row in races:
+                    self.assertLess(row["lost"], 1 if row["driver"] == "Test driver" else 10, row)
 
 
 @unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")

@@ -4,6 +4,7 @@
  * All positions in Q8 metres and velocities in Q8 metres per second.
  */
 #pragma once
+#include "lineup.h"
 
 enum { PACK_RIVALS=3, PACK_TRAFFIC=3, PACK_PLAYER=6 };
 typedef struct {
@@ -32,6 +33,24 @@ static inline int pack_gap(int delta) {
     while(delta<-(LOOP/2)) delta+=LOOP;
     return delta;
 }
+/* A car that does not take part. */
+static int pack_absent(int i) {
+    return i<PACK_RIVALS?i>=lineup.rivals:i-PACK_TRAFFIC>=lineup.civilians;
+}
+/* A negative speed suppresses the draw on both video processors without
+ * changing the bus layout. */
+static void pack_hide(int i) {
+    JOB->field[i].speed=-1;
+    JOB->field[i].distance=driver.distance;
+    JOB->field[i].lateral=1<<15;
+    JOB->field[i].yaw=0;
+}
+/* The place of the next rival at the finish line. */
+static int pack_home(void) {
+    int place=1;
+    for(int i=0;i<lineup.rivals;i++) place+=!!pack_cars[i].done;
+    return place;
+}
 static void pack_publish(void) {
     int lead=0;
 #ifdef NSFU_DRIFT
@@ -39,14 +58,17 @@ static void pack_publish(void) {
 #endif
     for(int i=0;i<PACK_PLAYER;++i) {
         PackCar *c=pack_cars+i;
+        if(pack_absent(i)) {
+            pack_hide(i);
+            continue;
+        }
         JOB->field[i].distance=c->distance;
         JOB->field[i].lateral=c->lateral;
         JOB->field[i].speed=c->speed;
 #ifdef NSFU_DRIFT
-        // Racing opponents never reverse. A negative speed suppresses the
-        // draw on both video processors without changing the bus layout.
+        // Racing opponents never reverse, so a negative speed can hide them.
 #ifdef NSFU_DRAG_COURSE
-        if(c->done) JOB->field[i].speed=-1;
+        if(c->distance>=RUNOUT) JOB->field[i].speed=-1;
 #endif
         if(solo || (elimination && i<PACK_RIVALS && !ko_visible(&knockout,i)))
             JOB->field[i].speed=-1;
@@ -64,7 +86,7 @@ static void pack_publish(void) {
     JOB->rival_lane=pack_cars[lead].lateral;
     // Give the original single-object traffic sensor the next civilian.
     int nearest=LOOP;
-    for(int i=PACK_TRAFFIC;i<PACK_PLAYER;++i) {
+    for(int i=PACK_TRAFFIC;i<PACK_TRAFFIC+lineup.civilians;++i) {
         int gap=pack_gap(pack_cars[i].distance-driver.distance);
 #ifdef NSFU_DRAG_COURSE
         if(mode==DRAG && (gap<0 || pack_cars[i].done)) continue;
@@ -73,11 +95,10 @@ static void pack_publish(void) {
         if(gap<nearest) nearest=gap;
     }
     JOB->traffic=driver.distance+nearest;
+    // Out of sight.
 #ifdef NSFU_DRIFT
-    if(solo) {
-        JOB->opponent=driver.distance-300*256;
-        JOB->traffic=driver.distance+300*256;
-    }
+    if(solo || !lineup.rivals) JOB->opponent=driver.distance-300*256;
+    if(solo || !lineup.civilians) JOB->traffic=driver.distance+300*256;
 #endif
 }
 // Rivals drive cars of the player's class. Sample its pull at full throttle,
@@ -103,6 +124,10 @@ static void pack_start(void) {
         c->distance=c->lateral=c->speed=c->side=c->forward_rem=c->side_rem=0;
         c->goal=c->lane=c->accel=c->bias=c->defend=c->cooldown=c->done=0;
         if(i==PACK_PLAYER) break;
+        if(pack_absent(i)) {
+            c->done=1;
+            continue;
+        }
         c->distance=start_m[i]*256;
         int edge=pack_edge(section(c->distance));
         c->lateral=c->lane=bound(grid[i],-edge,edge);
@@ -118,7 +143,7 @@ static void pack_start(void) {
     }
     JOB->passes=JOB->blocks=JOB->contacts=JOB->bumps=0;
     JOB->collisions=0;
-    driver.place=4;
+    driver.place=1+lineup.rivals;
 #ifdef NSFU_DRIFT
     if(solo) driver.place=1;
 #endif
@@ -159,13 +184,13 @@ static void pack_civilian(int i) {
 // Sample the apex and setup for the next turn, then test the lane against
 // closing traffic. Replan at the controller cadence and integrate at 60 Hz.
 static void pack_plan(void) {
-    int pro=JOB->pro;
 #ifdef NSFU_DRIFT
     if(solo) return;
 #endif
-    for(int i=PACK_TRAFFIC;i<PACK_PLAYER;i++) pack_civilian(i);
-    for(int i=0;i<PACK_RIVALS;i++) {
+    for(int i=PACK_TRAFFIC;i<PACK_TRAFFIC+lineup.civilians;i++) pack_civilian(i);
+    for(int i=0;i<lineup.rivals;i++) {
         PackCar *c=pack_cars+i;
+        int skill=lineup.skill[i];
 #ifdef NSFU_DRIFT
         if(elimination && c->done) continue;
 #endif
@@ -174,13 +199,13 @@ static void pack_plan(void) {
         int edge=bound(pack_edge(next),320,bound(pack_edge(k),320,1420));
         int apex=bound((course[k].bend+course[next].bend)*4-course[outer].bend*3,-760,760);
         int bias=(int)w.lane*52-182;
-        int goal=drive_ai_plan(c->speed,k,pro)+c->bias+((int)w.rival-(int)w.turn)*71;
+        int goal=rival_plan(c->speed,k,skill)+c->bias+((int)w.rival-(int)w.turn)*71;
         // Smoothly close the gap if the SMS worker requests pursuit.
         // Keep the brake horizon and acceleration limits active. Neither
         // speed nor progress is copied directly from the player.
         int lag=driver.distance-c->distance-(8+3*i)*256;
         if(lag>0 && w.rival) {
-            int allowance=bound(lag,0,((int)w.rival*12)*256);
+            int allowance=(bound(lag,0,((int)w.rival*12)*256)*lineup.band)>>8;
             int target=driver.speed+bound(lag>>2,0,9*256);
             goal+=bound(target-goal,0,bound(allowance,0,goal));
         }
@@ -230,14 +255,14 @@ static void pack_plan(void) {
             // Hold a defensive move for 0.6 s. Wait two seconds between attempts.
             int cover=bound(pack_cars[behind].lateral,-edge,edge);
             int move=bound(cover-c->lateral,-500,500);
-            if(mag(move)>150 && (pro || i!=2)) {
+            if(mag(move)>150 && (skill>=SKILL_PRO/2 || i!=2)) {
                 lane=c->lateral+move;
                 c->defend=9; c->cooldown=32;
                 ++JOB->blocks;
             }
         }
         c->lane=bound(lane,-edge,edge);
-        c->goal=bound(goal,3*256,pro?81*256:75*256);
+        c->goal=bound(goal,3*256,rival_blend(75*256,81*256,skill));
 #ifdef COURSE_FINISH
         if(c->done) c->goal=0; // Roll out behind the finish line.
 #endif
@@ -248,17 +273,18 @@ static void pack_step(void) {
 #ifdef NSFU_DRIFT
     if(solo) return;
 #endif
-    int pro=JOB->pro;
     for(int i=0;i<PACK_PLAYER;i++) {
         PackCar *c=pack_cars+i;
+        if(pack_absent(i)) continue;
 #ifdef NSFU_DRIFT
         if(elimination && c->done) continue;
 #endif
         int diff=c->goal-c->speed;
         int accel=c->accel;
+        int stop=rival_blend(43,RIVAL_PRO_STOP,i<PACK_RIVALS?lineup.skill[i]:JOB->pro?SKILL_PRO:SKILL_CLUB);
         if(i<PACK_RIVALS) accel=bound(accel+drive_lookup(pack_pull,10,c->speed>>3),1,52);
         if(diff>0) c->speed+=bound((17*diff+256)>>9,1,accel);
-        else if(diff<-128) c->speed-=bound((13*(-diff)+128)>>8,1,pro?RIVAL_PRO_STOP:43);
+        else if(diff<-128) c->speed-=bound((13*(-diff)+128)>>8,1,stop);
         else if(diff<0) --c->speed;
         c->distance+=drive_integral(c->speed,&c->forward_rem);
         int side=bound(c->speed>>2,0,i>=PACK_TRAFFIC?420:1152);
@@ -368,15 +394,14 @@ static void pack_rank(void) {
 
     int place=1,finished=0,laps=JOB->laps;
     unsigned behind=0;
-    for(int i=0;i<PACK_RIVALS;i++) {
+    for(int i=0;i<lineup.rivals;i++) {
         PackCar *c=pack_cars+i;
         if(c->done || c->distance>driver.distance) ++place;
 #ifdef NSFU_DRIFT
-        if(!attack && !elimination && c->distance>=LENGTH*laps) c->done=1;
-#else
-        if(c->distance>=LENGTH*laps) c->done=1;
+        if(!attack && !elimination)
 #endif
-        finished+=c->done;
+        if(!c->done && c->distance>=LENGTH*laps) c->done=pack_home();
+        finished+=!!c->done;
         for(int j=0;j<PACK_RIVALS;j++) if(i!=j) {
             unsigned bit=1u<<(i*3+j);
             int gap=c->distance-pack_cars[j].distance;
@@ -386,8 +411,9 @@ static void pack_rank(void) {
     }
     pack_behind=behind;
     driver.place=place;
-    if(driver.lap>=laps) driver.finish=place==1?1:2;
-    else if(finished==3) { driver.place=4; driver.finish=2; }
+    int late=lineup.limit && driver.ticks>=lineup.limit;
+    if(driver.lap>=laps || late) driver.finish=place==1 && !late?1:2;
+    else if(lineup.rivals && finished==lineup.rivals) { driver.place=1+lineup.rivals; driver.finish=2; }
 
 #ifdef NSFU_DRIFT
     if(elimination) {
@@ -401,7 +427,7 @@ static void pack_rank(void) {
     }
 #endif
 
-    for(int i=PACK_TRAFFIC;i<PACK_PLAYER;++i) {
+    for(int i=PACK_TRAFFIC;i<PACK_TRAFFIC+lineup.civilians;++i) {
         PackCar *t=pack_cars+i;
         if(driver.distance-t->distance<=40*256) continue;
         int next=driver.distance+(340+(int)(pack_random()&127))*256;

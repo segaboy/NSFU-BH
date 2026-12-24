@@ -45,19 +45,25 @@ direction. A reversed track is a course of its own, with its own number, best
 lap and drift score: 2001 is 1001 backwards. The road, its walls, the lamps and
 the buildings are converted once more for the drive in that direction.
 
-## Drift Track 2
+## Drift tracks
 
-The private converter reads the player's PC 1302 route, RB city stream,
-map, unmarked pavement, 506 scenery panels and four forward type-6 scoring
-polygons. The 51-sector route uses the actual start and two fallback split
-gates. Opponents score when the player reaches the projected centre of each
+The [menu](menu.md) has all eight drift tracks of the game, 1301 to 1308, for
+every car. They are closed courses of 240 m to 1.2 km. Drift Track 2, number
+1302, also has a launcher of its own with the stock RX7. The best score of
+each track is kept for one, two and three laps.
+
+The private converter reads the player's PC route, city stream, map, unmarked
+pavement and the forward type-6 scoring polygons, two to four on each track. A
+route uses its actual start line and two fallback split gates. The tracks have
+no start line for the other direction, so they only run forward. Opponents score
+when the player reaches the projected centre of each
 zone. Reverse travel cannot farm points. The PC zone values vary with lap.
 Three deterministic Club or Pro weights replace the full event, vehicle
 and skill tables. Polygons are reduced to distances along the local road.
 The skyline combines shared materials and the course texture set.
 
-The ARM60 uses a fixed-point adaptation of the [upstream scorer](https://github.com/maluramichael/re-nfsu/blob/7587ed4545e868df5ebd21ecae57d0c695b1506e/engine/game/drift_scoring.cpp).
-The stock RX7 uses class 0. Start a slide above 55 km/h at more than five
+The ARM60 uses a fixed-point adaptation of the [upstream scorer](https://github.com/maluramichael/re-nfsu/blob/7587ed4545e868df5ebd21ecae57d0c695b1506e/engine/game/drift_scoring.cpp)
+with class 0 for every car. Start a slide above 55 km/h at more than five
 degrees of slip, on new forward ground. Sustain it above 45 km/h. Earn
 more than 50 raw points over more than 0.1 seconds for a valid slide.
 The raw rate follows speed squared and absolute slip. The multiplier can
@@ -66,13 +72,12 @@ strike or recovery breaks the slide. Finishing settles a valid slide.
 The [driving model](handling.md) uses looser tyres here. A quarter of a second
 of brake and steering starts a slide of 10 to 20 degrees, and it lasts while
 the key is held. The opposite key swings the car over and links two slides.
-Per-wheel surface bonuses, original wheel-contact physics and the complete
-PC car selection remain open.
+Per-wheel surface bonuses and original wheel-contact physics remain open.
 
 ## Drift Attack
 
 An original 60-second side event uses the eight existing circuit profiles.
-It uses the same looser tyres as Drift Track 2. Brake and turn to break
+It uses the same looser tyres as the drift tracks. Brake and turn to break
 traction and hold the key to keep sliding. Link slides by switching sides or
 briefly regaining grip. The countdown and pause consume no time. Straighten for
 1.2 seconds to bank, or finish the event with the chain intact. Touching

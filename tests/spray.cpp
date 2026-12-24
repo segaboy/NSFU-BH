@@ -34,8 +34,10 @@ int main() {
     CHECK(gpu.write(4,0x08000027));
     GP0=0xe3000000;
     GP0=0xe4000000|(479<<10)|639;
-    spray_reset();
+    spray_open();
     CHECK(!gpu.pending() && gpu.gp0_words==280 && gpu.uploads==2);
+    spray_reset();
+    CHECK(gpu.gp0_words==280); // The start of a race leaves the mask alone.
     for(unsigned i=0;i<1024*512;i++) {
         unsigned x=i%1024,y=i/1024;
         if(x>=512 && x<528 && y>=480) continue;
@@ -50,8 +52,10 @@ int main() {
     spray_draw();
     CHECK(ram==clean);
     bus.phase=2;
-    for(int run=0;run<2;run++) {
+    for(int run=0;run<4;run++) {
         spray_reset();
+        bus.view=run>>1; // The car and its spray are larger for the close camera.
+        const int out=run<2?0:44;
         for(int frame=0;frame<19;frame++) {
             std::copy(clean.begin(),clean.end(),ram.begin());
             bus.frame=frame;
@@ -65,13 +69,13 @@ int main() {
             for(int p=0;p<1024*512;p++) {
                 if(ram[2*p]==clean[2*p] && ram[2*p+1]==clean[2*p+1]) continue;
                 int x=p%1024,y=p/1024;
-                CHECK(x>=128 && x<500 && y>290 && y<480);
+                CHECK(x>=128-out && x<500+out && y>290 && y<480);
                 if(y>=450) { CHECK(x<300 || x>335); track++; }
                 changed++;
             }
             if(frame==8) {
                 CHECK(track>120);
-                if(!run) reference=ram;
+                if(!(run&1)) reference=ram;
                 else CHECK(reference==ram);
             }
             if(frame<13) CHECK(changed>120);

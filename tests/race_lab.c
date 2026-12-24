@@ -111,6 +111,10 @@ static void begin(int pro, int laps) {
     run.tank = 30;
     w.lane = 4; w.pace = 3;
     JOB->laps = laps; JOB->pro = pro; JOB->phase = 2;
+    lineup_quick(pro);
+#ifdef LAB_SKILL /* 0 to 256 for all three rivals, like in a career. */
+    for (int i=0; i<PACK_RIVALS; i++) lineup.skill[i] = LAB_SKILL;
+#endif
     pack_start();
 }
 

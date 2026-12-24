@@ -308,6 +308,40 @@ static void report(void) {
            path*10/573,slip/30,power,40*256-d.speed);
 }
 
+/* A player who shifts. The engine stops pulling at its limit, and a lower
+ * gear waits until the engine can take it. In first gear one step at full power
+ * can be worth more than the last 100 revolutions. */
+static void lever(void) {
+#ifdef NSFU_GEARS
+    Drive d;
+    int top[NSFU_GEARS+1];
+    start(&d,0);
+    drive_lever(&d,0,1);
+    CHECK(d.gear == 1);
+    for (int gear=1; gear<=NSFU_GEARS; ++gear) {
+        CHECK(d.gear == gear);
+        for (int i=0; i<900; ++i) step(&d,1,0,0,0);
+        top[gear] = d.speed;
+        CHECK(((d.speed*drive_spin_q5[gear-1] + 4096) >> 13) <= NSFU_REDLINE+150);
+        CHECK(gear == 1 || gear == NSFU_GEARS || top[gear] > top[gear-1]);
+        drive_lever(&d,1,0);
+    }
+    CHECK(d.gear == NSFU_GEARS);
+    for (int gear=NSFU_GEARS; gear>1; --gear) {
+        d.gear = gear;
+        d.speed = (NSFU_REDLINE+100)*8192/drive_spin_q5[gear-2];
+        drive_lever(&d,0,1);
+        CHECK(d.gear == gear);
+        d.speed = -d.speed;
+        drive_lever(&d,0,1);
+        CHECK(d.gear == gear);
+        d.speed = (NSFU_REDLINE-100)*8192/drive_spin_q5[gear-2];
+        drive_lever(&d,0,1);
+        CHECK(d.gear == gear-1);
+    }
+#endif
+}
+
 int main(void) {
     steering();
     bends();
@@ -317,6 +351,7 @@ int main(void) {
     rail();
     lean();
     recovery();
+    lever();
     stress(0);
     stress(1);
     report();

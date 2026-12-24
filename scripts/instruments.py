@@ -11,15 +11,15 @@ import struct
 from PIL import Image, ImageDraw, ImageFilter
 
 if __package__:
-    from .convert import (COURSES, MAX_BYTES, centreline, chunks, course_line, drag_centreline, require, solid_key,
-                          source, tangents, unpack)
+    from .convert import COURSES, DRAGS, MAX_BYTES, chunks, course_line, require, solid_key, source, tangents, unpack
     from .textures import TextureIndex
 else:
-    from convert import (COURSES, MAX_BYTES, centreline, chunks, course_line, drag_centreline, require, solid_key,
-                         source, tangents, unpack)
+    from convert import COURSES, DRAGS, MAX_BYTES, chunks, course_line, require, solid_key, source, tangents, unpack
     from textures import TextureIndex
 
 LETTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/:."
+# More characters for sentences, with the size of each. The guest makes an apostrophe of the comma.
+SIGNS = {"!": (3, 10), "#": (8, 9), "?": (7, 10), "$": (7, 11), ",": (3, 4)}
 LARGE = "FONT_CONDUITMDITCTT38BI"
 LCD = "LCD_LET48"
 SOURCES = ("Global/INGAMEB.BUN", "Languages/LanguageTextures.bin")
@@ -41,7 +41,7 @@ def _font(raw, name, sheet):
         alpha = sheet.getchannel("A")
         for i in range(count):
             key, w, h, x, y = struct.unpack_from("<HBBHH", raw, p + offset + 16*i)
-            if chr(key) not in LETTERS:
+            if chr(key) not in LETTERS and chr(key) not in SIGNS:
                 continue
             require(w and h and x + w <= sheet.width and y + h <= sheet.height,
                     "PC glyph exceeds texture")
@@ -126,14 +126,12 @@ def _projection(root, track):
 
     Returns its nodes, the size of the map, and what the converter says about it.
     """
-    require(type(track) is int and track in COURSES + (1201, 1302), "unknown course for instruments")
+    require(type(track) is int and track in COURSES, "unknown course for instruments")
     raw = (root / f"Tracks/TRACKB{source(track)[0]}.lzc").resolve(strict=True)
     require(raw.is_relative_to(root) and raw.is_file() and raw.stat().st_size <= MAX_BYTES,
             "invalid track file")
     raw, meta = unpack(raw.read_bytes()), {}
-    pts = (drag_centreline(raw, meta) if track == 1201 else centreline(raw, meta) if track == 1302 else
-           course_line(raw, track, meta))
-    return *fit(pts), meta
+    return *fit(course_line(raw, track, meta)), meta
 
 
 def fit(pts):
@@ -153,22 +151,17 @@ def fit(pts):
 def radar(data, track, path):
     """Write a private, guest-readable table; the game selects nodes every frame."""
     nodes, _, meta = _projection(Path(data).resolve(strict=True), track)
-    write_radar(nodes, path, strip=track == 1201, seam=meta.get("seam"))
+    write_radar(nodes, path, seam=meta.get("seam"))
 
 
-def write_radar(nodes, path, strip=False, seam=None):
+def write_radar(nodes, path, seam=None):
     count = len(nodes)
     ways = tangents(nodes, seam) if seam else None
     rows = ["/* Local PC route conversion. Keep private. */",
             "static const struct RadarPoint { unsigned char x,y; signed char dx,dy; }",
             f"radar_nodes[{count}]={{"]
     for j, p in enumerate(nodes):
-        if ways:
-            v = ways[j]
-        elif strip:
-            v = nodes[min(j+1,count-1)] - nodes[max(0,j-1)]
-        else:
-            v = nodes[(j+1) % count] - nodes[j-1]
+        v = ways[j] if ways else nodes[(j+1) % count] - nodes[j-1]
         require(abs(v) > 0, "degenerate radar tangent")
         tip = 7 * v / abs(v)
         rows.append(f"    {{{round(p.real)},{round(p.imag)},{round(tip.real)},{round(tip.imag)}}},")
@@ -179,13 +172,16 @@ def write_radar(nodes, path, strip=False, seam=None):
 
 
 def _radar(idx, nodes, span, track, finish):
-    # Clear the painted route from the PC overview before plotting the actual
-    # simulation spline. Some overviews omit chicanes or include a side street.
-    drawn = idx.require(f"TRACK{source(track)[0]}_MAP").convert("RGB")
-    require(drawn.size == (256, 256), "unexpected map size")
-    image = Image.new("RGB", drawn.size)
-    image.putdata([(9, 28, 43) if b > 138 and b > r + 40 else (r, g, b)
-                   for r, g, b in struct.iter_unpack("BBB", drawn.tobytes())])
+    ground, number = (9, 28, 43), source(track)[0]
+    name, image = f"TRACK{number}_MAP", Image.new("RGB", (256, 256), ground)
+    # The PC game has no overview of most drag strips. Their route lies on a plain ground.
+    drawn = idx.get(name) if number in DRAGS else idx.require(name)
+    if drawn:
+        # Clear the painted route from the PC overview before plotting the actual
+        # simulation spline. Some overviews omit chicanes or include a side street.
+        require(drawn.size == image.size, "unexpected map size")
+        image.putdata([ground if b > 138 and b > r + 40 else (r, g, b)
+                       for r, g, b in struct.iter_unpack("BBB", drawn.convert("RGB").tobytes())])
     s = max(1, round(span*4))
     im = Image.new("RGBA", (432, 432), (5, 17, 32, 255))
     im.paste(image.resize((s, s), SMOOTH), ((432-s)//2, (432-s)//2))
@@ -211,8 +207,9 @@ def _radar(idx, nodes, span, track, finish):
     return im
 
 
-def _track_name(language, track):
-    key = solid_key(f"TRACK_NAME_{source(track)[0]}".encode("ascii"))
+def string(language, name, longest=64):
+    """A text of the game by its name, or None."""
+    key = solid_key(name.encode("ascii"))
     for tag, start, end in chunks(language):
         if tag != 0x39000:
             continue
@@ -222,16 +219,22 @@ def _track_name(language, track):
         for entry, offset in struct.iter_unpack("<II", language[start+table:start+table+8*count]):
             if entry == key:
                 p = start + text + offset
-                stop = language.find(b"\0", p, min(end, p+64))
-                require(p < stop, "bad PC circuit name")
-                name = language[p:stop].decode("latin-1").upper().removesuffix(" CONSTRUCTION")
-                # The sheet has no other characters and 200 pixels for the name.
-                name = "".join(c for c in name.replace("&", "AND") if c in LETTERS+" ")
-                while len(name) > 19 and " " in name:
-                    name = name.rpartition(" ")[0]
-                require(0 < len(name) <= 19, "unsupported PC circuit name")
-                return name
-    raise ValueError("missing PC circuit name")
+                stop = language.find(b"\0", p, min(end, p+longest))
+                require(p < stop, f"bad PC text {name}")
+                return language[p:stop].decode("cp1252", "replace")
+    return None
+
+
+def _track_name(language, track):
+    name = string(language, f"TRACK_NAME_{source(track)[0]}")
+    require(name is not None, "missing PC circuit name")
+    name = name.upper().removesuffix(" CONSTRUCTION")
+    # The sheet has 200 pixels for the name.
+    name = "".join(c for c in name.replace("&", "AND") if c in LETTERS+" ")
+    while len(name) > 19 and " " in name:
+        name = name.rpartition(" ")[0]
+    require(0 < len(name) <= 19, "unsupported PC circuit name")
+    return name
 
 
 def atlas(idx, face, lcd, name, nodes, span, track, finish=None):
@@ -258,6 +261,9 @@ def atlas(idx, face, lcd, name, nodes, span, track, finish=None):
         h = {"-": 3, ".": 3, ":": 8}.get(c, 11)
         sheet.paste(_type(face[c], (14, 16), (w, h), (0, 4 if c == "." else 0)),
                     (14*(i % 18), 208+16*(i//18)))
+    for i, (c, size) in enumerate(SIGNS.items()):
+        if c in face:
+            sheet.paste(_type(face[c], (10, 12), size, (0, 4 if c == "," else 0)), (206+10*i, 196))
     # Pre-compose fixed labels. Each takes one GP0 sprite in a racing frame.
     for x, text in [(56, "POS"), (92, "LAP"), (128, "TIME")]:
         for j, ch in enumerate(text):
@@ -276,7 +282,11 @@ def atlas(idx, face, lcd, name, nodes, span, track, finish=None):
 
 
 def _pack(sheet):
-    """Separate opaque and half-blend palette ranges. Index zero means a hole."""
+    """Separate opaque and half-blend palette ranges. Index zero means a hole.
+
+    Black is a hole as well, also when an ink of the guest makes it out of a dark color. Every ink
+    has one channel at unity, so a dark color with something in each channel stays what it is.
+    """
     rgb = sheet.convert("RGB")
     alpha = sheet.getchannel("A").tobytes()
     inputs = rgb.tobytes()
@@ -291,8 +301,10 @@ def _pack(sheet):
         for i, entry in zip(active, indexed.tobytes()):
             page[i] = first + entry
         for i, (r, g, b) in enumerate(struct.iter_unpack("BBB", bytes(indexed.getpalette())[:colors*3])):
-            word = (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10) | stp
-            struct.pack_into("<H", clut, (first+i)*2, word or 0x0400)
+            levels = [r >> 3, g >> 3, b >> 3]
+            if not stp and max(levels) < 8:
+                levels = [max(1, level) for level in levels]
+            struct.pack_into("<H", clut, (first+i)*2, levels[0] | levels[1] << 5 | levels[2] << 10 | stp)
     return bytes(page), bytes(clut)
 
 
@@ -315,5 +327,4 @@ def bake(data, track=1001):
     nodes, span, meta = _projection(root, track)
     idx = TextureIndex(root, (*SOURCES, f"Tracks/TEX{source(track)[0]}TRACK.BIN"))
     face, lcd = (_font(language, name, idx.require(name)) for name in (LARGE, LCD))
-    finish = len(nodes)-1 if track == 1201 else meta.get("finish")
-    return _pack(atlas(idx, face, lcd, _track_name(language, track), nodes, span, track, finish))
+    return _pack(atlas(idx, face, lcd, _track_name(language, track), nodes, span, track, meta.get("finish")))

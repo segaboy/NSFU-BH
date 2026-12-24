@@ -22,7 +22,7 @@ typedef struct {
     int opponent,place,elapsed,checkpoint,lap,wrong,late,fault;
     int frame,render_us,max_us,sim_us,boosting,steer,segment,countdown;
     int road, count, inverse, progress, hz_ticks, laps, traffic, collisions;
-    int best, mode, selection, rival_lane, road_y, pitch, horizon, style;
+    int best, mode, selection, rival_lane, view, pitch, horizon, style;
     int flame, warning, turn, gate, shift, slip;
     int damage, pace, lane, street, launch, wake, backup, rescue, marker, danger, wind, delta, heat;
     int gate_pulse, urgency, corner_light, closing, avoidance;
@@ -41,6 +41,7 @@ typedef struct {
 #endif
 } RaceBus;
 #ifdef NSFU_PACK
+#include "view.h"
 // Unwrapped race progress sets rank. Spatial queries use the shortest arc.
 static inline int physical_gap(int distance,int reference) {
     int gap=distance-reference, lap=JOB->count*2048;

@@ -21,7 +21,6 @@ from PIL import Image, ImageDraw, ImageFont
 import city
 import convert
 from convert import require
-import drag_tuning
 import fleet
 import garage as g
 import grid
@@ -109,6 +108,10 @@ class Materials:
 
     def lookup(self, name):
         return None
+
+    def get(self, name, mip=0):
+        """The PC game has no map of most drag strips, so the made-up one has none either."""
+        return None if name == f"TRACK{STRIP}_MAP" else self.require(name, mip)
 
     def require(self, name, mip=0):
         if name not in self.made:
@@ -208,18 +211,21 @@ def _plan(corners, radii, closed):
     return points
 
 
+def _lanes(distance):
+    """The lanes of the strip in metres from the middle of its road, which parts around an island."""
+    swing = 2.4*max(0, 1-(abs(distance-740)/120)**2)
+    return [-5.25-swing, -1.75-swing, 1.75+swing, 5.25+swing]
+
+
 class Street:
     """One made-up street: its name, its plan and its height."""
     def __init__(self, number, name, corners, radii, hill):
         self.number, self.name = number, name
-        self.strip = number == STRIP  # Straight and open, for the drag race.
         self.finish = self.seam = None
         track, backward = convert.source(number)
-        if self.strip:
-            self.points = [complex(8*i, 0) for i in range(200)]
-        else:
-            self.points = _plan([complex(*c) for c in corners], radii, track not in convert.SPRINTS)
-        if track in convert.SPRINTS:
+        closed = track not in (*convert.SPRINTS, STRIP)
+        self.points = _plan([complex(*c) for c in corners], radii, closed)
+        if not closed:
             # In the order of convert.sprint_line: the race, the run-out and the way to the start line.
             self.finish, self.seam = len(self.points)-RUN_IN-RUN_OUT, len(self.points)-RUN_IN
             self.points = self.points[RUN_IN:]+self.points[:RUN_IN]
@@ -227,11 +233,20 @@ class Street:
             self.points = self.points[:1]+self.points[:0:-1]
         n = len(self.points)
         height = [hill*math.sin(2*math.pi*i/n)+.3*hill*math.sin(6*math.pi*i/n) for i in range(n)]
-        ahead = [1+0j]*n if self.strip else convert.tangents(self.points, self.seam)
-        self.widths = [700]*n if self.strip else [round(800+110*math.sin(2*math.pi*i*3/n)) for i in range(n)]
+        ahead = convert.tangents(self.points, self.seam)
+        self.widths = [round(800+110*math.sin(2*math.pi*i*3/n)) for i in range(n)]
+        self.extras = {}  # As the converter puts them into meta.
+        if number == ARENA:
+            self.extras["zones"] = [(2048*n*part//10, 500, 250) for part in (2, 4, 6, 8)]
+        if number == STRIP:
+            lanes = [_lanes(8*(i if i < self.seam else i-n)) for i in range(n)]
+            self.widths = [round(100*row[-1])+175 for row in lanes]
+            # A barrier on each side, and an island that the road runs around.
+            self.extras.update(lanes=[[round(256*x) for x in row] for row in lanes],
+                               closures=[[520, 600, 1, 0], [980, 1060, 8, 0]], walls=[[700, 780, 2], [980, 1060, 4]])
         self.road = []
         for i in range(n):
-            k = min(i+1, n-1) if self.strip else (i+1) % n
+            k = (i+1) % n
             turn = 1+0j if k == self.seam else ahead[i]*ahead[k].conjugate()
             lamps = (3 if i % 4 == 1 else 0) | (4 if i % 3 == 0 else 0) | (8 if i % 5 == 0 else 0)
             self.road.append((round(1000*math.atan2(turn.imag, turn.real)),
@@ -251,7 +266,7 @@ STREETS = (
     (1003, "SHORT SQUARE", ((0, 0), (300, 0), (300, 170), (0, 170)), (45, 40, 50, 40), 2),
     (ARENA, "DRIFT YARD", ((0, 0), (260, 0), (260, 130), (130, 130), (130, 280), (-60, 280), (-60, 120)),
      (45, 40, 42, 45, 50, 45, 50), 0),
-    (STRIP, "TEST MILE", (), (), 3),
+    (STRIP, "TEST MILE", ((0, 0), (700, 0), (1300, 45), (1954, 45)), (0, 1200, 1200, 0), 3),
     (1102, "RIVER RUN", ((0, 0), (430, 0), (430, 250), (760, 250), (760, 60), (1080, 60)), (0, 50, 60, 45, 70, 0), 5),
 )
 STREETS += ((2001, *STREETS[0][1:]),)
@@ -311,12 +326,16 @@ def record(car=CAR):
     mass, drive, final = (1.25, 1., 3.9) if coupe else (1.02, 0., 4.2)
     ratios = (3.2, 1.95, 1.35, 1.02, .8) if coupe else (3.4, 2.1, 1.5, 1.15, .93)
     torque = [x*(1 if coupe else .74) for x in (.13, .17, .2, .22, .235, .24, .235, .22, .19)]
-    write(0x10, 1.15 if coupe else 1.05, .72, 0, 0, .32)  # Axles from the reference point, with their radius.
-    write(0x70, -1.35, .72, 0, 0, .32)
-    write(0xd0, 12, 1, 1, *front)    # Tyres: scale, side force, holding and sliding grip.
-    write(0xf0, 12, 1, 1, *rear)
+    write(0x10, 1.15 if coupe else 1.05, .72, -.16, 0, .32)  # Wheels from the centre of mass, with their radius.
+    write(0x70, -1.35, .72, -.16, 0, .32)
+    write(0xd0, 12, .5, .42, *front)  # Tyres: scale, side force, holding and sliding grip.
+    write(0xf0, 12, .5, .42, *rear)
     write(0x110, mass, 4.3 if coupe else 4., 1.75, 1.3)   # Mass in tonnes, then size.
     write(0x160, 1.9)
+    for spring in (0x170, 0x190):
+        write(spring+4, 24)          # kN per metre of travel.
+        write(spring+16, 6 if spring == 0x170 else 5)  # The bar between both wheels.
+    write(0x1b0, .6)  # A launch at this part of the engine's range.
     write(0x1b8, final, final, drive)
     struct.pack_into("<i", raw, 0x110+0x1c8, 5)
     write(0x1d0, -3, 0, *ratios)
@@ -329,13 +348,18 @@ def record(car=CAR):
     # The three upgrades of every part. The best gearbox has six gears.
     for level in (1, 2, 3):
         write(0x2a0+16*level, 1-.05*level, 0, 1.9)
+        for axle in (0, 0x20):       # A lower car on stiffer springs.
+            write(0x6e0+80*level+axle+4, 24+5*level)
+            write(0x6e0+80*level+axle+16, 6+2*level)
+        write(0x720+80*level, .01*level, .006*level, .006*level)
+        write(0x2a0+64*level, .6)
         write(0x2a8+64*level, final, final, drive)
         write(0x2c8+64*level, *ratios, *([.86*ratios[-1]] if level == 3 else []))
         write(0x360+64*level, 0, 150*level, 150*level, 0, *([.012*level]*9))    # Engine.
         write(0x420+64*level, 0, 100*level, 100*level, 0, *([.008*level]*9))    # Its control unit.
         write(0x4f0+48*level, *([.03+.015*level]*9))                            # Turbo.
         for tyre, (hold, slide) in ((0x570, front), (0x590, rear)):
-            write(tyre+64*level, 12, 1, 1, hold+.07*level, slide+.06*level)
+            write(tyre+64*level, 12, .5, .42+.02*level, hold+.07*level, slide+.06*level)
         write(0x66c+16*level, .2+.04*(level-1))                                 # Nitrous.
         write(0x6f0+16*level, .5+.08*level)                                     # Brakes.
     return bytes(raw)
@@ -419,8 +443,7 @@ class Source:
         self.index = Materials()
         self.nodes, self.span = instruments.fit(self.street.points)
         self.meta = dict(fixture=False, made_up=True, course=str(number), title=self.street.name, car=CAR,
-                         split1_q24=1 << 22 if self.street.strip else 5536481,
-                         split2_q24=1 << 23 if self.street.strip else 11072963)
+                         split1_q24=5536481, split2_q24=11072963, **self.street.extras)
         if self.street.finish:
             self.meta.update(finish=self.street.finish, seam=self.street.seam)
 
@@ -440,18 +463,8 @@ class Source:
     def course_headers(self, tmp):
         """What a race program compiles in besides its road."""
         polygons.optics(tmp/"optics.h")
-        instruments.write_radar(self.nodes, tmp/"radar.h", strip=self.street.strip, seam=self.street.seam)
-        rear.write(rear._art(self.index, self.street.number), tmp/"rear_art.h")
-        length = 8*len(self.street.road)
-        if self.street.number == ARENA:
-            zones = [f"{{{256*length*part//10},500,250}}," for part in (2, 4, 6, 8)]
-            (tmp/"drift_zones.h").write_text("#pragma once\n#define NSFU_DRIFT_COURSE 1\n#define DRIFT_ZONES 4\n"
-                                             f"static const int drift_zones[][3]={{{''.join(zones)}}};\n", "ascii")
-        if self.street.strip:
-            tuning, _ = drag_tuning.compile_drag(record())
-            (tmp/"drag_route.h").write_text("#pragma once\n#define NSFU_DRAG_COURSE 1\n"
-                                            "static const int drag_closures[2][3]={{520,600,1},{980,1060,8}};\n"
-                                            +tuning, "ascii")
+        instruments.write_radar(self.nodes, tmp/"radar.h", seam=self.street.seam)
+        rear.write(rear._art(self.index, convert.source(self.street.number)[0]), tmp/"rear_art.h")
 
     def scenery(self):
         """The four images that change with the street."""
@@ -461,13 +474,13 @@ class Source:
             city._frontage(cards, street.widths, high)
         sectors = city._architecture(city._layered(cards), street.widths)
         pages, cluts, places = city._atlas(sectors, pictures, ta=True, urban=True)
-        face = {c: self.glyph(c, 29) for c in instruments.LETTERS}
+        face = {c: self.glyph(c, 29) for c in (*instruments.LETTERS, *instruments.SIGNS)}
         lcd = {c: self.glyph(c, 40) for c in "0123456789"}
-        finish = len(self.nodes)-1 if street.strip else street.finish
-        sheet = instruments.atlas(idx, face, lcd, street.name, self.nodes, self.span, street.number, finish)
+        sheet = instruments.atlas(idx, face, lcd, street.name, self.nodes, self.span, street.number, street.finish)
         back, sky = nightscape._skyline(idx, street.number, True)
         return {"night.rgb565": back, "sky.vdp2": sky, "city.bin": city._pack(sectors, places),
-                "surface.vram": visuals.surface([visuals.road(idx), *zip(pages, cluts),
+                "surface.vram": visuals.surface([visuals.asphalt(idx) if street.number in convert.DRIFTS else visuals.road(idx),
+                                                 *zip(pages, cluts),
                                                  visuals.effects(idx, []), instruments._pack(sheet)])}
 
     def images(self, tmp):
@@ -497,12 +510,48 @@ class Source:
                                        data_only=True, sha256=sha256(raw).hexdigest()))
 
 
+def career():
+    """A made-up career on the made-up courses: two ways to begin, a tournament and a last race."""
+    def event(number, mode, stages, needs, purse, *rewards, title, text, rivals=3, skill=2, **more):
+        names = "ANVIL", "BIRCH", "COMET"
+        return dict(dict(id=number, kind=0, mode=mode, title=title, text=text, stages=stages, needs=needs, any=False,
+                         rivals=[dict(name=name, skill=[max(0, skill-i), skill, skill+2]) for i, name in
+                                 enumerate(names[:rivals])],
+                         traffic=2, band=1., limit=[0., 0., 0.], purse=[purse, 1.5*purse, 2*purse], factor=[1.]*3,
+                         rewards=[list(reward) for reward in rewards]), **more)
+
+    return dict(final=9, cars=dict(COUPE=6000, HATCH=4500), prices=[[200+50*part, 400+50*part, 800+50*part] for part in range(9)],
+                events=[
+        event(0, "sprint", [[1102, 1]], [], 6500, ("car", "COUPE"), title="THE FIRST CAR", text="A garage has a car for you."),
+        event(1, "circuit", [[1001, 2]], [], 400, ("part", 2, 1), ("part", 7, 1), title="LUNCH BREAK",
+              text="Two laps around the block. Three drivers from the noodle bar think they own South Loop!"),
+        event(2, "sprint", [[1102, 1]], [], 500, ("car", "HATCH"), ("part", 6, 1), title="DOWN THE RIVER",
+              text="From the bridge to the harbor, as fast as you can. What could go wrong?"),
+        event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), title="A MILE IS A MILE", rivals=1,
+              text="One rival, four lanes. Shift in the green."),
+        event(4, "trial", [[1102, 1]], [2], 500, ("part", 1, 1), title="THE LAST FERRY", rivals=0,
+              limit=[48., 44., 40.], text="It leaves in %s. Nobody waits for you."),
+        event(5, "knockout", [[1001, 3]], [1, 2], 700, ("part", 5, 1), title="ONE LESS EACH LAP", any=True,
+              text="The last car of each lap goes home."),
+        event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), title="YARD WORK", any=True, factor=[.5, 1., 1.],
+              text="Slide through all zones of the yard."),
+        event(7, "circuit", [[1003, 2], [2001, 1], [1002, 1]], [3, 4, 5, 6], 2000, ("part", 2, 2), ("part", 2, 3),
+              title="THREE STREETS CUP", kind=1, skill=4,
+              text="Three races in a row. Points count, and all your parts have to be fitted."),
+        event(9, "circuit", [[1002, 2]], [7], 5000, title="NIGHT SHIFT", skill=6, traffic=3,
+              text="The last race. Win it and every part and car in town is yours to buy."),
+        event(12, "circuit", [[1003, 1]], [], 200, title="PIZZA RUN", kind=8, skill=0, traffic=0,
+              text="Short of money? One lap pays the bill.")])
+
+
 def garage(package, boothush):
     """Give a --demo package every made-up street, car and tuning level, in the layout of garage.py."""
     import build  # These import this module or the builders of the real courses.
+    import career as story
     import courses
     import drift_course
     import line
+    import parts
     package = Path(package).resolve(strict=True)
     base = g.local(package, "nsfu.images.json").read_bytes()
     manifest = json.loads(base)
@@ -516,18 +565,21 @@ def garage(package, boothush):
         tmp.mkdir(exist_ok=True)
         streets[number].course_headers(tmp)
         return g.course_image(tmp, contract["guest_abi"], streets[number].street.road, streets[number].meta,
-                              inverse, True, True, drift=number == ARENA, drag=number == STRIP, extra=extra)
+                              inverse, True, True, extra)
 
     with TemporaryDirectory(dir=package) as scratch, ThreadPoolExecutor(4) as pool:
         tmp = Path(scratch)
         programs = {number: pool.submit(program, number, tmp/str(number)) for number in streets}
+        drivers = {number: pool.submit(program, number, tmp/f"{number}-driver", *line.driver_flags()) for number in streets}
+        line.keep(package, {number: driver.result() for number, driver in drivers.items()})
         folder = tmp/"garage"
         folder.mkdir()
         store = g.Store(folder, package, manifest)
         views = {car: store.put(player(car)[0]) for car in CARS}
         index = dict(version=2, board=manifest["board_id"], base_sha256=g.digest(base), cars=list(CARS),
                      tracks=list(CIRCUITS), tunes=list(g.TUNES), courses={}, views=views, profiles={},
-                     titles={str(number): streets[number].street.name for number in CIRCUITS})
+                     titles={str(number): streets[number].street.name for number in CIRCUITS},
+                     parts={car: store.put(parts.tables(record(car))) for car in CARS})
         for number in CIRCUITS:
             race = store.put(programs[number].result())
             layers = {name: store.put(raw) for name, raw in streets[number].scenery().items()}
@@ -540,21 +592,21 @@ def garage(package, boothush):
         index["images"] = store.entries
         (folder/"index.json").write_bytes(g.encoded(index))
         folder.rename(package/"garage")
-        for number, name in ((ARENA, "DriftCourse"), (STRIP, "DragCourse")):
+        for number, name in courses.STOCK.items():
             assets = tmp/name
             assets.mkdir()
             profile = g.course_profile(assets, package, manifest, programs[number].result(), bodies[CAR],
                                        g.tune_image(tunes[CAR, 0][0]), streets[number].scenery())
             (assets/"course.json").write_bytes(g.encoded(streets[number].meta))
             if number == ARENA and (package/"race.json").is_file():
-                presses, _ = drift_course.record(package, profile, programs[number].result(),
-                                                 lambda *flags: program(ARENA, tmp/str(ARENA), *flags), tmp)
+                presses, _ = drift_course.record(package, profile, programs[number].result(), drivers[number].result(), tmp)
                 build.dump(package/"drift-track.json", presses)
             assets.rename(package/name)
             (package/f"{name}.images.json").write_bytes(g.encoded(profile))
         courses.write(package, {number: (streets[number].street.name,
                                          {"race.arm": programs[number].result(), **streets[number].scenery()})
                                 for number in MORE})
+        (package/story.FILE).write_text(json.dumps(career(), indent=1)+"\n", encoding="utf-8")
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
-                courses.record(package, name, number, program(number, tmp/str(number), *line.driver_flags()))
+                courses.record(package, name, number)

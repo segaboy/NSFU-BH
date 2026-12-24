@@ -4,28 +4,85 @@
 Layout reference: Michael Malura's re-nfsu (Apache-2.0). Adapted for bounded
 Python parsing, offline route sampling, texture atlases and PS1 quad packing.
 """
-from collections import Counter
+from collections import Counter, defaultdict
+import heapq
 import math
 from pathlib import Path
 import struct
 
 import numpy as np
-from PIL import Image, ImageEnhance, ImageFilter
+from PIL import Image, ImageChops, ImageEnhance, ImageFilter
 
 if __package__:
-    from .convert import (COURSES, MAX_BYTES, SPRINTS, aligned, along, centreline, chunks, course_line, drag_centreline,
-                          ground_and_walls, require, source, tangents, unpack)
+    from .convert import COURSES, MAX_BYTES, aligned, chunks, require, source, survey, unpack, world
     from .textures import TextureIndex
 else:
-    from convert import (COURSES, MAX_BYTES, SPRINTS, aligned, along, centreline, chunks, course_line, drag_centreline,
-                         ground_and_walls, require, source, tangents, unpack)
+    from convert import COURSES, MAX_BYTES, aligned, chunks, require, source, survey, unpack, world
     from textures import TextureIndex
 
 
-STREAM = "Tracks/STREAML1RA.BUN"
 QUADS = 16
 QUAD = struct.Struct("<I" + "hhhBB" * 4)
 STRIDE = 4 + QUADS * QUAD.size
+# A picture can go over a panel this many times in each direction.
+REPEATS = 8
+SIDES = 8, 16, 32, 64, 128
+# The ends of the names of lights that belong to the wall of the same name.
+LAYERS = "_ILLU", "_NEON", "_NEO", "_LIT", "LIT", "_WIN", "_L", "L", "_N", "W"
+# What stands on a bridge and is not the bridge.
+FENCES = "FENCE", "GUARDRAIL"
+
+
+class _Lit:
+    """A wall with the lights that the game adds to it."""
+    def __init__(self, wall, lights):
+        self.name, self.wall, self.lights = lights.name, wall, lights
+
+    def image(self):
+        wall = self.wall.image()
+        lights = self.lights.image().convert("RGB").resize(wall.size, Image.Resampling.LANCZOS)
+        picture = ImageChops.add(wall.convert("RGB"), lights)
+        picture.putalpha(wall.getchannel("A"))
+        return picture
+
+
+class _Turned:
+    """A picture that lies on its side in the game."""
+    def __init__(self, texture, turn):
+        self.name, self.texture, self.turn = texture.name + " TURNED", texture, turn
+
+    def image(self):
+        return self.texture.image().transpose(self.turn)
+
+
+def _turned(key, turn):
+    return key | turn << 32
+
+
+def _materials(textures):
+    """The pictures that can stand beside a street, also turned to either side.
+
+    The game draws lit windows and neon tubes over a wall and adds them to it.
+    Here they are part of its picture. A glow around a lamp is not a wall, and
+    neither is the pavement, which also serves as the dark back of neon signs.
+    """
+    names = {texture.name: texture for texture in textures.values()}
+    result = {}
+    for key, texture in textures.items():
+        name = texture.name
+        if name.startswith("ARC_SIDEWALK"):
+            continue
+        if texture.adds_light:
+            walls = [name[:-len(end)] for end in LAYERS if name.endswith(end)]
+            wall = next((names[w] for w in (*walls, *(w.replace("BLD", "BUILD") for w in walls)) if w in names), None)
+            if wall is not None:
+                texture = _Lit(wall, texture)
+            elif name.startswith(("OBJ_", "SFX_", "XO_")) or "LIGHT" in name and "NEON" not in name:
+                continue
+        result[key] = texture
+        result[_turned(key, 1)] = _Turned(texture, Image.Transpose.ROTATE_270)
+        result[_turned(key, 2)] = _Turned(texture, Image.Transpose.ROTATE_90)
+    return result
 
 
 def _instances(raw, p, q):
@@ -257,9 +314,21 @@ def _face_driver(route, forward, panels, textures):
     return [x[keep] for x in (start, end, bottom, top, uv0, uv1, swapped, keys, buildings)]
 
 
-def _spans(a, b, count):
-    """Split at whole UV repetitions and along long walls. Preserve cropped UVs."""
+def _spans(a, b, count, whole=False):
+    """Split at whole UV repetitions and along long walls. Preserve cropped UVs.
+
+    A whole panel is only split along the wall. The texture window repeats its picture.
+    """
     lo, hi = sorted((a, b))
+    if whole:
+        # Very small patterns become larger, or they would need more than the 256 steps of a coordinate.
+        if hi - lo > REPEATS * count:
+            a, b = a * REPEATS * count / (hi - lo), b * REPEATS * count / (hi - lo)
+        for j in range(count):
+            u, v = a + (b - a) * j / count, a + (b - a) * (j + 1) / count
+            shift = np.floor(min(u, v) + .025)
+            yield j / count, (j + 1) / count, max(0., u - shift), max(0., v - shift)
+        return
     if hi - lo > 2.02 or int(np.floor(lo + .025)) != int(np.floor(hi - .025)):
         # A PS1 page has no per-material wrap. Fold each repetition onto its own tile.
         n = min(6, max(1, round(hi - lo)))
@@ -275,7 +344,7 @@ def _spans(a, b, count):
         yield x, y, min(1., max(0., u - shift)), min(1., max(0., v - shift))
 
 
-def _route_cards(route, forward, altitude, widths, panels, textures):
+def _route_cards(route, forward, altitude, widths, panels, textures, whole=False):
     start, end, bottom, top, uv0, uv1, swapped, keys, buildings = _face_driver(route, forward, panels, textures)
     middle = (start + end) / 2
     sectors = [[] for _ in route]
@@ -324,9 +393,18 @@ def _route_cards(route, forward, altitude, widths, panels, textures):
                 sectors[i].append((score, x.imag < 0, key, coords, "tree"))
                 continue
             swap = bool(swapped[row])
+            # What hangs over a street goes on in pieces, see _overhead.
+            single = whole and (bool(buildings[row]) or low <= altitude[i] + 2)
             xs = list(_spans(float(uv0[row, int(swap)]), float(uv1[row, int(swap)]),
-                             int(np.ceil(abs(b - a) / 10))))
-            ys = list(_spans(float(uv0[row, 1 - swap]), float(uv1[row, 1 - swap]), 1))
+                             int(np.ceil(abs(b - a) / 10)), single))
+            ys = list(_spans(float(uv0[row, 1 - swap]), float(uv1[row, 1 - swap]), 1, single))
+            if single and swap:
+                # Turn the picture instead of the panel. The guest lights walls by the height in their picture.
+                swap, turn = False, 1 if ys[0][2] > ys[0][3] else 2
+                key = _turned(key, turn)
+                flip = [(x, y, math.ceil(max(u, v) - .025) - u, math.ceil(max(u, v) - .025) - v)
+                        for x, y, u, v in (xs if turn == 1 else ys)]
+                xs, ys = (flip, ys) if turn == 1 else (xs, flip)
             total += len(xs) * len(ys)
             require(total <= 600000, "too many scenery strips")
             for t0, t1, u0, u1 in xs:
@@ -365,7 +443,8 @@ def _route_cards(route, forward, altitude, widths, panels, textures):
                         kind = "building"
                         if any(t in material for t in ("CONCRET", "BRICK", "WALL", "WALKWAY", "ROOF", "STWL")):
                             score *= .18
-                        if any(t in material for t in ("OFFICE", "HTECH", "STORE", "SHOP", "WIN", "BKBUI")):
+                        if (any(t in material for t in ("OFFICE", "HTECH", "STORE", "SHOP", "WIN", "BKBUI"))
+                                or isinstance(textures[key], _Lit)):
                             score *= 2.5
                     elif h0 > 2 and (min(abs(left.imag), abs(right.imag)) > 8 or h1 - h0 > 4):
                         continue
@@ -376,25 +455,34 @@ def _route_cards(route, forward, altitude, widths, panels, textures):
                         for pt, u in ((left, u0), (right, u1)):
                             coords.append((-pt.imag, h, pt.real, v if swap else u, u if swap else v))
                     sectors[sector].append((score, lateral > 0, key, coords, kind))
-    sectors = [_overhead(cards, width * .01) for cards, width in zip(sectors, widths, strict=True)]
-    _frontage(sectors, widths, False)
-    _frontage(sectors, widths, True)
+    thin = {key for key, texture in textures.items() if any(part in texture.name for part in FENCES)} if whole else ()
+    sectors = [_overhead(cards, width * .01, thin, whole) for cards, width in zip(sectors, widths, strict=True)]
+    _frontage(sectors, widths, False, textures if whole else None)
+    _frontage(sectors, widths, True, textures if whole else None)
     return sectors
 
 
-def _overhead(cards, edge):
+def _repetition(points):
+    """The metres that one repetition of a card's picture takes across and up, and where the card's top is in it."""
+    a, b, c = points[:3]
+    across = math.hypot(b[0] - a[0], b[2] - a[2]) / max(abs(b[3] - a[3]), .02)
+    return across, (a[1] - c[1]) / max(abs(c[4] - a[4]), .02), a[4] % 1
+
+
+def _overhead(cards, edge, thin=(), whole=False):
     """Keep what hangs over a street only where it reaches from one side to the other.
 
     The guest draws upright cards. Of a bridge or a viaduct along the street
     they show loose slabs without a deck or a pillar. One beam in two halves
-    stands for whatever crosses, on a post at either side of the street.
+    stands for whatever crosses, on a post at either side of the street. The
+    materials in thin are fences, which do not make a bridge.
     """
     hanging = [card for card in cards if card[4] == "detail" and card[3][-1][1] > 2]
     if not hanging:
         return cards
     cards = [card for card in cards if card not in hanging]
     spans = sorted((*sorted((points[0][0], points[1][0])), points[-1][1], points[0][1], points, key, score)
-                   for score, _, key, points, _ in hanging if points[-1][1] >= 4.4)
+                   for score, _, key, points, _ in hanging if points[-1][1] >= 4.4 and key not in thin)
     reach, run = -math.inf, []
     for span in spans:
         if span[0] > reach + 1:
@@ -405,15 +493,17 @@ def _overhead(cards, edge):
         reach = max(reach, span[1])
     if not run or run[0][0] > -edge or reach < edge:
         return cards
-    widest = max(run, key=lambda span: (span[1] - span[0]) * (span[3] - span[2]))
-    left, right, low, high, points, key, _ = widest
+    left, right, low, high, points, key, _ = max(run, key=lambda span: (span[1] - span[0]) * (span[3] - span[2]))
+    across, up, _ = _repetition(points)
     first, last = max(run[0][0], -40.), min(reach, 40.)
     # The beam keeps the slant of its widest piece.
     slope = (points[1][2] - points[0][2]) / (points[1][0] - points[0][0]) if right - left > 1 else 0.
     middle = (points[0][2] + points[1][2]) / 2 - slope * (left + right) / 2
     for a, b in ((first, 0.), (0., last)):
+        # Without a texture window the picture is there once.
+        wide, tall = (min(REPEATS, (b - a) / across), min(REPEATS, (high - low) / up)) if whole else (1., 1.)
         corners = [(x, h, min(12., max(-12., middle + slope * x)), u, v)
-                   for h, v in ((high, 0.), (low, 1.)) for x, u in ((a, 0.), (b, 1.))]
+                   for h, v in ((high, 0.), (low, tall)) for x, u in ((a, 0.), (b, wide))]
         cards.append((2., a >= 0, key, corners, "beam"))
     for x in (max(first + .8, -edge - 1.5), min(last - .8, edge + 1.5)):
         depth = min(12., max(-12., middle + slope * x))
@@ -422,8 +512,41 @@ def _overhead(cards, edge):
     return cards
 
 
-def _frontage(sectors, widths, highrise):
-    """Keep neighboring source facades connected at the reduced draw budget."""
+def _fronts(runs, floor, textures):
+    """Lay the picture of every front out along the whole of it, at the size that it has in the source.
+
+    runs holds a front's material, height and _repetition() for each sector, and
+    floor where it begins. Returns the picture's U at both ends of each sector,
+    then the metres it takes upward. A front ends with a whole picture. With
+    less than three it may end after a half, and with less than one after a
+    quarter. Writing is never cut.
+    """
+    n = len(runs)
+    begins = [i for i in range(n) if runs[i] and not (runs[i - 1] and runs[i - 1][0] == runs[i][0])]
+    if not begins and runs[0]:
+        begins = [0]  # The same wall all around.
+    result = [None] * n
+    for first in begins:
+        front = [first]
+        while len(front) < n and runs[(front[-1] + 1) % n] and runs[(front[-1] + 1) % n][0] == runs[first][0]:
+            front.append((front[-1] + 1) % n)
+        across, up = (float(np.median([runs[i][2][j] for i in front])) for j in range(2))
+        # A very small pattern becomes larger, or it would need more than the 256 steps of a coordinate.
+        more = max(1., 8 / across / REPEATS, *((runs[i][1] - floor[i]) / up / REPEATS for i in front))
+        count = 8 * len(front) / (across * more)
+        step = 1 if count >= 3 or _readable(textures[runs[first][0]].name) else .5 if count >= .75 else .25
+        count = min(REPEATS * len(front), max(step, round(count / step) * step))
+        for j, i in enumerate(front):
+            result[i] = count * j / len(front), count * (j + 1) / len(front), up * more
+    return result
+
+
+def _frontage(sectors, widths, highrise, textures=None):
+    """Keep neighboring source facades connected at the reduced draw budget.
+
+    With textures, a facade repeats its picture as in the source. Without them,
+    or without a texture window, it shows the picture once in one or two sectors.
+    """
     n = len(sectors)
     for side in (False, True):
         row = []
@@ -442,34 +565,41 @@ def _frontage(sectors, widths, highrise):
             card, _ = max(options, key=lambda opt: opt[0][0] / (1 + abs(opt[1])) ** 2)
             score, _, key, coords, _ = card
             lateral = abs((coords[0][0] + coords[1][0]) / 2)
-            runs.append((key, max(widths[i] * .0105, lateral), coords[0][1], score))
+            runs.append((key, max(widths[i] * .0105, lateral), coords[0][1], score, _repetition(coords)))
+        nearest = [next((c for c in cards if c[1] == side and c[4] == "facade"), None) if highrise else None
+                   for cards in sectors]
+        floor = [near[3][0][1] - 2 if near else -.8 for near in nearest]
+        fronts = textures and _fronts([run and (run[0], run[2], run[4]) for run in runs], floor, textures)
         tile_phase = 0
         for i, run in enumerate(runs):
             if not run:
                 continue
-            key, lateral, height, score = run
-            low = -.8
-            near = next((c for c in sectors[i] if c[1] == side and c[4] == "facade"), None)
-            if highrise and near:
-                low = near[3][0][1] - 2
-                if height <= low + 4:
-                    continue
+            key, lateral, height, score, (_, _, start) = run
+            low, near = floor[i], nearest[i]
+            if near and height <= low + 4:
+                continue
             prev, after = runs[i - 1], runs[(i + 1) % n]
             if prev is None or prev[0] != key:
                 tile_phase = 0
-            # Two 8m spans share a tile to keep signs and window proportions readable.
-            count = 2 if height > 14 else 1
-            u0 = (tile_phase % count) / count
-            u1 = u0 + 1 / count
+            if fronts:
+                u0, u1, up = fronts[i]
+                down = (height - low) / up
+            else:
+                # Two 8m spans share a tile to keep signs and window proportions readable.
+                count, start, down = 2 if height > 14 else 1, 0., 1.
+                u0 = (tile_phase % count) / count
+                u1 = u0 + 1 / count
+                tile_phase += 1
             # The far edge of a wall on the right is to the left on the screen.
             if side:
-                u0, u1 = 1 - u0, 1 - u1
-            tile_phase += 1
+                u0, u1 = -u0, -u1
+            turns = math.floor(min(u0, u1) + 1e-6)
+            u0, u1 = u0 - turns, u1 - turns
             coords = []
-            for h, v in ((height, 0.), (low, 1.)):
+            for h, v in ((height, start), (low, start + down)):
                 for neighbor, z, u in ((prev, -4.45, u0), (after, 4.45, u1)):
                     edge = (neighbor[1] + lateral) * .5 if neighbor else lateral
-                    if highrise and near:
+                    if near:
                         edge = max(edge, abs(near[3][int(z > 0)][0]) + .5)
                     coords.append((edge if side else -edge, h, z, u, v))
             sectors[i].append((score + (.17 if highrise else .60), side, key, coords, "facade"))
@@ -565,8 +695,10 @@ def _layered(sectors):
     return result
 
 
-def _architecture(sectors, widths):
+def _architecture(sectors, widths, walls=None):
     # Only _frontage emits long, joined walls over both 4.45 m edges.
+    # Lit and dark windows can belong to the same wall.
+    walls = walls or {}
     # Keep genuine departures from street alignment at block boundaries.
     # Leave the three other groups (signs, trees and detail) untouched.
     blocks = [{} for _ in sectors]
@@ -577,7 +709,7 @@ def _architecture(sectors, widths):
             side = 1 if pts[0][0] > 0 else -1
             upper = pts[2][1] > 0
             edge = max(widths[i]*.01 + 1.65, abs(pts[0][0] + pts[1][0])*.5)
-            blocks[i][side, upper] = (edge, pts[0][1], key)
+            blocks[i][side, upper] = (edge, pts[0][1], walls.get(key, key))
     result = []
     for i, cards in enumerate(sectors):
         row = []
@@ -585,14 +717,14 @@ def _architecture(sectors, widths):
             if pts[0][2] == -4.45 and pts[1][2] == 4.45 and pts[0][1] >= 5:
                 side = 1 if pts[0][0] > 0 else -1
                 upper = pts[2][1] > 0
-                edge, roof, _ = blocks[i][side, upper]
+                edge, roof, wall = blocks[i][side, upper]
                 prev = blocks[i-1].get((side, upper))
                 # A new block exposes its perpendicular wall and parapet.
                 # Continuous runs use a common seam to prevent light leaks.
-                turn = not prev or key != prev[2] or abs(prev[0]-edge) > 2
+                turn = not prev or wall != prev[2] or abs(prev[0]-edge) > 2
                 x0 = edge if turn else (prev[0]+edge)/2
                 after = blocks[(i+1)%len(blocks)].get((side, upper))
-                x1 = ((after[0]+edge)/2 if after and after[2]==key
+                x1 = ((after[0]+edge)/2 if after and after[2]==wall
                       and abs(after[0]-edge)<=2 else edge)
                 exposed = (turn or prev[1]+2 < roof)
                 if upper:
@@ -604,12 +736,12 @@ def _architecture(sectors, widths):
                 back = (x0 + 5.5 if exposed else x0)
                 if turn and prev and prev[0] > x0:
                     back = max(back, min(prev[0]+.5, x0+11.))
-                setback = 0. if upper else .85 + .15*(key%4)
+                setback = 0. if upper else .85 + .15*(wall%4)
                 pts = [(side*x0, *pts[0][1:]), (side*x1, *pts[1][1:]),
                        (side*(x0+setback), *pts[2][1:]), (side*(x1+setback), *pts[3][1:])]
                 # Side return and a stable finish ID occupy the otherwise
                 # duplicate bottom Z words. Texture endpoints stay intact.
-                pts[2] = (*pts[2][:2], -300.+(key%8)*.01, *pts[2][3:])
+                pts[2] = (*pts[2][:2], -300.+(wall%8)*.01, *pts[2][3:])
                 pts[3] = (*pts[3][:2], side*back, *pts[3][3:])
             row.append((rank,score,key,pts))
         result.append(row)
@@ -626,7 +758,203 @@ def _lit_material(tile):
     return Image.fromarray(rgba)
 
 
-def _atlas(sectors, textures, ta=False, urban=False):
+def _tile(texture, textures, size, curves, urban, wrap=(False, False)):
+    """A picture at the size of its tile, in the colours of the night."""
+    pic = texture.image()
+    if texture.name == "ORG_PALMFRONDTOPBUSHIER":
+        stem = next((t for t in textures.values() if t.name == "ORG_PALMTREEBARK"), None)
+        if stem is not None:
+            tree = Image.new("RGBA", (64, 128))
+            tree.paste(stem.image().resize((4, 96)), (30, 32))
+            tree.alpha_composite(pic.resize((64, 64)))
+            pic = tree
+    # The edges of a tile that repeats have to fit together.
+    extra = [side // 8 if turn and not side % 8 else 0 for side, turn in zip(pic.size, wrap)]
+    if any(extra):
+        around = np.pad(np.asarray(pic.convert("RGBA")), ((extra[1],) * 2, (extra[0],) * 2, (0, 0)), mode="wrap")
+        pic = Image.fromarray(around)
+    border = [side // 8 if more else 0 for side, more in zip(size, extra)]
+    tile = pic.resize([side + 2 * more for side, more in zip(size, border)], Image.Resampling.LANCZOS)
+    tile = tile.filter(ImageFilter.UnsharpMask(radius=1, percent=110, threshold=3))
+    tile = tile.crop((*border, border[0] + size[0], border[1] + size[1]))
+    tile = ImageEnhance.Color(tile).enhance(1.35)
+    # Keep bright windows and illuminated signs, cool the shadow tones.
+    if not texture.name.startswith(("SGN_", "ANM_")):
+        tile = tile.point(sum(curves, []) + list(range(256)))
+    if urban and (isinstance(texture, _Lit) or any(word in texture.name for word in
+                  ("SGN_", "ANM_", "OFFICE", "SHOP", "STORE", "WINDOW", "HTECH", "BKBUI"))):
+        tile = _lit_material(tile)
+    return tile
+
+
+def _pages(images):
+    """Reduce every page to 255 colours of its own. Colour 0 is transparent."""
+    pages, cluts = [], []
+    for img in images:
+        indexed = img.convert("RGB").quantize(colors=255, dither=Image.Dither.NONE)
+        data = np.asarray(indexed) + 1
+        data[np.asarray(img)[:, :, 3] < 64] = 0
+        pages.append(data.tobytes())
+        rgb = np.array(indexed.getpalette(), dtype=np.uint16).reshape(-1, 3)[:255] >> 3
+        colors = rgb[:, 0] | (rgb[:, 1] << 5) | (rgb[:, 2] << 10)
+        palette = np.zeros(256, dtype="<u2")
+        palette[1:1 + len(rgb)] = np.where(colors, colors, 0x8000)
+        cluts.append(palette.tobytes())
+    return pages, cluts
+
+
+def _curves(tint):
+    return [[round(v * (level + (1.0 - level) * (v / 255) ** 2)) for v in range(256)] for level in tint]
+
+
+# From how many sectors away to look, the metres that each of these views stands for and the panels drawn there.
+LOOKS = (1, 8, 10), (2, 8, 10), (3, 8, 10), (4, 12, 10), (6, 16, 6), (8, 20, 6), (11, 24, 3)
+
+
+def _views(sectors, road=None):
+    """What a driver sees of every material on the way along the road.
+
+    road is its route, forward vectors and heights. A made-up street without
+    them is straight and level. Returns three arrays for each material, with a
+    value for every view of a panel: the visible area, weighted by the way, and
+    the pixels of the screen that one repetition covers along U and along V.
+    """
+    cards = [(i, rank, key, points[:3]) for i, sector in enumerate(sectors)
+             for rank, (_, _, key, points) in enumerate(sector)]
+    sector, rank, key = (np.array([card[j] for card in cards]) for j in range(3))
+    corners = np.array([card[3] for card in cards], dtype=float).transpose(1, 2, 0)
+    route, forward, heights = (np.asarray(part) for part in road or (
+        np.arange(len(sectors)) * 8 + 0j, np.ones(len(sectors)) + 0j, np.zeros(len(sectors))))
+    (_, top, _, u0, v0), (_, _, _, u1, v1), (_, base, _, u2, v2) = corners
+    # A picture that lies on its side has its V along the street.
+    upright = np.abs(u1 - u0) >= np.abs(v1 - v0)
+    turns_across = np.maximum(np.where(upright, np.abs(u1 - u0), np.abs(v1 - v0)), .02)
+    turns_up = np.maximum(np.where(upright, np.abs(v2 - v0), np.abs(u2 - u0)), .02)
+    seen = []
+    for ahead, way, drawn in LOOKS:
+        eye = (sector - ahead) % len(sectors)
+        there = (route[sector] - route[eye]) * forward[eye].conjugate()
+        turn = forward[sector] * forward[eye].conjugate()
+        a, b = (there + turn * (z - 1j * x) for x, _, z, _, _ in corners[:2])
+        # The lens has 400 pixels and stands 2.6 m above the road. See downtown.h.
+        near, far = np.maximum(a.real, 2.75), np.maximum(b.real, 2.75)
+        left, right = 320 - 400 * a.imag / near, 320 - 400 * b.imag / far
+        scale = 400 / np.sqrt(near * far)
+        rise = heights[sector] - heights[eye] - 2.6
+        roof, floor = 207 - scale * (top + rise), 207 - scale * (base + rise)
+        shown = (np.clip(np.maximum(left, right), 0, 640) - np.clip(np.minimum(left, right), 0, 640)) * (
+            np.clip(floor, 0, 480) - np.clip(roof, 0, 480))
+        # A route that ends has nothing before its start.
+        shown[(rank >= drawn) | (np.maximum(a.real, b.real) < 2.4) | (np.abs(there) > 10 * ahead)] = 0
+        # Corners further out move in, and the picture between them with them.
+        wide = np.abs(np.clip(right, -185, 830) - np.clip(left, -185, 830)) / turns_across
+        tall = (floor - roof) / turns_up
+        seen.append((shown * way, np.where(upright, wide, tall), np.where(upright, tall, wide)))
+    seen = np.concatenate(seen, axis=1)
+    key = np.tile(key, len(LOOKS))
+    return {int(k): seen[:, (key == k) & (seen[0] > 0)] for k in np.unique(key)}
+
+
+def _sizes(sectors, textures, sample, road=None):
+    """Share the three pages out among the materials: each step goes where it helps the picture most.
+
+    What counts is how far a tile is from its picture and how large its texels
+    are on the screen. sample() returns a picture at 128 x 128. A tile never
+    has more texels than the screen shows of it, and at most 256 of them fit on
+    a panel.
+    """
+    most = defaultdict(lambda: [1., 1.])
+    for sector in sectors:
+        for _, _, key, points in sector:
+            for j in range(2):
+                most[key][j] = max(most[key][j], *(point[3 + j] for point in points))
+    views = _views(sectors, road)
+    sides, steps = np.array(SIDES), np.arange(len(SIDES))
+    loss = {}
+    for key, limits in most.items():
+        rgba = np.asarray(sample(key), dtype=np.float32)
+        rgba = np.concatenate([rgba[:, :, :3] * (rgba[:, :, 3:] / 255), rgba[:, :, 3:] / 2], axis=2)
+        table = np.empty((len(SIDES),) * 2)
+        for i, w in enumerate(SIDES):
+            for j, h in enumerate(SIDES):
+                blocks = rgba.reshape(h, 128 // h, w, 128 // w, 4)
+                table[i, j] = np.abs(blocks - blocks.mean(axis=(1, 3), keepdims=True)).mean()
+        area, along, down = views[key]
+        i, j = (np.minimum(np.searchsorted(sides, side)[:, None], steps).clip(max=len(SIDES) - 1) for side in (along, down))
+        texel = np.maximum(1, along[:, None] / sides)[:, :, None] + np.maximum(1, down[:, None] / sides)[:, None]
+        total = (area[:, None, None] * texel * table[i[:, :, None], j[:, None]]).sum(axis=0)
+        if _readable(textures[key].name):
+            total *= 2
+        total[sides * limits[0] > 256.5] = np.inf
+        total[:, sides * limits[1] > 256.5] = np.inf
+        loss[key] = total
+    sizes = {key: (0, 0) for key in loss}
+    room = 3 * 65536 - len(sizes) * SIDES[0] ** 2
+
+    def step(key):
+        i, j = sizes[key]
+        now, texels = loss[key][i, j], SIDES[i] * SIDES[j]
+        return max(((now - loss[key][m, n]) / (SIDES[m] * SIDES[n] - texels), key, m, n)
+                   for m in range(i, len(SIDES)) for n in range(j, len(SIDES))
+                   if (m, n) != (i, j)) if (i, j) != (len(SIDES) - 1,) * 2 else (0, key, i, j)
+
+    heap = [(-gain, key, m, n) for gain, key, m, n in map(step, sizes)]
+    heapq.heapify(heap)
+    while heap:
+        gain, key, m, n = heapq.heappop(heap)
+        i, j = sizes[key]
+        cost = SIDES[m] * SIDES[n] - SIDES[i] * SIDES[j]
+        if gain >= 0:
+            break
+        if cost <= room:
+            sizes[key] = m, n
+            room -= cost
+            gain, key, m, n = step(key)
+            heapq.heappush(heap, (-gain, key, m, n))
+    return {key: (SIDES[i], SIDES[j]) for key, (i, j) in sizes.items()}
+
+
+def _places(sizes):
+    """Put the tiles on the pages. A texture window needs each of them at a multiple of its own size."""
+    free = [(256, 256, page, 0, 0) for page in range(3)]
+    places = {}
+    for key, (w, h) in sorted(sizes.items(), key=lambda item: (-max(item[1]), -min(item[1]), item[0])):
+        fits = []
+        while not fits:
+            fits = [slot for slot in free if slot[0] >= w and slot[1] >= h]
+            if not fits:
+                require(max(w, h) > SIDES[0], "too many roadside materials")
+                w, h = (w // 2, h) if w >= h else (w, h // 2)
+        slot = min(fits, key=lambda slot: (slot[0] * slot[1], slot))
+        free.remove(slot)
+        wide, tall, page, x, y = slot
+        while wide > w:
+            wide //= 2
+            free.append((wide, tall, page, x + wide, y))
+        while tall > h:
+            tall //= 2
+            free.append((wide, tall, page, x, y + tall))
+        places[key] = page, x, y, w - 1, h - 1
+    return places
+
+
+def _windowed_atlas(sectors, textures, road):
+    curves = _curves((.58, .68, .87))
+    places = _places(_sizes(sectors, textures, lambda key: _tile(textures[key], textures, (128, 128), curves, True), road))
+    wraps = defaultdict(lambda: [False, False])
+    for sector in sectors:
+        for _, _, key, points in sector:
+            for j in range(2):
+                wraps[key][j] |= max(point[3 + j] for point in points) > 1.001
+    images = [Image.new("RGBA", (256, 256)) for _ in range(3)]
+    for key, (page, x, y, w, h) in places.items():
+        images[page].paste(_tile(textures[key], textures, (w + 1, h + 1), curves, True, wraps[key]), (x, y))
+    return (*_pages(images), places)
+
+
+def _atlas(sectors, textures, ta=False, urban=False, road=None):
+    if urban:
+        return _windowed_atlas(sectors, textures, road)
     frequency = Counter()
     for sector in sectors:
         for rank, score, key, _ in sector:
@@ -645,12 +973,9 @@ def _atlas(sectors, textures, ta=False, urban=False):
     # Base layout per page is four 64px, twenty-four 32px and ninety-six
     # 16px tiles. Each optional row trades 64 small tiles for four large ones.
     locations = {}
-    pages, cluts = [], []
     order = iter(k for k, _ in frequency.most_common())
     images = [Image.new("RGBA", (256, 256)) for _ in range(3)]
-    tint = (.58, .68, .87) if ta else (.47, .59, .85)
-    curves = [[round(v * (level + (1.0 - level) * (v / 255) ** 2)) for v in range(256)]
-              for level in tint]
+    curves = _curves((.58, .68, .87) if ta else (.47, .59, .85))
     for size, top, end in ((64, 0, 64), (32, 64, 160), (16, 160, 256)):
         for page, img in enumerate(images):
             begin = top + (64 if page < extra and size != 64 else 0)
@@ -660,51 +985,38 @@ def _atlas(sectors, textures, ta=False, urban=False):
                     key = next(order, None)
                     if key is None:
                         break
-                    pic = textures[key].image()
-                    if textures[key].name == "ORG_PALMFRONDTOPBUSHIER":
-                        stem = next((t for t in textures.values() if t.name == "ORG_PALMTREEBARK"), None)
-                        if stem is not None:
-                            tree = Image.new("RGBA", (64, 128))
-                            tree.paste(stem.image().resize((4, 96)), (30, 32))
-                            tree.alpha_composite(pic.resize((64, 64)))
-                            pic = tree
-                    tile = pic.resize((size, size), Image.Resampling.LANCZOS)
-                    tile = tile.filter(ImageFilter.UnsharpMask(radius=1, percent=110, threshold=3))
-                    tile = ImageEnhance.Color(tile).enhance(1.35)
-                    # Keep bright windows and illuminated signs, cool the shadow tones.
-                    if not textures[key].name.startswith(("SGN_", "ANM_")):
-                        tile = tile.point(sum(curves, []) + list(range(256)))
-                    if urban and any(word in textures[key].name for word in
-                                     ("SGN_", "ANM_", "OFFICE", "SHOP", "STORE", "WINDOW", "HTECH", "BKBUI")):
-                        tile = _lit_material(tile)
-                    img.paste(tile, (x, y))
+                    img.paste(_tile(textures[key], textures, (size, size), curves, False), (x, y))
                     locations[key] = page, x, y, size - 1
-    for img in images:
-        indexed = img.convert("RGB").quantize(colors=255, dither=Image.Dither.NONE)
-        data = np.asarray(indexed) + 1
-        data[np.asarray(img)[:, :, 3] < 64] = 0
-        pages.append(data.tobytes())
-        rgb = np.array(indexed.getpalette(), dtype=np.uint16).reshape(-1, 3)[:255] >> 3
-        colors = rgb[:, 0] | (rgb[:, 1] << 5) | (rgb[:, 2] << 10)
-        palette = np.zeros(256, dtype="<u2")
-        palette[1:1 + len(rgb)] = np.where(colors, colors, 0x8000)
-        cluts.append(palette.tobytes())
-    return pages, cluts, locations
+    return (*_pages(images), locations)
 
 
 def _pack(sectors, locations):
+    """Write the sectors as the street program reads them.
+
+    The first word of a panel is the texture window command of the PS1 GPU,
+    with the page in bits that the GPU ignores. A picture that goes over its
+    panel once needs no window. The old boards take only the number of a page.
+    """
     result = bytearray(len(sectors) * STRIDE)
     for i, sector in enumerate(sectors):
         count = 0
         for _, _, key, vertices in sector:
             if key not in locations:
                 continue
-            page, x, y, side = locations[key]
+            page, x, y, *edges = locations[key]
+            word = page
+            if len(edges) == 2:
+                word = 0xe2000000 | page << 20
+            spots = [(x, edges[0]), (y, edges[-1])]
+            for j, (corner, edge) in enumerate(spots):
+                if len(edges) == 2 and max(vertex[3 + j] for vertex in vertices) > 1.001:
+                    word |= (32 - (edge + 1) // 8) << 5 * j | corner // 8 << 10 + 5 * j
+                    spots[j] = 0, edge + 1
             coords = []
-            for dx, dy, dz, u, v in vertices:
+            for dx, dy, dz, *place in vertices:
                 coords.extend((round(100 * dx), round(100 * dy), round(100 * dz),
-                               x + round(side * u), y + round(side * v)))
-            QUAD.pack_into(result, STRIDE * i + 4 + count * QUAD.size, page, *coords)
+                               *(min(255, corner + round(edge * at)) for at, (corner, edge) in zip(place, spots))))
+            QUAD.pack_into(result, STRIDE * i + 4 + count * QUAD.size, word, *coords)
             count += 1
         struct.pack_into("<I", result, STRIDE * i, count)
     return bytes(result)
@@ -712,35 +1024,28 @@ def _pack(sectors, locations):
 
 def bake(data, track=1001, *, ta=False, urban=False):
     """Return three 8bpp pages, three 256-color CLUTs and sector records."""
-    require(type(track) is int and track in COURSES + (1201, 1302), "unknown course")
+    require(type(track) is int and track in COURSES, "unknown course")
     root = Path(data).resolve(strict=True)
     path = (root / f"Tracks/TRACKB{source(track)[0]}.lzc").resolve(strict=True)
     require(path.is_relative_to(root) and path.is_file(), "invalid route path")
     with path.open("rb") as stream:
         raw = unpack(stream.read(MAX_BYTES + 1))
-    meta = {}
-    route = np.array(drag_centreline(raw, meta) if track == 1201 else centreline(raw, meta) if track == 1302 else
-                     course_line(raw, track, meta))
+    route, forward, heights, widths = survey(raw, track, {})
+    route, forward = np.array(route), np.array(forward)
     require(len(route) * STRIDE <= 1024 * 1024, "city exceeds Saturn low work RAM")
-    if source(track)[0] in SPRINTS:
-        forward = np.array(tangents(route, meta["seam"]))
-    else:
-        forward = np.gradient(route) if track == 1201 else np.roll(route, -1) - np.roll(route, 1)
-        require(np.all(np.abs(forward) > .001), "degenerate route tangent")
-        forward /= np.abs(forward)
-    heights, widths = along(lambda p, d: ground_and_walls(raw, p, d, meta), route, forward, meta.get("seam"))
-    if track == 1201:
-        widths = [700] * len(route)  # Four 3.5 m lanes. Barriers are separate hazards.
-    # Scenery instances live in RB, with additional materials in its satellite.
-    streams = ["Tracks/STREAML1RB.BUN", f"Tracks/STREAML1RB_{track}.BUN"] if track in (1201, 1302) else [STREAM]
-    textures = TextureIndex(root, streams).by_hash
+    # The first file has the scenery. A second one has more materials.
+    textures = TextureIndex(root, world(source(track)[0])).by_hash
     require(textures, "missing track texture pack")
-    world = _world(next(iter(textures.values())).raw, route, textures)
-    candidates = _route_cards(route, forward, heights, widths, _panels(*world), textures)
+    raw = next(iter(textures.values())).raw
+    if urban:
+        require(ta, "urban geometry requires the TA path")
+        textures = _materials(textures)
+    scene = _world(raw, route, textures)
+    candidates = _route_cards(route, forward, heights, widths, _panels(*scene), textures, urban)
     sectors = _layered(candidates) if ta else _select(candidates)
     require(any(sectors), "no roadside panels on route")
     if urban:
-        require(ta, "urban geometry requires the TA path")
-        sectors = _architecture(sectors, widths)
-    pages, cluts, locations = _atlas(sectors, textures, ta=ta, urban=urban)
+        lit = {key: texture.wall.key for key, texture in textures.items() if isinstance(texture, _Lit)}
+        sectors = _architecture(sectors, widths, lit)
+    pages, cluts, locations = _atlas(sectors, textures, ta=ta, urban=urban, road=(route, forward, heights))
     return pages, cluts, _pack(sectors, locations)

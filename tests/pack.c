@@ -25,6 +25,15 @@ static int section(int distance) { return (distance>>11)&(COURSE_COUNT-1); }
 static Knockout knockout;
 static int attack,solo,elimination;
 #include "pack.h"
+#include "career.h"
+#include "parts.h"
+static CareerTable table;
+static CareerRun event;
+static Career me;
+#define CAREER (&table)
+#define RUN (&event)
+#define SAVE (&me)
+#include "career_race.h"
 
 #define CHECK(condition) do { if(!(condition)) { \
     fprintf(stderr,"line %d: %s\n",__LINE__,#condition); exit(1); \
@@ -38,6 +47,7 @@ static void start(int pro) {
     drive_init(&driver);
     w.lane=4; w.pace=3; w.turn=w.rival=w.avoidance=0;
     JOB->laps=1; JOB->pro=pro;
+    lineup_quick(pro);
     pack_start();
 }
 
@@ -458,6 +468,143 @@ static void knockout_rules(void) {
     for(int i=0;i<4;i++) CHECK(!knockout.out[i]);
 }
 
+static void gather(int rivals,int civilians,int skill) {
+    start(0);
+    lineup.rivals=rivals;
+    lineup.civilians=civilians;
+    for(int i=0;i<rivals;i++) lineup.skill[i]=skill;
+    pack_start();
+}
+static void run(int gas) {
+    for(int f=0;f<3000 && !driver.finish;f++) {
+        pack_plan();
+        for(int j=0;j<4 && !driver.finish;j++) tick(gas,0);
+        pack_publish();
+    }
+}
+/* The races of the career have fewer cars, any skill, or only a clock. */
+static void fewer(void) {
+    for(int rivals=0;rivals<=PACK_RIVALS;rivals++) for(int civilians=0;civilians<=PACK_TRAFFIC;civilians++) {
+        gather(rivals,civilians,SKILL_PRO/2);
+        CHECK(driver.place==1+rivals);
+        run(0);
+        CHECK(driver.finish==(rivals?2:0) && driver.place==1+rivals);
+        int order=0;
+        for(int i=0;i<PACK_PLAYER;i++) {
+            int here=i<PACK_RIVALS?i<rivals:i-PACK_TRAFFIC<civilians;
+            CHECK((JOB->field[i].speed>=0)==here && (JOB->field[i].lateral==1<<15)==!here);
+            if(i<rivals) order|=1<<pack_cars[i].done;
+        }
+        CHECK(order==(2<<rivals)-2); // Everyone has a place of their own.
+        if(!rivals) CHECK(JOB->opponent==driver.distance-300*256);
+        if(!civilians) CHECK(JOB->traffic==driver.distance+300*256 && !JOB->collisions);
+    }
+    int before=1<<30;
+    for(int skill=SKILL_CLUB;skill<=SKILL_PRO;skill+=32) {
+        gather(1,0,skill);
+        for(int i=40;i<100;i++) course[i].bend=i&8?90:0;
+        run(0);
+        CHECK(driver.ticks<before);
+        before=driver.ticks;
+    }
+    for(int win=0;win<2;win++) {
+        gather(0,2,0);
+        lineup.limit=win?60*60:60*5;
+        run(1);
+        CHECK(driver.finish==(win?1:2) && driver.place==1 && (driver.ticks==lineup.limit)==!win);
+    }
+}
+
+/* What an event of the career puts on the street, and what its end brings. */
+static void career(void) {
+    static const int length[3]={3,1,4};
+    CareerEvent *cup=table.event+5;
+    memset(&table,0,sizeof table);
+    memset(table.part_by,CAREER_NEVER,sizeof table.part_by);
+    for(int i=0;i<CAREER_SLOTS;i++) table.event[i].kind=CAREER_NEVER;
+    table.event[0].kind=0;
+    table.final=100;
+    *cup=(CareerEvent){.kind=KIND_TOURNAMENT,.stages=3,.rivals=3,.need={0,255,255,255,255,255},.traffic=1,
+        .skill={{0,1,2},{3,4,5},{6,9,8}},.purse={100,200,300},.factor={64,256,256},.band=300,.name={"A","B","C"}};
+    for(int i=0;i<3;i++) cup->laps[i]=(uint8_t)length[i];
+    career_begin(&table,&me,2);
+    me.car=1;
+    career_start(&event,5);
+    /* The rivals' distances and the player's in three races. The player is second, first and third. */
+    static const int metres[3][4]={{900,700,1500,1200},{100,90,80,200},{4000,3000,4100,3900}};
+    for(int stage=0;stage<3;stage++) {
+        CHECK(event.state==RUN_RACING && (int)event.stage==stage);
+        start(0);
+        career_lineup();
+        pack_start();
+        CHECK(JOB->laps==length[stage] && JOB->pro && lineup.rivals==3 && lineup.civilians==1 && lineup.dry);
+        CHECK(lineup.skill[0]==171 && lineup.skill[1]==SKILL_PRO && lineup.skill[2]==228);
+        CHECK(lineup.band==300 && lineup.points==256 && !lineup.limit && lineup.name[1][0]=='B');
+        driver.place=1;
+        for(int i=0;i<3;i++) {
+            pack_cars[i].distance=metres[stage][i]*256;
+            driver.place+=metres[stage][i]>metres[stage][3];
+        }
+        driver.finish=driver.place==1?1:2;
+        career_settle();
+        career_settle(); // Once is enough.
+        if(event.state==RUN_NEXT) { ++event.stage; event.state=RUN_RACING; }
+    }
+    static const unsigned last[4]={2,4,1,3}, sum[4]={4+6+6,2+4+2,8+2+8,6+8+4};
+    for(int i=0;i<4;i++) CHECK(event.place[i]==last[i] && event.points[i]==sum[i]);
+    /* 18 points each, and the player wins the tie. */
+    CHECK(event.state==RUN_WON && event.paid==300 && me.cash==300 && me.wins==1 && me.races==1 && career_won(&me,5));
+
+    /* Those at the line come in their order, and then the others. */
+    for(int order=0;order<2;order++) {
+        cup->kind=0;
+        me.level=0;
+        me.fitted=part_set(0,PART_NITROUS,1);
+        career_start(&event,5);
+        start(1);
+        career_lineup();
+        pack_start();
+        CHECK(!JOB->pro && lineup.points==64 && !lineup.dry && lineup.skill[2]==57);
+        pack_cars[0].done=order?1:2; pack_cars[2].done=order?2:1;
+        pack_cars[0].distance=pack_cars[2].distance=900*256;
+        pack_cars[1].distance=100*256;
+        driver.place=3;
+        driver.finish=2;
+        career_settle();
+        CHECK(event.place[0]==(order?1u:2u) && event.place[2]==(order?2u:1u) && event.place[3]==3 && event.place[1]==4);
+        CHECK(event.state==RUN_LOST && !event.paid && me.cash==300 && me.races==2u+order && me.wins==1);
+    }
+    /* A race against the clock has no other places. Only its limit decides. */
+    cup->rivals=0;
+    cup->limit[0]=3000;
+    for(int win=0;win<2;win++) {
+        career_start(&event,5);
+        start(0);
+        career_lineup();
+        pack_start();
+        CHECK(lineup.limit==3000 && driver.place==1);
+        driver.finish=win?1:2;
+        career_settle();
+        CHECK(event.place[3]==1 && event.state==(win?RUN_WON:RUN_LOST) && event.paid==(win?100u:0u));
+    }
+    /* Out of a knockout by the number of cars that were left. */
+    cup->rivals=3;
+    cup->limit[0]=0;
+    career_start(&event,5);
+    start(0);
+    career_lineup();
+    ko_reset(&knockout);
+    elimination=1;
+    pack_start();
+    knockout.out[1]=4; knockout.out[3]=3;
+    pack_cars[0].distance=500*256; pack_cars[2].distance=600*256;
+    driver.place=3;
+    driver.finish=2;
+    career_settle();
+    CHECK(event.place[2]==1 && event.place[0]==2 && event.place[3]==3 && event.place[1]==4);
+    elimination=0;
+}
+
 int main(int argc,char **argv) {
     if(argc!=2) return 2;
     if(!strcmp(argv[1],"grid")) grid();
@@ -469,6 +616,8 @@ int main(int argc,char **argv) {
     else if(!strcmp(argv[1],"lapped")) lapped();
     else if(!strcmp(argv[1],"corner")) corner();
     else if(!strcmp(argv[1],"knockout")) knockout_rules();
+    else if(!strcmp(argv[1],"fewer")) fewer();
+    else if(!strcmp(argv[1],"career")) career();
 #ifdef COURSE_FINISH
     else if(!strcmp(argv[1],"sprint")) sprint();
 #endif

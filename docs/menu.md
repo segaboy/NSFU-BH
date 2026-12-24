@@ -12,30 +12,38 @@ in memory behind it.
 
 | Page | Choices |
 | --- | --- |
-| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold. A sprint and the strip have no laps, so their row reads ONE WAY, and Drift Attack lasts 60 seconds |
-| Garage | Car, tune and paint, with the measured power, grip and stopping distance of that choice |
-| Records | Best laps and times, drift scores and drag times. **A** and **D** turn from the circuits to the circuits in reverse, the sprints and the sprints in reverse |
-| Controls | The keys |
+| [Career](career.md) | The open events with their briefings, and the shop. The first row of the menu, if the disc has a career |
+| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold. Sprints and drag strips have no laps, so their row reads ONE WAY, and Drift Attack lasts 60 seconds |
+| Garage | Car, tune and paint, with the measured top speed, acceleration, grip and stopping distance of that choice |
+| Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
+| Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks |
+| Options | Manual gears, mph, a closer camera, and the map, the places and the mirror on or off. See [below](#options) |
 
 **W** and **S** pick a row, **A** and **D** change it, **Space** confirms and
 **E** goes back. In a race **E** pauses. From there the race can go on, start
-again or return to the menu. The Drag strip always takes the first car of the
-garage, because its shift targets fit that car only.
+again or return to the menu. Every car and tune races on every track. The drift
+tracks have no other direction, because the game has no start line for it.
 
-Records, paint, laps and the last car are kept in **Circuit.sav** beside the
+Records, paint, laps, the last car and the parts of each car are kept in **Circuit.sav** beside the
 launcher. It has the format of the v19 package, so a copy of that file brings
 its records along.
 
 ## Build
 
-The menu package is made from a finished v19 package with its garage. Add the
-drift and drag courses first if they should be in the menu.
+The menu package is made from a finished v19 package with its garage. Drift
+Track 2 and drag strip 1201 come from the profiles that have a launcher of their
+own. Add them first if they should be in the menu.
 
-`courses.py` adds the eight sprints and the other direction of all 16 tracks.
-It reads the game data and draws the scenery of 24 courses, so it takes a
-while. `--courses 1102 2001` picks some of them. It also records two drives,
-`sprint.json` along the shortest sprint and `lap.json`, a lap of the shortest
-circuit in reverse.
+`courses.py` adds 42 more courses: the eight sprints, the other direction of the
+circuits and sprints, the other five drag strips, all six strips in reverse and
+the other seven drift tracks. It reads the game data and draws their scenery,
+so it takes a while. `--courses 1102 2001` picks some of them. `career.json` gets
+the events, prices and texts of the [career](career.md). It needs every course.
+
+It also records four drives of the test driver in `src/line.h`: `sprint.json` along
+the shortest sprint, `lap.json`, a lap of the shortest circuit in reverse,
+`strip.json`, the drag strip with the most closed lanes, and `slides.json`, a lap of
+the shortest drift track.
 
 `hub.py` copies converted images. It reads no game data.
 
@@ -48,15 +56,42 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with the media drive, `ce9dcd9` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records a tour, `menu.json`: the garage, 13 seconds of a race,
-the pause menu and 20 seconds of the drift track. It prints the length. The
-drives are the ones in `race.json` and `drift-track.json` of the v19 package,
-moved to the time at which the menu starts each race. This films it with the
-dashboard:
+`hub.py` also records four tours and prints how many seconds each one takes.
+
+| Tour | What it shows |
+| --- | --- |
+| `menu` | The garage, 13 seconds of a race, the pause menu and 20 seconds of the drift track |
+| `options` | Manual gears, mph, the close camera and the page with the keys, then a race with all that |
+| `new-career` | The first car, the first event on the map and the beginning of its race |
+| `career-race` | A drag race of a career that is under way, its purse and new parts from the shop. `career-race.sav` is the saved game that it begins with |
+
+The drives of the first tour are the ones in `race.json` and `drift-track.json` of
+the v19 package, moved to the time at which the menu starts each race. In the others
+the test driver races in a copy of the package first, and the tour repeats its
+buttons. `hub.py` then plays the whole tour once more on the finished package. The
+last one has to end with the right cash and parts on the save page. A v19 package that
+was built with `--skip-drives` gets no tours. This films one with the dashboard:
 
 ```powershell
-python -B scripts/replay.py "$local\menu-01" "$local\menu-film" --input menu --film --seconds 48 --fps 30
+python -B scripts/replay.py "$local\menu-01" "$local\career-film" --input career-race --film --seconds 55 --fps 30
 ```
+
+### Options
+
+| Row | Choices |
+| --- | --- |
+| Gears | The car shifts, or you do with the right and left arrow keys (the shoulder buttons of a pad). The arrow keys then no longer steer. A lower gear waits until the engine can take it |
+| Speed | km/h or mph, on the dial, in the garage and after a drag race |
+| Camera | Far, or close: 1.3 m nearer to the car and 0.5 m lower |
+| Map, Places, Mirror | On or off |
+| Controls | A key for each of the eight actions of a race |
+
+On the controls page an action takes a key from another one, which gets the old
+key in its place. So no action is ever without a key. **E** and **R** always
+pause and start again, and the menus always read the usual keys.
+
+The options are kept with the records. The v19 package has no page for them, but
+it follows those in its save file.
 
 ## How it works
 
@@ -74,6 +109,7 @@ share.
 | `0x1b1000` | Session: the player's choices and what is in memory |
 | `0x1b2000` | Catalogue of the disc |
 | `0x1c0000` | Body and tunes of the car being fitted |
+| `0x1c3000` | Two sectors of the car's table of parts |
 
 `NSFU-BH.disc` starts with the catalogue. Behind it lie whole sectors of 2 KiB
 for each image. Equal images share their sectors.
@@ -91,10 +127,40 @@ two pictures. Body and tune are copied to the addresses that every race
 program reads. The gearbox job on the NES reads the shift points of the car
 from its mapper RAM, so its ROM is the same for all cars.
 
+**Parts.** Nine parts with four levels each make 262,144 tunes for one car, too
+many for the disc. But a tune is a table of words, and the parts change it in
+two groups that share only the weight. `scripts/parts.py` stores one row for
+each of the 1,024 mixes of weight, engine, turbo, ECU and gearbox, and one for
+each of the 256 mixes of weight, suspension, tires and brakes. That is 528 KiB
+for each car. `src/parts.h` reads the two sectors with the rows it needs and puts
+the tune together. With all parts at one level it equals the garage's tune of
+that level, word for word. The smallest bottle of nitrous is always on board, as
+in the PC game's quick race.
+
+**Options.** Two words of the save page hold them, `src/options.h`. The first is a
+set of switches and the second has four bits for each action of a race. Zero means
+the game as it comes, so a save file from before changes nothing. The keys are
+exchanged in one place, before the race reads them.
+
+`src/view.h` describes the two cameras: height, distance and the few sizes that
+the shadows, the spray and the light in front of the car take from them. The
+choice travels with each frame, so the ST018, which draws the street and the other
+cars, and the ARM60 always use the same one. The close camera is lower by the same
+ratio as it is nearer. The wheels of the player's car then stay on their row.
+
 A disc without a valid catalogue leaves the first race playable, without a
 menu.
 
 ## Checks
+
+`scripts/check_courses.py` lets the test driver race each course of the v19 package
+to its finish line. The builders keep a race program with the driver for every one in
+the folder `drivers`. No frame may come late. The place, the time and the hits show
+whether a course can be driven at all.
+
+```powershell
+python -B scripts/check_courses.py $pkg --jobs 4 --courses 1202 1206 1207 1303
+```
 
 `scripts/check_hub.py` boots the package headlessly, replays keys and compares
 the memories with the disc.
@@ -104,14 +170,24 @@ the memories with the disc.
 | another circuit, back again | All images of the chosen course are in memory, the field races, no picture is missing and none is late |
 | another car | Mesh, body, tune and shift points belong to the car |
 | drift attack, knockout, drift track, drag | The right event runs on the right course |
+| last drift track, last drag | The same at the other end of the list, and for a strip in reverse |
 | sprint, reverse | The same for an open street and for a circuit in the other direction |
 | a lap, finish line | A finish changes the best time of its own course only, and the save file has it. These are the recorded drives of `courses.py`, so they need `--original` |
+| own parts | A mix set by hand arrives in the car. All parts at level 2 drive the same race as tune 2 of the v19 package |
 | save file | The next boot brings back the car and its tune |
-| damaged disc | An unreadable track or car leads back to the menu with the old one |
+| options | All switches and another key for the throttle reach the race, which shifts only when told to. The save file keeps them, and the v19 package drives the same race with that file |
+| first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
+| prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
+| tournament | The points of the first race count, and the second one starts on its own course |
+| damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races |
 
 With `--original` the same drive also runs in the dedicated v19 build. Every
 value of the race must be equal, except clock readings and the wind streaks,
-whose generator runs freely from power on.
+whose generator runs freely from power on. Both runs end between two frames,
+because the memory holds parts of two while the board works on one.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs seven of
+The cases of the career, but for the first event, put a small career of their own
+on a copy of the disc.
+
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs ten of
 these cases on the [made-up garage](demo.md).

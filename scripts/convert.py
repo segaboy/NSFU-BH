@@ -14,17 +14,21 @@ from bisect import bisect_right
 from collections import defaultdict
 
 if __package__:
-    from .markers import race_gates, sprint_gates
+    from .markers import project, race_gates, sprint_gates
 else:
-    from markers import race_gates, sprint_gates
+    from markers import project, race_gates, sprint_gates
 
 MAX_BYTES = 128 * 1024 * 1024
 CARS = ("240SX 350Z CELICA CIVIC ECLIPSE FOCUS GOLF IMPREZA INTEGRA LANCER MIATA "
         "NEON PEUGOT RSX RX7 S2000 SENTRA SKYLINE SUPRA TIBURON").split()
 TRACKS = tuple(range(1001, 1009))
 SPRINTS = tuple(range(1102, 1110))
+DRAGS = (1201, 1202, 1206, 1207, 1210, 1214)
+DRIFTS = tuple(range(1301, 1309))
 BACKWARD = 1000  # Course 2001 is track 1001 in the other direction.
-COURSES = tuple(track+way for way in (0, BACKWARD) for track in TRACKS+SPRINTS)
+COURSES = (*(track+way for way in (0, BACKWARD) for track in TRACKS+SPRINTS+DRAGS), *DRIFTS)
+REGIONS = {**dict.fromkeys((1201, 1206, 1210, 1214, *DRIFTS[:4]), "L1RB"), 1207: "L1RE",
+           **dict.fromkeys((1202, *DRIFTS[4:]), "L1RC")}  # The other parts of the city.
 VIEW = 18  # Sectors that a driver sees beyond a line: 17 ahead, 16 in the mirror.
 
 
@@ -104,6 +108,19 @@ def aligned(start, alignment):
 def source(course):
     """The number of a course in the game's files, and whether it runs backward."""
     return (course - BACKWARD, True) if course >= 1000 + BACKWARD else (course, False)
+
+
+def world(track):
+    """The files with the scenery of a track: its part of the city, and in some parts what only this track has."""
+    if track not in REGIONS:
+        return ["Tracks/STREAML1RA.BUN"]
+    name = f"Tracks/STREAM{REGIONS[track]}"
+    return [name+".BUN", f"{name}_{track}.BUN"]
+
+
+def textures(track):
+    """The files with the textures of a track. The first that has a texture counts."""
+    return list(dict.fromkeys((f"Tracks/TEX{track}TRACK.BIN", *reversed(world(track)), *world(TRACKS[0]))))
 
 
 def route(raw, closed):
@@ -227,9 +244,64 @@ def sprint_line(raw, meta, backward=False):
 
 
 def course_line(raw, course, meta):
-    """The centre of a circuit or a sprint, in either direction."""
+    """The centre of a course, in either direction."""
     track, backward = source(course)
+    if track in DRAGS:
+        return _strip().survey(raw, meta, backward)[0]
     return (sprint_line if track in SPRINTS else centreline)(raw, meta, backward)
+
+
+def survey(raw, course, meta):
+    """The centre of a course, with its directions, heights and half widths there."""
+    track, backward = source(course)
+    if track in DRAGS:
+        return _strip().survey(raw, meta, backward)
+    points = course_line(raw, course, meta)
+    if track in DRIFTS:
+        meta["zones"] = drift_zones(raw, points)
+    seam = meta.get("seam")
+    directions = tangents(points, seam)
+    return (points, directions,
+            *along(lambda p, d: ground_and_walls(raw, p, d, meta), points, directions, seam))
+
+
+def drift_zones(raw, points):
+    """Where a drift track pays points: the distance of each zone in Q8 metres, then its points on the first lap and later.
+
+    The guest takes the middle of a zone's polygon as a line across the road.
+    """
+    blocks = [(a, b) for t, a, b in chunks(raw, recursive=True) if t == 0x3414a]
+    require(len(blocks) == 1, "missing or ambiguous zone table")
+    start, end = blocks[0]
+    require(0 < end - start <= 180 * 256 and (end - start) % 180 == 0, "invalid track zone count")
+    distances = [8 * i for i in range(len(points) + 1)]
+    lap, rows = 256 * distances[-1], {}
+    for pos in range(start, end, 180):
+        kind, way = struct.unpack_from("<i20xi", raw, pos)
+        if kind != 6 or way > 0:  # Another kind of zone, or one for the other direction.
+            continue
+        count, = struct.unpack_from("<i", raw, pos + 0x38)
+        require(3 <= count <= 8, "invalid drift polygon")
+        corners = [complex(*struct.unpack_from("<ff", raw, pos + 0x3c + 8 * i)) for i in range(count)]
+        require(all(abs(v.real) <= 4096 and abs(v.imag) <= 4096 for v in corners), "invalid drift vertex")
+        centre = sum(corners) / count
+        require(min(abs(centre - p) for p in points) < 32, "drift zone off route")
+        # A zone on the start line is the last one of a lap.
+        distance = round(256 * project(centre, points, distances)) % lap or lap - 1
+        first, later = struct.unpack_from("<i12xi", raw, pos + 0x94)
+        require(distance not in rows and 0 <= first <= 100000 and 0 <= later <= 100000, "invalid drift scoring zone")
+        rows[distance] = first, later
+    require(2 <= len(rows) <= 8, "expected two to eight zones on a drift track")
+    return [(distance, *rows[distance]) for distance in sorted(rows)]
+
+
+def _strip():
+    # That module needs this one.
+    if __package__:
+        from . import strip
+    else:
+        import strip
+    return strip
 
 
 def tangents(points, seam=None):
@@ -251,47 +323,8 @@ def along(function, points, directions, seam=None):
             function([*points[seam:], *points[:seam]], [*directions[seam:], *directions[:seam]])]
 
 
-def drag_centreline(raw, meta):
-    """Clip the straight drag strip to its forward gates, excluding staging and runoff."""
-    paths = [(a, b) for tag, a, b in chunks(raw) if tag == 0x80034147]
-    require(len(paths) == 1, "expected one drag path")
-    fields = {tag: (a, b) for tag, a, b in chunks(raw, *paths[0])}
-    start, end = fields.get(0x34148, (0, 0))
-    nodes, stop = fields.get(0x34149, (0, 0))
-    require(end-start == 40 and (stop-nodes) % 20 == 0, "invalid drag path")
-    closed, first, last, length = struct.unpack_from("<xBhh6xf", raw, start)
-    require(not closed and 0 <= first < last-1 < (stop-nodes)//20 and 1590 < length <= 32768,
-            "expected open drag path")
-    path = [complex(*struct.unpack_from("<ff", raw, nodes + 20*i)) for i in range(first, last)]
-    require(all(abs(p.real) <= 4096 and abs(p.imag) <= 4096 for p in path), "invalid path node")
-    keys = [solid_key(name) for name in (b"ForwardStartLine", b"ForwardFinishLine")]
-    gates = {}
-    for tag, a, b in chunks(raw):
-        if tag != 0x34146:
-            continue
-        a = aligned(a, 16)
-        require(0 <= b-a <= 4096*48 and (b-a) % 48 == 0, "invalid drag marker table")
-        for offset in range(a, b, 48):
-            key, x, y = struct.unpack_from("<8xI4xff", raw, offset)
-            if key in keys:
-                require(key not in gates and abs(x) <= 4096 and abs(y) <= 4096, "invalid drag gate")
-                gates[key] = complex(x, y)
-    require(len(gates) == 2, "expected forward start and finish lines")
-    start, finish = (gates[key] for key in keys)
-    distance = abs(finish-start)
-    require(1590 < distance < 1700 and distance <= length, "expected a mile-long drag strip")
-    along = [(p-start) * (finish-start).conjugate() / distance for p in path]
-    require(along[0].real <= 0 and along[-1].real >= distance and
-            all(a.real < b.real for a,b in zip(along, along[1:])), "invalid forward drag path")
-    count = round(distance/8)
-    # The board addresses the beginning of each 8 m sector. The final line
-    # is the end of the last sector, never a segment returning to the start.
-    meta.update(source_length_m=distance, source_nodes=len(path), direction="forward",
-                projected_gates=2, split1_q24=1 << 22, split2_q24=1 << 23)
-    return [start+(finish-start)*(i/count) for i in range(count)]
-
-
-def ground_and_walls(raw, points, directions, meta):
+def ground_and_walls(raw, points, directions, meta, levels=None):
+    """The height of the road and its half width at each point. levels has about the height, where it is known."""
     ranges = [(p, q) for t, p, q in chunks(raw) if t == 0x34132]
     require(len(ranges) == 1, "expected one track polygon table")
     a, b = ranges[0]
@@ -315,7 +348,7 @@ def ground_and_walls(raw, points, directions, meta):
     elevation, half_width = [], []
     last_ground = -1
     hits = walls = visits = bridged = adjacent = 0
-    for pos, forward in zip(points, directions):
+    for i, (pos, forward) in enumerate(zip(points, directions)):
         cell_x, cell_y = int(pos.real // 32), int(pos.imag // 32)
         visits += sum(len(grid.get((cell_x + u, cell_y + v), ())) for u in (-1, 0, 1) for v in (-1, 0, 1))
         require(visits <= 4_000_000, "collision sample budget exceeded")
@@ -333,10 +366,11 @@ def ground_and_walls(raw, points, directions, meta):
                 if min(u, v, 1 - u - v) >= -.0001:
                     grounds.append((1 - u - v) * heights[0] + u * heights[j] + v * heights[j + 1])
         prev = elevation[-1] if elevation else None
+        level = levels[i] if levels else prev
         h = None
         if grounds:
             hits += 1
-            h = max(grounds) if prev is None else min(grounds, key=lambda g: abs(g - prev))
+            h = max(grounds) if level is None else min(grounds, key=lambda g: abs(g - level))
         if h is None:
             # Sparse route splines can run off the roadway, especially on tight
             # corners. Find the nearest edge on an adjacent ground polygon.
@@ -344,7 +378,7 @@ def ground_and_walls(raw, points, directions, meta):
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
                     for flags, shape, heights in grid.get((cell_x + dx, cell_y + dy), ()):
-                        if flags & 2:
+                        if flags & 2 or (levels and min(abs(z - level) for z in heights) > 4.5):
                             continue
                         for j, vertex in enumerate(shape):
                             edge = vertex - shape[j - 1]
@@ -449,10 +483,8 @@ def scenery_flags(raw, points, directions, heights, meta):
 
 
 def road_geometry(raw, stream, meta, course=1001):
-    pts = course_line(raw, course, meta)
+    pts, direction, heights, widths = survey(raw, course, meta)
     seam = meta.get("seam")
-    direction = tangents(pts, seam)
-    heights, widths = along(lambda p, d: ground_and_walls(raw, p, d, meta), pts, direction, seam)
     scenery = scenery_flags(stream, pts, direction, heights, meta)
     road = []
     for i in range(len(pts)):
@@ -803,9 +835,28 @@ def fixture():
     return road, shell(rows), {"fixture": True, "course": "TRAINING", "car": "TEST GT"}
 
 
-def open_street(meta):
-    """Where a course that is not a loop ends, and where the street to its start line begins."""
-    return [f"#define COURSE_{key.upper()} {meta[key]}" for key in ("finish", "seam") if key in meta]
+def extras(meta):
+    """What a course has besides its road, for the race program.
+
+    Where an open street ends and where the way to its start line begins, the lanes
+    of a drag strip (see src/lanes.h) or the zones of a drift track.
+    """
+    lines = [f"#define COURSE_{key.upper()} {meta[key]}" for key in ("finish", "seam") if key in meta]
+
+    def table(name, columns, rows, kind="short"):
+        # C has no empty tables. A row of zeros closes nothing.
+        cells = "".join("{"+",".join(map(str, row))+"}," for row in rows or [[0]*columns])
+        lines.append(f"static const {kind} {name}[][{columns}]={{{cells}}};")
+
+    if "lanes" in meta:
+        lines.append("#define NSFU_DRAG_COURSE 1")
+        table("drag_lanes", 4, meta["lanes"])
+        table("drag_closures", 4, meta["closures"])
+        table("drag_walls", 3, meta["walls"])
+    if "zones" in meta:
+        lines.extend(("#define NSFU_DRIFT_COURSE 1", f"#define DRIFT_ZONES {len(meta['zones'])}"))
+        table("drift_zones", 3, meta["zones"], "int")
+    return lines
 
 
 def header(road, faces, meta, disc=False):
@@ -814,7 +865,7 @@ def header(road, faces, meta, disc=False):
              "#pragma once"]
     if not disc:
         lines.append(f"#define COURSE_COUNT {len(road)}")
-        lines.extend(open_street(meta))
+        lines.extend(extras(meta))
     lines.append("#define SEGMENT_M 8")
     if not disc:
         lines.append(f"#define COURSE_NAME \"{meta['course']}\"")

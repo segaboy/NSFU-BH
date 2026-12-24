@@ -43,9 +43,7 @@ static void h_attack(void) {
     h_number(610,49,personal,6,H_WHITE);
 
     // The track banner and turn cues keep their existing safe area.
-    h_sprite(220,18,56,240,200,16,H_WHITE);
-    h_line(253,40,133,2,0x2c475f);
-    if(JOB->progress) h_line(253,40,JOB->progress,2,0x66cfed);
+    h_title();
     h_line(252+JOB->progress,38,3,6,0xf2fcff);
     if(tier<3) {
         int target=tier==0?DRIFT_BRONZE:tier==1?DRIFT_SILVER:DRIFT_GOLD;
@@ -96,7 +94,7 @@ static void h_event_menu(void) {
         h_line(164,95,312,23,0x194256);
         h_line(164,95,3,23,stripe);
         h_text(172,98,solo?"DRIFT":queued==SPRINT?"EVENT":"SPACE  EVENT",H_WHITE);
-        h_text(330,98,solo?"TRACK 2":queued==ATTACK?"DRIFT ATTACK":queued==KNOCKOUT?"LAP KNOCKOUT":
+        h_text(330,98,solo?"TRACK":queued==ATTACK?"DRIFT ATTACK":queued==KNOCKOUT?"LAP KNOCKOUT":
                queued==SPRINT?"SPRINT":"CIRCUIT",H_GOLD);
         h_text(172,122,"F  RIVALS",H_COOL);
         h_text(316,122,JOB->next_pro?"PRO":"CLUB",H_WHITE);
@@ -155,7 +153,6 @@ static void h_event_menu(void) {
 }
 
 static void h_ko_alert(void) {
-    static const char *const cut[]={"SKYLINE OUT","ECLIPSE OUT","SUPRA OUT"};
     int id=knockout.last;
     int danger=driver.place==knockout.remaining;
     h_line(16,114,152,19,danger?0x601525:0x0b3653);
@@ -165,7 +162,8 @@ static void h_ko_alert(void) {
     if((unsigned)id<3 && knockout.age[id]<120) {
         h_line(248,120,144,23,0x091928);
         h_line(248,120,3,23,0xff534a);
-        h_text(260,124,cut[id],H_GOLD);
+        h_text(260,124,lineup.name[id],H_GOLD);
+        h_text(350,124,"OUT",H_HOT);
     } else if(danger && driver.checkpoint==2) {
         h_text(244,125,"PASS TO SURVIVE",H_HOT);
     }
@@ -186,7 +184,6 @@ static void h_ko_results(void) {
 }
 
 #ifdef NSFU_DRIFT_COURSE
-static const char *const board_names[]={"FOCUS","CIVIC","ECLIPSE","YOU"};
 static void h_drift_board(int x,int y) {
     int order[4]={3,0,1,2}, totals[4]={points[0],points[1],points[2],slide.score};
     for(int i=1;i<4;i++) {
@@ -199,7 +196,7 @@ static void h_drift_board(int x,int y) {
         if(id==3) h_line(x,y,176,17,0x124563);
         unsigned ink=id==3?H_WHITE:H_COOL;
         h_char(x+3,y,'1'+i,id==3?H_GOLD:ink);
-        h_text(x+21,y,board_names[id],ink);
+        h_text(x+21,y,id==3?"YOU":lineup.name[id],ink);
         h_number(x+169,y,totals[id],6,ink);
     }
 }
@@ -219,9 +216,7 @@ static void h_track(void) {
     h_shade(462,44,162,26);
     h_text(471,48,"BEST",H_COOL);
     h_number(611,48,personal,6,H_WHITE);
-    h_sprite(220,18,56,240,200,16,H_WHITE);
-    h_line(253,40,133,2,0x2c475f);
-    if(JOB->progress) h_line(253,40,JOB->progress,2,0x66cfed);
+    h_title();
     if(JOB->phase!=2) return;
     if(slide.grace || slide.flash) {
         int live=slide.grace>0, bank=slide.message==1;

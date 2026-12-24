@@ -1,0 +1,199 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The rules of the career: which events are open, what they pay, and what the
+ * player may buy. Adapted from Michael Malura's re-nfsu, engine/game/career.cpp
+ * and career_run.cpp. See NOTICE. The changes are listed in docs/career.md.
+ * Nothing in here touches the board, so tests/career.c runs it on a PC too.
+ * scripts/career.py writes the table and checks its limits. */
+#pragma once
+#include <stdint.h>
+enum { CAREER_SLOTS=128, CAREER_STAGES=4, CAREER_RIVALS=3, CAREER_NEEDS=6, CAREER_REWARDS=8, CAREER_OPEN=12,
+       CAREER_PARTS=9, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999 };
+enum { KIND_TOURNAMENT=1, KIND_SAFETY=8 };
+enum { CAREER_FINE, CAREER_LOCKED, CAREER_POOR, CAREER_SAFETY_FIRST, CAREER_PARTS_FIRST };
+
+typedef struct {
+    char title[48], name[CAREER_RIVALS][12];
+    uint8_t kind, event, stages, rivals;            /* An event of race.c. */
+    uint8_t need[CAREER_NEEDS], any, traffic;       /* Events to win first, all of them or any. */
+    uint8_t course[CAREER_STAGES], laps[CAREER_STAGES];
+    uint8_t skill[3][4];                            /* 0 to 9 by difficulty and rival. */
+    uint8_t reward[CAREER_REWARDS];                 /* Three levels of nine parts, then cars from 64 on. */
+    uint32_t purse[3], limit[3], factor[3], band;   /* Limits in 1/60 s, for a race against the clock. */
+} CareerEvent;
+/* The place of an event is its number. An empty place has the kind CAREER_NEVER. */
+typedef struct {
+    uint32_t magic, events, final;
+    uint32_t price[CAREER_PARTS][3], worth[CAREER_CARS];
+    uint8_t part_by[CAREER_PARTS*3], car_by[CAREER_CARS], end; /* The event that unlocks each of them. */
+    CareerEvent event[CAREER_SLOTS];
+} CareerTable;
+#define CAREER_MAGIC 0x3143484eu /* NHC1 */
+_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerTable)==268+CAREER_SLOTS*164,"layout of the career");
+
+/* What the save page keeps. */
+typedef struct {
+    uint32_t car;            /* Counts from one. Zero before the first car. */
+    uint32_t level;          /* Easy, medium or hard, as picked last. */
+    uint32_t cash, earned;
+    uint32_t bought;         /* A bit for each level of each part. */
+    uint32_t fitted;         /* A mix of parts.h. */
+    uint32_t won[4], used;   /* A bit for each event, and for each safety race that is over. */
+    uint32_t races, wins;
+} Career;
+
+static inline int career_won(const volatile Career *c,unsigned event) { return c->won[event>>5]>>(event&31)&1; }
+/* Something that an event unlocks. */
+static inline int career_free(const CareerTable *t,const volatile Career *c,unsigned event) {
+    return event==CAREER_NEVER || career_won(c,event) || career_won(c,t->final);
+}
+static inline int career_part_free(const CareerTable *t,const volatile Career *c,int part,int level) {
+    return !level || career_free(t,c,t->part_by[3*part+level-1]);
+}
+static inline int career_bought(const volatile Career *c,int part,int level) {
+    return !level || (c->bought>>(3*part+level-1)&1);
+}
+/* What the unlocked levels cost that the player has not bought. Their number goes to count. */
+static inline unsigned career_missing(const CareerTable *t,const volatile Career *c,int *count) {
+    unsigned cost=0;
+    *count=0;
+    for(int part=0;part<CAREER_PARTS;part++) for(int level=1;level<4;level++) {
+        if(career_bought(c,part,level) || !career_part_free(t,c,part,level)) continue;
+        cost+=t->price[part][level-1];
+        ++*count;
+    }
+    return cost;
+}
+static inline int career_ready(const CareerTable *t,const volatile Career *c,unsigned event) {
+    const CareerEvent *e=t->event+event;
+    int all=1, any=0;
+    if(!event || e->kind==CAREER_NEVER || e->kind==KIND_SAFETY || career_won(c,event)) return 0;
+    for(int i=0;i<CAREER_NEEDS && e->need[i]!=CAREER_NEVER;i++) {
+        if(career_won(c,e->need[i])) any=1;
+        else all=0;
+    }
+    return e->any?any:all;
+}
+/* The events on the map in their order. A player who is left with tournaments
+ * and cannot pay for the parts they ask for gets a safety race. */
+static inline int career_open(const CareerTable *t,volatile Career *c,uint8_t list[CAREER_OPEN]) {
+    int count=0, stuck=0, missing;
+    for(unsigned i=0;i<CAREER_SLOTS;i++) {
+        if(!career_ready(t,c,i)) continue;
+        if(t->event[i].kind!=KIND_TOURNAMENT) stuck=-1;
+        else if(!stuck) stuck=1;
+        if(count<CAREER_OPEN) list[count++]=(uint8_t)i;
+    }
+    if(stuck<=0 || career_missing(t,c,&missing)<=c->cash) return count;
+    for(int again=0;again<2;again++) {
+        int bit=0;
+        for(unsigned i=0;i<CAREER_SLOTS;i++) {
+            if(t->event[i].kind!=KIND_SAFETY) continue;
+            if(!(c->used>>bit++&1)) {
+                int k=count<CAREER_OPEN?count++:CAREER_OPEN-1;
+                for(;k && list[k-1]>i;k--) list[k]=list[k-1];
+                list[k]=(uint8_t)i;
+                return count;
+            }
+        }
+        c->used=0; /* All of them are over. They start again. */
+    }
+    return count;
+}
+/* Why an event on the map cannot start. */
+static inline int career_lock(const CareerTable *t,const volatile Career *c,const uint8_t *list,int count,unsigned event) {
+    int missing;
+    if(t->event[event].kind==KIND_SAFETY) return CAREER_FINE;
+    for(int i=0;i<count;i++) if(t->event[list[i]].kind==KIND_SAFETY) return CAREER_SAFETY_FIRST;
+    if(t->event[event].kind!=KIND_TOURNAMENT) return CAREER_FINE;
+    career_missing(t,c,&missing);
+    return missing?CAREER_PARTS_FIRST:CAREER_FINE;
+}
+/* Only a win pays. A safety race pays by how far the player has come. */
+static inline unsigned career_purse(const CareerTable *t,const uint8_t *list,int count,unsigned event,int level) {
+    static const uint32_t rescue[3][3]={{225,300,375},{525,700,825},{2250,3000,3750}};
+    unsigned first=0;
+    if(t->event[event].kind!=KIND_SAFETY) return t->event[event].purse[level];
+    for(int i=count-1;i>=0;i--) if(t->event[list[i]].kind!=KIND_SAFETY) first=list[i];
+    return rescue[first<50?0:first<78?1:2][level];
+}
+/* Fit a level of a part. The first time it costs money. */
+static inline int career_buy(const CareerTable *t,volatile Career *c,int part,int level) {
+    if(!career_bought(c,part,level)) {
+        unsigned price=t->price[part][level-1];
+        if(!career_part_free(t,c,part,level)) return CAREER_LOCKED;
+        if(price>c->cash) return CAREER_POOR;
+        c->cash-=price;
+        c->bought|=1u<<(3*part+level-1);
+    }
+    c->fitted=(c->fitted&~(3u<<2*part))|(unsigned)level<<2*part;
+    return CAREER_FINE;
+}
+/* What another car costs. The old one is part of the payment. */
+static inline unsigned career_trade_cost(const CareerTable *t,const volatile Career *c,unsigned car) {
+    unsigned old=c->car?t->worth[c->car-1]:0;
+    return t->worth[car]>old?t->worth[car]-old:0;
+}
+static inline int career_trade(const CareerTable *t,volatile Career *c,unsigned car) {
+    unsigned cost=career_trade_cost(t,c,car);
+    if(!career_free(t,c,t->car_by[car])) return CAREER_LOCKED;
+    if(cost>c->cash) return CAREER_POOR;
+    c->cash-=cost;
+    c->car=car+1;
+    return CAREER_FINE;
+}
+/* The first event tells the story only. Its purse pays for the first car. */
+static inline void career_begin(const CareerTable *t,volatile Career *c,int level) {
+    c->car=c->bought=c->fitted=c->used=c->races=c->wins=0;
+    for(int i=0;i<4;i++) c->won[i]=0;
+    c->won[0]=1;
+    c->level=(unsigned)level;
+    c->cash=c->earned=t->event[0].purse[level];
+}
+static inline void career_finish(const CareerTable *t,volatile Career *c,unsigned event,unsigned purse,int won) {
+    if(t->event[event].kind==KIND_SAFETY) {
+        int bit=0;
+        for(unsigned i=0;i<event;i++) bit+=t->event[i].kind==KIND_SAFETY;
+        c->used|=1u<<bit;
+    } else if(won) c->won[event>>5]|=1u<<(event&31);
+    ++c->races;
+    if(!won) return;
+    c->cash=c->cash+purse>CAREER_RICHEST?CAREER_RICHEST:c->cash+purse;
+    c->earned=c->earned+purse>CAREER_RICHEST?CAREER_RICHEST:c->earned+purse;
+    ++c->wins;
+}
+
+/* One event on its way. It outlives the race programs of its stages. */
+enum { RUN_RACING, RUN_NEXT, RUN_WON, RUN_LOST };
+typedef struct {
+    uint32_t live;                /* The player is in the career and not in a quick race. */
+    uint32_t event, stage, state;
+    uint32_t place[4], points[4]; /* Of the rivals in the last race and altogether. The player is the last one. */
+    uint32_t paid;                /* The purse of a win. */
+} CareerRun;
+
+static inline void career_start(volatile CareerRun *r,unsigned event) {
+    r->event=event;
+    r->stage=r->state=r->paid=0;
+    for(int i=0;i<4;i++) r->place[i]=r->points[i]=0;
+}
+/* A race is over and place[] is set. The player has to finish every stage. In a
+ * tournament places are worth 8, 6, 4 and 2 points, and the player wins a tie. */
+static inline void career_race(const CareerEvent *e,volatile CareerRun *r,int finished) {
+    int first=1;
+    for(int i=0;i<4;i++) if(i==3 || i<e->rivals) r->points[i]+=10-2*r->place[i];
+    for(int i=0;i<e->rivals;i++) if(r->points[i]>r->points[3]) first=0;
+    if(e->kind!=KIND_TOURNAMENT) first=r->place[3]==1;
+    r->state=!finished?RUN_LOST:r->stage+1<e->stages && e->kind==KIND_TOURNAMENT?RUN_NEXT:first?RUN_WON:RUN_LOST;
+}
+
+/* Repair what a damaged or older save page may hold. */
+static inline void career_check(const CareerTable *t,volatile Career *c,unsigned cars) {
+    if(c->car>cars || !(c->won[0]&1)) c->car=0;
+    if(c->level>2) c->level=1;
+    if(c->cash>CAREER_RICHEST) c->cash=0;
+    c->bought&=(1u<<(3*CAREER_PARTS))-1;
+    c->fitted&=(1u<<(2*CAREER_PARTS))-1;
+    for(int part=0;part<CAREER_PARTS;part++)
+        if(!career_bought(c,part,(int)(c->fitted>>2*part&3))) c->fitted&=~(3u<<2*part);
+    (void)t;
+}

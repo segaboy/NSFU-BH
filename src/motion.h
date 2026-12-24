@@ -22,6 +22,7 @@ static void camera_step(void) {
         draw->yaw=now->yaw;
         draw->speed=now->speed;
     }
+    JOB->view=option(OPTION_CLOSE)?VIEW_CLOSE:VIEW_FAR;
     JOB->drift=driver.drift;
     JOB->roll=driver.roll;
     JOB->pitch=driver.pitch;

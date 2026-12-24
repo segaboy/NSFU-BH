@@ -30,6 +30,7 @@ BOARDS = {f"idea0002-full-v{n}": n for n in range(10, 20)}
 TUNES = (0, 1, 2, 3)
 PARAMS = ("GEARS", "IDLE", "REDLINE", "RPM_SCALE", "NITRO_SCALE", "STEER_Q8", "DRAG_Q20", "RPM_RATIO")
 TABLES = (("shift_kmh", 6), ("spin_q5", 6), ("force_q8", 54), ("nitro_q8", 6))
+TARGETS = 7  # The best engine speeds at the start and for up to five upshifts, then the redline.
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -64,16 +65,20 @@ def tune_image(header):
     values = {key: int(v) for key, v in re.findall(r"^#define NSFU_(\w+) (-?\d+)$", header, re.M)}
     arrays = {key: list(map(int, row.split(","))) for key, row in
               re.findall(r"^static const int drive_(\w+)\[\] = \{([-\d,]+)\};$", header, re.M)}
-    require(set(values) == set(PARAMS[:-1]) | set(chassis.FIELDS) and 0 < values["GEARS"] <= 6
-            and values["REDLINE"] > 0, "unexpected powertrain constants")
+    require(set(values) == set(PARAMS[:-1]) | set(chassis.FIELDS) | {"DRAG_CLASS"} and 0 < values["GEARS"] <= 6
+            and values["REDLINE"] > 0 and 0 <= values["DRAG_CLASS"] <= 3, "unexpected powertrain constants")
     values["RPM_RATIO"] = (60 << 16) // values["REDLINE"]
     words = [values[k] for k in PARAMS]
     for name, capacity in TABLES:
         nums = arrays.get(name, [])
         require(len(nums) == values["GEARS"] * (capacity // 6), f"unexpected {name} count")
         words.extend(nums + [0] * (capacity - len(nums)))
-    # The chassis follows the tables, so older images are a prefix of new ones.
+    # The chassis follows the tables and the drag strip's part comes last, so
+    # older images are a prefix of new ones.
     words.extend(values[k] for k in chassis.FIELDS)
+    targets = arrays.get("target_rpm", [])
+    require(len(targets) == values["GEARS"]+1, "unexpected target_rpm count")
+    words.extend([values["DRAG_CLASS"], *targets, *targets[-1:]*(TARGETS-len(targets))])
     return struct.pack(f"<{len(words)}i", *words)
 
 
@@ -82,7 +87,7 @@ def guest_header(road, meta):
     lines = ["#pragma once", "#define SEGMENT_M 8", "#define COURSE_FIXTURE 0",
              f'#define COURSE_NAME "{meta["course"]}"', f"#define COURSE_COUNT {len(road)}",
              f"#define COURSE_SPLIT1_Q24 {meta['split1_q24']}",
-             f"#define COURSE_SPLIT2_Q24 {meta['split2_q24']}", *convert.open_street(meta),
+             f"#define COURSE_SPLIT2_Q24 {meta['split2_q24']}", *convert.extras(meta),
              "static const struct Road { short bend,slope,width; unsigned short scenery; } course[] = {"]
     lines.extend("{%d,%d,%d,%d}," % row for row in road)
     lines.extend(["};", "struct Face { short xyz[9]; unsigned short color; };",
@@ -97,10 +102,15 @@ def guest_header(road, meta):
     for key, count in TABLES:
         lines.append(f"#define drive_{key} ((const int *){address})")
         address += count * 4
-    for key in chassis.FIELDS:
+    for key in (*chassis.FIELDS, "DRAG_CLASS"):
         lines.append(f"#define NSFU_{key} (*(const int *){address})")
         address += 4
+    lines.append(f"#define drive_target_rpm ((const int *){address})")
+    address += TARGETS * 4
     require(address < 0x180000, "garage tables overlap guest state")
+    # For parts.h, which puts a tune together.
+    lines.append(f"#define CAR_TUNE_WORDS {(address-TUNE)//4}")
+    lines.append(f"#define CAR_CHASSIS_WORDS {len(chassis.FIELDS)}")
     return "\n".join(lines) + "\n"
 
 
@@ -152,16 +162,11 @@ def compile_guest(tmp, name, flags, end, origin=0):
     return raw
 
 
-def course_image(tmp, abi, road, meta, inv, crew, records=False, *, drift=False, drag=False, extra=()):
+def course_image(tmp, abi, road, meta, inv, crew, records=False, extra=()):
     (tmp / "course.h").write_text(guest_header(road, meta), encoding="ascii")
     (tmp / "inverse.h").write_bytes(inv)
     flags = board_flags(abi, crew)
-    if drift:
-        require(abi["version"] == 19 and meta["course"] == "1302", "unsupported drift track")
-        flags.extend(["-include", "drift_zones.h"])
-    if drag:
-        require(not drift and abi["version"] == 19 and meta["course"] == "1201", "unsupported drag track")
-        flags.extend(["-include", "drag_route.h"])
+    require(abi["version"] >= 19 or not {"lanes", "zones"} & set(meta), "drift tracks and drag strips need board v19")
     if abi["version"]>=16:
         flags.append("-DNSFU_PACK")
     if records:
@@ -334,11 +339,16 @@ def audit(package):
         refs = [dict(path=images[i]["path"], sha256=images[i]["sha256"])
                 for i in (program, -2, -1, shifts)]
         require(manifest == selection(base, *refs, art=art), f"wrong image map or timing in {name}")
+    mixes = index.get("parts", {})
+    require(not mixes or set(mixes) == set(index["cars"]) and
+            all(index["images"].get(item["sha256"]) == item["path"] for item in mixes.values()), "bad table of parts")
     print(f"{len(expected)} choices, {len(index['images'])} unique images including base files")
     return index
 
 
 def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
+    import line  # They need this module.
+    import parts
     package, data, boothush = (Path(p).resolve(strict=True) for p in (package, data, boothush))
     require(not package.is_relative_to(data) and (not package.is_relative_to(ROOT)
             or package.is_relative_to(ROOT / "out")), "choose a separate private build")
@@ -373,7 +383,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         file.relative_to(ROOT).as_posix(): digest(file.read_bytes())
         for file in [Path(__file__).resolve(), Path(convert.__file__).resolve(),
                      Path(powertrain.__file__).resolve(), Path(chassis.__file__).resolve(),
-                     Path(workers.__file__).resolve(),
+                     Path(parts.__file__).resolve(), Path(workers.__file__).resolve(),
                      Path(convert.__file__).with_name("markers.py").resolve(),
                      SRC / "guest.ld", SRC / "race.c", *sorted(SRC.glob("*.h"))]
     }
@@ -393,7 +403,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         garage = tmp / "garage"
         garage.mkdir()
         store = Store(garage, package, manifest)
-        programs = {}
+        programs, drivers = {}, {}
         if BOARDS[board] >= 15:
             import visuals
             ta = BOARDS[board] >= 16
@@ -409,6 +419,9 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
             meta = {"course": str(track)}
             road = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), stream, meta)
             programs[track] = store.put(course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records))
+            if records:
+                drivers[track] = course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records, line.driver_flags())
+        index["parts"] = {car: store.put(parts.tables(powertrain.find_record(engine, car))) for car in cars}
         for car in cars:
             mesh = convert.car_shell(read(f"Cars/{car}/GEOMETRY.BIN"), {}, car)
             body = store.put(body_image(car, mesh))
@@ -436,6 +449,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         (tmp / MENU).write_bytes(menu)
         garage.rename(package / "garage")
         (tmp / MENU).rename(package / MENU)
+        line.keep(package, drivers)
     return audit(package)
 
 

@@ -12,6 +12,8 @@ import tempfile
 
 import chassis
 import garage as g
+import line
+import parts
 import powertrain
 from garage import digest, encoded, local, require
 
@@ -125,11 +127,18 @@ class Converted:
 
 
 def tuning(image, record, level):
-    """Append the chassis to a 0.7 tune image, which has the engine only."""
+    """Append what a 0.7 tune image lacks. It has the engine only."""
     require(len(image) == 4*(len(g.PARAMS)+sum(n for _,n in g.TABLES)), "unrecognized 0.7 tune image")
     if record is None:
+        # The synthetic chassis, and for the drag strip a middling class with
+        # the automatic upshifts and a launch at half of the engine's range.
+        gears, idle, redline = struct.unpack_from("<3i", image)
+        tables = struct.unpack_from("<12i", image, 4*len(g.PARAMS))
+        rpm = [round(kmh*spin/32/3.6) for kmh, spin in zip(tables[:gears-1], tables[6:])]
+        targets = [(idle+redline)//2, *rpm]+[redline]*(g.TARGETS-gears)
         values = chassis.synthetic()
-        return image + struct.pack(f"<{len(chassis.FIELDS)}i", *(values[k] for k in chassis.FIELDS))
+        return image + struct.pack(f"<{len(chassis.FIELDS)+1+g.TARGETS}i", *(values[k] for k in chassis.FIELDS),
+                                   2, *targets)
     fresh = g.tune_image(powertrain.compile_record(record, level)[0])
     require(fresh.startswith(image), "the game data does not match the cache")
     return fresh
@@ -177,17 +186,19 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
                  converted_from=digest(local(old,"garage/index.json").read_bytes()),
                  source={p.relative_to(g.ROOT).as_posix(): digest(p.read_bytes()) for p in
                          [Path(__file__).resolve(),Path(g.__file__).resolve(),
-                          Path(powertrain.__file__).resolve(),Path(chassis.__file__).resolve(),g.SRC/"race.c",
+                          Path(powertrain.__file__).resolve(),Path(chassis.__file__).resolve(),
+                          Path(parts.__file__).resolve(),g.SRC/"race.c",
                           g.SRC/"guest.ld",*sorted(g.SRC.glob("*.h"))]})
     if data:
         import instruments
         index["titles"] = {str(track): instruments.title(data, track) for track in tracks}
+        index["parts"] = {}
     with tempfile.TemporaryDirectory(dir=package) as scratch:
         tmp = Path(scratch)
         folder = tmp/"garage"
         folder.mkdir()
         store = g.Store(folder, package, manifest)
-        programs = {}
+        programs, drivers = {}, {}
         inv = local(package,"diagnostics/inverse.h").read_bytes()
         (tmp/"optics.h").write_bytes(local(package,"diagnostics/optics.h").read_bytes())
         for track in tracks:
@@ -195,6 +206,8 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
             (tmp/"radar.h").write_text(radar,encoding="ascii")
             (tmp/"rear_art.h").write_text(rear,encoding="ascii")
             programs[track] = store.put(g.course_image(tmp,abi,rows,meta,inv,True,records))
+            if records:
+                drivers[track] = g.course_image(tmp,abi,rows,meta,inv,True,records,line.driver_flags())
             layers = art(track)
             require(set(layers)==LAYERS and len(layers["city.bin"])==580*len(rows),
                     "course art and geometry disagree")
@@ -203,6 +216,8 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
             mesh = store.put(src.read(previous["views"][car]))
             index["views"][car] = mesh
             record = engine and powertrain.find_record(engine,car)
+            if record:
+                index["parts"][car] = store.put(parts.tables(record))
             for tune in tunes:
                 old_images = src.profile(car,1001,tune)
                 body, gear = [store.put(src.read(old_images[i])) for i in (-2,src.slots.index("gear.bin"))]
@@ -218,4 +233,5 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
         (tmp/g.MENU).write_bytes(menu)
         folder.rename(package/"garage")
         (tmp/g.MENU).rename(package/g.MENU)
+        line.keep(package, drivers)
     return g.audit(package)

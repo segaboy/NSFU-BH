@@ -55,6 +55,12 @@ class Pack(unittest.TestCase):
     def test_order_and_finish(self):
         self.check_case("ranking")
 
+    def test_fewer_cars_other_skills_and_a_time_limit(self):
+        self.check_case("fewer")
+
+    def test_a_career_race_and_what_it_brings(self):
+        self.check_case("career")
+
     def test_a_sprint_ends_at_its_finish_line(self):
         self.check_case("sprint", self.sprint)
 

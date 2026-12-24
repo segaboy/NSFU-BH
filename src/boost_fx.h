@@ -37,7 +37,7 @@ static void boost_fx_draw(void) {
     if(boost_exposure<8) return;
     int cx=JOB->camera_x, cy=JOB->camera_y;
     int j=JOB->segment, f=JOB->distance&2047;
-    int z=670-((f*100)>>8)+((JOB->camera_z*100)>>10);
+    int z=VIEW->lens-((f*100)>>8)+((JOB->camera_z*100)>>10);
     int bend=bound(course[j].bend,-220,220), dir=-((bend*f)>>11);
     int x=-((JOB->lateral*100)>>8)-((((2*dir+bend)*400)>>10)*f>>11);
     int h=-((bound(course[j].slope,-55,55)*f)>>11);
@@ -51,7 +51,7 @@ static void boost_fx_draw(void) {
             int scale=(inverse[(z*41+256)>>9]*400)>>5;
             int s=scale>>8;
             int mid=cx+boost_px(x,scale), edge=boost_px(r->width,scale);
-            int ground=cy+boost_px(260-h,scale);
+            int ground=cy+boost_px(VIEW->eye-h,scale);
             int level=(boost_exposure*bound(s,0,24))>>5;
             unsigned tint=(j&4)?level*0x010000u+(level*3/4)*256u+(level>>1):
                 level*0x000001u+(level*3/4)*256u+((unsigned)(level>>1)<<16);

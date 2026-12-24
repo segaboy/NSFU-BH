@@ -21,14 +21,15 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.16.0 status |
+| Feature | 0.17.0 status |
 | --- | --- |
-| Drag | Stock RX7 on 1201 with manual shifts, four lanes, construction closures and best times. See [source map and limits](drag.md) |
+| Drag | All six strips in both directions for every car, with manual shifts, four lanes of the road network, barriers and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
 | Lap Knockout | Four starters, three cuts, flashing and collision removal. The local race ends at player elimination |
 | Sprint | Tracks 1102 to 1109 from line to line against three rivals, in the menu of board v20. See [events](events.md#sprint) |
 | Other direction | All circuits and sprints backwards, each converted as a course of its own |
-| Drift | RX7 on 1302. Guest fixed-point scoring, off-screen rivals and four projected zones. See [events](events.md) for approximations |
+| Drift | All eight drift tracks for every car. Guest fixed-point scoring, off-screen rivals and two to four projected zones. See [events](events.md) for approximations |
+| Career | All events with their purses, difficulties, unlocks, tournaments, time trials and safety races, in the menu of board v20. See [the differences](career.md#differences-from-re-nfsu) |
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
 | Cartridge | Stock RX7 / 1001 machine and guest verified with the cartridge SDK. Other profiles require the native folder |
 | Port instrumentation | Steering, shift and pedal lights, course cues, 21 histories, start sounds and two-way lamp reflections on board v19 |
@@ -66,7 +67,7 @@ Useful source identifiers at this revision include the following Git blobs.
 | Upstream | Guest counterpart | Scope and differences | Checks |
 | --- | --- | --- | --- |
 | assets/chunk, track_data, game/route | scripts/convert.py and scripts/markers.py | Project aligned 48-byte start and split markers onto the closest XY segment. Preserve the segment's stored route distance. Rotate the closed course to its actual start, scale to 8 m sectors and pass split fractions in Q24. Synthetic circuits without a marker block keep their original origin. | Wraparound and corrupt marker cases, 8 private circuit paths |
-| physics/car_info.cpp | scripts/powertrain.py | CarTypeInfo 0x34600, 16-byte alignment, 0xc90-byte records. Read mass, power curve, turbo, steering, tyres, gearing and drag. Levels 1–3 combine engine, ECU, turbo, transmission, tyre, brake, driveline and mass upgrades. scripts/chassis.py reduces weight distribution, yaw inertia, tyre curves, driveline and brakes to twelve constants. The quick race always equips at least level 1 nitrous. Suspension and Junkman bonuses are omitted. | Synthetic two-speed car, invalid floats and truncated records, private 20-car matrix |
+| physics/car_info.cpp | scripts/powertrain.py | CarTypeInfo 0x34600, 16-byte alignment, 0xc90-byte records. Read mass, power curve, turbo, steering, tyres, gearing and drag. Levels 1–3 combine engine, ECU, turbo, transmission, tyre, brake, driveline and mass upgrades. scripts/chassis.py reduces weight distribution, yaw inertia, springs, tyre curves, driveline and brakes to thirteen constants. The quick race always equips at least level 1 nitrous. Junkman bonuses are omitted. | Synthetic two-speed car, invalid floats and truncated records, private 20-car matrix |
 | physics/vehicle.cpp, dynamics_tables.h | scripts/powertrain.py and src/driving.h | Scan adjacent wheel-torque curves every 50 RPM starting halfway between idle and redline. Fall back to redline minus 100 RPM. Bake 9 torque samples per gear using the wheel-force term in compute_performance_class. The guest interpolates by live wheel RPM using the NES gear result, with a 12 m/s² acceleration cap. The NES shifts at 6 km/h bands rounded down. The host harness can use exact rounded thresholds. | Shift threshold, forced gears, nitrous, acceleration and stopping ranges |
 | Vehicle::step, steering, resolve_contact | src/driving.h | Digital pedal and reverse latch, speed-sensitive steering, input-edge rate, 1° dead band and angle quantization. Two axles in road coordinates replace the four sprung wheels. The body has its own heading and yaw rate, tyres with a smooth limit, load transfer and a friction circle. See [handling](handling.md). Road limits use the width at this sector. Wall response preserves restitution 0.1 and friction 0.3 at the corner that touches. | Bends, slides, load, contact, recovery, mirrored steps, eight made-up chassis |
 | game/race.cpp and race_simulation.cpp | src/race.c and src/driving.h | Fixed 60 Hz updates grouped two per 30 Hz input poll and displayed frame. Countdown digits last 0.9 s. Ordered splits, 25% crossing window, lap-best timing, checkpoint IDs 1, 2, 5, 6, 7, 10, stable grid tie and two-second reset hold. Recovery recentres the car at its current route distance. | Countdown, two laps, missed split, reversing across the line, win and loss freeze |
@@ -113,9 +114,9 @@ counts 58 of 68 upstream features passing. Its open entries include the
 rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
-The board port also lacks the complete frontend, all PC race settings,
-PC career progression and save compatibility, drag, the other drift tracks, full garage customization, full
-traffic, movies and the original audio library.
+The board port also lacks some PC race settings, the career's magazines and
+movies, compatibility with PC saves, visual parts, full traffic and the original
+audio library.
 
 ## Additions on the board
 

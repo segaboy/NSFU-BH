@@ -7,11 +7,11 @@ import numpy as np
 from PIL import Image, ImageOps
 
 if __package__:
-    from .convert import COURSES, require, source
+    from .convert import COURSES, DRIFTS, require, source, world
     from .nightscape import _skyline
     from .textures import TextureIndex
 else:
-    from convert import COURSES, require, source
+    from convert import COURSES, DRIFTS, require, source, world
     from nightscape import _skyline
     from textures import TextureIndex
 
@@ -31,7 +31,7 @@ def _art(index, track):
     peaks = np.asarray(skyline.resize((960, 180), Image.Resampling.BILINEAR), float)
     lights = peaks.reshape(12, 15, 192, 5, 3).max(axis=(1, 3))
     sky += np.maximum(lights - 98, 0) * .26
-    pavement = index.require("RDP_ROADSTRIP_DRIFT_MA" if track==1302 else "RDP_ROAD_AA").convert("RGB")
+    pavement = index.require("RDP_ROADSTRIP_DRIFT_MA" if track in DRIFTS else "RDP_ROAD_AA").convert("RGB")
     road = np.asarray(pavement.resize((128, 32), Image.Resampling.LANCZOS), float)
     y, x = np.indices(road.shape[:2])
     road = road * [.63, .67, .8] + [1, 4, 8]
@@ -44,15 +44,13 @@ def _art(index, track):
 
 def bake(data, track, path):
     """Write rear_art.h in the guest compiler's private include directory."""
-    require(type(track) is int and track in COURSES + (1201, 1302), "unknown course")
+    require(type(track) is int and track in COURSES, "unknown course")
     track = source(track)[0]
     root = Path(data).resolve(strict=True)
     path = Path(path)
     require(path.suffix == ".h" and not path.is_symlink() and
             not path.resolve().is_relative_to(root), "invalid rear art destination")
-    sources = ["Tracks/STREAML1RA.BUN", f"Tracks/TEX{track}TRACK.BIN"]
-    if track in (1201,1302):
-        sources.extend(["Tracks/STREAML1RB.BUN",f"Tracks/STREAML1RB_{track}.BUN"])
+    sources = dict.fromkeys(("Tracks/STREAML1RA.BUN", f"Tracks/TEX{track}TRACK.BIN", *world(track)))
     write(_art(TextureIndex(root, sources), track), path)
 
 

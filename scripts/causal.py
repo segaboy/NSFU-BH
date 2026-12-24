@@ -177,6 +177,9 @@ def build(out, name, opts):
         args.extend(["--exe", opts.exe.resolve(strict=True)])
     if opts.basic:
         args.append("--basic")
+    # This experiment plays its own schedule. The test driver could not record the
+    # package's drives with a held ARM60 anyway, because its race program differs.
+    args.append("--skip-drives")
     command(args, BUILD.parents[1])
     return pkg
 

@@ -1,0 +1,375 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The pages of the career in the menu: the first car, the open events, a
+ * briefing, the shop and the result of a race. Part of front.h. */
+#pragma once
+enum { EVENT_LEVEL, EVENT_START, EVENT_ROWS };
+enum { BEGIN_LEVEL, BEGIN_CAR, BEGIN_GO, BEGIN_ROWS };
+enum { SHOP_CAR, SHOP_PARTS, SHOP_ROWS=SHOP_PARTS+PARTS };
+
+static uint8_t career_list[CAREER_OPEN]; /* The events on the map. */
+static int career_count;
+static int career_sure;                  /* The next Space throws something away. */
+static int career_answer;                /* What the shop said last. */
+static const char *const career_levels[]={"EASY","MEDIUM","HARD"};
+
+/* ------------------------------------------------------------- moving ---- */
+
+/* The player's own car and parts, and nothing that the shop only shows. */
+static void career_car(void) {
+    if(SAVE->car) HUB->car=SAVE->car-1;
+    HUB->tune=HUB_OWN;
+    career_mix=SAVE->fitted;
+    career_sure=0;
+    career_answer=CAREER_FINE;
+}
+static void career_page(int page,int row) {
+    career_car();
+    career_count=career_open(CAREER,SAVE,career_list);
+    front_page=page;
+    front_row=row;
+    unsaved=1;
+}
+/* From a race back to the events. */
+static void career_home(void) {
+    front_open(PAGE_CAREER,0);
+    career_page(PAGE_CAREER,0);
+}
+/* The next car that the player may have, to either side. */
+static unsigned career_showroom(unsigned car,int step) {
+    do car=(unsigned)front_wrap((int)car+step,(int)HUB_DISC->cars); while(!career_free(CAREER,SAVE,CAREER->car_by[car]));
+    return car;
+}
+static void career_new(int level) {
+    career_begin(CAREER,SAVE,level);
+    career_mix=0;
+}
+static void career_enter(void) {
+    front_keep();
+    RUN->live=1;
+    if(SAVE->car) { career_page(PAGE_CAREER,0); return; }
+    career_new(SAVE->level<=2 && (SAVE->won[0]&1)?(int)SAVE->level:0);
+    career_page(PAGE_BEGIN,BEGIN_CAR);
+    if(!career_free(CAREER,SAVE,CAREER->car_by[HUB->car])) HUB->car=career_showroom(HUB->car,1);
+}
+/* Back to the quick races with their own car. */
+static void career_leave(void) {
+    RUN->live=0;
+    HUB->car=RECORDS->menu_car-1;
+    HUB->tune=RECORDS->menu_tune;
+    front_page=PAGE_MAIN;
+    front_row=0;
+}
+/* Load the stage of the event and go. After a race this opens the menu first. */
+static void career_launch(void) {
+    const CareerEvent *e=career_event();
+    HUB->event=e->event;
+    career_car();
+    if(JOB->phase) front_open(PAGE_EVENT,EVENT_START);
+    unsaved=1;
+    front_pick=e->course[RUN->stage];
+    front_launch=LAUNCH_FITTING;
+}
+static void career_update(int down) {
+    int step=front_change(down), space=down&512;
+    if(front_page==PAGE_BEGIN) {
+        if(space && front_row==BEGIN_GO) {
+            career_answer=career_trade(CAREER,SAVE,HUB->car);
+            if(career_answer==CAREER_FINE) career_page(PAGE_CAREER,0);
+            return;
+        }
+        if(space) step=1;
+        if(!step) return;
+        career_answer=CAREER_FINE;
+        if(front_row==BEGIN_LEVEL) career_new(front_wrap((int)SAVE->level+step,3));
+        if(front_row==BEGIN_CAR) HUB->car=career_showroom(HUB->car,step);
+    } else if(front_page==PAGE_CAREER) {
+        if(!space) return;
+        if(front_row<career_count) {
+            RUN->event=career_list[front_row];
+            RUN->stage=0;
+            front_page=PAGE_EVENT;
+            front_row=EVENT_START;
+        } else if(front_row==career_count) career_page(PAGE_SHOP,SHOP_PARTS);
+        else if(!career_sure) career_sure=1;
+        else {
+            SAVE->car=0;
+            career_enter();
+        }
+    } else if(front_page==PAGE_EVENT) {
+        if(space && front_row==EVENT_START) {
+            if(career_lock(CAREER,SAVE,career_list,career_count,RUN->event)!=CAREER_FINE) return;
+            career_start(RUN,RUN->event);
+            career_launch();
+        } else if(front_row==EVENT_LEVEL && (step || space)) SAVE->level=(unsigned)front_wrap((int)SAVE->level+(step?step:1),3);
+    } else if(front_page==PAGE_SHOP) {
+        int part=front_row-SHOP_PARTS;
+        if(step) career_answer=CAREER_FINE;
+        if(front_row==SHOP_CAR) {
+            if(step) HUB->car=career_showroom(HUB->car,step);
+            if(space) career_answer=career_trade(CAREER,SAVE,HUB->car);
+        } else {
+            int level=(int)part_level(career_mix,part);
+            if(step) career_mix=part_set(SAVE->fitted,part,(unsigned)front_wrap(level+step,4));
+            if(space) career_answer=career_buy(CAREER,SAVE,part,level);
+        }
+        if(space) unsaved=1;
+    }
+}
+/* The rows of a page, and what happens to a preview when the player leaves its row. */
+static int career_rows(void) {
+    return front_page==PAGE_BEGIN?BEGIN_ROWS:front_page==PAGE_CAREER?career_count+2:front_page==PAGE_EVENT?EVENT_ROWS:SHOP_ROWS;
+}
+static void career_moved(void) {
+    if(front_page==PAGE_BEGIN) career_answer=CAREER_FINE;
+    else career_car();
+}
+static void career_back(void) {
+    if(front_page==PAGE_CAREER || front_page==PAGE_BEGIN) { career_leave(); return; }
+    int row=0;
+    if(front_page==PAGE_SHOP) row=career_count;
+    else while(row<career_count-1 && career_list[row]!=RUN->event) ++row;
+    career_page(PAGE_CAREER,row);
+}
+/* The results of a race are on the screen. */
+static void career_result(int down) {
+    career_settle();
+    JOB->phase=3+driver.finish;
+    front_save();
+    if(down&(64|512)) {
+        if(RUN->state==RUN_NEXT) {
+            ++RUN->stage;
+            RUN->state=RUN_RACING;
+            career_launch();
+        } else career_home();
+    } else if((down&256) && RUN->state==RUN_LOST && career_event()->kind!=KIND_SAFETY) {
+        career_start(RUN,RUN->event);
+        career_launch();
+    }
+}
+/* In a pause, the second Space gives the event up. */
+static void career_paused(int down) {
+    if(down&512) {
+        if(!career_sure) { career_sure=1; return; }
+        RUN->state=RUN_LOST;
+        career_home();
+    } else if(down) career_sure=0;
+}
+
+/* ------------------------------------------------------------- drawing --- */
+
+static void career_money(int right,int y,unsigned value,unsigned ink) {
+    int digits=0;
+    do {
+        if(digits==3 || digits==6) {
+            right-=5;
+            h_char(right,y,',',ink);
+        }
+        right-=10;
+        h_char(right-2,y,'0'+value%10,ink);
+        value/=10;
+        ++digits;
+    } while(value);
+    h_char(right-12,y,'$',ink);
+}
+static const char *career_kind(const CareerEvent *e) {
+    static const char *const names[]={"CIRCUIT","DRIFT ATTACK","KNOCKOUT","DRIFT","DRAG","SPRINT"};
+    return e->kind==KIND_TOURNAMENT?"TOURNAMENT":e->limit[0]?"TIME TRIAL":names[e->event];
+}
+static unsigned career_pays(const CareerEvent *e) {
+    return career_purse(CAREER,career_list,career_count,(unsigned)(e-CAREER->event),(int)SAVE->level);
+}
+/* Three lines at the top right. */
+static void career_cash(void) {
+    h_shade(392,30,224,44);
+    h_text(404,34,"CASH",H_COOL);
+    career_money(606,34,SAVE->cash,H_GOLD);
+    h_text(404,54,"EVENTS WON",H_COOL);
+    h_number(606,54,SAVE->wins,SAVE->wins>99?3:SAVE->wins>9?2:1,H_WHITE);
+}
+static void career_draw_begin(void) {
+    unsigned worth=CAREER->worth[HUB->car];
+    front_line(BEGIN_LEVEL,"DIFFICULTY",career_levels[SAVE->level],0);
+    front_line(BEGIN_CAR,"FIRST CAR",HUB_DISC->car[HUB->car].name,0);
+    front_line(BEGIN_GO,"BUY AND BEGIN",0,0);
+    h_text(46,222,"YOUR CASH",H_COOL);
+    career_money(280,222,SAVE->cash,H_WHITE);
+    h_text(46,242,"THIS CAR",H_COOL);
+    career_money(280,242,worth,worth>SAVE->cash?H_HOT:H_GOLD);
+    if(career_answer!=CAREER_FINE) h_text(46,266,"NOT ENOUGH CASH",H_HOT);
+    else h_text(46,266,"PARTS CAN WAIT UNTIL YOU WIN",H_COOL);
+    front_draw_facts();
+}
+static void career_draw_events(void) {
+    int y=112;
+    h_shade(24,104,592,16+20*(career_count+(career_count?2:3)));
+    for(int i=0;i<career_count+2;i++,y+=20) {
+        int on=i==front_row;
+        unsigned ink=on?H_WHITE:H_COOL;
+        if(on) h_slash(28,y-2,584,20,0x123f58);
+        if(i<career_count) {
+            const CareerEvent *e=CAREER->event+career_list[i];
+            h_text(46,y,e->title,ink);
+            h_text(440,y,career_kind(e),e->kind==KIND_TOURNAMENT?H_GOLD:ink);
+            career_money(606,y,career_pays(e),on?H_GOLD:H_COOL);
+        } else if(i==career_count) h_text(46,y,"PARTS AND CARS",ink);
+        else h_text(46,y,career_sure?"START A NEW CAREER   PRESS SPACE AGAIN":"START OVER",career_sure?H_HOT:ink);
+    }
+    if(!career_count) h_text(46,y,"YOU HAVE WON EVERY EVENT",H_GOLD);
+    career_cash();
+}
+/* Behind the last line comes a zero. A percent sign stands for the time limit. */
+static int career_text(int x,int y,const char *p,int limit) {
+    int left=x;
+    for(;*p;++p) {
+        if(*p=='\n') { x=left; y+=18; continue; }
+        if(*p=='%') {
+            h_char(x,y,'0'+limit/3600,H_WHITE);
+            h_char(x+10,y,':',H_WHITE);
+            h_number(x+40,y,(unsigned)limit%3600/60,2,H_WHITE);
+            x+=40;
+            continue;
+        }
+        x=h_letter(x,y,*p,H_WHITE);
+    }
+    return y+18;
+}
+static void career_draw_event(void) {
+    const CareerEvent *e=career_event();
+    const HubCourse *c=HUB_DISC->course+e->course[RUN->stage];
+    int lock=career_lock(CAREER,SAVE,career_list,career_count,RUN->event), level=(int)SAVE->level, y=250;
+    h_shade(24,84,592,118);
+    h_text(46,88,e->title,H_GOLD);
+    if(career_told==1+RUN->event/4)
+        career_text(46,110,(const char *)HUB_TEXT+CAREER_TEXT*(RUN->event&3),(int)e->limit[level]);
+    h_shade(20,206,300,206);
+    front_line(EVENT_LEVEL,"DIFFICULTY",career_levels[level],0);
+    front_line(EVENT_START,lock==CAREER_FINE?"START":"NOT YET",0,0);
+    career_money(280,front_top+30,career_pays(e),H_GOLD);
+    y=front_top+60;
+    if(lock!=CAREER_FINE) h_text(46,y,lock==CAREER_PARTS_FIRST?"BUY THE NEW PARTS FIRST":"RACE FOR MONEY FIRST",H_HOT);
+    else if(e->limit[0]) {
+        h_text(46,y,"TIME LIMIT",H_COOL);
+        h_clock(208,y,(int)e->limit[level],H_WHITE);
+    }
+    y+=22;
+    for(int i=0;i<e->stages;i++,y+=18) {
+        const HubCourse *stage=HUB_DISC->course+e->course[i];
+        int laps=e->laps[i];
+        h_text(46,y,stage->title,H_WHITE);
+        if(stage->event==SPRINT || stage->event==DRAG) h_text(222,y,"ONE WAY",H_COOL);
+        else {
+            h_char(222,y,'0'+laps,H_COOL);
+            h_text(237,y,laps==1?"LAP":"LAPS",H_COOL);
+        }
+    }
+    y+=4;
+    for(int i=0,x=46;i<e->rivals;i++) {
+        h_text(x,y,e->name[i],H_COOL);
+        x+=front_width(e->name[i])+14;
+    }
+    h_shade(392,206,224,206);
+    front_map(c,416,212);
+    h_text(404,392,"LENGTH",H_COOL);
+    h_metres(576,392,(int)c->metres,H_WHITE);
+    h_text(581,392,"M",H_COOL);
+}
+static void career_draw_shop(void) {
+    static const char *const state[]={"IN YOUR CAR","YOURS","LOCKED"};
+    int part=front_row-SHOP_PARTS, level=part<0?0:(int)part_level(career_mix,part), kind;
+    unsigned price;
+    front_line(SHOP_CAR,"CAR",HUB_DISC->car[HUB->car].name,0);
+    for(int i=0;i<PARTS;i++) front_line(SHOP_PARTS+i,front_parts[i],front_levels[part_level(career_mix,i)],0);
+    front_draw_facts();
+    if(part<0) {
+        kind=HUB->car+1==SAVE->car?0:3;
+        price=career_trade_cost(CAREER,SAVE,HUB->car);
+    } else {
+        kind=part_level(SAVE->fitted,part)==(unsigned)level?0:career_bought(SAVE,part,level)?1:
+             career_part_free(CAREER,SAVE,part,level)?3:2;
+        price=level?CAREER->price[part][level-1]:0;
+    }
+    h_shade(316,196,300,46);
+    h_text(328,200,"CASH",H_COOL);
+    career_money(606,200,SAVE->cash,H_WHITE);
+    if(kind==3) {
+        h_text(328,220,price>SAVE->cash?"TOO EXPENSIVE":part<0?"SPACE TRADES":"SPACE BUYS",price>SAVE->cash?H_HOT:H_GOLD);
+        career_money(606,220,price,price>SAVE->cash?H_HOT:H_GOLD);
+    } else {
+        h_text(328,220,state[kind],kind==2?H_HOT:H_WHITE);
+        h_text(456,220,kind==1?"SPACE FITS IT":kind==2?"WIN MORE EVENTS":"",H_COOL);
+    }
+}
+/* The first second of the countdown. What to do comes after it. */
+static void career_draw_title(int y) {
+    const CareerEvent *e=career_event();
+    const char *kind=career_kind(e);
+    h_shade(110,y-5,420,46);
+    h_text(317-front_width(e->title)/2,y,e->title,H_GOLD);
+    if(e->stages==1) { h_text(317-front_width(kind)/2,y+20,kind,H_WHITE); return; }
+    h_text(265,y+20,"STAGE",H_COOL);
+    h_char(320,y+20,'1'+(int)RUN->stage,H_WHITE);
+    h_text(335,y+20,"OF",H_COOL);
+    h_char(360,y+20,'0'+e->stages,H_WHITE);
+}
+static const char *career_lost(void) {
+#ifdef NSFU_DRAG_COURSE
+    if(drag.status) return drag.status==DR_BLOWN?"BLOWN ENGINE":"TOTALLED";
+#endif
+    return elimination?"KNOCKED OUT":lineup.limit?"TIME IS UP":"NOT WON";
+}
+static void career_draw_result(void) {
+    const CareerEvent *e=career_event();
+    int cup=e->kind==KIND_TOURNAMENT, won=RUN->state==RUN_WON, next=RUN->state==RUN_NEXT, y=104;
+    h_line(178,52,320,234,0x071526);
+    h_line(178,52,320,3,won?0xffcb45:next?0x55eafa:0xff5437);
+    h_text(192,62,won?"YOU WIN":next?"NEXT STAGE":career_lost(),won?H_GOLD:next?H_WHITE:H_HOT);
+    if(cup) {
+        h_text(392,62,"STAGE",H_COOL);
+        h_char(451,62,'1'+(int)RUN->stage,H_WHITE);
+        h_char(461,62,'/',H_COOL);
+        h_char(471,62,'0'+e->stages,H_WHITE);
+    }
+    h_text(192,80,e->title,H_COOL);
+    h_line(190,99,296,1,0x43617c);
+    for(unsigned place=1;place<=4;place++) for(int i=0;i<4;i++) {
+        if((i<3 && i>=e->rivals) || RUN->place[i]!=place) continue;
+        unsigned ink=i==3?H_WHITE:H_COOL;
+        if(i==3) h_line(186,y,304,17,0x124563);
+        h_char(192,y,'0'+(int)place,ink);
+        h_text(212,y,i==3?"YOU":lineup.name[i],ink);
+#ifdef NSFU_DRIFT_COURSE
+        h_number(cup?416:482,y,(unsigned)(i==3?slide.score:points[i]),6,ink);
+#else
+        if(i==3) h_clock(cup?340:410,y,JOB->elapsed,ink);
+#endif
+        if(cup) h_number(482,y,RUN->points[i],RUN->points[i]>9?2:1,H_GOLD);
+        y+=17;
+    }
+    y=178;
+    if(won) {
+        h_text(192,y,"PURSE",H_COOL);
+        career_money(482,y,RUN->paid,H_GOLD);
+        int x=192;
+        y+=20;
+        for(int i=0;i<CAREER_REWARDS && e->reward[i]!=CAREER_NEVER;i++) {
+            int what=e->reward[i], part=what/3;
+            const char *name=what<64?front_parts[part]:HUB_DISC->car[what-64].name;
+            h_text(x,y,name,H_WHITE);
+            if(what<64) h_char(x+front_width(name)+4,y,'1'+what-3*part,H_GOLD);
+            if(x>192) { x=192; y+=17; } else x=342;
+        }
+    } else if(!next) h_text(192,y,"ONLY A WIN PAYS",H_COOL);
+    h_line(190,258,296,1,0x43617c);
+    h_text(192,265,"SPACE",H_GOLD);
+    h_text(252,265,next?"NEXT STAGE":"CONTINUE",H_WHITE);
+    if(RUN->state==RUN_LOST && e->kind!=KIND_SAFETY) {
+        h_text(368,265,"R",H_GOLD);
+        h_text(384,265,"TRY AGAIN",H_WHITE);
+    }
+}
+static void career_draw(void) {
+    if(front_page==PAGE_BEGIN) career_draw_begin();
+    else if(front_page==PAGE_CAREER) career_draw_events();
+    else if(front_page==PAGE_EVENT) career_draw_event();
+    else career_draw_shop();
+}
