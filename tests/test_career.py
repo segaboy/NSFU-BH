@@ -47,7 +47,7 @@ def made_up(draw):
             traffic=draw.randrange(4), band=1., limit=[60.]*3, purse=[draw.randrange(5000) for _ in range(3)], factor=[1.]*3,
             rewards=[draw.choice((["part", draw.randrange(9), draw.randint(1, 3)], ["part", draw.randrange(9), draw.randint(1, 3)],
                                   ["look", draw.randrange(3), draw.randint(1, 3)], ["coat", draw.randrange(10), draw.randint(1, 3)],
-                                  ["car", draw.choice(list(cars))]))
+                                  ["zone", 0, draw.randint(1, 2)], ["car", draw.choice(list(cars))]))
                      for _ in range(draw.randint(0, 5))]))
     first = dict(events[0], id=0, kind=0, needs=[], stages=events[0]["stages"][:1], purse=[20000]*3, rewards=[["car", "CAR0"]])
     dear = draw.choice((1, 1, 30))  # Some players can hardly pay for the looks of their car.
@@ -92,7 +92,8 @@ class Rules(unittest.TestCase):
             opened = me.opened()
             expected.append([answer, *map(str, (me.cash, me.earned, cars.index(me.car),
                                                 sum(level << 2*part for part, level in enumerate(me.fitted)),
-                                                len(me.missing()), sum(1 << safety.index(number) for number in me.used), *me.stars())),
+                                                len(me.missing()), sum(1 << safety.index(number) for number in me.used), *me.stars(),
+                                                *(int(me.free(event)) for event in me.by_zone))),
                              *(f"{number}:{codes[me.lock(number)]}" for number in opened)])
         note("0")
         def look(kind, number, level):
@@ -196,6 +197,21 @@ class Rules(unittest.TestCase):
                                                                   (front, 4, 1), (front, 5, 1))],
                          [(None, 440), (None, 180), (None, 180), (None, 180), ("locked", 180), (None, 80), ("money", 80)])
 
+    def test_places_for_stickers_cost_nothing(self):
+        me = career.Career(demo.career())
+        me.begin("COUPE", 0)
+        found = []
+        for number in (1, 2, 3, 4, 6):
+            me.finish(number, 0, True)
+            found.append([me.free(event) for event in me.by_zone])
+        self.assertEqual(found, [[False, False]]*3+[[True, False], [True, True]])
+        events = demo.career()
+        for event in events["events"]:
+            event["rewards"] = [reward for reward in event["rewards"] if reward[0] != "zone"]
+        me = career.Career(events)
+        me.begin("COUPE", 0)
+        self.assertEqual([me.free(event) for event in me.by_zone], [True, True])  # Nothing would unlock them.
+
     def test_poor_player_gets_a_safety_race(self):
         events = demo.career()
         me = career.Career(events)
@@ -251,6 +267,7 @@ class Table(unittest.TestCase):
         cars, events = [convert.solid_key(name) for name in (b"COMET", b"DRUM", b"ANVIL")], demo.career()
         table, _ = career.pack(events, COURSES, list(demo.CARS), cars)
         rows, counts = [list(row[22:34]) for row in career.EVENT.iter_unpack(table[career.HEAD.size:])], set()
+        self.assertEqual(list(table[career.HEAD.size-2:career.HEAD.size]), [4, 6])  # The events with places for stickers.
         for event in events["events"]:
             *skill, first, second, third = rows[event["id"]]
             self.assertEqual([first, second, third], [2, career.NEVER, 0][:len(event["rivals"])]+[career.NEVER]*(3-len(event["rivals"])))
@@ -310,7 +327,8 @@ def stored(event, cars):
         put(offset, "3f", *event[name])
     for i, (what, value, *level) in enumerate(event["rewards"]):
         rows = dict(part=career.CATEGORIES, look=career.LOOKS, coat=career.COATS)
-        put(0x38+12*i, "3I", *((0, rows[what][value], *level) if what in rows else (2, cars[value], 0)))
+        put(0x38+12*i, "3I", *((0, rows[what][value], *level) if what in rows else (0, career.ZONES, level[0]+1) if what == "zone" else
+                               (2, cars[value], 0)))
     for i, (track, laps) in enumerate(event["stages"]):
         put(0x78+4*i, "hBB", track%convert.BACKWARD+1000, laps, track >= 2000)
     put(0x74, "I", len(event["rewards"]))

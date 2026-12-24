@@ -62,7 +62,8 @@ int main(int count,char **args) {
         career_shine(&table,&points,&me,level,&stars);
         open=career_open(&table,&me,&stars,list);
         career_missing(&table,&me,&missing);
-        printf("%d %u %u %u %u %d %u %d %u",answer,me.cash,me.earned,me.car-1,me.fitted,missing,me.used,stars.stars>>8,stars.next);
+        printf("%d %u %u %u %u %d %u %d %u %d %d",answer,me.cash,me.earned,me.car-1,me.fitted,missing,me.used,stars.stars>>8,stars.next,
+               career_zone_free(&table,&me,0),career_zone_free(&table,&me,1));
         for(int i=0;i<open;i++) printf(" %d:%d",list[i],career_lock(&table,&me,&stars,list,open,list[i]));
         printf("\n");
     }

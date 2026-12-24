@@ -30,6 +30,47 @@ The save page had 16 free words, and the layers of 24 cars need 100. It has 4 Ki
 The converter has seen eight made-up vinyls in the PC game's own file formats, but no real
 one yet.
 
+### Decals
+
+The names of tuning makers were only on the rivals. The player's car has them now as well,
+on its windows, doors, wings and hood. See [the decals](decals.md).
+
+| Question | Answer |
+| --- | --- |
+| The PC game draws each decal as a model of its own above the paint. Can the board do that? | Not 24 more of them. But the menu already mixes paint and vinyls into one picture, and the decals on the paint go on top of it. In a race they cost nothing |
+| Which texels of that picture lie below a decal? | The converter takes four samples along each side of every texel of the skin, finds their places on the car, and looks for the decal in front of them. Each place of a car becomes a small mask, and every maker is cut to it once |
+| And on the glass? | That has no picture, only a colour. The car's body got a thin patch over either window, with a corner of its own texture. In a race that makes 12 triangles more, because the windshield never shows |
+| How does the player find an empty place? | It has a yellow frame while the cursor is on it |
+| What if the PC game uses one part of the skin for both sides of a car? | Then a decal shows on both, and the name on the far side is mirrored. The converter prints how much of a decal that is |
+
+A new menu check reads a car with eleven decals back from the memory of the PowerVR2. A
+second one plays the career, where one event opens the sides of the car and another one the
+hood. The first check found two faults, both with a disc that cannot be read: the menu began
+the whole picture again for each lost decal, and with two lost ones on the windows it tried
+one after the other for ever.
+
+The street program of the ST018 has to fit into 15,360 bytes with all of its variables.
+With the vinyls and the sharper buildings it was 96 bytes too large. Two of its tables now
+lie [behind the RaceBus](machine.md#playback-and-profiling), which leaves 240 bytes.
+
+The converter has seen made-up decals in the PC game's own file formats, but no real ones
+yet.
+
+### A camera for the finish
+
+After a race the car covered the line that leads on to the next page. The PowerVR2 draws
+its cars above the whole picture of the PS1 GPU, so letters can never lie on top of one.
+
+| Question | Answer |
+| --- | --- |
+| Why not move the letters? | The results take the place from the sky down to the car. With the close camera there is even less of it |
+| How far back does the camera go? | 9.5 m behind the car and 3.7 m above the road. A roof 1.45 m high then begins below the last line, and a test in `tests/field_lens.c` checks that |
+| What does the street need for it? | One more row in `src/view.h`. The street, the shadows and the finish gate already read their camera from there. The road stays drawn down to the lower edge of the screen |
+| What about the v19 package? | It keeps its camera. Its results end higher up, and its race must stay the same |
+
+The three result boxes offered the setup page of the v19 package too, which the menu
+replaces. The line is gone when the menu is there.
+
 ### Style points and stars
 
 A race paid nothing for a clean lap or a close pass, and all vinyls were free in the

@@ -33,6 +33,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 | Body parts | Bumpers, skirts, hoods, roof scoops, spoilers, lights, rims and exhausts of the player's car, in the garage and in the career's shop. See [the differences](bodywork.md#differences-from-the-pc-game) |
 | Rivals and traffic | All rivals of the PC game in their own cars with their parts, paint, vinyls, stickers, tints and neon lights, and its traffic in all skins, in the menu of board v20. See [the differences](rivals.md#differences-from-the-pc-game) |
 | Vinyls | All vinyls of the shop on the player's car, in four layers with their colours. See [the differences](vinyls.md#differences-from-the-pc-game) |
+| Decals | The decals of all makers on the player's car, in every zone and layout. See [the differences](decals.md#differences-from-the-pc-game) |
 | Style points | What a race pays for how it was driven, the vinyls that the points unlock in the career, and the stars for a car's looks, which some tournaments ask for. See [the differences](style.md#differences-from-re-nfsu) |
 | Colours | All paints, window tints and neon lights for the player's car, in the garage and in the career's shop. See [their limits](looks.md#not-there-yet) |
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
@@ -81,6 +82,7 @@ Useful source identifiers at this revision include the following Git blobs.
 | assets/car_parts.cpp, game/parts_shop.cpp, scene/car_model.cpp | scripts/kits.py | The shop's parts of every car, each reduced to a small block with its own page of pictures. See [body parts](bodywork.md). | Made-up car files, limits, seams and mounts |
 | assets/car_presets.cpp, assets/car_livery.cpp, gfx/car_skin.cpp | scripts/rivals.py and src/riders.h | What a rival has chosen, with paint, vinyls and decals baked onto one page of 256 texels. A program traces the shape. The quick race draws different models, as `pick_opponents` does, and the traffic comes by its weights. See [rivals](rivals.md). | Made-up presets, vinyls with masks and colours, shells within 3 cm, six cars in memory |
 | assets/car_livery.cpp, gfx/car_skin.cpp, game/livery_shop.cpp | scripts/vinyls.py, scripts/skins.py and src/skin.h | The shop's vinyls of every car, each packed to 16 entries. The guest mixes paint, four layers and the lines of the doors into one texture, once for each change. See [vinyls](vinyls.md). | Made-up vinyls with masks and colours, the guest's picture against the converter's to the last bit |
+| assets/car_livery.cpp, scene/car_model.cpp, game/livery_shop.cpp | scripts/decals.py, scripts/stickers.py, src/sticker.h and src/panes.h | The decal models of every zone become places on the car's skin. The decals on the paint go into the vinyls' texture, and those on the windows into the texture of the body. See [decals](decals.md). | Made-up decal models and makers, the guest's picture against the converter's to the last bit |
 | game/style_points.cpp, race_simulation_style.cpp, car_reputation.cpp, assets/style_rewards.cpp, hud/hud_model.cpp | scripts/style.py, src/style.h and src/style_race.h | All rules but those for jumps, full spins, shortcuts and bonus zones, in fixed point. Close passes need half the difference in speed, and chained drifts two thirds of the angles. See [style points](style.md). | 48 made-up races against the rules in floating point, tables in files like the game's |
 | gfx, scene, fx, hud, audio | src/streets.c, src/display.h, workers and music | Board-native geometry, HUD and synthesized sound. Missing original shader passes, music streams and many frontend details. | Guest image and audio comparisons |
 
@@ -124,8 +126,8 @@ rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
 The board port also lacks some PC race settings, the career's magazines and
-movies, compatibility with PC saves, decals for the player, full traffic
-and the original audio library.
+movies, compatibility with PC saves, full traffic and the original audio
+library.
 
 ## Additions on the board
 

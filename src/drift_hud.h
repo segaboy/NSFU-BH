@@ -79,6 +79,11 @@ static void h_attack(void) {
     } else if(JOB->slip && JOB->speed>0) h_text(288,435,"DRAFT",H_COOL);
 }
 
+// After an event. With the menu, the line below the results leads there instead.
+static void h_setup(int x,int y) {
+    if(!hub_live()) h_text(x,y,"E  SETUP",H_WHITE);
+}
+
 // Compact pit board above the chase car, clear of the dial and radar.
 static void h_event_menu(void) {
     int pause=JOB->phase==3;
@@ -148,7 +153,7 @@ static void h_event_menu(void) {
         h_text(172,202,tier==3?"GOLD TARGET MET":"NEXT MEDAL",H_COOL);
         if(tier<3) h_number(457,202,tier==0?DRIFT_BRONZE:tier==1?DRIFT_SILVER:DRIFT_GOLD,5,H_WHITE);
         h_text(172,226,"R  TRY AGAIN",H_GOLD);
-        h_text(366,226,"E  SETUP",H_WHITE);
+        h_setup(366,226);
     }
 }
 
@@ -180,7 +185,7 @@ static void h_ko_results(void) {
     h_clock(355,150,JOB->elapsed,H_WHITE);
     h_line(198,174,239,1,0x28455f);
     h_text(201,184,"R  RETRY",H_GOLD);
-    h_text(341,184,"E  SETUP",H_WHITE);
+    h_setup(341,184);
 }
 
 #ifdef NSFU_DRIFT_COURSE
@@ -242,6 +247,6 @@ static void h_track_results(void) {
     h_text(204,184,new_record?"NEW RECORD":"BEST SLIDE",H_COOL);
     h_number(431,184,new_record?personal:slide.best_chain,6,H_WHITE);
     h_text(204,214,"R  RETRY",H_GOLD);
-    h_text(344,214,"E  SETUP",H_WHITE);
+    h_setup(344,214);
 }
 #endif

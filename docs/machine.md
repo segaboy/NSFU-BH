@@ -62,6 +62,10 @@ slot has already begun. The first 4,096 work durations are stored at
 `0x181000`, excluding the display wait. Pre-publication timestamps start at
 `0x18a000`. Both use the emulated microsecond clock.
 
+The RaceBus takes the first KiB from `0x180000`. The ST018 keeps two small tables
+behind it, at `0x180400`: where it has drawn each car of the field last, and the lights
+on the wet road of the current frame. Its private 16 KiB have no room left for them.
+
 For v19 the builder requests repeat-read delays on 21 worker mailboxes,
 including four extra 68000s. The nominal polling rate defaults to 4 kHz.
 Use `NSFU_POLL_HZ` (500 through 40,000) or `--no-poll-wait` to compare.

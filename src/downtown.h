@@ -256,8 +256,12 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,in
 #ifdef NSFU_TA
 // Queue wet-road highlights until all asphalt strips have been drawn.
 // Short streaks start close to their source and fan out toward the camera.
+#ifdef NSFU_PACK
+static Highlight *const wet=NOTES->wet;
+#else
 typedef struct { int16_t x,y,s,tint; } Highlight;
 static Highlight wet[20];
+#endif
 static int streaks;
 #ifdef NSFU_PACK
 static void store_light(int x,int y,int s,int style) {

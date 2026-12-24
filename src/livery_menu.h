@@ -17,11 +17,14 @@ static const char *const vinyl_group[HUB_VINYL_GROUPS]={"TEAR","TEAR HOOD","STRI
     "MAKERS","BODY"};
 
 static volatile unsigned *livery_kept(void) { return career_live()?EXTRAS->own:EXTRAS->layer[HUB->car]; }
-/* Show the car in its own vinyls, with the ones that the player tries. In the career only one car has any. */
+static volatile unsigned *decal_kept(void);
+/* Show the car in its own vinyls and stickers, with the ones that the player tries. In the career only one car has any. */
 static void livery_dress(void) {
     int none=career_live() && HUB->car+1!=SAVE->car;
     for(int i=0;i<SKIN_LAYERS;i++) livery_view[i]=none?0:livery_kept()[i];
+    for(int i=0;i<STICKER_WORDS;i++) sticker_view[i]=none?0:decal_kept()[i];
     if(front_page==PAGE_VINYLS) livery_view[vinyl_layer]=vinyl_new;
+    if(front_page==PAGE_DECALS) decal_dress();
 }
 static void livery_open(void) {
     front_page=PAGE_VINYLS;

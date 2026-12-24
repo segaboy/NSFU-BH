@@ -5,7 +5,8 @@ A block has all that it takes to draw one part: points, triangle strips over the
 that a race shows come first. The ones that only the showroom sees follow. Each of the two has a list of the
 points that it needs, in the order of their uses. The paint is the first of the former and the last of the
 latter, and has a second set of coordinates. They belong to the picture that a car with vinyls has on all of
-its paint, see skins.py. src/shape.h draws the blocks.
+its paint, see skins.py. The body also has a place for a sticker on either window. That is a strip of its own,
+with a part of the texture that the guest can draw again. src/shape.h draws the blocks.
 Nothing in here knows a file of the PC game, so demo.py uses it too.
 """
 from math import log2
@@ -15,6 +16,7 @@ import numpy as np
 
 import mesh
 import polygons
+import stickers
 from convert import require
 
 # The texture of each block, and the room in the memory of the PowerVR2 for all of it. There are two such rows
@@ -37,6 +39,8 @@ FLAT, SMOOTH = .55, .8            # The least cosine between a face and its char
 # How fine a material is drawn in comparison with paint.
 DETAIL = {mesh.art.PLATE: 2.6, mesh.art.BADGE: 2., mesh.art.DECAL: 1.6, mesh.art.LAMP: 1.6, mesh.art.TIRE: .7, mesh.art.UNDER: .5}
 FAR = .8                          # The same for what no race shows.
+COLUMNS = 7                       # Points along the upper and along the lower edge of a sticker on a window.
+GLASS = .006                      # Metres between such a sticker and the window below it.
 # From where a car is seen: degrees around it from behind, metres above the road and from its middle.
 CHASE = tuple((angle, height, 7.8) for angle, height in mesh.CHASE)
 ROUND = tuple((angle, height, 6.6) for angle in range(0, 360, 20) for height in (1.2, 1.9))
@@ -278,13 +282,86 @@ def _corners(surface, label):
     return *np.divmod(corner, len(surface.xyz)), index.reshape(-1, 3)
 
 
-def block(surface, near, colour, size, **more):
+# --------------------------------------------- stickers on the windows
+
+def pane(points, spots, surface):
+    """A place for a sticker: COLUMNS by two points a little above the surface, from the upper left to the lower right corner.
+
+    points are some places on the sticker, and spots says where on it each of them lies, from 0 to 1.
+    """
+    def terms(spots):
+        u, v = 2*np.asarray(spots, float).T-1
+        return np.stack([u**i*v**j for j in (0, 1) for i in range(5)], 1)
+
+    bend = np.linalg.lstsq(terms(spots), points, rcond=1e-4)[0]
+    grid = np.stack(np.meshgrid(np.arange(COLUMNS)/(COLUMNS-1), (0, 1), indexing="ij"), -1)
+    found = (terms(grid.reshape(-1, 2)) @ bend).reshape(COLUMNS, 2, 3)
+    out = mesh._unit(np.cross(found[-1]-found[0], found[0, 1]-found[0, 0]).sum(0))
+    corners = surface.xyz[surface.faces]
+    middle = found.mean((0, 1))
+    # The normals of the source say which side of the glass is outside.
+    beside = mesh._length(corners.mean(1)-middle) < .5
+    if (surface.normals[beside].mean((0, 1)) @ out if beside.any() else out[2]) < 0:
+        out = -out
+    normal = mesh._cross(corners)
+    faces = np.flatnonzero(abs(normal @ out) > .2*mesh._length(normal))
+    lift = np.full(COLUMNS, -np.inf)
+    for cell in range(COLUMNS-1):
+        for s in np.linspace(0, 1, 9):
+            for t in np.linspace(0, 1, 7):
+                place = (1-s)*((1-t)*found[cell, 0]+t*found[cell, 1])+s*((1-t)*found[cell+1, 0]+t*found[cell+1, 1])
+                high = _over(place, out, corners[faces], normal[faces])
+                lift[cell:cell+2] = np.maximum(lift[cell:cell+2], high)
+    lift = np.where(np.isfinite(lift), lift+GLASS, max(lift.max(), 0)+GLASS)
+    return found+lift[:, None, None]*out
+
+
+def _over(place, way, corners, normal):
+    """How far some triangles lie above a place, as the most of all that are near. It is negative if they lie below."""
+    high = np.einsum("ij,ij->i", corners[:, 0]-place, normal)/(normal @ way)
+    hit = place+high[:, None]*way
+    sides = np.stack([np.einsum("ij,ij->i", np.cross(corners[:, (i+1) % 3]-corners[:, i], hit-corners[:, i]), normal) for i in range(3)])
+    # The most detailed mesh of a car goes on below the glass.
+    inside = (sides >= -1e-9).all(0) & (abs(high) < .08)
+    return high[inside].max() if inside.any() else -np.inf
+
+
+def _glazed(surface, near, label, spots, role, panes, height):
+    """Add the places for stickers to a part. panes has the points of each, or None. The windshield never shows in a race."""
+    faces = np.concatenate([np.stack(row, 1) for row in ((np.arange(0, 2*COLUMNS-2, 2), np.arange(1, 2*COLUMNS-1, 2), np.arange(2, 2*COLUMNS, 2)),
+                                                         (np.arange(1, 2*COLUMNS-2, 2), np.arange(2, 2*COLUMNS-1, 2), np.arange(3, 2*COLUMNS, 2)))])
+    for i, points in enumerate(panes):
+        if points is None:
+            continue
+        out = mesh._unit(np.cross(points[-1]-points[0], points[0, 1]-points[0, 0]).sum(0))
+        out = out if out[2] > 0 else -out
+        spot = np.stack(np.meshgrid(i*stickers.WIDE+.5+np.arange(COLUMNS)*(stickers.WIDE-1)/(COLUMNS-1),
+                                    (height-stickers.HIGH+.5, height-.5), indexing="ij"), -1).reshape(-1, 2)
+        count = len(faces)
+        surface = mesh.Surface(np.vstack((surface.xyz, points.reshape(-1, 3))), np.vstack((surface.faces, faces+len(surface.xyz))),
+                               np.r_[surface.mat, np.full(count, mesh.art.DECAL)], np.vstack((surface.uv, np.zeros((count, 3, 2)))),
+                               np.vstack((surface.normals, np.tile(out, (count, 3, 1)))))
+        near, label = np.r_[near, np.full(count, i > 0)], np.r_[label, np.full(count, label.max()+1)]
+        spots, role = np.vstack((spots, spot[faces])), np.r_[role, np.zeros(count, int)]
+    return surface, near, label, spots, role
+
+
+def glazed(part, number, texels):
+    """An unpacked block with another sticker on one of its windows."""
+    page = part["page"].copy()
+    page[-stickers.HIGH:, number*stickers.WIDE:(number+1)*stickers.WIDE] = texels
+    return dict(part, page=page)
+
+
+def block(surface, near, colour, size, panes=None, role=None, **more):
     """Cut one part into charts, draw its texture with the colours of its materials, and pack it.
 
-    Returns its bytes and what they hold. near marks the faces that a race shows. more goes to pack().
+    Returns its bytes and what they hold. near marks the faces that a race shows. panes has a place for a sticker on the
+    windshield and on the rear window, each as its points and its texels, or None for one that the car lacks. The rest
+    goes to pack().
     """
     width, height = size
-    require(len(near) == len(surface.faces) > 0, "unsupported block")
+    require(len(near) == len(surface.faces) > 0 and (not panes or (len(panes) == 2 and width >= 2*stickers.WIDE)), "unsupported block")
     label, flat = charts(surface)
     count = label.max()+1
     owner, point, index = _corners(surface, label)
@@ -294,20 +371,28 @@ def block(surface, near, colour, size, **more):
         spot[mine] = unfold(surface.xyz[point[mine]], flat[own].sum(0))
         extents[i] = spot[mine].max(0)
         detail[i] = DETAIL.get(int(surface.mat[own][0]), 1.)*(1 if near[own].any() else FAR)
-    places, density = layout(extents, detail, width, height)
-    spot = places[owner]+GUARD+.5+spot*density[owner][:, None]
-    raw, facts = pack(surface, near, label, spot[index], paint(surface, spot[index], colour, width, height), **more)
+    places, density = layout(extents, detail, width, height-(stickers.HIGH if panes else 0))
+    spots = (places[owner]+GUARD+.5+spot*density[owner][:, None])[index]
+    texture, role = paint(surface, spots, colour, width, height), mesh._roles(surface.mat) if role is None else role
+    if panes:
+        texture[-stickers.HIGH:] = 0
+        for i, pane in enumerate(panes):
+            if pane is not None:
+                texture[-stickers.HIGH:, i*stickers.WIDE:(i+1)*stickers.WIDE] = pane[1]
+        surface, near, label, spots, role = _glazed(surface, near, label, spots, role, [pane and pane[0] for pane in panes], height)
+        more["panes"] = [pane is not None for pane in panes]
+    raw, facts = pack(surface, near, label, spots, texture, role=role, **more)
     return raw, dict(facts, charts=int(count), density=round(float(density.min())))
 
 
-def pack(surface, near, label, spots, texture, mounts=(), copies=1, pipes=(), ground=0., role=None):
+def pack(surface, near, label, spots, texture, mounts=(), copies=1, pipes=(), ground=0., role=None, panes=(False, False)):
     """Pack one part whose texture is ready. Returns its bytes and what they hold.
 
     label has the chart of every face, and spots the place of its corners on the texture, in texels. mounts
     are places that the guest needs in the picture, like the two brake lights. An exhaust has one copy of its
     list for each pipe, and pipes says where a rear bumper has them. role says how each face takes the light,
     if its material does not. The paint of a part with one copy can wear the picture of the whole car, where
-    the surface itself says its places.
+    the surface itself says its places. panes says which windows have a place for a sticker, at the end of the texture.
     """
     height, width = texture.shape
     require(len(near) == len(label) == len(surface.faces) > 0 and len(mounts) <= 2 and len(pipes) <= 2 and copies in (1, 2),
@@ -357,7 +442,8 @@ def pack(surface, near, label, spots, texture, mounts=(), copies=1, pipes=(), gr
     first = HEAD.size+len(model)
     sizes = int(log2(width))-3 << 3 | int(log2(height))-3
     head = HEAD.pack(MAGIC, *points, *seen, len(mounts), first, first+copies*len(listed), SURFACE | sizes, len(listed),
-                     *(v for p in [*pipes, *[(0, 0, ground)]*(2-len(pipes))] for v in _place(p, ground)), len(pipes), copies,
+                     *(v for p in [*pipes, *[(0, 0, ground)]*(2-len(pipes))] for v in _place(p, ground)), len(pipes),
+                     copies | panes[0] << 16 | panes[1] << 17,
                      *(n for pair in zip(*uses) for n in pair), *painted, before)
     raw = head+model+copies*listed+texture.astype("<u2").tobytes()
     return raw, dict(near_points=points[0], points=points[1], near_faces=int(near.sum()),
@@ -375,7 +461,8 @@ def about(raw):
     """What a block says about itself. Used by the tests and by hub.py."""
     names = "magic near_points points near_records records mounts list texture surface stride".split()
     head = HEAD.unpack_from(raw)
-    found = dict(zip(names, head), copies=head[17], pipes=[head[10+3*i:13+3*i] for i in range(head[16])],
+    found = dict(zip(names, head), copies=head[17] & 65535, panes=[bool(head[17] >> bit & 1) for bit in (16, 17)],
+                 pipes=[head[10+3*i:13+3*i] for i in range(head[16])],
                  near_uses=head[18:34:2], uses=head[19:34:2], painted=head[34:36], skin=head[36])
     width, height = (8 << (found["surface"] >> shift & 7) for shift in (3, 0))
     require(found["magic"] == MAGIC and found["near_points"] <= found["points"] and found["near_records"] <= found["records"] and

@@ -4,6 +4,7 @@
  */
 #pragma once
 #include <stdint.h>
+#include "view.h"
 
 #define CART19_MBC3 ((volatile uint8_t *)0x18000000u)
 #define CART19_MBC7 ((volatile uint8_t *)0x18010000u)
@@ -116,7 +117,7 @@ static void cart19_draw(void) {
     int edge=320+pos+cart19_run(CART19_MMC3[tile]);
     int middle=320+pos+cart19_run(CART19_MMC3[tile+2]);
 
-    const int y=JOB->view?448:424; // Below the car, which reaches lower for the close camera.
+    const int y=JOB->view==VIEW_CLOSE?448:424; // Below the car, which reaches lower for the close camera.
     cart19_rect(250,y+2,140,4,0x0b1027);
     cart19_rect(256,y+3,128,2,0x394962);
     cart19_rect(319,y+1,2,6,0x8a9cb6);

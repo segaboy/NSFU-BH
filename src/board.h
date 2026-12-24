@@ -44,6 +44,14 @@ typedef struct {
 #endif
 } RaceBus;
 #ifdef NSFU_PACK
+// What the ST018 keeps for itself behind the bus. Its own 16 KiB are for the program.
+typedef struct { int16_t x,y,s,tint; } Highlight;
+typedef struct {
+    int seen[6][7];    // Where each car of the field was drawn last. See pursuit.h.
+    Highlight wet[20]; // The lights on the road of this frame. See downtown.h.
+} StreetNotes;
+#define NOTES ((StreetNotes *)(BASE+STATE+0x400))
+_Static_assert(sizeof(RaceBus)<=0x400 && 0x400+sizeof(StreetNotes)<=0x1000,"the notes of the ST018 reach other data");
 #include "view.h"
 #include "field.h"
 // Unwrapped race progress sets rank. Spatial queries use the shortest arc.

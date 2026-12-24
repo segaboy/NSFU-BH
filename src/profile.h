@@ -46,6 +46,8 @@ typedef struct {
     unsigned layer[24][4]; // The vinyls on every car of the menu, and on the one in the career. See livery.h.
     unsigned own[4];
     unsigned style;        // The player's points of style.h, from all races.
+    unsigned sticker[24][7]; // The stickers on every car, in the same way. See sticker.h.
+    unsigned own_sticker[7];
 } Extras;
 #define EXTRAS_MAGIC 0x3145484eU /* NHE1 */
 #define EXTRAS ((volatile Extras *)0x1a0400u)

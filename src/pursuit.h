@@ -74,8 +74,7 @@ static void vehicle3d(int index) {
     const volatile unsigned *screen=FLEET_MEM(0x460000)+4096;
     const volatile unsigned *lens=FLEET_MEM(0x440000);
     int cx=center*8, cy=horizon*8;
-    static int cache[6][7];
-    int *key=cache[index];
+    int *key=NOTES->seen[index];
     if(key[0]!=x || key[1]!=z || key[2]!=floor || key[3]!=yaw || key[4]!=cx || key[5]!=cy || key[6]!=serial) {
         key[0]=x; key[1]=z; key[2]=floor; key[3]=yaw; key[4]=cx; key[5]=cy; key[6]=serial;
         for(int i=0;i<count;i++) {

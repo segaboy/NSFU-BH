@@ -33,6 +33,7 @@ EVENTS = dict(circuit=0, knockout=2, drift=3, drag=4, sprint=5, trial=5)  # As i
 CATEGORIES = 16, 21, 18, 22, 24, 23, 19, 20, 17
 LOOKS = 0, 4, 14              # The same for the paints, tints and lights of looks.py. A paint is free once it is unlocked.
 COATS = 9, 11, 5, 12, 13, 8, 6, 10, 3, 2  # And for the parts of the body, in the order of src/shape.h.
+ZONES = 1                     # And for the places of stickers. Its second level is for the sides of a car, and the third for the hood.
 POINTS = 8, 6, 4, 2
 OPEN = 12
 # What a safety race pays on each difficulty, until the first open event reaches the given number.
@@ -41,7 +42,7 @@ RESCUE = (50, (225, 300, 375)), (78, (525, 700, 825)), (NEVER, (2250, 3000, 3750
 TITLE, LINE, LINES, TEXT = 48, 560, 5, 512  # Bytes, pixels, lines and bytes.
 COLUMN = 384                  # Pixels for a title in the list of events.
 EVENT = struct.Struct("<48s36s4B6B2B4B4B12B8B3I3I3II")
-HEAD = struct.Struct("<4s2I27I9I24I30I27B24B9B30B2x")
+HEAD = struct.Struct("<4s2I27I9I24I30I27B24B9B30B2B")
 SECTOR = 2048
 
 
@@ -111,6 +112,8 @@ def _event(raw, at, language, cars):
             event["rewards"].append(["look", LOOKS.index(value), level])
         elif what == 0 and value in COATS and 1 <= level <= 3:
             event["rewards"].append(["coat", COATS.index(value), level])
+        elif what == 0 and value == ZONES and 2 <= level <= 3:
+            event["rewards"].append(["zone", 0, level-1])
         elif what == 2:
             require(value in cars, f"event {number} unlocks an unknown car")
             event["rewards"].append(["car", cars[value]])
@@ -174,14 +177,16 @@ def _coats(career):
 
 
 def unlocks(career):
-    """The first event that names each level of a part or a look and each car. The others are free from the start."""
+    """The first event that names each level of a part or a look, each car, and the places for stickers on the sides and
+    on the hood. The others are free from the start."""
     first = {}
     for event in career["events"]:
         for reward in event["rewards"]:
             first.setdefault(tuple(reward), event["id"])
     parts, looks, coats = ([first.get((kind, i, level), NEVER) for i in range(count) for level in (1, 2, 3)]
                            for kind, count in (("part", len(CATEGORIES)), ("look", len(LOOKS)), ("coat", len(COATS))))
-    return parts, {car: first.get(("car", car), NEVER) for car in career["cars"]}, looks, coats
+    zones = [first.get(("zone", 0, level), NEVER) for level in (1, 2)]
+    return parts, {car: first.get(("car", car), NEVER) for car in career["cars"]}, looks, coats, zones
 
 
 def pack(career, courses, cars, rides=()):
@@ -194,14 +199,14 @@ def pack(career, courses, cars, rides=()):
     if not {str(track) for event in career["events"] for track, _ in event["stages"]} <= set(courses) or \
             set(career["cars"]) != set(cars):
         return None
-    by_part, by_car, by_look, by_coat = unlocks(career)
+    by_part, by_car, by_look, by_coat, by_zone = unlocks(career)
     head = HEAD.pack(b"NHC1", len(career["events"]), career["final"], *(p for row in career["prices"]+career["looks"] for p in row),
                      *(career["cars"].get(car, 0) for car in cars), *[0]*(24-len(cars)), *(p for row in _coats(career) for p in row),
-                     *by_part, *(by_car[car] for car in cars), *[NEVER]*(24-len(cars)), *by_look, *by_coat)
+                     *by_part, *(by_car[car] for car in cars), *[NEVER]*(24-len(cars)), *by_look, *by_coat, *by_zone)
     slots, briefings = [EVENT.pack(b"", b"", NEVER, *[0]*(EVENT_FIELDS-3))]*SLOTS, bytearray(SLOTS*TEXT)
     for event in career["events"]:
         names = b"".join(rival["name"].encode("ascii").ljust(12, b"\0") for rival in event["rivals"])
-        rewards = [64+cars.index(row[1]) if row[0] == "car" else dict(part=0, look=32, coat=96)[row[0]]+3*row[1]+row[2]-1
+        rewards = [64+cars.index(row[1]) if row[0] == "car" else dict(part=0, look=32, coat=96, zone=126)[row[0]]+3*row[1]+row[2]-1
                    for row in event["rewards"]]
         stages = event["stages"]
         slots[event["id"]] = EVENT.pack(
@@ -232,7 +237,7 @@ class Career:
         self.final = career["final"]
         self.prices, self.look_prices, self.worth = career["prices"], career["looks"], career["cars"]
         self.coat_prices = _coats(career)
-        self.by_part, self.by_car, self.by_look, self.by_coat = unlocks(career)
+        self.by_part, self.by_car, self.by_look, self.by_coat, self.by_zone = unlocks(career)
         self.cash = self.earned = 0
         self.car, self.bought, self.fitted, self.looks = None, set(), [0]*len(CATEGORIES), set()
         self.coat, self.coats = [(0, 0)]*len(COATS), set()  # The number and level of each part of the body, and all that are paid for.

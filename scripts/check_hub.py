@@ -31,6 +31,7 @@ import parts
 import saves
 import shapes
 import skins
+import stickers
 import style as points
 from chassis import Levels
 from replay import FIELD_NAMES, FIELDS, METRO_FIELDS, METRO_NAMES, NO_WINDOW, dump, require
@@ -43,7 +44,7 @@ SESSION = """magic boots frames late racing course wanted event pro car tune mes
 error""".split()
 BLOCKS = 3+2*hub.MOST["KINDS"]  # Words behind the parts of the course: which blocks are on display, and all in memory.
 RIDERS = 2*hub.MOST["RIDERS"]+1  # Words behind those: the other cars of the next race, those in memory, and a count.
-SKIN = 2  # The last words: where the picture on the paint lies, and the blocks that have their places on it.
+SKIN = 4  # The last words: where the picture on the paint lies, the blocks that have their places on it, and the windows of two bodies.
 RECORDS = 256
 CAREER = 130  # The first word of the career on the save page. The order is that of Career in src/career.h.
 CAREER_WORDS = 13
@@ -52,7 +53,9 @@ LOOK = OPTIONS+2  # The look of every car, as in src/looks.h.
 DRESS = LOOK+24  # The look in the career, and the paints, tints and lights that the player has paid for.
 COAT = DRESS+4  # The parts of the body of every car, as in src/bodywork.h.
 SHELL = COAT+48  # The same for the career, with the level of each part and all that the player owns.
-EXTRAS = 1+4*24+4+1  # Words behind these records in the save of v20: a mark, the vinyls of every car and of the career, and style points.
+STYLE = 1+skins.LAYERS*25  # Words behind these records in the save of v20: a mark, the vinyls of 24 cars and of the career, style points,
+STUCK = STYLE+1  # and the stickers of 24 cars and of the career.
+EXTRAS = STUCK+stickers.WORDS*25
 WINDOWS, NEON = 3, 4  # Groups on the page of looks, behind the finishes of the paint.
 RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
@@ -146,6 +149,12 @@ class Palette:
         return press(DOWN if down > 0 else UP, abs(down))+press(RIGHT if right > 0 else LEFT, abs(right))
 
 
+def along(steps, count, press=tap):
+    """The shorter way along a row whose ends meet."""
+    steps %= count
+    return press(RIGHT, steps) if 2*steps <= count else press(LEFT, count-steps)
+
+
 class Sheet:
     """The page with the vinyls of a car: its layers, and where its cursor is. No layer is locked."""
     LAYER, KIND, VINYL, INK = range(4)  # Its rows. The last one is the first of the colours.
@@ -168,7 +177,7 @@ class Sheet:
 
     def turn(self, layer, press=tap):
         """To another layer."""
-        keys = self.go(self.LAYER, press)+self.along(layer-self.layer, skins.LAYERS, press)
+        keys = self.go(self.LAYER, press)+along(layer-self.layer, skins.LAYERS, press)
         self.layer = layer
         return keys
 
@@ -179,22 +188,16 @@ class Sheet:
         self.layer = there
         return self.go(self.LAYER, press)+press(SPACE)
 
-    @staticmethod
-    def along(steps, count, press):
-        """The shorter way along a row whose ends meet."""
-        steps %= count
-        return press(RIGHT, steps) if 2*steps <= count else press(LEFT, count-steps)
-
     def pick(self, vinyl, press=tap):
         """First to its kind, which begins behind the choice of none, and there to the vinyl."""
         kinds = [None, *dict.fromkeys(row["group"] for row in self.on_offer())]
         now = self.layers[self.layer][0]
         steps = kinds.index(vinyl["group"])-kinds.index(now and now["group"])
         kind = self.on_offer(vinyl["group"])
-        keys = self.go(self.KIND, press)+self.along(steps, len(kinds), press)
+        keys = self.go(self.KIND, press)+along(steps, len(kinds), press)
         if steps:
             now = kind[0]
-        keys += self.go(self.VINYL, press)+self.along(kind.index(vinyl)-kind.index(now), len(kind), press)
+        keys += self.go(self.VINYL, press)+along(kind.index(vinyl)-kind.index(now), len(kind), press)
         self.layers[self.layer][0] = vinyl
         return keys
 
@@ -210,6 +213,75 @@ class Sheet:
     def words(self):
         """What the save page has for the layers."""
         return tuple(row["number"] | inks[0] << 10 | inks[1] << 17 | inks[2] << 24 if row else 0 for row, inks in self.layers)
+
+
+class Labels:
+    """The page with the stickers of a car, and where its cursor is. No zone is locked. offered are the makers of a career."""
+    ZONE, LAYOUT, PLACE, MAKER, COLOUR, ROWS = range(6)
+
+    def __init__(self, game, car, offered=None):
+        windows, _, places = game.places(car)
+        self.offered = range(len(game.makers())) if offered is None else offered
+        # The layouts of each zone that the car has, as the number of places in each. A window has one.
+        self.zones = {zone: [1] for zone, sector in zip(stickers.ZONES, windows) if sector}
+        self.zones.update((zone, [count if any(places[first+i]["pieces"] for i in range(count)) else 0 for count, first in layouts])
+                          for zone, layouts in stickers.LAYOUTS.items())
+        self.zones = {zone: layouts for zone, layouts in self.zones.items() if any(layouts)}
+        self.worn, self.small = {}, set()
+        self.row, self.zone, self.spot, self.black = self.ZONE, next(iter(self.zones)), 0, 0
+
+    def go(self, row, press=tap):
+        steps, self.row = (row-self.row) % self.ROWS, row
+        return press(DOWN, steps) if 2*steps <= self.ROWS else press(UP, self.ROWS-steps)
+
+    def layout(self, zone):
+        """Whether a zone has its smaller places. Some cars lack one or the other."""
+        return (zone in self.small) == bool(self.zones[zone][zone in self.small])
+
+    def look(self, spot):
+        """The page takes the colour of the sticker in a place."""
+        self.spot = spot
+        self.black = self.worn.get((self.zone, spot), self.black) & stickers.BLACK
+
+    def turn(self, zone, press=tap):
+        """To another zone of the car."""
+        zones = list(self.zones)
+        if zone == self.zone:
+            return []
+        keys = self.go(self.ZONE, press)+along(zones.index(zone)-zones.index(self.zone), len(zones), press)
+        self.zone = zone
+        self.look(0)
+        return keys
+
+    def arrange(self, small, press=tap):
+        """To the larger or the smaller places of a zone that has both."""
+        if small == self.layout(self.zone) or not all(self.zones[self.zone]):
+            return []
+        self.small ^= {self.zone}
+        self.look(0)
+        return self.go(self.LAYOUT, press)+press(RIGHT)
+
+    def place(self, spot, press=tap):
+        steps = spot-self.spot
+        self.look(spot)
+        return self.go(self.PLACE, press)+along(steps, self.zones[self.zone][self.layout(self.zone)], press) if steps else []
+
+    def pick(self, maker, black, press=tap):
+        """The sticker of a maker for this place."""
+        rear = [0] if self.zone == "rear window" else []  # What the car comes with. Every other place is empty at first.
+        choices = [stickers.BARE if rear else 0, *rear, *(1+i for i in self.offered)]
+        now = self.worn.get((self.zone, self.spot), 0) & ~stickers.BLACK
+        keys = self.go(self.MAKER, press)+along(choices.index(1+maker)-choices.index(now), len(choices), press)
+        if black != bool(self.black):
+            keys += self.go(self.COLOUR, press)+press(RIGHT)
+        self.black = stickers.BLACK*black
+        self.worn[self.zone, self.spot] = 1+maker | self.black
+        self.small = self.small | {self.zone} if self.layout(self.zone) else self.small-{self.zone}
+        return keys
+
+    def words(self):
+        """What the save page has for them."""
+        return stickers.words(self.worn, self.small)
 
 
 class Game:
@@ -239,7 +311,7 @@ class Game:
             name, tunes, *blobs = hub.CAR.unpack_from(raw, at)
             self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes,
                                   **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes", "shapes", "vinyls"), blobs)}))
-        self.career, self.briefings, self.looks, *_, self.cast, self.style = loads(raw[hub.behind("career"):hub.INDEX])
+        self.career, self.briefings, self.looks, *_, self.cast, self.style, self.brands = loads(raw[hub.behind("career"):hub.INDEX])
 
     def read(self, lba, sectors):
         with self.disc.open("rb") as file:
@@ -276,7 +348,13 @@ class Game:
 
     def below(self, car=0):
         """The rows of the garage and of the shop that follow the one with the body parts."""
-        return [name for name, load in (("paint", self.looks), ("vinyls", self.cars[car]["vinyls"])) if load["sectors"]]
+        list_of_car = self.cars[car]["vinyls"]
+        found = ("paint", self.looks["sectors"]), ("vinyls", list_of_car["sectors"]), ("decals", list_of_car["sectors"] and self.brands["sectors"])
+        return [name for name, there in found if there]
+
+    def onward(self, name, car=0):
+        """How far one of these rows is from the last one, which leads to the race."""
+        return len(self.below(car))-self.below(car).index(name)
 
     def vinyls(self, car):
         """The vinyls of a car, and the lines of its doors, which are a layer as well."""
@@ -287,11 +365,54 @@ class Game:
         rows = [dict(zip(names, skins.VINYL.unpack_from(raw, skins.LIST.size+i*skins.VINYL.size))) for i in range(count)]
         return rows, dict(lba=lba, sectors=sectors)
 
-    def picture(self, texels):
-        """Windows on the picture on the paint, once for each of its places. They have four lines of each row of tiles."""
+    def makers(self):
+        """The makers of the stickers."""
+        return stickers.makers_of(self.read(self.brands["lba"], self.brands["sectors"]))
+
+    def places(self, car):
+        """Where a car has room for stickers. See stickers.places_of()."""
+        load = self.cars[car]["vinyls"]
+        return stickers.places_of(self.read(load["lba"], load["sectors"])[skins.LIST.size+skins.VINYL.size*skins.MOST:])
+
+    def picture(self, car, paint, inks, layers, labels=None):
+        """Windows on the picture on the paint of a car, once for each of its places. They have four lines of each row of tiles.
+        layers are those of Sheet. The first one lies on top, the lines of the doors on all of them, and on those the stickers."""
+        _, lines = self.vinyls(car)
+        layers = [(row, [inks[ink]["color"] for ink in own]) for row, own in layers[::-1] if row]+[(lines, [[0]*3]*3)]
+        files = [(skins.trimmed(self.read(row["lba"], row["sectors"])), own) for row, own in layers]
+        texels = skins.mixed(paint["facing"], files, paint["strength"])
+        if labels:
+            makers, (_, sector, places) = self.makers(), self.places(car)
+            for (zone, spot), value in sorted(labels.worn.items(), key=lambda row: stickers.SLOTS[row[0][0]]+row[0][1]):
+                many, first = stickers.LAYOUTS.get(zone, ((0, 0), (0, 0)))[labels.layout(zone)]
+                if spot >= many:
+                    continue
+                place, black = places[first+spot], value >> 7
+                maker = makers[(value & 127)-1]
+                at, start = divmod(place["at"]+maker["rows"][black]*place["bytes"], hub.SECTOR)
+                raw = self.read(sector+at, -(-(start+place["bytes"])//hub.SECTOR))[start:]
+                texels = stickers.stuck(texels, place["pieces"], raw, maker["colours"][black], paint["strength"])
         raw, line = texels.astype("<u2").tobytes(), 2*skins.SIDE
         spans = [line*(skins.TILE*i+4*(i % 4)) for i in range(skins.ROW)]
         return [[(hub.VIDEO, place+at, raw[at:at+4*line]) for at in spans] for place in SKINS]
+
+    def panes(self, car, labels):
+        """Windows on the stickers of both windows of the car, once for each place of its body. They have some lines of each."""
+        (sectors, _, _), makers, (lba, size, *_) = self.places(car), self.makers(), self.wardrobe(car)[0][0]
+        (texture, surface), found = shapes.HEAD.unpack_from(self.read(lba, size))[7:9], [[], []]
+        width, height = (8 << (surface >> shift & 7) for shift in (3, 0))
+        for window, zone in enumerate(stickers.ZONES[:2]):
+            value = labels.worn.get((zone, 0), 0)
+            if value & 127 in (0, stickers.BARE):
+                continue
+            maker, black = makers[(value & 127)-1], value >> 7
+            at, start = divmod(maker["rows"][black]*stickers.PANE, hub.SECTOR)
+            raw = self.read(sectors[window]+at, stickers.PANE//hub.SECTOR+1)[start:]
+            texels = stickers.pane(raw, maker["colours"][black]).astype("<u2")
+            for row, line in ((row, line) for row in (0, 1) for line in (12, 17)):
+                place = texture+2*((height-stickers.HIGH+line)*width+stickers.WIDE*window)
+                found[row].append((hub.VIDEO, ROWS[row]+place, texels[line].tobytes()))
+        return found
 
     def offers(self, car):
         """The level of every part of the body and of every paint, tint and light, for career.Career.groom()."""
@@ -374,14 +495,16 @@ class Run:
         self.costs = [us for us, in struct.iter_unpack("<I", costs) if us]
         self.event = struct.unpack("<40i", event)
         self.records, extras = (struct.unpack_from(f"<{count}I", records, at) for count, at in ((RECORDS, 0), (EXTRAS, 4*RECORDS)))
-        self.layers = [extras[i:i+skins.LAYERS] for i in range(1, EXTRAS-1, skins.LAYERS)]  # Of each car, and last those in the career.
-        self.points = extras[-1]
+        self.layers = [extras[i:i+skins.LAYERS] for i in range(1, STYLE, skins.LAYERS)]  # Of each car, and last those in the career.
+        self.points = extras[STYLE]
+        self.stickers = [extras[i:i+stickers.WORDS] for i in range(STUCK, EXTRAS, stickers.WORDS)]  # The same for these.
         words = iter(struct.unpack(f"<{len(session)//4}I", session))
         self.session = dict(zip(SESSION, islice(words, len(SESSION))))
         self.session["have"] = tuple(islice(words, len(hub.PARTS)))
         worn, self.rows, _, *known = islice(words, BLOCKS)
         self.next, self.rides = (tuple(islice(words, RIDERS//2)) for _ in range(2))
-        _, self.skin, self.swapped = words
+        _, self.skin, self.swapped, *panes = words
+        self.panes = panes[self.rows & 1]  # What the windows of the body on display show.
         # The first sector of each block on display, or zero.
         self.blocks = [(worn >> kind & 1)*known[(self.rows >> kind & 1)*len(known)//2+kind] for kind in range(len(known)//2)]
         live, number, stage, status, *rows = struct.unpack("<13I", career)
@@ -711,15 +834,23 @@ def bodied(game, folder, seconds, car=0):
     return dict(result, parts=picks[1:])
 
 
+def worn(run, pictures, panes=((), ())):
+    """The picture on the paint lies in one of two places, and the body with the windows in another two. Forget the ones that are not in use."""
+    require(run.skin in SKINS, "the car has no vinyls")
+    spare = {(bank, hex(at)) for bank, at, _ in (*pictures[1-SKINS.index(run.skin)], *panes[~run.rows & 1])}
+    run.missing = [gap for gap in run.missing if gap not in spare]
+    return run
+
+
 def decorated(game, folder, seconds, car=0):
     """A vinyl in each of the four layers, in other colours and on another paint. The picture on the car is the one that
     skins.py mixes, and the race stays the same. The save file keeps the layers of each car. A layer that cannot be read is
     left out, and a car whose list cannot be read has none."""
     save, table = folder/"Test.sav", game.read(game.looks["lba"], game.looks["sectors"])
-    (offers, lines), page, table = game.vinyls(car), Palette(table), looks.unpack(table)
+    (offers, _), page, table = game.vinyls(car), Palette(table), looks.unpack(table)
     pick = 1 if page.cells(1) else 0, 1
     paint, sheet = table["paints"][page.number(*pick)-1], Sheet(offers)
-    keys = tap(UP, 1+len(game.below(car)))+tap(SPACE)+page.go(*pick)+tap(SPACE)+tap(PAUSE)+tap(DOWN)+tap(SPACE)+[(0, 20)]
+    keys = tap(UP, 1+game.onward("paint", car))+tap(SPACE)+page.go(*pick)+tap(SPACE)+tap(PAUSE)+tap(DOWN)+tap(SPACE)+[(0, 20)]
     for i in range(skins.LAYERS):
         # The last one of its kind, from kinds all over the list.
         keys += sheet.turn(i) if i else []
@@ -729,23 +860,9 @@ def decorated(game, folder, seconds, car=0):
         for k in range(vinyl["inks"]):
             keys += sheet.dye(k, (sheet.layers[i][1][k]+17+i) % len(table["inks"]))
     chosen = sheet.layers
-
-    def mixed(layers):
-        """What the car wears. The first layer lies on top, and the lines of the doors on all of them."""
-        layers = [(row, [table["inks"][ink]["color"] for ink in inks]) for row, inks in layers[::-1]]+[(lines, [[0]*3]*3)]
-        files = [(skins.trimmed(game.read(row["lba"], row["sectors"])), inks) for row, inks in layers]
-        return game.picture(skins.mixed(paint["facing"], files, paint["strength"]))
-
-    def worn(run, pictures):
-        """One of the two places has the picture."""
-        require(run.skin in SKINS, "the car has no vinyls")
-        spare = {(bank, hex(at)) for bank, at, _ in pictures[1-SKINS.index(run.skin)]}
-        run.missing = [gap for gap in run.missing if gap not in spare]
-        return run
-
-    pictures = mixed(chosen)
-    run = worn(play(game, BOOT+OPEN_GARAGE+keys+tap(PAUSE)+tap(DOWN)+tap(SPACE)+start()+[(GAS, 30*seconds+120)], folder/"run",
-                    [*game.scenery(0), *sum(pictures, [])], save), pictures)
+    pictures = game.picture(car, paint, table["inks"], chosen)
+    run = worn(play(game, BOOT+OPEN_GARAGE+keys+tap(PAUSE)+tap(DOWN, game.onward("vinyls", car))+tap(SPACE)+start()+[(GAS, 30*seconds+120)],
+                    folder/"run", [*game.scenery(0), *sum(pictures, [])], save), pictures)
     result = on_course(game, run, 0, CIRCUIT)
     wanted = sheet.words()
     require(run.layers[car] == wanted and not any(map(any, run.layers[:car]+run.layers[car+1:])) and
@@ -763,15 +880,69 @@ def decorated(game, folder, seconds, car=0):
             raw[at:at+4] = past
 
     if len(game.cars) > car+1:
-        package, pictures = copy(game, folder, spoil), mixed(chosen[:2]+chosen[3:])
+        package, pictures = copy(game, folder, spoil), game.picture(car, paint, table["inks"], chosen[:2]+chosen[3:])
         broken = worn(play(game, BOOT+[(0, 90)], folder/"broken", sum(pictures, []), save, package), pictures)
         require(not broken.missing and broken.session["error"] == 2, f"a bad layer spoils the others: {broken.missing[:4]}")
         # The page of the next car has nothing to offer, and its race goes on without any.
-        look = tap(RIGHT)+[(0, 45)]+tap(UP, 2)+tap(SPACE)+[(0, 20)]+tap(RIGHT, 3)+tap(PAUSE)
-        other = play(game, BOOT+OPEN_GARAGE+look+tap(DOWN)+tap(SPACE)+start()+[(GAS, 150)], folder/"other", package=package)
+        away = game.onward("vinyls", car+1)
+        look = tap(RIGHT)+[(0, 45)]+tap(UP, 1+away)+tap(SPACE)+[(0, 20)]+tap(RIGHT, 3)+tap(PAUSE)
+        other = play(game, BOOT+OPEN_GARAGE+look+tap(DOWN, away)+tap(SPACE)+start()+[(GAS, 150)], folder/"other", package=package)
         require((other.skin, other.swapped, other.session["mesh_car"], other.state["phase"]) == (0, 0, car+1, RACING) and
                 not any(word & skins.NUMBERS for row in other.layers for word in row), f"no race without a list: {other.session}")
     return dict(result, vinyls=[row["name"] for row, _ in chosen])
+
+
+def labelled(game, folder, seconds, car=0):
+    """Stickers in every zone of a car, on a vinyl and another paint. The pictures on the paint and on the windows are the ones that
+    stickers.py makes, and the race stays the same. The save file keeps them for each car. A hood of another shape has none, and
+    without the pictures of the car it goes with what is on its windows."""
+    save, table = folder/"Test.sav", game.read(game.looks["lba"], game.looks["sectors"])
+    (offers, _), page, table, rows = game.vinyls(car), Palette(table), looks.unpack(table), game.wardrobe(car)
+    pick = 1 if page.cells(1) else 0, 1
+    paint, sheet, labels = table["paints"][page.number(*pick)-1], Sheet(offers), Labels(game, car)
+    keys = tap(UP, 1+game.onward("paint", car))+tap(SPACE)+page.go(*pick)+tap(SPACE)+tap(PAUSE)+tap(DOWN)+tap(SPACE)+[(0, 20)]
+    keys += sheet.pick(offers[len(offers)//2])+tap(PAUSE)+tap(DOWN)+tap(SPACE)+[(0, 20)]
+    count = len(labels.offered)
+    for i, zone in enumerate(labels.zones):
+        # The first and the last place of the smaller ones, from makers all over the list, in white and in black.
+        keys += labels.turn(zone)+labels.arrange(i % 2 == 0 and len(labels.zones[zone]) > 1)
+        last = labels.zones[zone][labels.layout(zone)]-1
+        for spot in sorted({0, last}):
+            keys += labels.place(spot)+labels.pick((5*i+3*spot+1) % count, (i+spot) % 2 == 0)
+    pictures, panes = game.picture(car, paint, table["inks"], sheet.layers, labels), game.panes(car, labels)
+    leave = tap(PAUSE)+tap(DOWN, game.onward("decals", car))+tap(SPACE)
+    run = worn(play(game, BOOT+OPEN_GARAGE+keys+[(0, 60)]+leave+start()+[(GAS, 30*seconds+120)], folder/"run",
+                    [*game.scenery(0), *sum(pictures, []), *sum(panes, [])], save), pictures, panes)
+    result, wanted = on_course(game, run, 0, CIRCUIT), labels.words()
+    require(run.stickers[car] == wanted and not any(map(any, run.stickers[:car]+run.stickers[car+1:])) and
+            struct.pack(f"<{stickers.WORDS}I", *wanted) in save.read_bytes(), f"not saved: {run.stickers[car]} in place of {wanted}")
+    require(run.panes == sum(labels.worn.get((zone, 0), 0) << 8*i for i, zone in enumerate(stickers.ZONES[:2])), f"windows {run.panes:#x}")
+    if game.original:
+        twin(game, run, game.dedicated(0), folder/"twin", apart=("style",))
+    again = worn(play(game, BOOT+[(0, 120)], folder/"again", [*sum(pictures, []), *sum(panes, [])], save), pictures, panes)
+    require(not again.missing, f"the stickers did not come back: {again.missing[:4]}")
+
+    hood = shapes.BLOCKS.index("hood")
+    if "hood" in labels.zones and len(rows[hood]) > 1:
+        kept, plain = save.read_bytes(), Labels(game, car)
+        plain.worn, plain.small = {key: value for key, value in labels.worn.items() if key[0] != "hood"}, labels.small-{"hood"}
+        pictures = game.picture(car, paint, table["inks"], sheet.layers, plain)
+        other = worn(play(game, BOOT+OPEN_BODY+tap(DOWN, hood-1)+step(1)+tap(PAUSE)+[(0, 90)], folder/"hood", sum(pictures, []), save), pictures)
+        require(not other.missing and other.stickers[car] == wanted, f"stickers on another hood: {other.missing[:4]}")
+        save.write_bytes(kept)
+
+    def spoil(raw):
+        """The pictures for the paint of this car, and the ones for all windows."""
+        tail = game.cars[car]["vinyls"]["lba"]*hub.SECTOR+skins.LIST.size+skins.VINYL.size*skins.MOST
+        for at in range(tail, tail+12, 4):
+            if any(raw[at:at+4]):
+                raw[at:at+4] = struct.pack("<I", game.sectors)
+
+    pictures = game.picture(car, paint, table["inks"], sheet.layers)
+    broken = worn(play(game, BOOT+[(0, 150)], folder/"broken", sum(pictures, []), save, copy(game, folder, spoil)), pictures)
+    require(not broken.missing and broken.session["error"] == 2 and broken.stickers[car] == wanted,
+            f"bad stickers spoil the vinyl: {broken.missing[:4]}")
+    return dict(result, stickers=len(labels.worn), makers=len({value & 127 for value in labels.worn.values()}))
 
 
 def company(game, folder, seconds):
@@ -842,7 +1013,7 @@ def save_career(game, path, me, level=0, races=0, score=0):
             page[SHELL+word] |= number << shift
             page[SHELL+2] |= level << 2*kind
         page[SHELL+3:SHELL+19] = bits((first[kind]+number for kind, number in me.coats if number), 16)
-    more = struct.pack(f"<4s{EXTRAS-1}I", b"NHE1", *[0]*(EXTRAS-2), score)
+    more = struct.pack(f"<4s{EXTRAS-1}I", b"NHE1", *[0]*(STYLE-1), score, *[0]*(EXTRAS-STUCK))
     path.write_bytes(saves.pack(at, (struct.pack(f"<{RECORDS}I", *page)+more).ljust(at["length"], b"\0")))
 
 
@@ -1136,12 +1307,41 @@ def unlocked(game, folder, seconds):
         save_career(game, folder/f"{name}.sav", me, score=score)
         sheet = Sheet([row for row in offers if row["group"] not in hidden or not row["unlock"] or
                        (row["unlock"] <= len(prizes) and prizes[row["unlock"]-1] <= score)])
-        shop = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 2)+tap(SPACE)+[(0, 20)]
+        shop = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 1+game.onward("vinyls", car))+tap(SPACE)+[(0, 20)]
         run = play(game, BOOT+OPEN_EVENTS+shop+sheet.pick(vinyl)+[(0, 10)]+tap(PAUSE)+[(0, 40)], folder/name, save=folder/f"{name}.sav")
         tried.append(run.layers[-1][0] & skins.NUMBERS)
         require(run.points == score and not run.session["error"], f"{run.points} points in place of {score}")
     require(tried == [0, vinyl["number"]], f"the car got the vinyls {tried} in place of none and {vinyl['number']}")
     return dict(vinyl=vinyl["name"].rstrip(b"\0").decode(), points=need)
+
+
+def sealed(game, folder, seconds):
+    """In the career the windows take stickers from the start. Two events unlock the sides of the car, and its hood. The page
+    leaves out the makers that a career does not have yet."""
+    me = game.player()
+    me.won.add(0)
+    car = next(i for i, car in enumerate(game.cars) if car["name"] in me.showroom())
+    me.begin(game.cars[car]["name"], 0)
+    offered = [i for i, maker in enumerate(game.makers()) if maker["offered"] or maker["cars"] >> car & 1]
+    tried = []
+    for name in ("before", "sides", "hood"):
+        if name != "before":
+            while not me.free(me.by_zone[name == "hood"]):
+                next_win(me, game.offers(car))
+        undress(me)
+        save_career(game, folder/f"{name}.sav", me)
+        labels = Labels(game, car, offered)
+        keys = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 1+game.onward("decals", car))+tap(SPACE)+[(0, 20)]
+        for zone in labels.zones:
+            keys += labels.turn(zone)+labels.pick(offered[-1], True)
+            locked = zone in stickers.LAYOUTS and not me.free(me.by_zone[zone == "hood"])
+            if locked:
+                del labels.worn[zone, 0]
+        run = play(game, BOOT+OPEN_EVENTS+keys+[(0, 10)]+tap(PAUSE)+[(0, 60)], folder/name, save=folder/f"{name}.sav")
+        require(run.stickers[-1] == labels.words() and not any(map(any, run.stickers[:-1])) and not run.session["error"],
+                f"{name}: the car has {run.stickers[-1]} in place of {labels.words()}")
+        tried.append(len(labels.worn))
+    return dict(makers=len(offered), of=len(game.makers()), stickers=tried)
 
 
 def presentable(game, folder, seconds):
@@ -1255,6 +1455,8 @@ def cases(game, other=1):
         found["body parts"] = bodied
     if game.cars[0]["vinyls"]["sectors"]:
         found["vinyls"] = decorated
+        if game.brands["sectors"]:
+            found["decals"] = labelled
     if game.cast["sectors"]:
         found["other cars"] = company
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
@@ -1269,6 +1471,8 @@ def cases(game, other=1):
             found["neon light"] = light
         if game.cars[0]["shapes"]["sectors"] and any(map(any, game.player().coat_prices)):
             found["body shop"] = outfit
+        if "decals" in game.below() and story.NEVER not in game.player().by_zone:
+            found["locked decals"] = sealed
         if (game.original/"drift-track.json").is_file():
             found["prize money"] = prize
         if game.forward(DRAG):

@@ -45,6 +45,7 @@ static void career_new(int level) {
     career_mix=0;
     coat_strip(&RECORDS->shell);
     for(int i=0;i<SKIN_LAYERS;i++) EXTRAS->own[i]=0;
+    for(int i=0;i<STICKER_WORDS;i++) EXTRAS->own_sticker[i]=0;
     RECORDS->dress.worn=0;
     for(int i=0;i<CAREER_LOOKS;i++) RECORDS->dress.owned[i]=0;
 }
@@ -112,6 +113,7 @@ static void career_update(int down) {
             if(space && front_row==SHOP_LOOKS) look_open();
             if(space && front_row==SHOP_COAT && coat_here()) coat_open();
             if(space && front_row==SHOP_VINYLS) livery_open();
+            if(space && front_row==SHOP_DECALS) decal_open();
             return;
         }
         if(step) career_answer=CAREER_FINE;
@@ -133,7 +135,7 @@ static void career_update(int down) {
 /* The rows of a page, and what happens to a preview when the player leaves its row. */
 static int career_rows(void) {
     return front_page==PAGE_BEGIN?BEGIN_ROWS:front_page==PAGE_CAREER?career_count+2:front_page==PAGE_EVENT?EVENT_ROWS:
-           livery_here()?SHOP_VINYLS+1:SHOP_LOOKS+look_here();
+           decal_here()?SHOP_DECALS+1:livery_here()?SHOP_VINYLS+1:SHOP_LOOKS+look_here();
 }
 static void career_moved(void) {
     if(front_page==PAGE_BEGIN) career_answer=CAREER_FINE;
@@ -293,6 +295,7 @@ static void career_draw_shop(void) {
     front_line(SHOP_COAT,"BODY AND RIMS",coat_here()?0:"NOT ON THIS DISC",1);
     if(look_here()) front_line(SHOP_LOOKS,"PAINT AND LIGHTS",0,0);
     if(livery_here()) front_line(SHOP_VINYLS,"VINYLS",0,0);
+    if(decal_here()) front_line(SHOP_DECALS,"DECALS",0,0);
     front_draw_facts();
     if(part<0) {
         kind=HUB->car+1==SAVE->car?0:3;
@@ -372,10 +375,10 @@ static void career_draw_result(void) {
         y+=20;
         for(int i=0;i<CAREER_REWARDS && e->reward[i]!=CAREER_NEVER;i++) {
             int what=e->reward[i], part=what/3, coat=what-96;
-            const char *name=coat>=0?coats[coat/3]:what<3*PARTS?front_parts[part]:what<64?looks[(what-32)/3]:
-                             HUB_DISC->car[what-64].name;
+            const char *name=what>=CAREER_ZONES?what==CAREER_ZONES?"SIDE DECALS":"HOOD DECALS":coat>=0?coats[coat/3]:
+                             what<3*PARTS?front_parts[part]:what<64?looks[(what-32)/3]:HUB_DISC->car[what-64].name;
             h_text(x,y,name,H_WHITE);
-            if(what<64 || coat>=0)
+            if(what<64 || (coat>=0 && what<CAREER_ZONES))
                 h_char(x+front_width(name)+4,y,'1'+(coat>=0?coat%3:what<3*PARTS?what-3*part:(what-32)%3),H_GOLD);
             if(x>192) { x=192; y+=17; } else x=342;
         }

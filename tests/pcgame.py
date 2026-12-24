@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
 import car_art as art
 import convert
 import demo_car
+import demo_decals
 import demo_vinyls
 import kits
 import looks
@@ -232,6 +233,63 @@ def vinyls(car):
     return found
 
 
+# The slot of the places for stickers in each zone of a car, with the names of the parts for its layouts and the form of a place.
+ZONES = {"windshield": (20, ("FRONT_WINDOW",), "WIDE"), "rear window": (21, ("REAR_WINDOW",), "WIDE"), "left door": (22, ("LEFT_DOOR",), "RECT"),
+         "right door": (23, ("RIGHT_DOOR",), "RECT"), "left panel": (24, ("LEFT_QUARTER_MEDIUM", "LEFT_QUARTER_SMALL"), "RECT"),
+         "right panel": (25, ("RIGHT_QUARTER_MEDIUM", "RIGHT_QUARTER_SMALL"), "RECT"), "hood": (19, ("HOOD_MEDIUM", "HOOD_SMALL"), "SQUARE")}
+# The names of the makers and of their parts, what is on their stickers and whether those have a second colour, and which pictures there are.
+# The first has built the car, and nobody has a picture of the last one.
+MAKERS = ((MAKER, MAKER, "ring", None, None), ("NOODLES", "NOODLES", "star", None, None), ("EXTREMEDIMENSION", "EXTRDIMENSION", "kite", (226, 40, 32), None),
+          ("PAPER", "PAPER", "bolt", None, ("WHITE_WIDE",)), ("LOST", "LOST", "disc", None, ()))
+WHITE, BLACK = (244, 244, 244), (18, 18, 20)
+
+
+def outside(surface, spots, axis):
+    """Places a little above the paint of a car, where the outermost of its faces is along an axis. spots has the two other coordinates."""
+    others = [i for i in range(3) if i != axis]
+    a, b, c = np.moveaxis(surface.xyz[surface.faces[surface.mat == art.PAINT]], 1, 0)
+    u, v, way = b-a, c-a, np.asarray(spots)[:, None]-a[None][:, :, others]
+    whole = u[:, others[0]]*v[:, others[1]]-u[:, others[1]]*v[:, others[0]]
+    whole = np.where(abs(whole) < 1e-9, np.inf, whole)
+    s = (way[:, :, 0]*v[:, others[1]]-way[:, :, 1]*v[:, others[0]])/whole
+    t = (way[:, :, 1]*u[:, others[0]]-way[:, :, 0]*u[:, others[1]])/whole
+    high = np.where(np.isfinite(whole) & (s > -1e-6) & (t > -1e-6) & (s+t < 1+1e-6), a[:, axis]+s*u[:, axis]+t*v[:, axis], -np.inf).max(1)
+    found = np.empty((len(high), 3))
+    found[:, others], found[:, axis] = spots, high+.002
+    return found
+
+
+def places(car):
+    """The places for stickers on a car: for each layout of each zone some surfaces a little above it, with a sticker from 0 to 1 on each."""
+    body = demo_car.join(car.body(), car.hood())
+
+    def lies(zone, left, right, top, bottom):
+        side = {"left": 1, "right": -1}.get(zone.split()[0])
+        along, down = np.linspace(left, right, 9), np.linspace(top, bottom, 7)
+        if side is None:
+            grid = outside(body, [(x, y) for y in along for x in down], 2)
+        else:
+            grid = outside(body, [(x, z) for x in along for z in down], 1)*[1, side, 1]
+        return demo_car.patch(grid.reshape(9, 7, 3), art.PAINT, (0, 0, .4))
+
+    def window(end):
+        return demo_car.patch([[car.banner(end, u, v) for v in (0, 1)] for u in np.linspace(0, 1, 9)], art.PAINT, (0, 0, .6))
+
+    found = {zone: [[lies(zone, *row) for row in rows] for rows in layouts] for zone, layouts in car.zones().items()}
+    return {"windshield": [[window(1)]], "rear window": [[window(-1)]], **found}
+
+
+def stickers():
+    """The pictures of the makers, by the names of their textures."""
+    found = {}
+    for name, short, sign, second, some in MAKERS:
+        for ink, rgb in (("WHITE", WHITE), ("BLACK", BLACK)):
+            for form in demo_decals.SIZES:
+                if some is None or f"{ink}_{form}" in some:
+                    found[f"{short}_{ink}_{form}"] = demo_decals.picture(name[:8], sign, second, form, rgb)
+    return found
+
+
 def painted(colours, cover):
     """Both pictures as the game has them. The mask is grey, and the lowest byte of a texel counts."""
     rest = np.full((*cover.shape, 1), 255, np.uint8)
@@ -328,14 +386,24 @@ def write(folder):
         part(name+"_INK", 30, 1, len(parts), owner="", **dict(zip(("RED", "GREEN", "BLUE"), rgb)))
     for title, name, picture, group, level, colours, _ in VINYLS:
         parts.append((title, "", name, "", 31, level, group, [None], dict(TEXTURE_NAME=key(name), TEXTURE=picture, REMAP=int(colours > 0), NUMREMAPCOLOURS=colours)))
-    part("NOODLES", 58, 0, 0, owner="", NAME=key("NOODLES"))
+    for name, short, *_ in MAKERS:
+        for ink in "BLACK", "WHITE":
+            parts.append((f"{name} ({ink})", "", f"{short}_{ink}_DECAL", name, 58, 0, 0, [None], dict(NAME=key(f"{short}_{ink}"))))
     part("SMOKE", 115, 1, 1, owner="", MATERIAL=key("GREENGLASS"))
     part("GLOW", 116, 1, 1, owner="", RED=0, GREEN=200, BLUE=100, ALPHA=255)
     part("DIM GLOW", 116, 1, 2, owner="", RED=0, GREEN=0, BLUE=100, ALPHA=128)
+    label = {i: ("DECAL", f"DUMMY_DECAL{i+1}") for i in range(8)}
+
+    def area(word, slot, rows, form):
+        """The places of a zone, one after the other."""
+        rows = [demo_car.mesh.Surface(row.xyz, row.faces, row.mat*0+i, row.uv, row.normals) for i, row in enumerate(rows)]
+        part(word, slot, model=solid(f"{CAR}_{word}_A", demo_car.join(*rows), names=label), SIZE=key("MEDIUM"), SHAPE=key(form))
+    for zone, layouts in places(car).items():
+        slot, words, form = ZONES[zone]
+        for word, rows in list(zip(words, layouts, strict=True))[::-1]:
+            area(word, slot, rows, form)
     door = demo_car.patch([[(x, 1.01*car.b, z) for z in (.42, .62)] for x in (-.4, .1)], art.PAINT, (0, 0, .5))
-    label = {art.PAINT: ("DECAL", "DUMMY_DECAL2")}
-    for slot, word in ((22, "LEFT_DOOR"), (27, "WIDE1_LEFT_QUARTER")):
-        part(word, slot, model=solid(f"{CAR}_{word}_A", door, names=label), SIZE=key("MEDIUM"), SHAPE=key("RECT"))
+    area("WIDE1_LEFT_QUARTER", 27, [door, door], "RECT")
     wide = [*map(car.dress, (car.bumper(1, 3), car.bumper(-1, 2), car.skirts(2))), only(body, ~(shell | roof | mirrors | plate))]
     wide = demo_car.join(*(demo_car.mesh.Surface(s.xyz*np.where(s.xyz[:, 2:] < car.deck-.02, [1, 1.08, 1], 1), s.faces, s.mat, s.uv, s.normals) for s in wide))
     part("WIDE BODY", 6, 4, 1, solid(CAR+"_WIDE1_A", wide, markers=[("REAR_LICENSE_PLATE", marker((tail, 0, .52)))]))
@@ -356,9 +424,7 @@ def write(folder):
     metal[:, :, 3] = 255
     empty = np.zeros((16, 16, 4), np.uint8)
     own = {CAR+"_DOORLINE": car.lines(), CAR+"_TIRE": stock[art.TIRE], CAR+"_BADGING": (empty, 0, 1), **lit}
-    everywhere = {"CARBOTTOM": stock[art.UNDER], "LICENSE_PLATE": stock[art.PLATE], MAKER+"_WHITE_WIDE": empty}
-    sticker, white = np.full((16, 32, 4), 255, np.uint8), np.full((8, 8, 4), 235, np.uint8)
-    sticker[:, :8, 3] = 0
+    everywhere, white = {"CARBOTTOM": stock[art.UNDER], "LICENSE_PLATE": stock[art.PLATE]}, np.full((8, 8, 4), 235, np.uint8)
     yellow = white*np.array([1, .8, .1, 1])
     pictures = {part: painted(*pair) for part, pair in vinyls(car).items()}
     layers = {f"{CAR}_{picture}{end}": image for _, name, picture, *_ in VINYLS if name in pictures and not name.startswith("VAN")
@@ -368,12 +434,12 @@ def write(folder):
     corner[:, :, 3], (row, column) = 0xbf, CORNER
     for i, rgb in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 0, 255))):
         corner[row:, i*column//4:(i+1)*column//4, :3] = rgb
-    common = {"NOVA_WHEEL": metal, "NOVA_WHEEL_INNER_MASK": metal, "NOODLES_RECT": sticker, "VAN_SKIN1": white, "VAN_SKIN2": white//4, "VAN_SKIN3": yellow,
+    common = {"NOVA_WHEEL": metal, "NOVA_WHEEL_INNER_MASK": metal, **stickers(), "VAN_SKIN1": white, "VAN_SKIN2": white//4, "VAN_SKIN3": yellow,
               "VAN_BRAKELIGHT_ON": stock[art.LAMP], "DUMMY_SKIN1": corner}
     many = [(slot, name) for slot, name in ((1, f"{CAR}_KIT03_FRONT_BUMPER"), (11, f"{CAR}_KIT02_SPOILER"), (17, f"NOVA_STYLE00_{TYRE}"), (15, "EXHAUST_STYLE01"))]
     rides = [("Anvil_Coupe_1", CAR, [*many, (19, "LEFT_DOOR"), (30, "RED_PAINT"), (31, "LONG_STRIPES"), (32, "BIG_LOGO"), (33, "LONG_STRIPES"), (42, "LIME_INK"),
-                                     (43, "NAVY_INK"), (38, "NAVY_PAINT"), (41, "LIME_PAINT"), (84, "NOODLES"), (115, "SMOKE"), (116, "GLOW")]),
-             ("BIRCH_COUPE_2", CAR, [(6, "WIDE BODY"), (30, "NAVY_PAINT"), (100, "NOODLES")]), ("CEDAR_3", CAR, [(30, "LIME_PAINT")]),
+                                     (43, "NAVY_INK"), (38, "NAVY_PAINT"), (41, "LIME_PAINT"), (84, "NOODLES_WHITE_DECAL"), (115, "SMOKE"), (116, "GLOW")]),
+             ("BIRCH_COUPE_2", CAR, [(6, "WIDE BODY"), (30, "NAVY_PAINT"), (100, "NOODLES_WHITE_DECAL")]), ("CEDAR_3", CAR, [(30, "LIME_PAINT")]),
              ("NOBODY", CAR, [(30, "NO SUCH PAINT")])]
     mounts = [((axle, side*.7, demo_car.RADIUS), demo_car.RADIUS, .2, side*.94*car.b, side*1.02*car.b)
               for axle, side in ((car.axles[0], 1), (car.axles[0], -1), (car.axles[1], -1), (car.axles[1], 1))]

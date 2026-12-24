@@ -16,9 +16,9 @@ a few seconds.
 
 `garage.py --demo` adds two more circuits, a drift yard, a drag strip, a second
 car and three levels of tuning to such a package, a [career](career.md) with
-ten events, and for each car 23 [body parts](bodywork.md) to exchange and 20 [vinyls](vinyls.md). It is
-enough for the [in-game menu](menu.md). If the package has recorded drives, a lap of the
-drift yard is recorded too.
+ten events, and for each car 23 [body parts](bodywork.md) to exchange, 20 [vinyls](vinyls.md)
+and the [decals](decals.md) of seven makers. It is enough for the [in-game menu](menu.md).
+If the package has recorded drives, a lap of the drift yard is recorded too.
 
 ```powershell
 python -B scripts/garage.py --package $pkg --demo --boothush $bh
@@ -33,6 +33,7 @@ python -B scripts/hub.py --package $pkg --out "$local\demo-menu" --boothush $bh 
 | Rivals and traffic | `scripts/demo_cast.py` puts other parts, stripes and neon lights on both cars for eight rivals, and builds a taxi, a van and a pickup |
 | Body parts | `scripts/demo_car.py` cuts both cars into a shell, bumpers, skirts and so on, and invents other ones for each place |
 | Vinyls | `scripts/demo_vinyls.py` draws stripes, flames, stars and so on onto the unfolded skins of both cars |
+| Decals | `scripts/demo_decals.py` writes seven invented names in white and in black, and finds 30 places for them on each car |
 | Car data | Two invented records, with rear-wheel and front-wheel drive. `powertrain.py` and `chassis.py` compile them like real ones |
 | Paints | A colour wheel in each of the three finishes, eight window tints and twelve lights, and colours for vinyls |
 

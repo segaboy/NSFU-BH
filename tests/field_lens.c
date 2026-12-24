@@ -111,5 +111,8 @@ int main(void) {
     JOB->scene[0].distance+=128;
     vehicle3d(0);
     CHECK(JOB->visible==1);
+    // The results of the menu end at row 286. After the finish a roof 1.45 m high begins below them, even
+    // with the camera pulled back by a metre and the front of the roof half a metre before the middle of the car.
+    CHECK(207+400*(view_of[VIEW_BACK].eye-145)/(view_of[VIEW_BACK].lens+150)>286);
     return 0;
 }

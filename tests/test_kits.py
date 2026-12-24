@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -16,6 +17,7 @@ import kits
 import mesh
 import pcgame
 import shapes
+import stickers
 
 CAR = pcgame.CAR
 
@@ -236,6 +238,36 @@ class Package(unittest.TestCase):
             return np.count_nonzero(((page >> 10 & 31) > 25) & ((page >> 10 & 31) > (page & 31)+2))
         self.assertGreater(yellow("rear bumper"), 200)
         self.assertEqual(yellow("body"), 0)
+
+    def test_the_stickers_on_the_windows(self):
+        """Both have a place a little above the glass. The rear one starts with the name of the car's maker, the other one with nothing."""
+        body = self.block("body")
+        self.assertEqual(body["panes"], [True, True])
+        height, band = body["height"], body["uv"][:, 1]*body["height"] > body["height"]-stickers.HIGH
+        glass = self.car.body()
+        for number, end in enumerate((1, -1)):
+            mine = band & (body["uv"][:, 0]*body["width"] // stickers.WIDE == number)
+            places = body["place"][mine]
+            self.assertEqual((len(places), (np.flatnonzero(mine) < body["near_records"]).all()), (2*shapes.COLUMNS, end < 0))
+            want = np.array([self.car.banner(end, u, v) for u in np.linspace(0, 1, shapes.COLUMNS) for v in (0, 1)])
+            np.testing.assert_allclose(places, want, atol=.035)
+            self.assertGreater(np.sign(end)*(places-want)[:, 0].mean(), 0)
+            self.assertLess(kits.distance(places, glass).max(), .035)
+        shown = body["page"][height-stickers.HIGH:]
+        self.assertFalse(shown[:, :stickers.WIDE].any())
+        maker = pcgame.demo_decals.picture(pcgame.MAKER, "ring", None, "WIDE", pcgame.WHITE)
+        covered = maker[::2, :, 3] > 128
+        self.assertGreater(((shown[:, stickers.WIDE:2*stickers.WIDE] >= 0x8000) == covered).mean(), .97)
+
+    def test_without_places_for_them_the_maker_is_on_the_rear_window(self):
+        """As in the v19 package, but only on glass that asks for it."""
+        it = kits.Car(kits.Shared(self.data), CAR)
+        self.assertEqual([place is None for place in it.panes(self.car.body())], [False, False])
+        it.windows = [None, None]
+        self.assertIsNone(it.panes(self.car.body()))
+        with mock.patch.object(kits.art, "_banner") as banner:
+            it.shell()
+        self.assertEqual(banner.call_count, 1)
 
     def test_the_same_files_come_out_of_the_cache(self):
         library = self.root.parent/"art-cache"

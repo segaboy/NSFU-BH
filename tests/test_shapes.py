@@ -17,6 +17,7 @@ import demo_car
 import mesh
 import polygons
 import shapes
+import stickers
 
 
 def ball(radius=.5, mat=car_art.PAINT, steps=9):
@@ -114,6 +115,57 @@ class Converter(unittest.TestCase):
         self.assertLess(middle[back, 0].mean(), -.02)
         self.assertTrue(back.any() and not back.all())
 
+    def test_a_sticker_lies_just_above_its_window(self):
+        """A bent window with few points, and some places of the sticker that nearly lie in it. The guest draws two rows of points."""
+        def window(steps):
+            return demo_car.patch([[(.3+.2*y*y+.5*(1-z), y, z+.6) for z in np.linspace(0, .5, 3)] for y in np.linspace(-.7, .7, steps)], car_art.GLASS, (-1, 0, .5))
+        glass, rng = window(6), np.random.default_rng(5)
+        spots = rng.random((60, 2))
+        across, high = -.6+1.2*spots[:, 0], .4-.1*spots[:, 1]
+        points = np.column_stack((.3+.2*across**2+.5*(1-high), across, high+.6))+rng.normal(0, .001, (60, 3))
+        pane = shapes.pane(points, spots, glass)
+        self.assertEqual(pane.shape, (shapes.COLUMNS, 2, 3))
+        np.testing.assert_allclose(pane[:, :, 1], np.linspace(-.6, .6, shapes.COLUMNS)[:, None]*[1, 1], atol=.01)
+        np.testing.assert_allclose(pane[:, :, 2], np.ones((shapes.COLUMNS, 1))*[1., .9], atol=.02)
+        for u in np.linspace(0, 1, 40):
+            cell = min(int(u*(shapes.COLUMNS-1)), shapes.COLUMNS-2)
+            t = u*(shapes.COLUMNS-1)-cell
+            for v in 0, .5, 1:
+                x, y, z = ((1-t)*pane[cell]+t*pane[cell+1])[0]*(1-v)+((1-t)*pane[cell]+t*pane[cell+1])[1]*v
+                # The six flat stripes of the window follow its bend from the inside.
+                there = np.interp(y, np.linspace(-.7, .7, 6), .3+.2*np.linspace(-.7, .7, 6)**2)+.5*(1-(z-.6))
+                self.assertTrue(.003 < (x-there)*.894 < .03, (u, v, x-there))
+
+    def test_a_block_has_places_for_the_stickers_of_two_windows(self):
+        surface = ball()
+        near, rng = np.ones(len(surface.faces), bool), np.random.default_rng(6)
+        places = [np.stack(np.meshgrid(np.linspace(-.3, .3, shapes.COLUMNS), (1.5, 1.4), indexing="ij"), -1)[:, :, ::-1] for _ in range(2)]
+        places = [np.dstack((np.full(place.shape[:2], x), place[:, :, 1], place[:, :, 0])) for place, x in zip(places, (.6, -.6))]
+        texels = rng.integers(0x8000, 0x10000, (2, stickers.HIGH, stickers.WIDE), np.uint16)
+        raw, facts = shapes.block(surface, near, grey, (512, 128), panes=list(zip(places, texels)))
+        plain, found = shapes.unpack(shapes.block(surface, near, grey, (512, 128))[0]), shapes.unpack(raw)
+        self.assertEqual((plain["panes"], found["panes"], found["copies"]), ([False, False], [True, True], 1))
+        more = shapes.COLUMNS*2
+        self.assertEqual((found["points"], found["near_points"], facts["faces"]), (plain["points"]+2*more, plain["points"]+more, len(near)+4*(shapes.COLUMNS-1)))
+        # The race sees the rear one. Each is a strip with the texels of its own part of the page.
+        band = found["uv"][:, 1]*128 > 128-stickers.HIGH
+        for number, (first, x) in enumerate(((True, -.6), (False, .6))):
+            mine = band & ((np.arange(len(band)) < found["near_records"]) == first)
+            self.assertEqual(mine.sum(), more)
+            np.testing.assert_allclose(found["place"][mine], places[1-number].reshape(-1, 3), atol=.001)
+            left = 256*(1-number)
+            np.testing.assert_allclose(found["uv"][mine]*[512, 128], [(left+.5+255*i/(shapes.COLUMNS-1), 96.5+31*j) for i in range(shapes.COLUMNS) for j in (0, 1)], atol=1e-3)
+            np.testing.assert_array_equal(found["page"][-32:, left:left+256], texels[1-number])
+            self.assertTrue((found["light"][mine, 0] < 16).all() and not found["paint"][mine].any())
+        self.assertLess((found["uv"][~band, 1]*128).max(), 128-stickers.HIGH)
+        other = shapes.glazed(found, 0, texels[1])
+        np.testing.assert_array_equal(other["page"][-32:], np.hstack((texels[1], texels[1])))
+        np.testing.assert_array_equal(found["page"][-32:, :256], texels[0])
+        # A car can lack one of them.
+        one = shapes.unpack(shapes.block(surface, near, grey, (512, 128), panes=[None, (places[1], texels[1])])[0])
+        self.assertEqual((one["panes"], one["points"]), ([False, True], plain["points"]+more))
+        self.assertFalse(one["page"][-32:, :256].any())
+
     def test_a_block_refuses_what_the_board_cannot_draw(self):
         surface = ball()
         everything = np.ones(len(surface.faces), bool)
@@ -122,6 +174,8 @@ class Converter(unittest.TestCase):
                 shapes.block(surface, everything, grey, **{"size": (64, 64), **change})
         with self.assertRaisesRegex(ValueError, "too many pieces"):
             shapes.block(surface, everything, grey, (8, 8))
+        with self.assertRaisesRegex(ValueError, "unsupported block"):
+            shapes.block(surface, everything, grey, (256, 128), panes=[None, None])
 
 
 @unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")

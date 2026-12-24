@@ -53,7 +53,7 @@ all on the disc, two sectors. A disc without them has no points, no stars and no
 
 | Where | Contents |
 | --- | --- |
-| `0x1a4000` | The table: the news, up to 120 prizes, what a star takes, and what each event asks for |
+| `0x1a4800` | The table: the news, up to 120 prizes, what a star takes, and what each event asks for |
 | `0x1a0400` | The second part of the save page. Word 101 has the player's points |
 
 ## How it works

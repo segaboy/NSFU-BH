@@ -4,7 +4,8 @@
 The player's own game data has a list of parts with their models. How it is stored follows Michael Malura's
 re-nfsu, engine/assets/car_parts.cpp, what the shop has for a car engine/game/parts_shop.cpp, and how a car is
 put together engine/scene/car_model.cpp. See NOTICE. Changed for NSFU-BH: a part gets fewer triangles and one
-small texture. A wheel becomes a picture of its rim on four rings, because its spokes would take too many.
+small texture. A wheel becomes a picture of its rim on four rings, because its spokes would take too many. The
+places for decals on both windows become two strips, and decals.py has what the player can put there.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -26,6 +27,7 @@ from garage import digest, local
 import looks
 import mesh
 import shapes
+import stickers
 from textures import TextureIndex
 import visuals
 
@@ -59,6 +61,8 @@ LEAST = 5                         # A face in fewer of nine samples of a pixel d
 VIEWS = {"body": (0,), "front bumper": (205, 1.2, 1.5), "rear bumper": (25, 1.2, 1.5), "skirts": (115, 1.2, 1.3), "hood": (205, 2.1, 1.2),
          "roof scoop": (205, 2.1, 1.2), "spoiler": (30, 1.9, 1.5), "headlights": (200, 1.3, 1.7), "taillights": (15, 1.3, 1.7), "rims": (100, .8, 1.5),
          "exhaust": (12, .9, 1.9)}
+WINDOWS = 20, 21                  # The slots of the places for a decal on the windshield and on the rear window.
+SHAPE, FORMS = key("SHAPE"), {key(name): name for name in stickers.FORMS}
 RINGS = 14                        # Corners of a wheel.
 WIDTH = .184                      # The width in metres that the models of all wheels have.
 
@@ -455,7 +459,10 @@ def reduced(whole, near, kind, seams=None):
     cost *= np.where(near, 1, .5)
     copy = mesh.Surface(*(getattr(whole, name).copy() for name in ("xyz", "faces", "mat", "uv", "normals")))
     rims = 3. if seams is None else np.where(seams.join(kind, copy), 40., 3.)
-    return mesh._reduce(copy, mesh._quadrics(copy, cost, rims), *BUDGET[kind])
+    points, faces = BUDGET[kind]
+    if kind == "body":            # Some of them are for the stickers on both windows.
+        points, faces = points-4*shapes.COLUMNS, faces-4*(shapes.COLUMNS-1)
+    return mesh._reduce(copy, mesh._quadrics(copy, cost, rims), points, faces)
 
 
 @dataclass
@@ -482,6 +489,7 @@ class Car:
         self.images = {mat: np.asarray(self.textures.require(name)) for mat, name in (
             (art.PAINT, car+"_DOORLINE"), (art.TIRE, car+"_TIRE"), (art.BADGE, car+"_BADGING"), (art.UNDER, "CARBOTTOM"),
             (art.PLATE, "LICENSE_PLATE"), (art.DECAL, art.MANUFACTURER[car]+"_WHITE_WIDE"))}
+        self.windows = [self._window(slot) for slot in WINDOWS]
 
     def look(self, kind="", part=None):
         """The materials of a part. The lights on it are the ones that the car comes with, unless it is one itself."""
@@ -492,10 +500,39 @@ class Car:
             lights[light] = own if shown is None else shown.more.get(TEXTURE, own)
         return Look(self.shared, self.textures, self.images, lights)
 
+    def _window(self, slot):
+        """The corners of the triangles of the place for a decal on a window and its form, or None if the car has none."""
+        for part in self.shared.parts:
+            if part.slot == slot and part.car == key(self.name) and part.more.get(SHAPE) in FORMS and part.model in self.models.places:
+                solid = self.models.of(part)
+                corners = solid.vertices[solid.faces[solid.faces[:, 4] == key("DUMMY_DECAL1"), :3]]
+                if len(corners):
+                    return corners, FORMS[part.more[SHAPE]]
+        return None
+
+    def panes(self, surface):
+        """The places for decals on both windows, above the simplified glass. The rear one starts with the name of the car's maker."""
+        found = []
+        for number, window in enumerate(self.windows):
+            if window is None:
+                found.append(None)
+                continue
+            (corners, form), texels = window, np.zeros((stickers.HIGH, stickers.WIDE), np.uint16)
+            # Some places all over each triangle, so that a flat window stays flat.
+            weights = np.array([(i, j, 6-i-j) for i in range(7) for j in range(7-i)])/6
+            points, spots = (np.einsum("wc,fci->fwi", weights, corners[name].astype(float)).reshape(-1, size) for name, size in (("p", 3), ("uv", 2)))
+            picture = self.textures.get(f"{art.MANUFACTURER[self.name]}_WHITE_{form}")
+            if number and picture is not None and np.asarray(picture)[:, :, 3].any():
+                maker = stickers.Maker(self.name, ({form: np.asarray(picture)},)*2)
+                texels = stickers.pane(stickers.panes(form, [maker])[1], maker.colours[0])
+            found.append((shapes.pane(points, spots, surface), texels))
+        return found if any(found) else None
+
     def model(self, part):
-        """The solid of a part. Only the shell has a rear window with a banner, any other glass that asks for one is plain."""
+        """The solid of a part. The rear window of the shell has a banner on it if there is no place for a decal. Any other
+        glass that asks for one is plain."""
         solid = None if part is None else self.models.of(part)
-        if solid is not None and part.slot:
+        if solid is not None and (part.slot or self.windows[1]):
             solid.faces[solid.faces[:, 3] == art.DECAL, 3] = art.GLASS
         elif solid is not None:
             art._banner(solid, self.name)
@@ -602,6 +639,8 @@ def convert_car(shared, car, rims, pipes):
         for piece in row:
             block = None, {}
             if piece.surface is not None:
+                if kind == "body":
+                    piece.more["panes"] = it.panes(piece.surface)
                 block = shapes.block(piece.surface, piece.near, piece.look.colour, shapes.PAGES[kind], ground=it.ground,
                                      role=piece.look.roles(piece.surface.mat), **piece.more)
                 block[1]["off"] = round(1000*float(piece.off), 1)
@@ -661,7 +700,7 @@ def _rubber(textures):
 
 # ----------------------------------------------------------------- package
 
-SCRIPTS = "kits.py", "shapes.py", "mesh.py", "car_art.py", "looks.py"
+SCRIPTS = "kits.py", "shapes.py", "stickers.py", "skins.py", "mesh.py", "car_art.py", "looks.py"
 
 
 def _kept(library, label, folders, make, more=()):

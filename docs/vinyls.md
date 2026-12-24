@@ -88,7 +88,7 @@ one goes.
 | `0x1a2800` | The list for the car on display: name, number, place, colours and kind of up to 255 vinyls |
 | PowerVR2, `0x2de000` and `0x77e000` | Two pictures of 512 KiB, one on the screen and one in work |
 | PowerVR2, `0x4a6000` and `0x4c8000` | Two desks for the files of the layers. One arrives while the other is mixed |
-| `0x1a0400` | The second part of the save page: four words for each car and four for the career. Behind them are the player's [style points](style.md) |
+| `0x1a0400` | The second part of the save page: four words for each car and four for the career. Behind them are the player's [style points](style.md) and the [decals](decals.md) |
 
 A layer in the save page is one word, with the number of its vinyl and three colours. A
 vinyl has the same number on every car. The car goes without a layer that cannot be read,
@@ -122,4 +122,4 @@ It also takes the file of a v19 package, and it never replaces a save file that 
 | Each texel has its own colour and cover | 16 entries for each vinyl. The tool prints the difference |
 | Every layer covers the one below in fine steps | Three steps on top of another vinyl, fine ones on paint |
 | The list shows a small picture of each vinyl | The car wears the one under the cursor |
-| Decals of makers and numbers on doors, windows and wings | Not there yet |
+| [Decals](decals.md) lie on their own models above the vinyls | They go on top of them in the same picture |

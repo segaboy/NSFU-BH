@@ -12,7 +12,7 @@ and part free.
 | First car | A new career starts with some cash. **A** and **D** pick the difficulty, which decides how much, and one of the first cars |
 | Career | The events that are open now, with their kind and purse, the shop, and a row that starts the career over |
 | Briefing | The story of an event, its map, laps and rivals. Every event can be easy, medium or hard. That changes the purse, the rivals' skill and the time limit |
-| Shop | Another car for the difference in price, and three levels for each of the nine parts. **A** and **D** show a level and what it does to the car. **Space** buys it, or fits it if it is already the player's. The last three rows open the [body parts and rims](bodywork.md), the [paints, window tints and neon lights](looks.md) and the [vinyls](vinyls.md) |
+| Shop | Another car for the difference in price, and three levels for each of the nine parts. **A** and **D** show a level and what it does to the car. **Space** buys it, or fits it if it is already the player's. The last four rows open the [body parts and rims](bodywork.md), the [paints, window tints and neon lights](looks.md), the [vinyls](vinyls.md) and the [decals](decals.md) |
 | Result | The places, the points of a tournament, the purse and what is new in the shop, or why the race is lost |
 
 Only a win pays and opens the next events. A lost event can be tried again at
@@ -86,7 +86,7 @@ The rules follow Michael Malura's re-nfsu, `engine/game/career.cpp` and
 | --- | --- |
 | Magazines | Left out |
 | [Style points](style.md) and stars | The same rules on the guest, with [a few limits](style.md#differences-from-re-nfsu) |
-| Visual parts | [Body parts, rims](bodywork.md), paint, window tints, neon lights and [vinyls](vinyls.md). Decals and the prizes among the parts are not there yet |
+| Visual parts | [Body parts, rims](bodywork.md), paint, window tints, neon lights, [vinyls](vinyls.md) and [decals](decals.md). The prizes among the parts are not there yet |
 | The player starts first | The player starts last, as in the quick race |
 | Up to twelve civilian cars | Up to three, one for each level of traffic |
 | Rivals close gaps along a curve | Each event's factor scales how hard they pursue |

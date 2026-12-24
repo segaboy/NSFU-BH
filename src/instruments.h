@@ -444,18 +444,18 @@ static void h_stats(void) {
     if(JOB->corner_light) glow(10,(bend_y+15)>>1,37,2,JOB->corner_light*0x451809);
     if(JOB->danger) h_text(128,bend_y,"SLOW",JOB->danger>=2?H_HOT:H_GOLD);
     // Below the car, or to its right for the close camera.
-    const int x=JOB->view?398:288, y=JOB->view?443:435;
+    const int close=JOB->view==VIEW_CLOSE, x=close?398:288, y=close?443:435;
 #ifdef NSFU_PACK
     if(JOB->drift>=16 && JOB->phase==2) {
         int strength=bound(JOB->drift,16,256);
         h_text(x+7,y,"DRIFT",strength>=192?H_HOT:H_GOLD);
-        h_line(x,y+(JOB->view?14:18),64,3,0x212b40);
-        h_line(x,y+(JOB->view?14:18),strength>>2,3,strength>=192?0xff603c:0xffca45);
+        h_line(x,y+(close?14:18),64,3,0x212b40);
+        h_line(x,y+(close?14:18),strength>>2,3,strength>=192?0xff603c:0xffca45);
         return;
     }
 #endif
     if(JOB->slip && JOB->speed>0) h_text(x,y,"DRAFT",H_COOL);
-    if(JOB->delta) h_line(x+6,y+(JOB->view?14:19),JOB->delta*7,2,0x7cefff);
+    if(JOB->delta) h_line(x+6,y+(close?14:19),JOB->delta*7,2,0x7cefff);
 }
 
 /* The 32X mirror is disabled until the start signal has cleared. */

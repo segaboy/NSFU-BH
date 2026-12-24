@@ -535,13 +535,13 @@ def career():
         event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), ("look", 2, 1), ("look", 0, 3), ("coat", 3, 1), ("coat", 4, 1),
               title="A MILE IS A MILE", rivals=1,
               text="One rival, four lanes. Shift in the green."),
-        event(4, "trial", [[1102, 1]], [2], 500, ("part", 1, 1), title="THE LAST FERRY", rivals=0,
+        event(4, "trial", [[1102, 1]], [2], 500, ("part", 1, 1), ("zone", 0, 1), title="THE LAST FERRY", rivals=0,
               limit=[48., 44., 40.], text="It leaves in %s. Nobody waits for you."),
         event(5, "knockout", [[1001, 3]], [1, 2], 700, ("part", 5, 1), ("look", 0, 2), ("coat", 0, 2), ("coat", 8, 2),
               title="ONE LESS EACH LAP", any=True,
               text="The last car of each lap goes home."),
-        event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), ("coat", 5, 2), ("coat", 2, 1), title="YARD WORK", any=True,
-              factor=[.5, 1., 1.],
+        event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), ("coat", 5, 2), ("coat", 2, 1), ("zone", 0, 2),
+              title="YARD WORK", any=True, factor=[.5, 1., 1.],
               text="Slide through all zones of the yard."),
         event(7, "circuit", [[1003, 2], [2001, 1], [1002, 1]], [3, 4, 5, 6], 2000, ("part", 2, 2), ("part", 2, 3),
               title="THREE STREETS CUP", kind=1, skill=4, stars=1,
@@ -599,11 +599,13 @@ def garage(package, boothush):
     import looks as wardrobe
     import demo_car
     import demo_cast
+    import demo_decals
     import demo_vinyls
     import drift_course
     import line
     import parts
     import skins
+    import stickers
     package = Path(package).resolve(strict=True)
     base = g.local(package, "nsfu.images.json").read_bytes()
     manifest = json.loads(base)
@@ -664,6 +666,7 @@ def garage(package, boothush):
         bodywork.keep(package, g.digest(base), {car: demo_car.choices(car) for car in CARS})
         cast.keep(package, g.digest(base), *demo_cast.cars())
         skins.keep(package, g.digest(base), {car: demo_vinyls.layers(car) for car in CARS})
+        stickers.keep(package, g.digest(base), demo_decals.makers(), {car: demo_decals.car(car) for car in CARS})
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
                 courses.record(package, name, number)

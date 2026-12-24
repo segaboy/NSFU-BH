@@ -23,6 +23,9 @@ static void camera_step(void) {
         draw->speed=now->speed;
     }
     JOB->view=option(OPTION_CLOSE)?VIEW_CLOSE:VIEW_FAR;
+#ifdef NSFU_HUB
+    if(driver.finish && hub_live()) JOB->view=VIEW_BACK;
+#endif
     JOB->drift=driver.drift;
     JOB->roll=driver.roll;
     JOB->pitch=driver.pitch;

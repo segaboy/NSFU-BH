@@ -9,7 +9,7 @@
 #include "bodywork.h"
 #include "style.h"
 enum { CAREER_SLOTS=128, CAREER_STAGES=4, CAREER_RIVALS=3, CAREER_NEEDS=6, CAREER_REWARDS=8, CAREER_OPEN=12,
-       CAREER_PARTS=9, CAREER_LOOKS=3, CAREER_COATS=COAT_KINDS-1, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999 };
+       CAREER_PARTS=9, CAREER_LOOKS=3, CAREER_COATS=COAT_KINDS-1, CAREER_ZONES=126, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999 };
 enum { KIND_TOURNAMENT=1, KIND_SAFETY=8 };
 enum { CAREER_FINE, CAREER_LOCKED, CAREER_POOR, CAREER_SAFETY_FIRST, CAREER_PARTS_FIRST, CAREER_STARS_FIRST };
 
@@ -20,7 +20,8 @@ typedef struct {
     uint8_t course[CAREER_STAGES], laps[CAREER_STAGES];
     uint8_t skill[3][CAREER_RIVALS];                /* 0 to 9 by difficulty and rival. */
     uint8_t ride[CAREER_RIVALS];                    /* The places of their cars in HubCast, or CAREER_NEVER for any. */
-    /* Three levels of nine parts, from 32 on of three looks, cars from 64 on, and from 96 on of ten parts of the body. */
+    /* Three levels of nine parts, from 32 on of three looks, cars from 64 on, and from 96 on of ten parts of the body.
+     * The last two are the places for stickers on the sides and on the hood. */
     uint8_t reward[CAREER_REWARDS];
     uint32_t purse[3], limit[3], factor[3], band;   /* Limits in 1/60 s, for a race against the clock. */
 } CareerEvent;
@@ -30,7 +31,7 @@ typedef struct {
     uint32_t price[CAREER_PARTS][3], look_price[CAREER_LOOKS][3], worth[CAREER_CARS], coat_price[CAREER_COATS][3];
     /* The event that unlocks each of them. The looks are paint, tint and neon, as in looks.h. The coats are the
      * parts of the body in the order of shape.h, without the body itself. */
-    uint8_t part_by[CAREER_PARTS*3], car_by[CAREER_CARS], look_by[CAREER_LOOKS*3], coat_by[CAREER_COATS*3];
+    uint8_t part_by[CAREER_PARTS*3], car_by[CAREER_CARS], look_by[CAREER_LOOKS*3], coat_by[CAREER_COATS*3], zone_by[2];
     CareerEvent event[CAREER_SLOTS];
 } CareerTable;
 #define CAREER_MAGIC 0x3143484eu /* NHC1 */
@@ -182,6 +183,8 @@ static inline int career_coat_buy(const CareerTable *t,volatile Career *c,volati
     coat_wear(l,kind,number,place,level);
     return CAREER_FINE;
 }
+/* The places for stickers cost nothing. The windows are free from the start, the sides and then the hood are not. */
+static inline int career_zone_free(const CareerTable *t,const volatile Career *c,int hood) { return career_free(t,c,t->zone_by[hood]); }
 /* The stars of the player's car, for the levels of its looks in the order of style.h. */
 static inline void career_shine(const CareerTable *t,const StyleTable *s,const volatile Career *c,
                                 const uint8_t level[STYLE_LOOKS],CareerStars *l) {

@@ -6,13 +6,13 @@
 #pragma once
 
 enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_OPTIONS, PAGE_PARTS, PAGE_CONTROLS, PAGE_LOOKS, PAGE_COAT, PAGE_VINYLS,
-       PAGE_CAREER, PAGE_EVENT, PAGE_SHOP, PAGE_BEGIN }; /* The last four are in career_menu.h. */
+       PAGE_DECALS, PAGE_CAREER, PAGE_EVENT, PAGE_SHOP, PAGE_BEGIN }; /* The last four are in career_menu.h. */
 enum { RACE_EVENT, RACE_TRACK, RACE_DIRECTION, RACE_LAPS, RACE_RIVALS, RACE_START, RACE_ROWS };
-enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PARTS, GARAGE_COAT, GARAGE_PAINT, GARAGE_VINYLS, GARAGE_DONE, GARAGE_ROWS };
+enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PARTS, GARAGE_COAT, GARAGE_PAINT, GARAGE_VINYLS, GARAGE_DECALS, GARAGE_DONE, GARAGE_ROWS };
 enum { SET_GEARS, SET_SPEED, SET_CAMERA, SET_MAP, SET_PLACES, SET_MIRROR, SET_KEYS, SET_ROWS };
-enum { SHOP_CAR, SHOP_PARTS, SHOP_COAT=SHOP_PARTS+PARTS, SHOP_LOOKS, SHOP_VINYLS }; /* Of career_menu.h. */
+enum { SHOP_CAR, SHOP_PARTS, SHOP_COAT=SHOP_PARTS+PARTS, SHOP_LOOKS, SHOP_VINYLS, SHOP_DECALS }; /* Of career_menu.h. */
 enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW, READ_TEXT, READ_SHAPES, READ_BLOCK, READ_SCENE, READ_RIDE,
-       READ_VINYLS, READ_LAYER };
+       READ_VINYLS, READ_LAYER, READ_PANE };
 enum { LAUNCH_NOT, LAUNCH_FITTING, LAUNCH_LOADING };
 
 static int front_page, front_row, front_launch;
@@ -26,6 +26,7 @@ static unsigned front_race_page; /* The race whose other cars are chosen: one fo
 static uint32_t coat_view[2];    /* The parts that the car on display wears, with the one under the cursor. */
 static int front_top=122;        /* Of the first row on a page. */
 static int front_pitch=30;       /* From one row to the next. */
+static int front_left;           /* How far the rows are to the right of their usual place. */
 static unsigned career_mix;      /* The player's parts in the career, with the one that the shop shows. */
 static unsigned career_told;     /* The sector of briefings in memory, counted from one. */
 static void career_enter(void), career_update(int down), career_moved(void), career_back(void), career_paused(int down);
@@ -37,6 +38,9 @@ static void coat_dress(void), coat_open(void), front_coats(int down), front_draw
 static int coat_here(void);
 static void livery_dress(void), livery_open(void), front_draw_liveries(void);
 static int front_liveries(int down), front_wear(void), vinyl_side(void);
+static void decal_dress(void), decal_open(void), front_draw_decals(void);
+static int decal_here(void), decal_camera(void), decal_side(void), front_decals(int down);
+static int pane_waits(void), pane_work(int left);
 #include "livery.h"
 /* Full throttle from a standstill without nitrous, and the grip of the car.
  * They hold for HUB->fitted plus one. */
@@ -134,6 +138,7 @@ static unsigned front_block(int kind) {
     unsigned lba=SHAPES->shape[SHAPES->first[kind]+front_part(kind)].lba;
     return lba==front_broken?0:lba;
 }
+#include "panes.h"
 /* Start to read what the car on display still lacks, into the row that is not on the screen. */
 static int front_shapes_lack(const HubCar *entry) {
     if(HUB->shapes_car!=HUB->car) {
@@ -148,6 +153,7 @@ static int front_shapes_lack(const HubCar *entry) {
         HubLoad load={wanted,SHAPES->shape[SHAPES->first[kind]+front_part(kind)].sectors,SHAPES->target,block_row[row]+block_place[kind]};
         HUB->block[row][kind]=0;
         HUB->swapped&=~(1u<<(row*BLOCKS+(unsigned)kind));
+        if(kind==BLOCK_BODY) HUB->pane[row]=PANE_PACKED;
         front_coming.slot=row<<8|(unsigned)kind;
         front_coming.lba=wanted;
         front_reading=READ_BLOCK;
@@ -165,7 +171,7 @@ static int front_wear(void) {
         worn|=1u<<kind;
         if(HUB->block[second>>kind&1][kind]!=wanted) second^=1u<<kind;
     }
-    if((livery.step && livery.step!=MIX_WEAR) || !livery_fits(worn,second)) return 0;
+    if((livery.step && livery.step!=MIX_WEAR) || pane_next()>=0 || !livery_fits(worn,second)) return 0;
     livery_wear();
     HUB->mesh_car=HUB->car;
     if(worn==block_worn && second==block_second) return 1;
@@ -188,6 +194,7 @@ static int front_aside(void) {
 static int front_room(void) {
     if(!HUB_DISC->room[0].sectors) return 0;
     if(front_page==PAGE_COAT) return 1+coat_shot[front_row].camera;
+    if(front_page==PAGE_DECALS) return 1+decal_camera();
     return front_aside()?1+ROOM_ASIDE:0;
 }
 /* What the PVR2 has to show behind everything: that room, or the sky of the course. */
@@ -259,7 +266,9 @@ static void front_fetch(void) {
             } else if(front_reading==READ_VINYLS) {
                 livery_arrived(1);
             } else if(front_reading==READ_LAYER) {
-                livery.held[front_coming.slot]=front_coming.lba;
+                livery.desk[front_coming.slot]=front_coming.lba;
+            } else if(front_reading==READ_PANE) {
+                pane.desk=front_coming.lba;
             } else {
                 pvr_mesh=pvr_mesh==PVR_MESH?PVR_SPARE:PVR_MESH;
                 HUB->mesh=pvr_mesh;
@@ -285,6 +294,10 @@ static void front_fetch(void) {
             HUB->error=result;
             if(front_reading==READ_VINYLS) livery_arrived(0);
             else livery_lose(front_coming.lba);
+        } else if(front_tries>=3 && front_reading==READ_PANE) {
+            front_tries=0;
+            HUB->error=result;
+            pane.broken[front_coming.slot]=front_coming.lba; /* The window stays as it is. */
         } else if(front_tries>=3 && front_reading==READ_SCENE) {
             /* A damaged picture is better than none. */
             front_tries=0;
@@ -322,7 +335,7 @@ static void front_fetch(void) {
         HUB->kit_car=HUB_ANY; /* Its sectors arrive one by one. */
         hub_start(&entry->kit,entry->kit.target,entry->kit.offset);
         front_reading=READ_KIT;
-    } else if(livery_lacks(entry) || (entry->shapes.sectors && front_shapes_lack(entry))) {
+    } else if(livery_lacks(entry) || pane_lacks() || (entry->shapes.sectors && front_shapes_lack(entry))) {
         return;
     } else if(!entry->shapes.sectors && HUB->mesh_car!=car) {
         hub_start(&entry->mesh,entry->mesh.target,pvr_mesh==PVR_MESH?PVR_SPARE:PVR_MESH);
@@ -369,6 +382,8 @@ static void front_boot(void) {
         if(disc->looks.sectors) hub_read(&disc->looks);
         if(disc->cast.sectors) hub_read(&disc->cast);
         if(disc->style.sectors) hub_read(&disc->style);
+        if(disc->makers.sectors) hub_read(&disc->makers);
+        LIVERY->held[0][0]=LIVERY->held[1][0]=0;
     }
     JOB->riders=HUB_DISC->cast.sectors && CAST->magic==CAST_MAGIC;
     if(career_live()) career_mix=SAVE->fitted;
@@ -382,7 +397,7 @@ static void front_boot(void) {
     block_worn=HUB->worn;
     block_second=HUB->second;
     block_skin=HUB->skin?SKIN_WORD(HUB->skin):0;
-    block_style=LIVERY->shown[1];
+    block_style=LIVERY->held[HUB->skin==livery_place[1]][1];
     queued=HUB->event;
     JOB->next_pro=HUB->pro;
 }
@@ -513,6 +528,7 @@ static void front_garage(int down) {
     if((down&512) && front_row==GARAGE_COAT && coat_here()) { coat_open(); return; }
     if((down&512) && front_row==GARAGE_PAINT && look_here()) { look_open(); return; }
     if((down&512) && front_row==GARAGE_VINYLS && livery_here()) { livery_open(); return; }
+    if((down&512) && front_row==GARAGE_DECALS && decal_here()) { decal_open(); return; }
     if(down&512) step=1;
     if(!step) return;
     HUB->error=0;
@@ -580,7 +596,7 @@ static void front_return(int garage,int shop) {
 static void front_update(int down) {
     static const uint8_t rows[]={5,RACE_ROWS,GARAGE_ROWS,1,SET_ROWS,PARTS,KEYS};
     int career=front_page>=PAGE_CAREER;
-    if(front_page==PAGE_LOOKS || front_page==PAGE_COAT || front_page==PAGE_VINYLS) down=look_repeat(down);
+    if(front_page>=PAGE_LOOKS && front_page<PAGE_CAREER) down=look_repeat(down);
     if(front_page!=PAGE_LOOKS) look_dress();
     if(front_page!=PAGE_COAT) coat_dress();
     livery_dress();
@@ -599,10 +615,12 @@ static void front_update(int down) {
     front_fetch();
     if(!JOB->room) room_enter();
     JOB->room=front_room();
-    room_turn(front_page==PAGE_COAT?coat_shot[front_row].side:front_page==PAGE_VINYLS?vinyl_side():-1);
+    room_turn(front_page==PAGE_COAT?coat_shot[front_row].side:front_page==PAGE_VINYLS?vinyl_side():front_page==PAGE_DECALS?decal_side():-1);
     if(front_launch) return;
     if(front_page==PAGE_VINYLS) {
         if(!front_liveries(down)) front_return(GARAGE_VINYLS,SHOP_VINYLS);
+    } else if(front_page==PAGE_DECALS) {
+        if(!front_decals(down)) front_return(GARAGE_DECALS,SHOP_DECALS);
     } else if(down&3) {
         int count=career?career_rows():front_page==PAGE_LOOKS?look_rows():front_page==PAGE_COAT?COAT_KINDS-1:
                   rows[front_page]-(front_page==PAGE_MAIN && front_first());
@@ -702,15 +720,15 @@ static void front_arrow(int x,int y,int side,unsigned rgb) {
 static void front_line(int row,const char *label,const char *value,int fixed) {
     int on=row==front_row && !front_launch, y=front_top+front_pitch*row;
     if(on) {
-        h_slash(30,y-5,272,25,0x123f58);
-        h_slash(24,y-5,5,25,0x55eafa);
+        h_slash(front_left+30,y-5,272,25,0x123f58);
+        h_slash(front_left+24,y-5,5,25,0x55eafa);
     }
-    h_text(46,y,label,on?H_WHITE:H_COOL);
+    h_text(front_left+46,y,label,on?H_WHITE:H_COOL);
     if(!value) return;
-    h_text(280-front_width(value),y,value,on && !fixed?H_GOLD:H_WHITE);
+    h_text(front_left+280-front_width(value),y,value,on && !fixed?H_GOLD:H_WHITE);
     if(on && !fixed) {
-        front_arrow(272-front_width(value),y+2,-1,0xffcb45);
-        front_arrow(286,y+2,1,0xffcb45);
+        front_arrow(front_left+272-front_width(value),y+2,-1,0xffcb45);
+        front_arrow(front_left+286,y+2,1,0xffcb45);
     }
 }
 /* The last decimals digits of a number follow a point. */
@@ -810,6 +828,7 @@ static void front_draw_garage(void) {
     if(look_here()) front_line(GARAGE_PAINT,"PAINT AND LIGHTS",0,0);
     else front_line(GARAGE_PAINT,"PAINT",paints[JOB->style&3],0);
     front_line(GARAGE_VINYLS,"VINYLS",livery_here()?0:"NOT ON THIS DISC",1);
+    front_line(GARAGE_DECALS,"DECALS",decal_here()?0:"NOT ON THIS DISC",1);
     front_line(GARAGE_DONE,"GO RACING",0,0);
     h_text(46,342,!NSFU_DRIVE_REAR?"FRONT WHEEL DRIVE":NSFU_DRIVE_REAR==256?"REAR WHEEL DRIVE":
            "ALL WHEEL DRIVE",H_COOL);
@@ -880,13 +899,14 @@ static void front_draw_controls(void) {
 #include "looks_menu.h"
 #include "coat_menu.h"
 #include "livery_menu.h"
+#include "decal_menu.h"
 #include "style_menu.h"
 static void front_draw(void) {
     static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","OPTIONS","PARTS","CONTROLS","LOOKS","BODY","VINYLS",
-        "CAREER","","SHOP","CAREER"};
-    static const short high[]={200,230,266,0,260,284,254,344,0,300,0,0,314,184};
+        "DECALS","CAREER","","SHOP","CAREER"};
+    static const short high[]={200,230,266,0,260,284,254,344,0,300,0,0,0,314,184};
     const HubCar *car=HUB_DISC->car+HUB->car;
-    int coat=front_page==PAGE_COAT, wide=!high[front_page] && !coat;
+    int coat=front_page==PAGE_COAT, below=coat || front_page==PAGE_DECALS, wide=!high[front_page] && !below;
     if(front_dark()) h_line(0,0,640,480,0x080808);
     h_slash(20,34,8,34,0x55eafa);
     front_title(44,36,front_page==PAGE_EVENT?career_kind(career_event()):heading[front_page],H_WHITE);
@@ -895,9 +915,9 @@ static void front_draw(void) {
         style_draw_stars(206,48,style_shine());
     }
     front_top=front_page==PAGE_EVENT?216:122;
-    front_pitch=front_page==PAGE_SHOP?23:front_page==PAGE_VINYLS?26:30;
+    front_pitch=front_page==PAGE_SHOP?21:front_page==PAGE_VINYLS?26:front_page==PAGE_GARAGE?27:30;
     h_slash(36,76,wide?560:262,3,0x2d7f9c);
-    if(!wide && !coat) h_shade(20,front_page==PAGE_LOOKS?84:104,290,high[front_page]+(front_page==PAGE_MAIN && !front_first()?30:0));
+    if(!wide && !below) h_shade(20,front_page==PAGE_LOOKS?84:104,290,high[front_page]+(front_page==PAGE_MAIN && !front_first()?30:0));
     if(front_page==PAGE_MAIN) {
         int first=front_first();
         for(int i=first;i<5;i++) front_line(i-first,heading[front_pages[i]],0,0);
@@ -911,6 +931,7 @@ static void front_draw(void) {
     else if(front_page==PAGE_LOOKS) front_draw_looks();
     else if(coat) front_draw_coats();
     else if(front_page==PAGE_VINYLS) front_draw_liveries();
+    else if(front_page==PAGE_DECALS) front_draw_decals();
     else front_draw_controls();
     if(front_page<PAGE_GARAGE) {
         h_text(596-front_width(car->name),418,car->name,H_WHITE);

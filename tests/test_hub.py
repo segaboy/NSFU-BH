@@ -24,6 +24,7 @@ import line
 import looks
 import replay
 import skins
+import stickers
 import style
 
 LLVM = os.environ.get("BOOTHUSH_ARM_LLVM_BIN")
@@ -44,17 +45,23 @@ int main(void) {
     printf("\"vinyls\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d,%d],", sizeof(HubVinyls), offsetof(HubVinyls, target),
            offsetof(HubVinyls, lines), offsetof(HubVinyls, sectors), offsetof(HubVinyls, vinyl), offsetof(HubVinyls, vinyl[1]),
            offsetof(HubVinyls, vinyl[0].lba), offsetof(HubVinyls, vinyl[0].unlock), HUB_VINYLS_MOST, HUB_VINYL_GROUPS);
-    printf("\"disc\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car),
+    printf("\"stickers\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d,%d],", offsetof(HubVinyls, pane), offsetof(HubVinyls, stickers),
+           offsetof(HubVinyls, first), offsetof(HubVinyls, place), offsetof(HubVinyls, piece), offsetof(HubVinyls, piece[0].wide),
+           offsetof(HubVinyls, piece[1]), HUB_PLACES, HUB_PIECES);
+    printf("\"makers\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d],", sizeof(HubMakers), offsetof(HubMakers, target), offsetof(HubMakers, count),
+           offsetof(HubMakers, maker), offsetof(HubMakers, maker[0].row), offsetof(HubMakers, maker[0].cars),
+           offsetof(HubMakers, maker[0].color), offsetof(HubMakers, maker[1]), HUB_MAKERS_MOST);
+    printf("\"disc\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car),
            offsetof(HubCatalogue, career), offsetof(HubCatalogue, looks), offsetof(HubCatalogue, room), offsetof(HubCatalogue, cast),
-           offsetof(HubCatalogue, style));
+           offsetof(HubCatalogue, style), offsetof(HubCatalogue, makers));
     printf("\"cast\":[%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCast), offsetof(HubCast, target), offsetof(HubCast, rivals),
            offsetof(HubCast, weight), offsetof(HubCast, ride), sizeof(HubRide));
     printf("\"shapes\":[%zu,%zu,%zu,%zu],", sizeof(HubShapes), offsetof(HubShapes, first), offsetof(HubShapes, brand),
            offsetof(HubShapes, shape));
-    printf("\"session\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
+    printf("\"session\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
            offsetof(HubSession, kit_car), offsetof(HubSession, error), offsetof(HubSession, have),
            offsetof(HubSession, shapes_car), offsetof(HubSession, block), offsetof(HubSession, next), offsetof(HubSession, ride),
-           offsetof(HubSession, skin));
+           offsetof(HubSession, skin), offsetof(HubSession, pane));
     printf("\"program\":[%zu,%zu]}", sizeof(HubProgram), offsetof(HubProgram, event));
 }
 '''
@@ -75,7 +82,7 @@ class Fake:
     circuit and two cars."""
     def __init__(self, root, tracks=(1001, 1002)):
         self.root, self.images, self.blocks, self.vinyls, self.rides = root, {}, {}, {}, dict(rivals=[], traffic=[])
-        self.prizes = []
+        self.prizes, self.stickers = [], {}
         self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"},
                           parts={})
         for car in self.index["cars"]:
@@ -125,18 +132,22 @@ class Layout(unittest.TestCase):
         most, session, end = hub.MOST, 4*len(check_hub.SESSION), 16+hub.MOST["COURSES"]*hub.COURSE.size+hub.MOST["CARS"]*hub.CAR.size
         behind = session+4*most["PARTS"]
         riders = behind+4*check_hub.BLOCKS
-        skin = riders+4*check_hub.RIDERS
+        skin, tail = riders+4*check_hub.RIDERS, skins.LIST.size+skins.MOST*skins.VINYL.size
         at = {name: 4*i for i, name in enumerate(check_hub.SESSION)}
         self.assertEqual(seen, dict(
             course=[hub.COURSE.size, 8, 32, 44, 44+16*most["PARTS"]],
             car=[hub.CAR.size, 12, 16, 32, 48, 64, 80],
-            vinyls=[skins.LIST.size+skins.MOST*skins.VINYL.size, 4, 8, 12, skins.LIST.size, skins.LIST.size+skins.VINYL.size,
+            vinyls=[tail+stickers.TAIL.size+stickers.PIECE.size*stickers.PIECES, 4, 8, 12, skins.LIST.size, skins.LIST.size+skins.VINYL.size,
                     skins.LIST.size+16, skins.LIST.size+skins.VINYL.size-1, skins.MOST, len(skins.GROUPS)],
-            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size, end, *map(hub.behind, ("looks", "room", "cast", "style"))],
+            stickers=[tail, tail+8, tail+12, tail+44, tail+stickers.TAIL.size, tail+stickers.TAIL.size+4,
+                      tail+stickers.TAIL.size+stickers.PIECE.size, stickers.PLACES, stickers.PIECES],
+            makers=[stickers.MAKERS.size+stickers.MOST*stickers.MAKER.size, 4, 8, stickers.MAKERS.size, stickers.MAKERS.size+14,
+                    stickers.MAKERS.size+16, stickers.MAKERS.size+20, stickers.MAKERS.size+stickers.MAKER.size, stickers.MOST],
+            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size, end, *map(hub.behind, ("looks", "room", "cast", "style", "makers"))],
             cast=[cast.HEAD.size+cast.MOST*cast.RIDE.size, 4, 8, 12, cast.HEAD.size, cast.RIDE.size],
             shapes=[4096, 8, 8+2*(most["KINDS"]+1), bodywork.HEAD.size],
             session=[skin+4*check_hub.SKIN, at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12, riders,
-                     riders+4*most["RIDERS"], skin],
+                     riders+4*most["RIDERS"], skin, skin+8],
             program=[28, 16]))
         self.assertEqual(len(hub.session([1, 2, 3, 4, 5])), skin+4*check_hub.SKIN)
         self.assertEqual((cast.MOST, cast.SECTORS), (most["RIDES"], most["RIDE_SECTORS"]))
@@ -243,7 +254,8 @@ class Layout(unittest.TestCase):
         raw, found = bytes(disc.data), {}
         for i, car in enumerate(package.index["cars"]):
             lba, count, target, offset = struct.unpack("<4I", hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)[-1])
-            self.assertEqual((count, targets[target], offset), (3, hub.g.DRAM, hub.AT["VINYLS"]))
+            self.assertEqual((count, targets[target], offset), (4, hub.g.DRAM, hub.AT["VINYLS"]))
+            self.assertFalse(any(raw[lba*2048+skins.LIST.size+skins.MOST*skins.VINYL.size:][:stickers.TAIL.size]))
             table = raw[lba*2048:][:count*2048]
             magic, drive, lines, sectors, most = skins.LIST.unpack_from(table)
             self.assertEqual((magic, targets[drive], most, skins.trimmed(raw[lines*2048:][:sectors*2048])), (b"NHV1", hub.VIDEO, 3, layers[0]))
@@ -254,6 +266,38 @@ class Layout(unittest.TestCase):
         for car, wanted in dict(COUPE=(1, 2, 3), HATCH=(1, 2, 2)).items():
             self.assertEqual([skins.trimmed(raw[lba*2048:][:sectors*2048]) for _, _, lba, sectors, *_ in found[car]], [layers[i] for i in wanted])
         self.assertEqual((found["COUPE"][0], found["COUPE"][1][2]), (found["HATCH"][0], found["HATCH"][1][2]))
+
+    def test_the_stickers_lie_on_the_disc_once(self):
+        """The makers and the pictures for the windows are the same for all cars. Each car has its own pictures for its paint."""
+        targets, square = [*self.targets, hub.VIDEO], np.zeros((512, 512, 3))
+        square[40:70, 100:200] = 90
+        layer = skins.pack(square, square.any(2), 0)
+        picture = np.zeros((16, 32, 4))
+        picture[4:12, 4:28] = 250, 250, 250, 255
+        makers = [stickers.Maker("NOVA", (dict(WIDE=picture), dict(WIDE=picture//2)), ("HATCH",)), stickers.Maker("KITE", (dict(WIDE=picture), dict(WIDE=picture)))]
+        texels = np.arange(64)*512+300
+        places = {number: (stickers.Place(texels+number, np.column_stack((np.arange(64)/64, np.arange(64)/64)), np.ones(64)), "WIDE") for number in (0, 13)}
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(targets)
+            skins.keep(tmp, "base", {car: (layer, [dict(name="TEAR 1", group=0, level=1, raw=layer)]) for car in package.index["cars"]})
+            stickers.keep(tmp, "base", makers, dict(COUPE=(*stickers.fitted(places, makers), ("WIDE", None)), HATCH=(*stickers.fitted({}, makers), ("WIDE", "WIDE"))))
+            package.vinyls, package.stickers = skins.load(tmp, "base"), stickers.load(tmp, "base")
+            files = {path.stem: path.read_bytes() for path in (Path(tmp)/stickers.FOLDER).glob("*.bin")}
+            hub.fill(disc, package)
+        raw, found = bytes(disc.data), []
+        for i, car in enumerate(package.index["cars"]):
+            lba, count, _, _ = struct.unpack("<4I", hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)[-1])
+            found.append(stickers.places_of(raw[lba*2048:][:count*2048][skins.LIST.size+skins.MOST*skins.VINYL.size:]))
+        (panes, sector, rows), (others, none, empty) = found
+        self.assertEqual((panes[1], none, others[0] == others[1] == panes[0]), (0, 0, True))
+        windows, own = files[package.stickers["windows"]], files[package.stickers["cars"]["COUPE"]["sha256"]]
+        self.assertEqual((raw[panes[0]*2048:][:len(windows)], raw[sector*2048:][:len(own)]), (windows, own))
+        self.assertEqual([i for i, row in enumerate(rows) if row["pieces"]], [0, 13])
+        self.assertFalse(any(row["pieces"] or row["bytes"] for row in empty))
+        lba, count, target, offset = struct.unpack_from("<4I", raw, hub.behind("makers"))
+        self.assertEqual((count, targets[target], offset), (7, hub.g.DRAM, hub.AT["MAKERS"]))
+        self.assertEqual([(maker["name"], maker["cars"], maker["offered"]) for maker in stickers.makers_of(raw[lba*2048:][:count*2048])],
+                         [("NOVA", 2, False), ("KITE", 0, False)])
 
     def test_the_other_cars_lie_on_the_disc_once(self):
         targets = [*self.targets, hub.VIDEO]

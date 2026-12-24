@@ -11,6 +11,7 @@ import car_art as art
 from convert import require
 import mesh
 import shapes
+import stickers
 
 DARK, METAL = art.UNDER, art.CHROME
 # Tail, nose, half the width, height, axles, both ends of the roof and of the windows, height of the deck.
@@ -151,6 +152,53 @@ class Car:
             pen.line([spot(*p) for p in ((a, belt), (a-.06, .55), (a+.1, .28), (b-.04, .28), (b, .5), (b-.02, belt))], (12, 14, 20, 255), 6)
             pen.line([spot(a+.1, belt-.1), spot(a+.26, belt-.1)], (12, 14, 20, 255), 12)
         return np.asarray(im.resize((SIDE, SIDE), Image.BOX))
+
+    # ------------------------------------------- the places for its stickers
+
+    def zones(self):
+        """The rectangles for stickers on the paint: for each layout of each zone their left, right, upper and lower edge, as one
+        reads them. On a side these are places along the car and heights, and on the hood places across the car and along it."""
+        def grid(left, right, top, bottom, columns, rows):
+            wide, high, found = (right-left)/columns, (bottom-top)/rows, []
+            for j in range(rows):
+                for i in range(columns):
+                    found.append((left+(i+.04)*wide, left+(i+.96)*wide, top+(j+.06)*high, top+(j+.94)*high))
+            return found
+
+        (a, b), axle = self.between(), min(self.axles)
+        # The front is on the left of the left side.
+        door, wing = (b-.15, a+.4, self.deck-.17, .48), (axle+.33, axle-.3, self.deck-.145, .73)
+        turned = [(right, left, top, bottom) for left, right, top, bottom in (door, wing)]
+        hood = -.55, .55, self.glass[0]+.15, self.front-.1
+        return {"left door": [grid(*door, 2, 3)], "right door": [grid(*turned[0], 2, 3)], "left panel": [grid(*wing, n, 1) for n in (1, 2)],
+                "right panel": [grid(*turned[1], n, 1) for n in (1, 2)], "hood": [grid(*hood, 2, n) for n in (2, 4)]}
+
+    def flank(self, x, z):
+        """How far the side is from the middle of the car at some height."""
+        y, _, high = zip(*[(y, x, z) for x, y, z in self.ring(x, slice(0, 4))])
+        return np.interp(z, high, y)
+
+    def lid(self, x, y):
+        """The height of the hood that the car comes with."""
+        across, high = zip(*[(y, z) for _, y, z in self.ring(x, slice(3, 7))][::-1])
+        return np.interp(abs(y), across, high)
+
+    def glazing(self, end, rise, side):
+        """A place on the windshield, or on the rear window if end is negative. rise goes from the deck to the roof, and side from -1 to 1."""
+        (x0, z0), (x1, z1) = ((self.glass[0], self.deck-.03), (self.roof[0], self.h-.045)) if end > 0 else \
+            ((self.glass[1], self.deck-.03), (self.roof[1], self.h-.045))
+        bow, high = .05*np.sin(np.pi*rise)*(1-side*side)+.02, np.interp(abs(side), (0, .4/.56, 1), (.045, .035, 0))
+        return x0+(x1-x0)*rise+np.sign(x0)*bow, side*(.72-.16*rise)*self.b*.92, z0+(z1-z0+high)*rise+bow
+
+    def banner(self, end, u, v):
+        """The same for a spot of the sticker on a window, which goes from 0 to 1 from left to right and from the upper edge down."""
+        return self.glazing(end, .86-.17*v, .82*(2*u-1)*np.sign(end))
+
+    def panes(self, surface, texels):
+        """The places for stickers on both windows of the body, for shapes.block(). The rear one shows some texels at first."""
+        spots = np.stack(np.meshgrid(np.linspace(0, 1, 13), np.linspace(0, 1, 4), indexing="ij"), -1).reshape(-1, 2)
+        return [(shapes.pane(np.array([self.banner(end, u, v) for u, v in spots]), spots, surface), shown)
+                for end, shown in ((1, np.zeros_like(texels)), (-1, texels))]
 
     # ------------------------------------------------------------- blocks
 
@@ -334,6 +382,7 @@ def pictures(rim=0, lamp=0, car=None):
 
 def blocks(name):
     """Every block of a car: for each kind the part that it comes with, then the others. An empty one is None."""
+    import demo_decals  # It takes the places for its stickers from here.
     car = Car(name)
     sizes = {"body": (512, 512), "hood": (128, 128), "roof scoop": (64, 64), "spoiler": (128, 128), "headlights": (128, 32),
              "taillights": (128, 32), "rims": (128, 128), "exhaust": (32, 32)}
@@ -367,10 +416,12 @@ def blocks(name):
         surface, keep = parts[kind][i], turning[kind][i]
         if surface is None:
             return None
-        table = pictures(rim=i if kind == "rims" else 0, lamp=i if kind.endswith("lights") else 0, car=car)
+        table, surface = pictures(rim=i if kind == "rims" else 0, lamp=i if kind.endswith("lights") else 0, car=car), shapes.only(surface, keep)
+        if kind == "body":
+            more["panes"] = car.panes(surface, demo_decals.own(name))
         more.update({"rear bumper": dict(pipes=car.pipes(i)), "taillights": dict(mounts=car.brakes()),
                      "exhaust": dict(copies=2, mounts=[(0, 0, 0)])}.get(kind, {}))
-        return shapes.block(shapes.only(surface, keep), race[kind][i][keep], lambda *rows: mesh._surface_colour(table, *rows),
+        return shapes.block(surface, race[kind][i][keep], lambda *rows: mesh._surface_colour(table, *rows),
                             sizes.get(kind, (128, 64)), **more)[0]
 
     return {kind: [pack(kind, i) for i in range(len(parts[kind]))] for kind in shapes.BLOCKS}

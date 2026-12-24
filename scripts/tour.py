@@ -8,6 +8,7 @@ options.json      manual gears, mph, the close camera and the keys, then a race 
 paint.json        some paints of each finish, window tints and neon lights, then the race of the v19 package with them
 body.json         a part of each kind for the body of the car, from bumpers to exhausts, then the same race with them
 vinyls.json       vinyls of some kinds, two layers in colours of their own, then the same race with them
+decals.json       stickers of some makers in every zone of the car, then the same race with them
 rivals.json       the beginning of the same race four times, each time against other cars
 new-career.json   a new career: its first car, its events, and the beginning of a race
 career-race.json  a drag race of a career that is under way, its purse, its style points and the parts shop.
@@ -22,8 +23,8 @@ import subprocess
 
 import career as story
 from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, LOOK, NEON, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE,
-                       UP, WINDOWS, Game, Palette, Run, Sheet, car_and_cash, chauffeur, dump, moment, next_win, recorded,
-                       require, save_career, schedule, started)
+                       UP, WINDOWS, Game, Labels, Palette, Run, Sheet, car_and_cash, chauffeur, dump, moment, next_win,
+                       recorded, require, save_career, schedule, started)
 import line
 import looks
 import nsfu_machine as machine
@@ -208,13 +209,35 @@ def decorating(game, folder):
             steps += sheet.dye(i, int(share*inks), show(7))+[(0, 12)]
     steps += sheet.lower(show(35))
     steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, 5, 6)+press(SPACE, rest=35)+hurried(steps) +
-             press(PAUSE, rest=25)+press(DOWN)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
+             press(PAUSE, rest=25)+press(DOWN, game.onward("vinyls"), 6)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
     keys, frame = schedule(steps)
     _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
     keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
     film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
     require(film.layers[0] == sheet.words() and film.skin, "the car has other vinyls")
     return keep(game, "vinyls", keys, film.until)
+
+
+def labelling(game, folder):
+    """Write decals.json. Returns its length in seconds."""
+    labels, steps = Labels(game, 0), []
+    near = [labels.offered[i % len(labels.offered)] for i in (0, -1, 1, -2, 2, -3)]  # Few presses away from an empty place.
+
+    def show(rest):
+        return lambda key, times=1: press(key, times, rest)
+
+    for i, zone in enumerate(labels.zones):
+        steps += labels.turn(zone, show(14))+labels.arrange(zone == "right panel", show(14))
+        for spot in range(min(3, labels.zones[zone][labels.layout(zone)])):
+            steps += labels.place(spot, show(8))+labels.pick(near[(2*i+spot) % len(near)], False, show(10))+[(0, 15)]
+    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, 6, 6)+press(SPACE, rest=35)+hurried(steps) +
+             press(PAUSE, rest=25)+press(DOWN, game.onward("decals"), 6)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
+    keys, frame = schedule(steps)
+    _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
+    keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
+    film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
+    require(film.stickers[0] == labels.words() and film.skin, "the car has other stickers")
+    return keep(game, "decals", keys, film.until)
 
 
 def visitors(game, folder):
@@ -335,7 +358,8 @@ def record(package, original, folder):
     events = drivers and game.career["sectors"]
     jobs = {name: job for name, (job, possible) in zip(TOURS, (
         (write, True), (choices, drivers), (dressing, game.looks["sectors"]), (tailoring, game.cars[0]["shapes"]["sectors"]),
-        (decorating, game.cars[0]["vinyls"]["sectors"]), (visitors, game.cast["sectors"]), (beginning, events), (evening, events)),
+        (decorating, game.cars[0]["vinyls"]["sectors"]), (labelling, "decals" in game.below()), (visitors, game.cast["sectors"]),
+        (beginning, events), (evening, events)),
         strict=True) if possible}
 
     def tour(name):

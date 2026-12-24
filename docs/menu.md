@@ -17,6 +17,7 @@ in memory behind it.
 | Garage | Car, tune and [colours](looks.md), with the measured top speed, acceleration, grip and stopping distance of that choice. The car turns in a showroom |
 | Body and rims | Ten kinds of [body parts](bodywork.md), from bumpers to exhausts. The car wears the one on display |
 | Vinyls | Four layers of [vinyls](vinyls.md) in the colours of the player's choice |
+| Decals | The names of makers on the windows, doors, panels and hood. See [the decals](decals.md) |
 | Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
 | [Style points](style.md) | What a race paid for how it was driven. This page comes behind the results |
 | Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks |
@@ -45,8 +46,8 @@ the events, prices and texts of the [career](career.md). It needs every course.
 `looks.json` gets the paints, window tints and neon lights of the [garage](looks.md),
 and `style.json` the tables of the [style points](style.md).
 `kits.py` then converts the [body parts and rims](bodywork.md) of all cars, `rivals.py`
-the [cars of the rivals and the traffic](rivals.md), and `vinyls.py` the
-[vinyls](vinyls.md) for the player's car.
+the [cars of the rivals and the traffic](rivals.md), and `vinyls.py` and `decals.py` the
+[vinyls](vinyls.md) and the [decals](decals.md) for the player's car.
 
 It also records four drives of the test driver in `src/line.h`: `sprint.json` along
 the shortest sprint, `lap.json`, a lap of the shortest circuit in reverse,
@@ -60,6 +61,7 @@ python -B scripts/courses.py --package $pkg --data $data --boothush $bh
 python -B scripts/kits.py --package $pkg --data $data
 python -B scripts/rivals.py --package $pkg --data $data
 python -B scripts/vinyls.py --package $pkg --data $data
+python -B scripts/decals.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```
@@ -67,7 +69,7 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with the media drive, `ce9dcd9` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records eight tours and prints how many seconds each one takes.
+`hub.py` also records nine tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -76,13 +78,14 @@ A v19 package from before this menu has to be built again first.
 | `paint` | Paints of all three finishes, window tints and neon lights, then the race of the first tour with them |
 | `body` | A part of each kind for the body, the car turned to each of them, then the same race with them |
 | `vinyls` | A vinyl of each kind, other colours, four layers that change places, then the same race with them |
+| `decals` | Decals in every zone of the car, then the same race with them |
 | `rivals` | The beginning of a race four times, each time against [other cars](rivals.md) |
 | `new-career` | The first car, the first event on the map and the beginning of its race |
 | `career-race` | A drag race of a career that is under way, its purse, its style points and new parts from the shop. `career-race.sav` is the saved game that it begins with |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
 the v19 package, moved to the time at which the menu starts each race. `paint`, `body`,
-`vinyls` and `rivals` take their races from there too. In the others
+`vinyls`, `decals` and `rivals` take their races from there too. In the others
 the test driver races in a copy of the package first, and the tour repeats its
 buttons. `hub.py` then plays the whole tour once more on the finished package. The
 last one has to end with the right cash and parts on the save page. A v19 package that
@@ -122,7 +125,8 @@ share.
 | --- | --- |
 | `0x1a0000` | Save page, 4 KiB. The drive writes it to the save file. Its first KiB is the one of v19 |
 | `0x1a1000`, `0x1a2800` | The mixer for the [vinyls](vinyls.md#memory) and the list of those for the car on display |
-| `0x1a4000` | The table of the [style points](style.md#data) |
+| `0x1a4800` | The table of the [style points](style.md#data) |
+| `0x1a5800` | The makers of the [decals](decals.md#memory) |
 | `0x1b0000` | Loader, `src/loader.c` |
 | `0x1b1000` | Session: the player's choices and what is in memory |
 | `0x1b2000` | Catalogue of the disc |
@@ -167,11 +171,16 @@ set of switches and the second has four bits for each action of a race. Zero mea
 the game as it comes, so a save file from before changes nothing. The keys are
 exchanged in one place, before the race reads them.
 
-`src/view.h` describes the two cameras: height, distance and the few sizes that
+`src/view.h` describes the cameras: height, distance and the few sizes that
 the shadows, the spray and the light in front of the car take from them. The
 choice travels with each frame, so the ST018, which draws the street and the other
 cars, and the ARM60 always use the same one. The close camera is lower by the same
 ratio as it is nearer. The wheels of the player's car then stay on their row.
+
+After the finish the camera falls back to 9.5 m behind the car and 3.7 m above the
+road. The PowerVR2 draws the cars above every letter, and from there even a tall
+roof stays below the last line of the results. The v19 package keeps its camera,
+because its results end higher up.
 
 A disc without a valid catalogue leaves the first race playable, without a
 menu.
@@ -203,13 +212,14 @@ the memories with the disc.
 | paint, neon light | See [the colours](looks.md#checks) |
 | body parts, body shop | See [the body parts](bodywork.md#checks) |
 | vinyls | See [the vinyls](vinyls.md#checks) |
+| decals, locked decals | See [the decals](decals.md#checks) |
 | other cars | See [the rivals and the traffic](rivals.md#checks) |
 | options | All switches and another key for the throttle reach the race, which shifts only when told to. The save file keeps them, and the v19 package drives the same race with that file |
 | first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
 | tournament | The points of the first race count, and the second one starts on its own course |
 | style points, stars, locked vinyl | See [the style points](style.md#checks) |
-| damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races, and without readable colors the garage has the four paints of the v19 package. A car goes without a body part or a vinyl that cannot be read, and a race without style points |
+| damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races, and without readable colors the garage has the four paints of the v19 package. A car goes without a body part, a vinyl or a decal that cannot be read, and a race without style points |
 
 With `--original` the same drive also runs in the dedicated v19 build. Every
 value of the race must be equal, except clock readings and the wind streaks,

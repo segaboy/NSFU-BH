@@ -157,7 +157,7 @@ def asked(career, table, offers):
     """The stars that each event asks for, by its number. offers has the levels that every car finds for each kind of looks
     Nobody waits for looks that a car cannot have, or that no event before this one has unlocked."""
     events, known, found = {event["id"]: event for event in career["events"]}, {}, {}
-    _, _, by_look, by_coat = story.unlocks(career)
+    _, _, by_look, by_coat, _ = story.unlocks(career)
     by = [by_coat[3*i:3*i+3] for i in range(len(story.COATS))]+[by_look[3*i:3*i+3] for i in range(len(story.LOOKS))]
     steps = stars(table["worth"])
     for number, event in events.items():
