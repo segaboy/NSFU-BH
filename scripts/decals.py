@@ -59,7 +59,8 @@ def makers(shared, cars):
             lost.append(name)
             continue
         pictures = [pictures[0] or pictures[1], pictures[1] or pictures[0]]
-        found.append(stickers.Maker(name, tuple(pictures), tuple(car for car in cars if key(art.MANUFACTURER[car]) == brand), brand in OFFERED))
+        keys = tuple(of[black].key if black in of else 0 for black in (False, True))
+        found.append(stickers.Maker(name, tuple(pictures), tuple(car for car in cars if key(art.MANUFACTURER[car]) == brand), brand in OFFERED, keys))
     require(found, "no decals in this game data")
     return found, lost
 
@@ -203,8 +204,9 @@ def convert_car(shared, car, names):
     windows = [next((FORMS[part.more[SHAPE]] for part in found[zone] if part.model in it.models.places), None) for zone in stickers.ZONES[:2]]
     raw, rows = stickers.fitted(places, names)
     texels = [len(place.texels) for place, _ in places.values()]
-    return raw, rows, windows, dict(places=len(places), windows=windows, texels=[min(texels, default=0), max(texels, default=0)],
-                                    split=sum(len(place.pieces) > 1 for place, _ in places.values()), twice=round(100*max(twice), 1))
+    layouts = {zone: [[part.key, part.level == part.number == 0] for part in some] for zone, some in found.items()}
+    return raw, rows, windows, layouts, dict(places=len(places), windows=windows, texels=[min(texels, default=0), max(texels, default=0)],
+                                             split=sum(len(place.pieces) > 1 for place, _ in places.values()), twice=round(100*max(twice), 1))
 
 
 # ----------------------------------------------------------------- package
@@ -215,10 +217,10 @@ def job(data, cache, cars, car):
 
     def make():
         shared = kits.Shared(library.root)
-        raw, rows, windows, facts = convert_car(shared, car, makers(shared, cars)[0])
-        return dict(places=rows, windows=windows, facts=facts), [raw]
+        raw, rows, windows, layouts, facts = convert_car(shared, car, makers(shared, cars)[0])
+        return dict(places=rows, windows=windows, layouts=layouts, facts=facts), [raw]
     rows, (raw,) = kits._kept(library, "decals-"+car, [car], make, SCRIPTS)
-    return raw, rows["places"], rows["windows"], rows["facts"]
+    return raw, rows["places"], rows["windows"], rows["layouts"], rows["facts"]
 
 
 def write(package, data, jobs=1):
@@ -235,12 +237,12 @@ def write(package, data, jobs=1):
         made = [pool.submit(job, data, root.parent/"art-cache", cars, car) for car in cars]
         found = {car: work.result() for car, work in zip(cars, made)}
     names, lost = makers(kits.Shared(data), cars)
-    stickers.keep(root, base, names, {car: (raw, rows, windows) for car, (raw, rows, windows, _) in found.items()})
+    stickers.keep(root, base, names, {car: rows for car, (*rows, _) in found.items()})
     built = {car for maker in names for car in maker.cars}
     return dict(makers=len(names), pictures=stickers.rows(names)[1], colours=[sum(all(maker.steps) == plain for maker in names) for plain in (True, False)],
                 offered=sum(maker.offered for maker in names), lost=lost, incomplete=[maker.name for maker in names if any(set(of) != set(stickers.FORMS) for of in maker.pictures)],
                 cars_without_maker=[car for car in cars if car not in built]), \
-        {car: dict(facts, megabytes=round(len(raw)/1e6, 1)) for car, (raw, _, _, facts) in found.items()}
+        {car: dict(facts, megabytes=round(len(raw)/1e6, 1)) for car, (raw, *_, facts) in found.items()}
 
 
 # ---------------------------------------------------------------- pictures

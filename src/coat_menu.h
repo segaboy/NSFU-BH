@@ -15,7 +15,7 @@ static int coat_listed(void) { return HUB->shapes_car==HUB->car; }
 static volatile uint32_t *coat_kept(void) { return career_live()?RECORDS->shell.worn:RECORDS->coat[HUB->car]; }
 /* Show the car in what it has, without the part under the cursor. In the career only one car has any. */
 static void coat_dress(void) {
-    int none=career_live() && HUB->car+1!=SAVE->car;
+    int none=career_live() && HUB->car+1!=career_ride(CAREER,SAVE);
     for(int i=0;i<2;i++) coat_view[i]=none?0:coat_kept()[i];
 }
 static void coat_open(void) {

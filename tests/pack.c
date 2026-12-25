@@ -531,7 +531,7 @@ static void career(void) {
     *cup=(CareerEvent){.kind=KIND_TOURNAMENT,.stages=3,.rivals=3,.need={0,255,255,255,255,255},.traffic=1,
         .skill={{0,1,2},{3,4,5},{6,9,8}},.purse={100,200,300},.factor={64,256,256},.band=300,.name={"A","B","C"}};
     for(int i=0;i<3;i++) cup->laps[i]=(uint8_t)length[i];
-    career_begin(&table,&me,2);
+    career_begin(&me,2);
     me.car=1;
     career_start(&event,5);
     /* The rivals' distances and the player's in three races. The player is second, first and third. */

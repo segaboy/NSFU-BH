@@ -74,7 +74,7 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with board v22, `03d7f9e` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records fourteen tours and prints how many seconds each one takes.
+`hub.py` also records fifteen tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -89,16 +89,18 @@ A v19 package from before this menu has to be built again first.
 | `rivals` | The beginning of a race four times, each time against [other cars](rivals.md) |
 | `sounds` | The same race in two cars with different [engines](sounds.md) |
 | `music` | The page for the sound, the list of the [songs](songs.md), and a race on another course with one of them |
-| `movies` | The page of the [movies](movies.md) with one from its list, then those of a new career and of its shop |
-| `new-career` | The first car, the first event on the map and the beginning of its race. `new-career.sav`, the saved game that it begins with, turns the movies off |
-| `career-race` | A drag race of a career that is under way, its purse, its style points and new parts from the shop. `career-race.sav` is the saved game that it begins with |
+| `movies` | The page of the [movies](movies.md) with one from its list, then the one of a career's shop |
+| `prologue` | The first event of the [career](career.md) in the car on loan: its briefing, its movie and its race. If that ends within 47 seconds, also the purse, the movie for a win and the first cars |
+| `new-career` | What comes next: the first car, the first event on the map and the beginning of its race |
+| `career-race` | A drag race of a career that is under way, its purse, its style points and new parts from the shop |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
 the v19 package, moved to the time at which the menu starts each race. `paint`, `body`,
 `vinyls`, `decals` and `rivals` take their races from there too. In the others
 the test driver races in a copy of the package first, and the tour repeats its
 buttons. `hub.py` then plays the whole tour once more on the finished package. The
-last one has to end with the right cash and parts on the save page. A v19 package that
+last one has to end with the right cash and parts on the save page. The last four tours
+begin with a saved game, which lies beside them and has their name. A v19 package that
 was built with `--skip-drives` gets no tours. This films one with the dashboard:
 
 ```powershell
@@ -273,7 +275,9 @@ the memories with the disc.
 | camera | A race from the bumper is the same as one from behind, value by value. A pause changes the camera, and the save file keeps it |
 | hand brake | In a bend it at least doubles the slip of the car, costs speed and shakes a gamepad. The keys for the camera and the instruments do what they say, and the race stays the same |
 | look back | The ST018 has its other program while the key is down, and the first one again behind it. Then no wall ahead is dark, and the race is the one of the v19 package |
-| first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
+| car on loan | A new career begins with its first event. The car on loan has every part, colour, vinyl and sticker that the disc names, down to the pictures in memory, whatever stands in the garage. Who gives up can start again, and the quick races keep their own car, also when a career starts over |
+| first car | The win of that event pays its purse and plays its movie. The borrowed looks are gone. Only cars that the purse pays for are on offer, also behind the next boot |
+| first event | The first event on the map has its course, laps, rivals and parts, and the player's car |
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
 | tournament | The points of the first race count, and the second one starts on its own course |
 | style points, stars, locked vinyl | See [the style points](style.md#checks) |
@@ -285,8 +289,8 @@ whose generator runs freely from power on, and the counters of what is drawn if
 the menu has other cars. Both runs end between two frames,
 because the memory holds parts of two while the board works on one.
 
-The cases of the career, but for the first event, put a small career of their own
-on a copy of the disc.
+First car, prize money, lost event, tournament and style points put a small career of
+their own on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs twenty of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 23 of
 these cases on the [made-up garage](demo.md).

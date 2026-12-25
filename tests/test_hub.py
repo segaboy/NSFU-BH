@@ -106,7 +106,7 @@ class Fake:
     circuit and two cars."""
     def __init__(self, root, tracks=(1001, 1002)):
         self.root, self.images, self.blocks, self.vinyls, self.rides = root, {}, {}, {}, dict(rivals=[], traffic=[])
-        self.prizes, self.stickers, self.sounds, self.songs, self.movies = [], {}, {}, [], {}
+        self.prizes, self.stickers, self.sounds, self.songs, self.movies, self.colors = [], {}, {}, [], {}, {}
         self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"},
                           parts={})
         for car in self.index["cars"]:
@@ -438,8 +438,9 @@ class Layout(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             package, disc = Fake(Path(tmp)), hub.Disc(targets)
             self.assertEqual((hub.style(disc, package), hub.levels(package)), (bytes(16), [set()]*len(style.LOOKS)))
-            for name, table in ((style.FILE, made), (career.FILE, demo.career()), (looks.FILE, demo.looks())):
+            for name, table in ((style.FILE, made), (career.FILE, demo.career())):
                 (Path(tmp)/name).write_text(json.dumps(table))
+            package.colors = demo.looks()
             for car, rims in (("COUPE", (0, 1, 3)), ("HATCH", (0, 1, 2))):
                 kinds = [[dict(sha256=None, level=0, brand="")] for _ in range(bodywork.KINDS)]
                 kinds[9] = [dict(sha256=None, level=level, brand="") for level in rims]
@@ -554,8 +555,8 @@ class Menu(unittest.TestCase):
 
     def test_menu(self):
         names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "options",
-                 "damaged disc", "camera", "hand brake", "look back", "other cars", "first event", "lost event", "locked vinyl", "sounds", "stick", "music",
-                 "sound page", "movies", "story movies"]
+                 "damaged disc", "camera", "hand brake", "look back", "other cars", "car on loan", "first event", "lost event", "locked vinyl", "sounds",
+                 "stick", "music", "sound page", "movies", "story movies"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
@@ -565,12 +566,14 @@ class Menu(unittest.TestCase):
         self.assertEqual(results["sprint"]["title"], "RIVER RUN")
         self.assertEqual(results["reverse"]["title"], "SOUTH LOOP")
         self.assertEqual(results["save file"], dict(car="HATCH", tune=1))
+        self.assertEqual((results["car on loan"]["title"], results["car on loan"]["car"]), ("RIVER RUN", "COUPE"))
         self.assertEqual((results["first event"]["event"], results["first event"]["cash"]), (1, 500))
         self.assertEqual(results["locked vinyl"], dict(vinyl="TEAR 1", points=900))
         self.assertEqual(results["sounds"]["car"], "HATCH")
         self.assertEqual((results["music"]["songs"], results["sound page"]["song"]), (5, "SLOW LANE"))
         self.assertEqual(results["movies"]["movies"], 8)
-        self.assertEqual(results["story movies"]["movies"], ["KEYS IN HAND", "OPEN ALL NIGHT", "SHIFT IN THE GREEN", "HOLD IT SIDEWAYS", "NOODLES AGAIN"])
+        self.assertEqual(results["story movies"]["movies"], ["THE ONLY CAR IN TOWN", "NOODLES AGAIN", "OPEN ALL NIGHT", "SHIFT IN THE GREEN",
+                                                             "HOLD IT SIDEWAYS", "NOODLES AGAIN"])
 
     def test_the_menu_leads_to_the_same_race(self):
         (_, facts), = check_courses.check(self.root/"v19", [1201], disc=self.root/"menu")

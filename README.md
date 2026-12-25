@@ -22,7 +22,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.24.0
+## Play 0.25.0
 
 **One menu for the whole garage.** The package for board v22 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -34,13 +34,16 @@ sprints, six [drag strips](docs/drag.md) and eight [drift tracks](docs/events.md
 All but the drift tracks also run in the other direction. That makes 52 courses,
 each with its own records, and every car and tune can race on each of them.
 
-**The career.** The menu begins with the PC game's career: 116 events with purses,
-tournaments and time trials, and the parts and cars that a win puts in the shop.
-See [the career](docs/career.md).
+**The career.** The menu begins with the PC game's career. Its first race is in a car on
+loan that has it all: parts, paint, vinyls, decals and neon. Win it, and the purse pays for a
+car of your own, as it came from the factory. 115 more events with purses, tournaments and
+time trials put parts and cars in the shop. See [the career](docs/career.md).
 
 | Pick a track, an event and a car | Win a career race for its purse and new parts |
 | --- | --- |
 | ![The page of the race with a map of the course](docs/images/menu.png) | ![The result of a won career race with its purse and what it unlocks](docs/images/career.png) |
+| **Begin in a car on loan** | **Buy your own from the first purse** |
+| ![The car on loan turns in the showroom beside the page of the first race](docs/images/loan.gif) | ![The first car to buy with its price, your cash and what it can do](docs/images/first-car.png) |
 
 **Change the body.** The garage is a showroom now. The car turns in it and wears every
 bumper, skirt, hood, roof scoop, spoiler, light, rim and exhaust that the PC game's shop

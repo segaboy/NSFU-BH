@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0
- * The pages of the career in the menu: the first car, the open events, a
- * briefing, the shop and the result of a race. Part of front.h. */
+ * The pages of the career in the menu: the open events, a briefing, the
+ * first car, the shop and the result of a race. Part of front.h. */
 #pragma once
 enum { EVENT_LEVEL, EVENT_START, EVENT_ROWS };
-enum { BEGIN_LEVEL, BEGIN_CAR, BEGIN_GO, BEGIN_ROWS };
+enum { BEGIN_CAR, BEGIN_GO, BEGIN_ROWS };
+_Static_assert(CAREER_LAYERS==SKIN_LAYERS && CAREER_STICKERS==STICKER_WORDS,"the car on loan wears something else");
 
 static uint8_t career_list[CAREER_OPEN]; /* The events on the map. */
 static int career_count;
@@ -15,7 +16,8 @@ static const char *const career_levels[]={"EASY","MEDIUM","HARD"};
 
 /* The player's own car and parts, and nothing that the shop only shows. */
 static void career_car(void) {
-    if(SAVE->car) HUB->car=SAVE->car-1;
+    unsigned car=career_ride(CAREER,SAVE);
+    if(car) HUB->car=car-1;
     HUB->tune=HUB_OWN;
     career_mix=SAVE->fitted;
     career_sure=0;
@@ -30,10 +32,40 @@ static void career_page(int page,int row) {
 }
 static void career_shop(int row) { career_page(PAGE_SHOP,row); }
 static void coat_trade(void);
-/* From a race back to the events. */
+/* The next car that the player may have, to either side. The first one has to be paid for in cash. */
+static unsigned career_showroom(unsigned car,int step) {
+    do car=(unsigned)front_wrap((int)car+step,(int)HUB_DISC->cars);
+    while(!(SAVE->car?career_free(CAREER,SAVE,CAREER->car_by[car]):career_first(CAREER,SAVE,car)));
+    return car;
+}
+/* What the player's car wears from now on. Nothing of it is paid for. */
+static void career_dress(const CareerLoan *l) {
+    coat_strip(&RECORDS->shell);
+    for(int i=0;i<2;i++) RECORDS->shell.worn[i]=l?l->coat[i]:0;
+    RECORDS->shell.levels=l?l->levels:0;
+    for(int i=0;i<SKIN_LAYERS;i++) EXTRAS->own[i]=l?l->layer[i]:0;
+    for(int i=0;i<STICKER_WORDS;i++) EXTRAS->own_sticker[i]=l?l->sticker[i]:0;
+    RECORDS->dress.worn=l?l->look:0;
+    for(int i=0;i<CAREER_LOOKS;i++) RECORDS->dress.owned[i]=0;
+}
+/* Where the career goes on. That is the first event in the car on loan, then the choice of a car, and behind that the map. */
+static void career_open_page(void) {
+    if(SAVE->car) {
+        career_page(PAGE_CAREER,0);
+    } else if(career_won(SAVE,0)) {
+        career_dress(0);
+        career_page(PAGE_BEGIN,BEGIN_CAR);
+        if(!career_first(CAREER,SAVE,HUB->car)) HUB->car=career_showroom(HUB->car,1);
+    } else {
+        career_dress(&CAREER->loan);
+        RUN->event=RUN->stage=0;
+        career_page(PAGE_EVENT,EVENT_START);
+    }
+}
+/* From a race back to the menu. */
 static void career_home(void) {
     front_open(PAGE_CAREER,0);
-    career_page(PAGE_CAREER,0);
+    career_open_page();
 }
 /* The same when the event is over. */
 static void career_ends(void) {
@@ -41,28 +73,17 @@ static void career_ends(void) {
     career_home();
     movies_scene(RUN->event,won?SCENE_WON:SCENE_LOST);
 }
-/* The next car that the player may have, to either side. */
-static unsigned career_showroom(unsigned car,int step) {
-    do car=(unsigned)front_wrap((int)car+step,(int)HUB_DISC->cars); while(!career_free(CAREER,SAVE,CAREER->car_by[car]));
-    return car;
-}
 static void career_new(int level) {
-    career_begin(CAREER,SAVE,level);
-    career_mix=0;
-    coat_strip(&RECORDS->shell);
-    for(int i=0;i<SKIN_LAYERS;i++) EXTRAS->own[i]=0;
-    for(int i=0;i<STICKER_WORDS;i++) EXTRAS->own_sticker[i]=0;
-    RECORDS->dress.worn=0;
-    for(int i=0;i<CAREER_LOOKS;i++) RECORDS->dress.owned[i]=0;
+    career_begin(SAVE,level);
     EXTRAS->seen=0;
+    career_open_page();
 }
 static void career_enter(void) {
     front_keep();
     RUN->live=1;
-    if(SAVE->car) { career_page(PAGE_CAREER,0); return; }
-    career_new(SAVE->level<=2 && (SAVE->won[0]&1)?(int)SAVE->level:0);
-    career_page(PAGE_BEGIN,BEGIN_CAR);
-    if(!career_free(CAREER,SAVE,CAREER->car_by[HUB->car])) HUB->car=career_showroom(HUB->car,1);
+    /* The first career of all begins with medium. Later ones keep what the player raced with last. */
+    if(SAVE->car || career_won(SAVE,0)) career_open_page();
+    else career_new(SAVE->races?(int)SAVE->level:1);
 }
 /* Back to the quick races with their own car. */
 static void career_leave(void) {
@@ -86,18 +107,8 @@ static void career_update(int down) {
     int step=front_change(down), space=down&512;
     if(front_page==PAGE_BEGIN) {
         if(space && front_row==BEGIN_GO) {
-            career_answer=career_trade(CAREER,SAVE,HUB->car);
-            if(career_answer!=CAREER_FINE) return;
-            career_page(PAGE_CAREER,0);
-            movies_scene(0,SCENE_BEFORE); /* The first event tells the story only. */
-            movies_scene(0,SCENE_WON);
-            return;
-        }
-        if(space) step=1;
-        if(!step) return;
-        career_answer=CAREER_FINE;
-        if(front_row==BEGIN_LEVEL) career_new(front_wrap((int)SAVE->level+step,3));
-        if(front_row==BEGIN_CAR) HUB->car=career_showroom(HUB->car,step);
+            if(career_trade(CAREER,SAVE,HUB->car)==CAREER_FINE) career_page(PAGE_CAREER,0);
+        } else if(front_row==BEGIN_CAR && (step || space)) HUB->car=career_showroom(HUB->car,step?step:1);
     } else if(front_page==PAGE_CAREER) {
         if(!space) return;
         if(front_row<career_count) {
@@ -109,10 +120,7 @@ static void career_update(int down) {
             career_shop(SHOP_PARTS);
             movies_first(FIRST_SHOP);
         } else if(!career_sure) career_sure=1;
-        else {
-            SAVE->car=0;
-            career_enter();
-        }
+        else career_new((int)SAVE->level);
     } else if(front_page==PAGE_EVENT) {
         if(space && front_row==EVENT_START) {
             if(career_lock(CAREER,SAVE,career_stars(),career_list,career_count,RUN->event)!=CAREER_FINE) return;
@@ -154,11 +162,10 @@ static int career_rows(void) {
            decal_here()?SHOP_DECALS+1:livery_here()?SHOP_VINYLS+1:SHOP_LOOKS+look_here();
 }
 static void career_moved(void) {
-    if(front_page==PAGE_BEGIN) career_answer=CAREER_FINE;
-    else career_car();
+    if(front_page!=PAGE_BEGIN) career_car();
 }
 static void career_back(void) {
-    if(front_page==PAGE_CAREER || front_page==PAGE_BEGIN) { career_leave(); return; }
+    if(front_page==PAGE_CAREER || !SAVE->car) { career_leave(); return; }
     int row=0;
     if(front_page==PAGE_SHOP) row=career_count;
     else while(row<career_count-1 && career_list[row]!=RUN->event) ++row;
@@ -213,16 +220,13 @@ static void career_cash(void) {
     front_sum(606,74,EXTRAS->style,H_WHITE);
 }
 static void career_draw_begin(void) {
-    unsigned worth=CAREER->worth[HUB->car];
-    front_line(BEGIN_LEVEL,"DIFFICULTY",career_levels[SAVE->level],0);
     front_line(BEGIN_CAR,"FIRST CAR",HUB_DISC->car[HUB->car].name,0);
     front_line(BEGIN_GO,"BUY AND BEGIN",0,0);
-    h_text(46,222,"YOUR CASH",H_COOL);
-    career_money(280,222,SAVE->cash,H_WHITE);
-    h_text(46,242,"THIS CAR",H_COOL);
-    career_money(280,242,worth,worth>SAVE->cash?H_HOT:H_GOLD);
-    if(career_answer!=CAREER_FINE) h_text(46,266,"NOT ENOUGH CASH",H_HOT);
-    else h_text(46,266,"PARTS CAN WAIT UNTIL YOU WIN",H_COOL);
+    h_text(46,front_top+72,"YOUR CASH",H_COOL);
+    career_money(280,front_top+72,SAVE->cash,H_WHITE);
+    h_text(46,front_top+92,"THIS CAR",H_COOL);
+    career_money(280,front_top+92,CAREER->worth[HUB->car],H_GOLD);
+    h_text(46,front_top+116,"PARTS CAN WAIT UNTIL YOU WIN",H_COOL);
     front_draw_facts();
 }
 static void career_draw_events(void) {
@@ -295,6 +299,12 @@ static void career_draw_event(void) {
     for(int i=0,x=46;i<e->rivals;i++) {
         h_text(x,y,e->name[i],H_COOL);
         x+=front_width(e->name[i])+14;
+    }
+    if(!SAVE->car) { /* The car on loan stands above this, in place of the map. */
+        h_shade(392,400,224,44);
+        h_text(404,404,"ON LOAN TO YOU",H_COOL);
+        h_text(404,424,HUB_DISC->car[HUB->car].name,H_WHITE);
+        return;
     }
     h_shade(392,206,224,206);
     front_map(c,416,212);

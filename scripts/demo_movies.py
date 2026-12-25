@@ -267,7 +267,7 @@ def movies():
     yield Movie("The Only Car in Town", ride(3, town["dawn"], ((red, 0, 9, 13),), 12, sway=.4), score(3, 100, MINOR[:1], False), scenes=((0, "before"),))
     yield Movie("Keys in Hand", ride(3, town["dawn"], ((yellow, 0, 30, 6.5),), 30), score(3, 128, MINOR[1:], True), scenes=((0, "won"),))
     yield Movie("Noodles Again", ride(3, town["night"], ((red, -2, 8, 40), (blue, 2.5, 12, 60)), 8, sway=.3), score(3, 80, MINOR[2:], False),
-                scenes=((1, "lost"),))
+                scenes=((0, "lost"), (1, "lost")))
     yield Movie("Open All Night", ride(3, town["night"], ((blue, 5.6, 26, 5),), 7, sway=.2), score(3, 92, MINOR, False, ("G5", "D5", "B4")), "shop")
     yield Movie("Shift in the Green", dial(5), score(5, 140, MINOR[:2], True), "drag")
     yield Movie("Hold It Sideways", slide(4), score(4, 150, MINOR[1:], True), "drift")

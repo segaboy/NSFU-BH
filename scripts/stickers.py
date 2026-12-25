@@ -142,6 +142,7 @@ class Maker:
     pictures: tuple
     cars: tuple = ()              # The ones that this maker has built.
     offered: bool = False
+    keys: tuple = (0, 0)          # The game knows the white and the black one by these.
 
     def __post_init__(self):
         require(len(self.pictures) == 2 and all(self.pictures) and all(set(of) <= set(FORMS) for of in self.pictures), f"{self.name} has no stickers")
@@ -259,7 +260,8 @@ def fitted(places, makers):
 
 
 def keep(package, base, makers, cars):
-    """Write the stickers of all cars. Each car has what fitted() returns, and the forms of its windshield and its rear window, or None."""
+    """Write the stickers of all cars. Each car has what fitted() returns, and the forms of its windshield and its rear window, or None.
+    Then come its layouts by zones, if the game has any: the key of each, and whether the car comes with it."""
     folder = Path(package)/FOLDER
     folder.mkdir()
     numbers, count = rows(makers)
@@ -272,13 +274,13 @@ def keep(package, base, makers, cars):
             path.write_bytes(raw)
         return path.stem
 
-    forms = sorted({form for _, _, windows in cars.values() for form in windows if form})
+    forms = sorted({form for _, _, windows, *_ in cars.values() for form in windows if form})
     index = dict(version=1, base_sha256=base, rows=count, forms=forms, windows=file(b"".join(b"".join(panes(form, makers)) for form in forms)) if forms else None,
-                 makers=[dict(name=maker.name, rows=list(row), offered=maker.offered, cars=list(maker.cars),
+                 makers=[dict(name=maker.name, rows=list(row), offered=maker.offered, cars=list(maker.cars), keys=list(maker.keys),
                               colours=[colours.tolist() for colours in maker.colours]) for maker, row in zip(makers, numbers)], cars={})
-    for car, (raw, places, windows) in cars.items():
+    for car, (raw, places, windows, *layouts) in cars.items():
         require(len(places) == PLACES and len(windows) == 2 and (raw or not any(row["bytes"] for row in places)), f"bad stickers of {car}")
-        index["cars"][car] = dict(sha256=file(raw) if raw else None, places=places, windows=list(windows))
+        index["cars"][car] = dict(sha256=file(raw) if raw else None, places=places, windows=list(windows), layouts=layouts[0] if layouts else {})
     (folder/"index.json").write_text(json.dumps(index, indent=1)+"\n", encoding="utf-8")
 
 

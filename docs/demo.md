@@ -16,7 +16,7 @@ a few seconds.
 
 `garage.py --demo` adds two more circuits, a drift yard, a drag strip, a second
 car and three levels of tuning to such a package, a [career](career.md) with
-ten events, eight [movies](movies.md), and for each car 23 [body parts](bodywork.md) to exchange, 20 [vinyls](vinyls.md)
+ten events and a borrowed coupe for the first one, eight [movies](movies.md), and for each car 23 [body parts](bodywork.md) to exchange, 20 [vinyls](vinyls.md)
 and the [decals](decals.md) of seven makers. It is enough for the [in-game menu](menu.md).
 If the package has recorded drives, a lap of the drift yard is recorded too.
 

@@ -9,8 +9,7 @@ and its GPU shows it in 16.7 million colours. The Dreamcast's sound chip plays t
 | When | What plays |
 | --- | --- |
 | The game starts | The logos and the title |
-| A new career begins | The two movies around the PC game's first race |
-| Before a race of the career, after a win, after a loss | What the career names for this event. A tournament shows it before its first race and behind its last one, and a race that starts again does not show it again |
+| Before a race of the career, after a win, after a loss | What the career names for this event, beginning with the first one. A tournament shows it before its first race and behind its last one, and a race that starts again does not show it again |
 | The first visit to the shop, the first drag race and the first drift race of a career | A look at the garage and two lessons |
 | OPTIONS, MOVIES | Every movie of the disc, with its length and the time at which it plays. **Space** plays it. **A** and **D** turn it off and on again |
 
@@ -107,7 +106,7 @@ until that has put everything back, and only then draws the menu again.
 | `tests/test_movies.py` | Made-up files in the PC game's own format: every picture arrives, with its colours, without its bars and in its order. Names, events and sounds are found, and damaged files are refused |
 | `tests/test_hub.py` | The list on the disc and the desk have the layout of `src/hub.h` and `src/movie.h` |
 | `check_hub.py`, movies | A movie from the page: its pictures on the screen are those that an exact decoder makes from the disc, its sound has no gap, none of its pictures is late, and the menu comes back. A key ends it. One that is turned off stays silent, and the save file keeps that. The launcher's start plays the logos and the title. A damaged movie does not stop the game |
-| `check_hub.py`, story movies | A new career, the shop, the first drag and drift race and a lost event play their movies, and none of them comes twice |
+| `check_hub.py`, story movies, first car | The first race, a win and a loss there, the shop, the first drag and drift race and another lost event play their movies. The one of the shop and the two lessons do not come twice |
 
 `hub.py` records a tour of the movies as `movies.json`, for a [film](menu.md#build).
 
@@ -116,7 +115,6 @@ until that has put everything back, and only then draws the menu again.
 | PC game | Here |
 | --- | --- |
 | Pictures with 512 pixels in a line | 320, which is what the motion decoder can do thirty times a second |
-| The first race of the career lies between two movies | The port does not have that race. Both movies play when a career begins |
 | re-nfsu does not play the garage and the two lessons, because nothing in the game's tables says when they come | The first visit to the shop, the first drag race and the first drift race of a career. That is a guess of this port |
 | The second movie of the first race exists in a longer form too. re-nfsu does not know when the game takes it | It is on the page MOVIES |
 | One volume for speech and movies | The movies have their own, because there is no speech yet |

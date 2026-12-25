@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import demo_car
+from presets import named
 import stickers
 
 SIZES = {"SQUARE": (64, 64), "RECT": (128, 64), "WIDE": (256, 64)}
@@ -67,7 +68,7 @@ def picture(name, kind, second, form, ink):
 def makers():
     """All makers, as stickers.keep() takes them."""
     return [stickers.Maker(name, tuple({form: picture(name, kind, second, form, ink) for form in stickers.FORMS} for ink in ((244, 244, 244), (18, 18, 20))),
-                           cars, offered) for name, kind, second, cars, offered in MAKERS]
+                           cars, offered, tuple(named(name, ink) for ink in ("white", "black"))) for name, kind, second, cars, offered in MAKERS]
 
 
 def own(name):
@@ -95,4 +96,6 @@ def places(car):
 @functools.lru_cache(2)
 def car(name):
     """The stickers of a car, as stickers.keep() takes them."""
-    return *stickers.fitted(places(demo_car.Car(name)), makers()), ("WIDE", "WIDE")
+    layouts = {zone: [[named(name, zone, size), size == "large"] for size, _ in zip(("large", "small"), stickers.LAYOUTS.get(zone, " "))]
+               for zone in stickers.ZONES}
+    return *stickers.fitted(places(demo_car.Car(name)), makers()), ("WIDE", "WIDE"), layouts

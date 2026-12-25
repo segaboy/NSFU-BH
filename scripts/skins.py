@@ -192,8 +192,8 @@ def colours(picture):
 def keep(package, base, cars):
     """Write the layers of all cars. Each car has the lines of its doors and a list of its vinyls.
 
-    A vinyl has its raw layer, its name, the number of its group and its level. The same name in the same group is
-    the same vinyl on every car.
+    A vinyl has its raw layer, its name, the number of its group, its level and the key by which the game knows it. The
+    same name in the same group is the same vinyl on every car.
     """
     folder = Path(package)/FOLDER
     folder.mkdir()
@@ -217,7 +217,7 @@ def keep(package, base, cars):
             points = row.get("points", 0)  # What the player needs for it. Zero is a free one, and None one that points never unlock.
             require(points is None or 0 <= points < 1 << 31, f"a bad prize of {car}")
             rows.append(dict(name=row["name"], group=row["group"], level=row["level"], points=points, inks=about(row["raw"])["inks"],
-                             sha256=file(row["raw"])))
+                             key=row.get("key", 0), sha256=file(row["raw"])))
         index["cars"][car] = dict(lines=file(lines), vinyls=rows)
     (folder/"index.json").write_text(json.dumps(index, indent=1)+"\n", encoding="utf-8")
 

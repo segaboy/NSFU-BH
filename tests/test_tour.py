@@ -20,8 +20,8 @@ import tour
 class Tours(unittest.TestCase):
     def setUp(self):
         self.me = career.Career(demo.career())
-        self.me.won.add(0)
-        self.me.begin("COUPE", 0)
+        self.me.begin(0)
+        self.me.choose("COUPE")
 
     def test_a_drag_race_is_on_the_map(self):
         number = tour.drag_night(self.me)

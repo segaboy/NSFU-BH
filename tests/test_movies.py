@@ -65,7 +65,7 @@ class Package(unittest.TestCase):
         self.assertEqual(self.index["scenes"], [[0, 4, 5, 0], [7, 7, 0, 8], [9, 0, 9, 8]])
         self.assertEqual([row["title"] for row in self.index["movies"]][3:9],
                          ["THE FIRST ONE", "THE FIRST ONE", "THE GARAGE", "GR05 ENG", "GR06 SAM", "NOODLES NEON"])
-        self.assertEqual(self.missing, ["02fan"])  # The first event cannot be lost.
+        self.assertEqual(self.missing, ["02fan"])  # The one for a defeat in the first event.
 
     def test_every_picture(self):
         """None is lost, except for those behind the end of the sound, and all have their colors. The black bars are gone."""

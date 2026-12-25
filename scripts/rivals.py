@@ -2,7 +2,7 @@
 """The other cars of a race as cars of the PC game: its rivals with their own parts, paint and vinyls, and its traffic.
 
 What such a car wears is in the player's own game data. How it is stored and put together follows Michael Malura's
-re-nfsu, engine/assets/car_presets.cpp and car_livery.cpp, engine/gfx/car_skin.cpp and engine/scene/car_model.cpp.
+re-nfsu, engine/assets/car_livery.cpp, engine/gfx/car_skin.cpp and engine/scene/car_model.cpp.
 See NOTICE. Changed for NSFU-BH: a rival is a shell of about 120 triangles with one page of pictures, on which its
 parts, paint, vinyls and lights are drawn once. A program measures the shell, so that any car can take part.
 """
@@ -20,7 +20,6 @@ from PIL import Image
 
 import car_art as art
 import cast
-import convert
 from convert import require
 import fleet
 from garage import digest, local
@@ -28,12 +27,13 @@ import grid
 import kits
 import looks
 import mesh
+from presets import BRANDS, HOOD_DECAL, INKS, NEON, PAINT, PLACES, RIM_PAINT, SPOILER_PAINT, TINT, VINYLS, WIDE, presets
 import shapes
 from textures import TextureIndex
 import visuals
 
 key = art.key
-SCRIPTS = "rivals.py", "cast.py", "fleet.py", "grid.py"  # Besides those of kits.py.
+SCRIPTS = "rivals.py", "presets.py", "cast.py", "fleet.py", "grid.py"  # Besides those of kits.py.
 PAGE = 256                        # A car has one square page of so many texels.
 RINGS = 7                         # Cuts through a car, from its tail to its nose, that make its shape.
 COLUMNS, HEIGHTS, LANES = 80, 40, 24  # Samples of the measured outline: along the car, up and across.
@@ -468,39 +468,11 @@ def picture(raw, turn=0., size=(480, 270), eye=2.4, away=7., zoom=1.):
 # ------------------------------------------------- the cars of the PC game
 
 FRONT = "FrontEnd/FrontB.lzc"
-PRESET, PAIRS = 0x408, 0x48       # Bytes of a rival's car, and where its choices begin.
-HOOD_DECAL, WIDE = 19, 6          # The game never puts the first on, and a wide body replaces four parts.
 ROOF, SPOILER = 7, 11
-PAINT, VINYLS, INKS, BRANDS = 30, 31, 42, 59  # Slots of the paint, four vinyls, four colours for each, and the decals.
-SPOILER_PAINT, RIM_PAINT, TINT, NEON = 38, 41, 115, 116
 BODY = 0, 1, 2, 5, 6, 7, 8, 9, 10, 13, 14, *range(19, 30)  # Slots with a solid that belongs to the shape.
 NAME, SHAPE, REMAP, VINYL = key("NAME"), key("SHAPE"), key("REMAP"), key("TEXTURE")
 FORMS = {key(name): "_"+name for name in ("SQUARE", "RECT", "WIDE")}
 USAGE, WEIGHT, SKINS, SKIN = 0xc54, 0xc60, 0xd9, 0xc80  # In the row of a car of the traffic.
-
-
-@dataclass(frozen=True)
-class Preset:
-    """What a rival drives: a car and the keys of its parts by their slots."""
-    name: str
-    key: int
-    car: str
-    parts: dict
-
-
-def presets(raw):
-    """All cars of the rivals in an unpacked FrontB.lzc, by the keys that the events of the career know them by."""
-    found = {}
-    for tag, start, end in convert.chunks(raw, recursive=True):
-        if tag != 0x30220:
-            continue
-        require((end-start) % PRESET == 0, "bad cars of rivals")
-        for at in range(start, end, PRESET):
-            car, name = (raw[at+place:at+place+32].split(b"\0")[0].decode("ascii") for place in (8, 0x28))
-            parts = {slot: part for slot, part in struct.iter_unpack("<2I", raw[at+PAIRS:at+PRESET]) if part and slot != HOOD_DECAL}
-            found[key(name.upper())] = Preset(name, key(name.upper()), car, parts)
-    require(found, "no cars of rivals in this game data")
-    return found
 
 
 def traffic(raw):
@@ -701,8 +673,8 @@ class Ride:
         area, found = self.slots[slot], {}
         zone = slot-HOOD_DECAL if slot < 26 else slot-HOOD_DECAL-4
         form = FORMS.get(area.more.get(SHAPE))
-        for n in range(8 if form else 0):
-            brand = self.pick(BRANDS+8*zone+n, BRANDS-1)
+        for n in range(PLACES if form else 0):
+            brand = self.pick(BRANDS+PLACES*zone+n, BRANDS-1)
             image = None if brand is None or NAME not in brand.more else self.textures.get(kits.key_from(form, brand.more[NAME]))
             if image is not None:
                 found[key(f"DUMMY_DECAL{n+1}")] = np.asarray(image)

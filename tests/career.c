@@ -25,8 +25,13 @@ int main(int count,char **args) {
         career_shine(&table,&points,&me,level,&stars);
         int answer=0, open=career_open(&table,&me,&stars,list), missing;
         if(!strcmp(move,"begin")) {
-            career_begin(&table,&me,b);
+            /* The first event is in the car on loan. Its purse pays for the player's own, and nothing else is left of it. */
+            career_begin(&me,b);
+            if(career_ride(&table,&me)!=table.loan.car || me.cash) return 4;
+            career_finish(&table,&me,0,career_purse(&table,list,open,0,b),1);
+            if(career_ride(&table,&me) || !career_first(&table,&me,(unsigned)a)) return 5;
             answer=career_trade(&table,&me,(unsigned)a);
+            if(career_ride(&table,&me)!=(unsigned)a+1) return 6;
         } else if(!strcmp(move,"buy")) answer=career_buy(&table,&me,a,b);
         else if(!strcmp(move,"look")) {
             answer=career_look_buy(&table,&me,&dress,a,(unsigned)b,d);

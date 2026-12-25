@@ -9,7 +9,8 @@
 #include "bodywork.h"
 #include "style.h"
 enum { CAREER_SLOTS=128, CAREER_STAGES=4, CAREER_RIVALS=3, CAREER_NEEDS=6, CAREER_REWARDS=8, CAREER_OPEN=12,
-       CAREER_PARTS=9, CAREER_LOOKS=3, CAREER_COATS=COAT_KINDS-1, CAREER_ZONES=126, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999 };
+       CAREER_PARTS=9, CAREER_LOOKS=3, CAREER_COATS=COAT_KINDS-1, CAREER_ZONES=126, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999,
+       CAREER_LAYERS=4, CAREER_STICKERS=7 };
 enum { KIND_TOURNAMENT=1, KIND_SAFETY=8 };
 enum { CAREER_FINE, CAREER_LOCKED, CAREER_POOR, CAREER_SAFETY_FIRST, CAREER_PARTS_FIRST, CAREER_STARS_FIRST };
 
@@ -25,6 +26,12 @@ typedef struct {
     uint8_t reward[CAREER_REWARDS];
     uint32_t purse[3], limit[3], factor[3], band;   /* Limits in 1/60 s, for a race against the clock. */
 } CareerEvent;
+/* The car that the game lends the player for the first event. All that it wears is in the words of the save page. */
+typedef struct {
+    uint32_t car;                                   /* Counts from one. */
+    uint32_t look, coat[2], levels;                 /* As in CareerLooks and CareerCoat. */
+    uint32_t layer[CAREER_LAYERS], sticker[CAREER_STICKERS]; /* As in Extras of profile.h. */
+} CareerLoan;
 /* The place of an event is its number. An empty place has the kind CAREER_NEVER. */
 typedef struct {
     uint32_t magic, events, final;
@@ -33,9 +40,10 @@ typedef struct {
      * parts of the body in the order of shape.h, without the body itself. */
     uint8_t part_by[CAREER_PARTS*3], car_by[CAREER_CARS], look_by[CAREER_LOOKS*3], coat_by[CAREER_COATS*3], zone_by[2];
     CareerEvent event[CAREER_SLOTS];
+    CareerLoan loan;
 } CareerTable;
 #define CAREER_MAGIC 0x3143484eu /* NHC1 */
-_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerTable)==464+CAREER_SLOTS*164,"layout of the career");
+_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerLoan)==64 && sizeof(CareerTable)==464+CAREER_SLOTS*164+64,"layout of the career");
 _Static_assert(STYLE_EVENTS==CAREER_SLOTS && STYLE_LOOKS==CAREER_COATS+CAREER_LOOKS,"the stars belong to another career");
 
 /* What the save page keeps. */
@@ -199,6 +207,15 @@ static inline void career_shine(const CareerTable *t,const StyleTable *s,const v
     }
     l->next=least==~0u?0:least;
 }
+/* The car that the player races with, counted from one. The first event is in the one on loan, and behind
+ * it nobody has a car until the player picks one. */
+static inline unsigned career_ride(const CareerTable *t,const volatile Career *c) {
+    return c->car?c->car:career_won(c,0)?0:t->loan.car;
+}
+/* Whether the player's cash pays for a car that nobody trades in. */
+static inline int career_first(const CareerTable *t,const volatile Career *c,unsigned car) {
+    return career_free(t,c,t->car_by[car]) && t->worth[car]<=c->cash;
+}
 /* What another car costs. The old one is part of the payment. */
 static inline unsigned career_trade_cost(const CareerTable *t,const volatile Career *c,unsigned car) {
     unsigned old=c->car?t->worth[c->car-1]:0;
@@ -212,13 +229,11 @@ static inline int career_trade(const CareerTable *t,volatile Career *c,unsigned 
     c->car=car+1;
     return CAREER_FINE;
 }
-/* The first event tells the story only. Its purse pays for the first car. */
-static inline void career_begin(const CareerTable *t,volatile Career *c,int level) {
-    c->car=c->bought=c->fitted=c->used=c->races=c->wins=0;
+/* Nothing yet, not even a car. The purse of the first event pays for that. */
+static inline void career_begin(volatile Career *c,int level) {
+    c->car=c->cash=c->earned=c->bought=c->fitted=c->used=c->races=c->wins=0;
     for(int i=0;i<4;i++) c->won[i]=0;
-    c->won[0]=1;
     c->level=(unsigned)level;
-    c->cash=c->earned=t->event[0].purse[level];
 }
 static inline void career_finish(const CareerTable *t,volatile Career *c,unsigned event,unsigned purse,int won) {
     if(t->event[event].kind==KIND_SAFETY) {
@@ -259,12 +274,15 @@ static inline void career_race(const CareerEvent *e,volatile CareerRun *r,int fi
 
 /* Repair what a damaged or older save page may hold. */
 static inline void career_check(const CareerTable *t,volatile Career *c,unsigned cars) {
-    if(c->car>cars || !(c->won[0]&1)) c->car=0;
+    unsigned car=0;
+    if(c->car>cars || !career_won(c,0)) c->car=0;
     if(c->level>2) c->level=1;
     if(c->cash>CAREER_RICHEST) c->cash=0;
     c->bought&=(1u<<(3*CAREER_PARTS))-1;
     c->fitted&=(1u<<(2*CAREER_PARTS))-1;
     for(int part=0;part<CAREER_PARTS;part++)
         if(!career_bought(c,part,(int)(c->fitted>>2*part&3))) c->fitted&=~(3u<<2*part);
-    (void)t;
+    /* Who has neither a car nor the cash for one begins with the first event again. */
+    while(car<cars && !career_first(t,c,car)) ++car;
+    if(!c->car && car==cars) c->won[0]&=~1u;
 }

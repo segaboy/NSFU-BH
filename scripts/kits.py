@@ -630,7 +630,7 @@ def convert_car(shared, car, rims, pipes):
 
     def add(kind, part, block, brand=""):
         raw, about = block
-        kinds[kind].append(dict(raw=raw, level=0 if part is None else part.level, brand=brand))
+        kinds[kind].append(dict(raw=raw, level=0 if part is None else part.level, brand=brand, key=0 if part is None else part.key))
         known = facts.setdefault(kind, dict(parts=0))
         known["parts"] += 1
         for name, value in about.items():
@@ -702,6 +702,7 @@ def _rubber(textures):
 # ----------------------------------------------------------------- package
 
 SCRIPTS = "kits.py", "shapes.py", "stickers.py", "skins.py", "mesh.py", "car_art.py", "looks.py"
+ROW = "level", "brand", "key"
 
 
 def _kept(library, label, folders, make, more=()):
@@ -747,11 +748,11 @@ def job(data, cache, what):
     def make():
         shared = Shared(library.root)
         kinds, facts = convert_car(shared, what, _rims(library, art._car_type(shared.raw, what)[0][TYRES]), _pipes(library))
-        return dict(facts=facts, parts=[[[part["level"], part["brand"]] for part in parts] for parts in kinds]), \
+        return dict(facts=facts, parts=[[[part[name] for name in ROW] for part in parts] for parts in kinds]), \
             [part["raw"] or b"" for parts in kinds for part in parts]
     rows, blocks = _kept(library, "kit-"+what, [what, "WHEELS", "EXHAUST", "PLATES"], make)
     blocks = iter(blocks)
-    return [[dict(raw=next(blocks) or None, level=level, brand=brand) for level, brand in parts] for parts in rows["parts"]], rows["facts"]
+    return [[dict(zip(ROW, row), raw=next(blocks) or None) for row in parts] for parts in rows["parts"]], rows["facts"]
 
 
 def write(package, data, jobs=1):

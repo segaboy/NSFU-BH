@@ -194,7 +194,8 @@ static const struct { uint16_t side, camera; } coat_shot[COAT_KINDS-1]={
 /* The pages with the car beside them. */
 static int front_aside(void) {
     int page=front_page;
-    return page==PAGE_GARAGE || page==PAGE_PARTS || page==PAGE_LOOKS || page==PAGE_VINYLS || page==PAGE_SHOP || page==PAGE_BEGIN;
+    return page==PAGE_GARAGE || page==PAGE_PARTS || page==PAGE_LOOKS || page==PAGE_VINYLS || page==PAGE_SHOP || page==PAGE_BEGIN ||
+           (page==PAGE_EVENT && !SAVE->car);
 }
 /* The garage pages show it in the showroom, one plus the camera of room.h. */
 static int front_room(void) {
@@ -717,12 +718,12 @@ static void front_update(int down) {
     front_keys(down);
     front_tones(down,page);
 }
-/* The car would cover the wide pages, and must not stand below another one's name. */
+/* The car would cover the wide pages, and must not stand below another one's name. The first event of the career shows the one on loan. */
 static void front_hide(void) {
     int page=front_page;
     /* A short list of events ends above the car. */
     car_hidden=!JOB->phase && (page==PAGE_RECORDS || page==PAGE_SONGS || page==PAGE_MOVIES || (page==PAGE_CAREER && career_rows()>8) ||
-                               page==PAGE_EVENT || HUB->mesh_car!=HUB->car || front_dark() || movie.step);
+                               (page==PAGE_EVENT && SAVE->car) || HUB->mesh_car!=HUB->car || front_dark() || movie.step);
 }
 /* Called behind the last picture. The loader never returns. */
 static void front_leave(void) {

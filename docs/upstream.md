@@ -21,7 +21,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.24.0 status |
+| Feature | 0.25.0 status |
 | --- | --- |
 | Drag | All six strips in both directions for every car, with manual shifts, four lanes of the road network, barriers and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
@@ -29,7 +29,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 | Sprint | Tracks 1102 to 1109 from line to line against three rivals, in the menu of board v22. See [events](events.md#sprint) |
 | Other direction | All circuits and sprints backwards, each converted as a course of its own |
 | Drift | All eight drift tracks for every car. Guest fixed-point scoring, off-screen rivals and two to four projected zones. See [events](events.md) for approximations |
-| Career | All events with their purses, difficulties, unlocks, tournaments, time trials and safety races, in the menu of board v22. See [the differences](career.md#differences-from-re-nfsu) |
+| Career | The first race in the car on loan, then all events with their purses, difficulties, unlocks, tournaments, time trials and safety races, in the menu of board v22. See [the differences](career.md#differences-from-re-nfsu) |
 | Body parts | Bumpers, skirts, hoods, roof scoops, spoilers, lights, rims and exhausts of the player's car, in the garage and in the career's shop. See [the differences](bodywork.md#differences-from-the-pc-game) |
 | Rivals and traffic | All rivals of the PC game in their own cars with their parts, paint, vinyls, stickers, tints and neon lights, and its traffic in all skins, in the menu of board v22. See [the differences](rivals.md#differences-from-the-pc-game) |
 | Vinyls | All vinyls of the shop on the player's car, in four layers with their colours. See [the differences](vinyls.md#differences-from-the-pc-game) |
@@ -85,9 +85,10 @@ Useful source identifiers at this revision include the following Git blobs.
 | game/ai_driver.cpp | src/rival.h | One opponent evaluates corner speed with 6.75 m/s² lateral acceleration instead of the upstream 9, 10 m/s² braking, 30 m horizon margin and a 220 m cap. Use 8 m samples, 41 m/s top target, Q4 squared speeds and an integer square root. Rival and caution replies adjust the target. Keep the 0.5 throttle and 0.3 brake gains. | Straight, curvature sign, wrap, future braking, worker corrections |
 | game/rubber_band, traffic, collision | src/workers.py and src/race.c | A bounded pursuit correction and a recycling obstacle. The full RacerAITuning curves, road graph, per-wheel slip and multi-vehicle impulses are outstanding. | Guest replay and worker holds |
 | assets/car_parts.cpp, game/parts_shop.cpp, scene/car_model.cpp | scripts/kits.py | The shop's parts of every car, each reduced to a small block with its own page of pictures. See [body parts](bodywork.md). | Made-up car files, limits, seams and mounts |
-| assets/car_presets.cpp, assets/car_livery.cpp, gfx/car_skin.cpp | scripts/rivals.py and src/riders.h | What a rival has chosen, with paint, vinyls and decals baked onto one page of 256 texels. A program traces the shape. The quick race draws different models, as `pick_opponents` does, and the traffic comes by its weights. See [rivals](rivals.md). | Made-up presets, vinyls with masks and colours, shells within 3 cm, six cars in memory |
+| assets/car_presets.cpp, assets/car_livery.cpp, gfx/car_skin.cpp | scripts/presets.py, scripts/rivals.py and src/riders.h | What a rival has chosen, with paint, vinyls and decals baked onto one page of 256 texels. A program traces the shape. The quick race draws different models, as `pick_opponents` does, and the traffic comes by its weights. See [rivals](rivals.md). | Made-up presets, vinyls with masks and colours, shells within 3 cm, six cars in memory |
 | assets/car_livery.cpp, gfx/car_skin.cpp, game/livery_shop.cpp | scripts/vinyls.py, scripts/skins.py and src/skin.h | The shop's vinyls of every car, each packed to 16 entries. The guest mixes paint, four layers and the lines of the doors into one texture, once for each change. See [vinyls](vinyls.md). | Made-up vinyls with masks and colours, the guest's picture against the converter's to the last bit |
 | assets/car_livery.cpp, scene/car_model.cpp, game/livery_shop.cpp | scripts/decals.py, scripts/stickers.py, src/sticker.h and src/panes.h | The decal models of every zone become places on the car's skin. The decals on the paint go into the vinyls' texture, and those on the windows into the texture of the body. See [decals](decals.md). | Made-up decal models and makers, the guest's picture against the converter's to the last bit |
+| game/career.cpp, career_run.cpp, frontend/career_screens.cpp, front_end_flow.cpp | scripts/career.py, scripts/loan.py, src/career.h, src/career_race.h and src/career_menu.h | The table of the events, what wins unlock and what things cost, tournaments, safety races, and the first race in the car on loan. The pages are the port's own. See [the career](career.md#differences-from-re-nfsu). | 60 random careers step by step against the same rules in Python, a made-up table in the game's format, and the menu on the board |
 | game/style_points.cpp, race_simulation_style.cpp, car_reputation.cpp, assets/style_rewards.cpp, hud/hud_model.cpp | scripts/style.py, src/style.h and src/style_race.h | All rules but those for jumps, full spins, shortcuts and bonus zones, in fixed point. Close passes need half the difference in speed, and chained drifts two thirds of the angles. See [style points](style.md). | 48 made-up races against the rules in floating point, tables in files like the game's |
 | audio/sound_bank.cpp, pt_header.cpp, ea_xa.cpp, game_sounds.cpp, race_sounds.cpp | scripts/sounds.py, scripts/soundbank.py, src/sounds.h and src/mixer.c | The banks of the game for the Dreamcast's sound chip, and the rules for tyres, wind, hits, gears and other cars in fixed point. All four loops of an engine play instead of the first one, for which the converter finds their speeds. See [sounds](sounds.md). | Made-up banks in files like the game's, calculated engines, the sound memory against the disc |
 | audio/stream_bank.cpp, scdl.cpp, ea_xa.cpp, playlist.cpp, music_player.cpp, song_titles.cpp, frontend/song_chyron | scripts/songs.py, scripts/songbank.py, src/songs.h, src/songs_menu.h and src/xa.h | The game's songs, packed again in sectors that can be unpacked alone. The list, the places and the names are the same. The menu and the races each have their own turn, and the order is fixed. See [songs](songs.md). | A made-up file like the game's, sample by sample, the sound memory against the disc |
@@ -135,8 +136,8 @@ rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
 The port has a [mirror](machine.md) of its own, all 26 songs and the [movies](movies.md). It lacks
-the magazines of the career, player profiles with a name, the first race of the story, a paint of
-their own for rims and calipers, and compatibility with PC saves.
+the magazines of the career, player profiles with a name, a paint of their own for rims and
+calipers, and compatibility with PC saves.
 
 ## Additions on the board
 
