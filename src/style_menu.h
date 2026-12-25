@@ -116,6 +116,7 @@ static void style_draw_race(void) {
     const StyleNews *n;
     if(!style.item) return;
     style_read(&style);
+    if(option(OPTION_NO_STYLE)) return; /* They count all the same. */
     n=style_news(&style);
     h_shade(478,y,146,n?56:20);
     h_text(485,y+2,"STYLE",H_COOL);

@@ -21,13 +21,15 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.25.0 status |
+| Feature | 0.26.0 status |
 | --- | --- |
 | Drag | All six strips in both directions for every car, with manual shifts, four lanes of the road network, barriers and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
 | Lap Knockout | Four starters, three cuts, flashing and collision removal. The local race ends at player elimination |
 | Sprint | Tracks 1102 to 1109 from line to line against three rivals, in the menu of board v22. See [events](events.md#sprint) |
 | Other direction | All circuits and sprints backwards, each converted as a course of its own |
+| Quick race | Laps, rivals, their skill, traffic and catching up for each kind of event, in the menu of board v22. See [the race page](menu.md#a-race-of-your-own) |
+| Free Run | Every circuit without an end and every sprint, without rivals, in the menu of board v22. See [events](events.md#free-run) |
 | Drift | All eight drift tracks for every car. Guest fixed-point scoring, off-screen rivals and two to four projected zones. See [events](events.md) for approximations |
 | Career | The first race in the car on loan, then all events with their purses, difficulties, unlocks, tournaments, time trials and safety races, in the menu of board v22. See [the differences](career.md#differences-from-re-nfsu) |
 | Body parts | Bumpers, skirts, hoods, roof scoops, spoilers, lights, rims and exhausts of the player's car, in the garage and in the career's shop. See [the differences](bodywork.md#differences-from-the-pc-game) |
@@ -38,9 +40,10 @@ of the integration and [the verification log](engineering-log.md) for results.
 | Colours | All paints, window tints and neon lights for the player's car, in the garage and in the career's shop. See [their limits](looks.md#not-there-yet) |
 | Sounds | The recordings of engines, gears, tyres, wind, nitrous, crashes, other cars and menu tones on the Dreamcast's sound chip, in the menu of board v22. See [the differences](sounds.md#differences-from-the-pc-game) |
 | Songs | All 26 songs with their names, a list with a place for each one, and volumes, in the menu of board v22. See [the differences](songs.md#differences-from-the-pc-game) |
+| Pause and statistics | A [pause](menu.md#the-pause) with all options inside, and a page of the records that counts races, wins, style points and the distance, in the menu of board v22 |
 | Movies | At the start of the game, in the career, and all of them on a page of the options, in the menu of board v22. See [the differences](movies.md#differences-from-the-pc-game) |
 | Cameras | Far, close and at the bumper, in the options, in a pause and on a key, and a [look back](city.md#the-look-back), in the menu of board v22. The PC game's camera for jumps has no use, because no road here lets a car take off |
-| Controls | All twelve actions of a race, each on the key that the player likes, with a [hand brake](handling.md#the-hand-brake) and a key that hides the instruments, a gamepad's stick and triggers in fine steps and its vibration, in the menu of board v22 |
+| Controls | All twelve actions of a race, each on the key that the player likes, with a [hand brake](handling.md#the-hand-brake), a key that hides the instruments and [a switch for each of them](menu.md#instruments), a gamepad's stick and triggers in fine steps and its vibration, in the menu of board v22 |
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
 | Cartridge | Stock RX7 / 1001 machine and guest verified with the cartridge SDK. Other profiles require the native folder |
 | Port instrumentation | Steering, shift and pedal lights, course cues, 21 histories, start sounds and two-way lamp reflections on board v19 |
@@ -94,6 +97,7 @@ Useful source identifiers at this revision include the following Git blobs.
 | audio/stream_bank.cpp, scdl.cpp, ea_xa.cpp, playlist.cpp, music_player.cpp, song_titles.cpp, frontend/song_chyron | scripts/songs.py, scripts/songbank.py, src/songs.h, src/songs_menu.h and src/xa.h | The game's songs, packed again in sectors that can be unpacked alone. The list, the places and the names are the same. The menu and the races each have their own turn, and the order is fixed. See [songs](songs.md). | A made-up file like the game's, sample by sample, the sound memory against the disc |
 | media/movie_names.cpp, assets/track_data.cpp, app/post_race.cpp | scripts/movies.py, scripts/moviebank.py, src/movie.py, src/movies.h and src/movies_menu.h | What the names of the movies mean, where the career names them, and when they play. FFmpeg reads the files, and the PlayStation's motion decoder plays them. The garage and the two lessons play too. See [movies](movies.md). | Made-up movies in the PC game's own format, the picture on the screen against an exact decoder, and FFmpeg's decoder for PlayStation pictures |
 | engine/config/bindings.cpp, scene/camera_cubic_mover.cpp, fx/lamp_flares.h | src/options.h, src/motion.h, src/pictures.h and src/blocks.h | The keys for the hand brake, the look back, the camera and the instruments, on other places of the keyboard. While the look back is held, the camera and the point that it looks at are mirrored in the car, without a way in between. The ST018 has a [program of its own](city.md#the-look-back) for it. All cars have lit headlights then. | The view back on a made-up road against the view ahead on the same road the other way, writing on walls and boards, and the race against v19 |
+| game/race_stats.h, frontend/options_screens.cpp, frontend/pause_menu, hud/hud_model.cpp | src/quick.h, src/quick_race.h, src/stats.h, src/options.h and src/front.h | The options of the quick race, a word for each kind of event, with three levels of skill and four of traffic. Counting up to three rivals and nine laps is the port's own. The statistics follow the same rules: once for each race, a knockout with the circuits, whole percents. The switches of the instruments are the original's, and one more for the style points. Free Run, which re-nfsu leaves out, has the port's own rules. | All words against the rules, two races with half of the instruments each, picture by picture |
 | gfx, scene, fx, hud, audio | src/streets.c, src/display.h, workers and music | Board-native geometry, HUD and synthesized sound. Missing original shader passes and many frontend details. | Guest image and audio comparisons |
 
 The player starts at the line. Progress uses the unwrapped signed distance,
@@ -135,8 +139,8 @@ counts 58 of 68 upstream features passing. Its open entries include the
 rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
-The port has a [mirror](machine.md) of its own, all 26 songs and the [movies](movies.md). It lacks
-the magazines of the career, player profiles with a name, a paint of their own for rims and
+The port has a [mirror](machine.md) of its own, all 26 songs, the [movies](movies.md), the options of the
+quick race and Free Run. It lacks the magazines and rankings of the career, player profiles with a name, a paint of their own for rims and
 calipers, and compatibility with PC saves.
 
 ## Additions on the board

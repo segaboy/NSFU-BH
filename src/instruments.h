@@ -124,6 +124,7 @@ static void h_needle(int cx,int cy) {
 
 static void h_dash(void) {
     const int x=476, y=336;
+    if(gauges_off) return;
     h_sprite(x,y,0,0,148,136,H_WHITE);
     int rows=bound(JOB->boost,0,30)*2;
     if(rows) h_sprite(x+6,y+67-rows,0,196-rows,36,rows,JOB->boosting?H_WHITE:0x208052);
@@ -361,6 +362,7 @@ static void h_map(void) {
 /* The course's name and how much of it is done. The finish gate, the moon or a
  * lit wall can stand behind them. */
 static void h_title(void) {
+    if(option(OPTION_NO_LAPS)) return;
     h_shade(236,14,168,32);
     h_sprite(220,18,56,240,200,16,H_WHITE);
     h_line(253,40,133,2,0x2c475f);
@@ -381,6 +383,43 @@ static void h_corner(int x,int w,int flip) {
 #include "drag_hud.h"
 #endif
 #endif
+#if defined(NSFU_HUB) && !defined(COURSE_FINISH)
+/* A free run has no last lap to show behind the number of this one. */
+static void h_endless(int x,int y) {
+    int lap=1+free_laps, tens=0;
+    while(lap>9) { lap-=10; tens=tens<9?tens+1:0; }
+    if(tens) h_big(x,y,tens,H_WHITE);
+    h_big(x+17*!!tens,y,lap,H_WHITE);
+}
+#else
+#define h_endless(x,y)
+#endif
+#ifdef NSFU_PACK
+/* In place of the standings for a driver who is alone: the last lap and the best one. */
+static void h_practice(void) {
+    int y=45;
+#ifndef COURSE_FINISH
+    h_shade(16,44,154,35);
+    h_text(23,y,"LAST",H_COOL);
+    if(driver.lap_time) h_clock(90,y,driver.lap_time,H_WHITE);
+    else h_text(90,y,"--:--.--",H_WHITE);
+    y+=17;
+#else
+    h_shade(16,44,154,18);
+#endif
+    h_text(23,y,"BEST",H_COOL);
+    if(JOB->best) h_clock(90,y,JOB->best,H_WHITE);
+    else h_text(90,y,"--:--.--",H_WHITE);
+}
+/* The rivals of a quick race with more than the least skill. Those of the career have a skill of their own each. */
+static void h_skill(void) {
+    if(!lineup.rivals) return;
+    if(JOB->pro) h_text(436,19,"PRO",H_GOLD);
+#ifdef NSFU_HUB
+    else if(lineup.skill[0] && !career_live()) h_text(428,19,"SEMI",H_GOLD);
+#endif
+}
+#endif
 static void h_stats(void) {
 #ifdef NSFU_DRAG_COURSE
     if(mode==DRAG) { h_drag(); return; }
@@ -391,50 +430,76 @@ static void h_stats(void) {
 #endif
     if(attack) { h_attack(); return; }
 #endif
-    h_corner(14,168,0);
+    const int place=!option(OPTION_NO_POSITION), laps=!option(OPTION_NO_LAPS), splits=!option(OPTION_NO_SPLITS);
+    if(place || laps) h_corner(14,place && laps?168:88,0);
+    if(place) {
 #ifdef NSFU_PACK
-    if(!lineup.rivals) h_text(26,21,"TRIAL",H_GOLD);
-    else h_place();
+        if(!lineup.rivals) h_text(26,21,race_free?"FREE":"TRIAL",H_GOLD);
+        else h_place();
 #else
-    h_sprite(20,19,56,188,34,16,H_COOL);
-    h_big(56,16,JOB->place,H_WHITE);
-    h_text(75,21,"/2",H_WHITE);
+        h_sprite(20,19,56,188,34,16,H_COOL);
+        h_big(56,16,JOB->place,H_WHITE);
+        h_text(75,21,"/2",H_WHITE);
 #endif
-#ifdef COURSE_FINISH
-    // A flag and the metres to it.
-    for(int i=0;i<12;i++) h_line(106+4*(i&3),22+4*(i>>2),4,4,(i^(i>>2))&1?0x14222e:0xe8fdff);
-    h_metres(167,21,(LENGTH-JOB->distance+255)>>8,H_WHITE);
-    h_char(168,21,'M',H_COOL);
-#else
-    h_sprite(100,19,92,188,34,16,H_COOL);
-    h_big(136,16,bound(JOB->lap+1,1,JOB->laps),H_WHITE);
-    h_char(153,21,'/',H_WHITE);
-    h_char(163,21,'0'+JOB->laps,H_WHITE);
-#endif
-    h_line(21,41,149,1,0x739eb8);
-
-    // The moon or a lit wall can stand right behind the clock.
-    h_shade(478,16,146,JOB->marker?70:46);
-    h_corner(477,148,1);
-#ifdef NSFU_PACK
-    if(lineup.limit) {
-        int left=bound(lineup.limit-JOB->elapsed,0,lineup.limit);
-        h_text(485,19,"LEFT",H_COOL);
-        h_clock(541,19,left,left<=600?H_HOT:H_WHITE);
-    } else
-#endif
-    {
-        h_sprite(482,19,128,188,44,16,H_COOL);
-        h_clock(541,19,JOB->elapsed,H_WHITE);
     }
-    h_line(485,41,132,1,0x739eb8);
-    h_text(507,44,"SPLITS",H_COOL);
-    h_char(580,44,'0'+JOB->checkpoint,H_WHITE);
-    h_text(590,44,"/2",H_WHITE);
+    if(laps) {
+        const int x=place?100:20; // Without the place, this moves over to where it was.
+#ifdef COURSE_FINISH
+        // A flag and the metres to it.
+        for(int i=0;i<12;i++) h_line(x+6+4*(i&3),22+4*(i>>2),4,4,(i^(i>>2))&1?0x14222e:0xe8fdff);
+        h_metres(x+67,21,(LENGTH-JOB->distance+255)>>8,H_WHITE);
+        h_char(x+68,21,'M',H_COOL);
+#else
+        h_sprite(x,19,92,188,34,16,H_COOL);
+        if(race_free) h_endless(x+36,16);
+        else {
+            h_big(x+36,16,bound(JOB->lap+1,1,JOB->laps),H_WHITE);
+            h_char(x+53,21,'/',H_WHITE);
+            h_char(x+63,21,'0'+JOB->laps,H_WHITE);
+        }
+#endif
+    }
+    if(place || laps) h_line(21,41,place && laps?149:69,1,0x739eb8);
+
+    // A race against the clock always has it. The gates move up to its place if it is away.
+#ifdef NSFU_PACK
+    const int clock=laps || lineup.limit;
+#else
+    const int clock=laps;
+#endif
+    const int gates=clock?44:16;
+    if(clock || splits) {
+        // The moon or a lit wall can stand right behind the clock.
+        h_shade(478,16,146,gates-16+(!splits?0:JOB->marker?42:18));
+        h_corner(477,148,1);
+    }
+    if(clock) {
+#ifdef NSFU_PACK
+        if(lineup.limit) {
+            int left=bound(lineup.limit-JOB->elapsed,0,lineup.limit);
+            h_text(485,19,"LEFT",H_COOL);
+            h_clock(541,19,left,left<=600?H_HOT:H_WHITE);
+        } else if(race_free) {
+            h_sprite(482,19,128,188,44,16,H_COOL);
+            h_clock(541,19,JOB->elapsed-driver.lap_start,H_WHITE);
+        } else
+#endif
+        {
+            h_sprite(482,19,128,188,44,16,H_COOL);
+            h_clock(541,19,JOB->elapsed,H_WHITE);
+        }
+        h_line(485,41,132,1,0x739eb8);
+    }
+    if(splits) {
+        h_text(507,gates,"SPLITS",H_COOL);
+        h_char(580,gates,'0'+JOB->checkpoint,H_WHITE);
+        h_text(590,gates,"/2",H_WHITE);
+    }
 
 #ifdef NSFU_PACK
+    if(race_free && laps) h_practice();
     h_standings();
-    if(JOB->pro) h_text(436,19,"PRO",H_GOLD);
+    if(place) h_skill();
 #else
     h_text(21,44,CAR_NAME,H_WHITE);
 #ifdef NSFU_MIRROR
@@ -442,13 +507,15 @@ static void h_stats(void) {
 #endif
 #endif
     h_title();
-    h_line(252+JOB->progress,38,3,6,0xf2fcff);
-    if(JOB->marker) {
-        h_text(506,65,"GATE",H_COOL);
-        h_char(551,65,'0'+JOB->marker,H_WHITE);
+    if(laps) h_line(252+JOB->progress,38,3,6,0xf2fcff);
+    if(splits) {
+        if(JOB->marker) {
+            h_text(506,gates+21,"GATE",H_COOL);
+            h_char(551,gates+21,'0'+JOB->marker,H_WHITE);
+        }
+        if(JOB->gate) h_line(573,gates+28,7*JOB->gate,3,0xffc947);
+        if(JOB->gate_pulse) h_line(573,gates+32,6*JOB->gate_pulse,2,0xfcfcff);
     }
-    if(JOB->gate) h_line(573,72,7*JOB->gate,3,0xffc947);
-    if(JOB->gate_pulse) h_line(573,76,6*JOB->gate_pulse,2,0xfcfcff);
 #ifdef NSFU_PACK
     const int bend_y=115;
 #else
@@ -460,6 +527,7 @@ static void h_stats(void) {
     }
     if(JOB->corner_light) glow(10,(bend_y+15)>>1,37,2,JOB->corner_light*0x451809);
     if(JOB->danger) h_text(128,bend_y,"SLOW",JOB->danger>=2?H_HOT:H_GOLD);
+    if(gauges_off) return;
     // Below the car, or to its right for the close camera.
     const int close=JOB->view==VIEW_CLOSE, x=close?398:288, y=close?443:435;
 #ifdef NSFU_PACK
@@ -495,6 +563,13 @@ static void h_start(void) {
         h_sprite(292+20*i,185+dy,188,188,16,16,i<JOB->launch?H_HOT:0x292d32);
 #ifdef NSFU_HUB
     if(career_live() && JOB->countdown>108) { career_draw_title(210+dy); return; }
+    if(race_free) {
+        h_shade(160,152,320,46);
+        h_text(283,157,"FREE RUN",H_GOLD);
+        if(mode==CIRCUIT) h_text(210,177,"DRIVE AS LONG AS YOU LIKE",H_WHITE);
+        else h_text(260,177,"LEARN THE WAY",H_WHITE);
+        return;
+    }
 #endif
 #ifdef NSFU_DRIFT
     if(mode!=CIRCUIT) h_shade(160,152,320,mode==DRAG?66:76);
@@ -513,7 +588,7 @@ static void h_start(void) {
     if(solo) {
         h_text(264,210+dy,"DRIFT TRACK",H_GOLD);
         h_text(185,230+dy,"SLIDE THROUGH THE CORNERS",H_WHITE);
-        h_text(196,250+dy,"BEAT THREE RIVAL SCORES",H_COOL);
+        if(lineup.rivals==3) h_text(196,250+dy,"BEAT THREE RIVAL SCORES",H_COOL);
         return;
     }
     if(elimination) {
@@ -556,7 +631,7 @@ static void h_menu(void) {
     glow(89,29,142,87,0x061325);
     glow(89,29,142,87,0x061325);
     h_line(178,58,284,2,pause?0x6bd9ff:0xffcd57);
-    h_text(192,65,pause?"QUICK RACE":title[bound(JOB->place,1,4)-1],H_WHITE);
+    h_text(192,65,pause?"QUICK RACE":lineup.rivals?title[bound(JOB->place,1,4)-1]:"FINISHED",H_WHITE);
     h_text(366,65,CAR_NAME,H_COOL);
     h_line(190,86,260,1,0x43617c);
     if(pause) {
@@ -649,11 +724,15 @@ static void h_menu(void) {
 #ifdef NSFU_HUB
 static void front_draw(void);
 static void front_draw_pause(void);
+static int front_deep(void);
+#define h_behind front_deep() /* A page of the options lies over the race. */
 static void front_draw_exit(void);
 static void career_draw_result(void);
 static void style_draw_race(void);
 static void style_draw_page(void);
 static void song_draw(void);
+#else
+#define h_behind 0
 #endif
 static void hud(void) {
     GP0=0xe1000000|H_TEX;
@@ -668,7 +747,7 @@ static void hud(void) {
         glow(0,0,320,240,0x192d5b+JOB->rescue*0x0d1620);
         h_text(275,131,"RECOVERED",H_WHITE);
     }
-    if(!display_off) {
+    if(!display_off && !h_behind) {
         h_stats();
 #ifdef NSFU_DRAG_COURSE
         if(mode==DRAG) h_strip();

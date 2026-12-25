@@ -44,7 +44,7 @@ static void h_attack(void) {
 
     // The track banner and turn cues keep their existing safe area.
     h_title();
-    h_line(252+JOB->progress,38,3,6,0xf2fcff);
+    if(!option(OPTION_NO_LAPS)) h_line(252+JOB->progress,38,3,6,0xf2fcff);
     if(tier<3) {
         int target=tier==0?DRIFT_BRONZE:tier==1?DRIFT_SILVER:DRIFT_GOLD;
         h_text(19,52,event_tiers[tier+1],tier_ink[tier+1]);
@@ -71,6 +71,7 @@ static void h_attack(void) {
         h_text(24,77,bank?"BANKED":"LOST",bank?0x438063:H_HOT);
         h_number(171,77,bank?event.banked:event.lost,6,H_WHITE);
     }
+    if(gauges_off) return;
     if(JOB->drift>=16) {
         h_text(301,435,"SLIP",H_GOLD);
         int delta=bound(JOB->slip_angle>>6,-56,56);
@@ -190,13 +191,13 @@ static void h_ko_results(void) {
 
 #ifdef NSFU_DRIFT_COURSE
 static void h_drift_board(int x,int y) {
-    int order[4]={3,0,1,2}, totals[4]={points[0],points[1],points[2],slide.score};
-    for(int i=1;i<4;i++) {
+    int order[4]={3,0,1,2}, totals[4]={points[0],points[1],points[2],slide.score}, cars=1+lineup.rivals;
+    for(int i=1;i<cars;i++) {
         int j=i,id=order[i];
         while(j && totals[order[j-1]]<totals[id]) {order[j]=order[j-1]; --j;}
         order[j]=id;
     }
-    for(int i=0;i<4;i++,y+=18) {
+    for(int i=0;i<cars;i++,y+=18) {
         int id=order[i];
         if(id==3) h_line(x,y,176,17,0x124563);
         unsigned ink=id==3?H_WHITE:H_COOL;
@@ -209,19 +210,21 @@ static void h_track(void) {
     h_corner(14,181,0);
     h_text(20,19,"DRIFT",H_COOL);
     h_points(182,16,slide.score,H_WHITE);
-    if(JOB->phase<=2) {
-        glow(8,22,88,36,0x070e22);
+    if(JOB->phase<=2 && !option(OPTION_NO_PLACES)) {
+        glow(8,22,88,9*(1+lineup.rivals),0x070e22);
         h_drift_board(16,44);
     }
-    h_corner(462,163,1);
-    h_text(470,19,"LAP",H_COOL);
-    h_big(553,16,bound(driver.lap+1,1,JOB->laps),H_WHITE);
-    h_char(572,20,'/',H_WHITE);
-    h_char(585,20,'0'+JOB->laps,H_WHITE);
-    h_shade(462,44,162,26);
-    h_text(471,48,"BEST",H_COOL);
-    h_number(611,48,personal,6,H_WHITE);
-    h_title();
+    if(!option(OPTION_NO_LAPS)) {
+        h_corner(462,163,1);
+        h_text(470,19,"LAP",H_COOL);
+        h_big(553,16,bound(driver.lap+1,1,JOB->laps),H_WHITE);
+        h_char(572,20,'/',H_WHITE);
+        h_char(585,20,'0'+JOB->laps,H_WHITE);
+        h_shade(462,44,162,26);
+        h_text(471,48,"BEST",H_COOL);
+        h_number(611,48,personal,6,H_WHITE);
+        h_title();
+    }
     if(JOB->phase!=2) return;
     if(slide.grace || slide.flash) {
         int live=slide.grace>0, bank=slide.message==1;
@@ -235,6 +238,7 @@ static void h_track(void) {
         h_number(399,125,live?slide.chain:bank?slide.banked:slide.lost,6,ink);
         if(live) h_line(234,145,slide.grace*9,3,slide.valid?0xffce55:0x64edff);
     }
+    if(gauges_off) return;
     int angle=bound(JOB->slip_angle>>7,-46,46);
     h_line(274,451,92,3,0x263752);
     if(angle) h_line(320+(angle<0?angle:0),451,mag(angle),3,slide.gaining?0xffb42b:0x48beef);
@@ -242,7 +246,7 @@ static void h_track(void) {
 static void h_track_results(void) {
     h_line(187,68,266,172,0x071526);
     h_line(187,68,266,3,driver.finish==1?0xffcb45:0x62ddff);
-    h_text(211,80,driver.finish==1?"DRIFT WINNER":"DRIFT RESULTS",H_GOLD);
+    h_text(211,80,driver.finish==1 && lineup.rivals?"DRIFT WINNER":"DRIFT RESULTS",H_GOLD);
     h_drift_board(230,104);
     h_text(204,184,new_record?"NEW RECORD":"BEST SLIDE",H_COOL);
     h_number(431,184,new_record?personal:slide.best_chain,6,H_WHITE);

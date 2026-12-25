@@ -22,7 +22,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.25.0
+## Play 0.26.0
 
 **One menu for the whole garage.** The package for board v22 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -33,6 +33,26 @@ v19 package with its launchers stays the regular game.
 sprints, six [drag strips](docs/drag.md) and eight [drift tracks](docs/events.md#drift-tracks).
 All but the drift tracks also run in the other direction. That makes 52 courses,
 each with its own records, and every car and tune can race on each of them.
+
+**Race by your own rules.** Choose the laps, how many rivals there are and how good they
+are, the traffic, and whether those who fall behind may catch up. Each kind of event keeps
+its own choices. See [the race page](docs/menu.md#a-race-of-your-own).
+
+**Drive alone.** Free Run has every circuit and every sprint without rivals, to learn the way
+or to chase your best lap for as long as you like. See [Free Run](docs/events.md#free-run).
+
+**Change your mind in the middle of a race.** The pause has all options inside: gears,
+camera, volumes, keys, and a switch for each of the instruments. The race then goes on as if nothing had
+been. See [the pause](docs/menu.md#the-pause).
+
+**See what you have done.** The records end with a page that counts your races, wins, style
+points and kilometres. See [the statistics](docs/menu.md#statistics).
+
+| Laps, rivals, skill, traffic: your own race | The options in the middle of a race |
+| --- | --- |
+| ![The page of the race: four laps, one better rival, less traffic](docs/images/quick.gif) | ![A race stops, the pause opens the instruments, the map goes away, and the race goes on in mph](docs/images/pause.gif) |
+| **Free Run: nobody else on the street** | **What you have done so far** |
+| ![A sprint without rivals, with the time and the metres to go](docs/images/free-run.png) | ![Starts, wins and style points of each kind of race, and the distance](docs/images/statistics.png) |
 
 **The career.** The menu begins with the PC game's career. Its first race is in a car on
 loan that has it all: parts, paint, vinyls, decals and neon. Win it, and the purse pays for a
@@ -113,7 +133,7 @@ the engine to the brakes, and shows at once what it does for the car. The
 suspension now counts too.
 
 **Options.** Shift by hand, read the speed in mph, follow the car from closer behind
-or ride at its bumper, switch the map, the places, the mirror or a gamepad's vibration off,
+or ride at its bumper, switch any instrument or a gamepad's vibration off,
 and give every action the key you like. See [the options page](docs/menu.md#options).
 
 **A barrier no longer steers for you.** A car that leans on it outside a bend

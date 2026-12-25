@@ -13,24 +13,58 @@ in memory behind it.
 | Page | Choices |
 | --- | --- |
 | [Career](career.md) | The open events with their briefings, and the shop. The first row of the menu, if the disc has a career |
-| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag or [Sprint](events.md#sprint), then the track, its direction, the laps and Club or Pro rivals. It shows the course map, its length and its record. The route leaves its start in gold. Sprints and drag strips have no laps, so their row reads ONE WAY, and Drift Attack lasts 60 seconds |
+| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag, [Sprint](events.md#sprint) or [Free Run](events.md#free-run), then the track, its direction and [the race itself](#a-race-of-your-own): laps, rivals and traffic. It shows the course map, its length and its record. The route leaves its start in gold |
 | Garage | Car, tune and [colours](looks.md), with the measured top speed, acceleration, grip and stopping distance of that choice. The car turns in a showroom |
 | Body and rims | Ten kinds of [body parts](bodywork.md), from bumpers to exhausts. The car wears the one on display |
 | Vinyls | Four layers of [vinyls](vinyls.md) in the colours of the player's choice |
 | Decals | The names of makers on the windows, doors, panels and hood. See [the decals](decals.md) |
 | Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
 | [Style points](style.md) | What a race paid for how it was driven. This page comes behind the results |
-| Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks |
-| Options | Manual gears, mph, three cameras, and the map, the places and the mirror on or off. The [songs](songs.md), the volumes and the [movies](movies.md). See [below](#options) |
+| Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks. The last page has the [statistics](#statistics) |
+| Options | Manual gears, mph, three cameras, and a switch for each of the instruments. The [songs](songs.md), the volumes and the [movies](movies.md). See [below](#options) |
 
 **W** and **S** pick a row, **A** and **D** change it, **Space** confirms and
-**E** goes back. In a race **E** pauses. From there the race can go on, start
-again or return to the menu, and **W** and **S** change the camera. Every car and tune races on every track. The drift
+**E** goes back. In a race **E** [pauses](#the-pause). Every car and tune races on every track. The drift
 tracks have no other direction, because the game has no start line for it.
 
 Records, looks, laps, the last car and all parts of each car are kept in **Circuit.sav** beside the
 launcher. The file is larger than the one of a v19 package or of a menu before 0.21.0.
 `saves.py` [carries an old one over](vinyls.md#memory), with its records and its career.
+
+### A race of your own
+
+As in the PC game each kind of event keeps its own choices. The save file has them, and a
+race that nobody has changed is the one of the v19 package.
+
+| Row | Choices | Not in |
+| --- | --- | --- |
+| Laps | 1 to 9 on a circuit, 1 to 3 on a drift track | Lap Knockout, which takes three, sprints, drag strips and Drift Attack, which lasts 60 seconds |
+| Rivals | Three, two, one or none. A track only counts as won against three. Best times always count | Lap Knockout, which needs all three |
+| Skill | Club, Semi Pro or Pro. Over two laps the best of three Semi Pro rivals is 5 percent faster than one of the Club, and a Pro 11 percent | |
+| Traffic | None, light, medium or heavy, which are up to three civilian cars at a time | Drift tracks, which have none |
+| Catch up | Rivals who fall behind drive harder, and those far ahead wait. Without it everyone drives as well as they can | Drag strips and drift tracks |
+
+Drift Attack is a race against the clock beside three cars that do not score, and has no choices.
+A free run has only the traffic, and begins without any.
+
+### The pause
+
+**E** stops a race. The menu there goes on with it, starts it again, opens the [options](#options)
+or leaves the race. Starting again and leaving ask for a second **Space**. **E** goes on as well, and
+**R** starts again at any time.
+
+All options are there, and what they change holds at once: gears, camera, instruments, keys and
+volumes. Only the list of movies has to wait for the main menu. The car moves to the right of these
+pages, and the race goes on afterwards as if nothing had been.
+
+### Statistics
+
+The last page of the records counts every race that came to its end: starts, wins and
+[style points](style.md) of circuits, sprints, drag and drift races, then all together, with the
+share of wins and the cars that were totalled in drag races. A Lap Knockout is one of the circuits and a time
+trial one of the sprints, as in the PC game. Drift Attack is an event of this port and does not
+count, and a free run has nothing to win. The distance in kilometres or miles has all of them, and
+also the races that the player has left.
 
 ## Build
 
@@ -74,14 +108,15 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with board v22, `03d7f9e` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records fifteen tours and prints how many seconds each one takes.
+`hub.py` also records sixteen tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
 | `menu` | The garage, 13 seconds of a race, the pause menu and 20 seconds of the drift track |
-| `options` | Manual gears, mph, the close camera and the page with the keys, then a race with all that |
+| `options` | Manual gears, mph, the close camera, the leader board off and the page with the keys, then a race with all that |
 | `camera` | A race from the bumper, with a pause for each of the other two cameras |
 | `controls` | The page with the keys, then a race with the last four: a look back, the three cameras, no instruments, a bend with the hand brake |
+| `quick` | A race with other choices, with a pause whose options bring mph and take the map away. Then a free run on the last sprint and the statistics |
 | `paint` | Paints of all three finishes, window tints and neon lights, then the race of the first tour with them |
 | `body` | A part of each kind for the body, the car turned to each of them, then the same race with them |
 | `vinyls` | A vinyl of each kind, other colours, four layers that change places, then the same race with them |
@@ -99,7 +134,7 @@ the v19 package, moved to the time at which the menu starts each race. `paint`, 
 `vinyls`, `decals` and `rivals` take their races from there too. In the others
 the test driver races in a copy of the package first, and the tour repeats its
 buttons. `hub.py` then plays the whole tour once more on the finished package. The
-last one has to end with the right cash and parts on the save page. The last four tours
+last one has to end with the right cash and parts on the save page. The last four tours and `quick`
 begin with a saved game, which lies beside them and has their name. A v19 package that
 was built with `--skip-drives` gets no tours. This films one with the dashboard:
 
@@ -114,8 +149,8 @@ python -B scripts/replay.py "$local\menu-01" "$local\career-film" --input career
 | Gears | The car shifts, or you do with the right and left arrow keys (the shoulder buttons of a pad). The arrow keys then no longer steer. A lower gear waits until the engine can take it |
 | Speed | km/h or mph, on the dial, in the garage and after a drag race |
 | Camera | Far, close, which is 1.3 m nearer to the car and 0.5 m lower, or bumper, which looks from the car itself |
-| Map, Places, Mirror | On or off |
 | Vibration | A gamepad with motors shakes with hits, the barrier, slides, the hand brake, nitrous and every gear, or stays still |
+| Instruments | A page with [a switch for each of them](#instruments) |
 | Sound | Songs, Grid Lights or no music, the list of the songs and five volumes. See [the songs](songs.md#play) |
 | Movies | The list of all movies. Each one plays from here, and can be turned off. See [the movies](movies.md#play) |
 | Controls | A key for each of the twelve actions of a race |
@@ -134,6 +169,26 @@ The last four are as in the PC game. Only the board of this package has buttons 
 | Look back | B | Y | Turns the camera around while the key is down. See [the city](city.md#the-look-back) |
 | Camera | C | Right stick pressed | The next one of the three cameras, as in the options |
 | Instruments | Q | Left stick pressed | Hides everything that lies over the picture of the race, or shows it again |
+
+### Instruments
+
+These are the switches of the PC game's pause menu. **Q** hides all of them at once, and shows them again.
+
+| Row | What goes away |
+| --- | --- |
+| Gauges | The dial with speed, gear and nitrous, the lamps and bars below the car, the brakes' heat, the display of a slide, and on a drag strip the scale for the gears and the engine's heat |
+| Map | The course, or the lanes of a drag strip |
+| Mirror | The view back above the road |
+| Position | The player's place, and the skill of the rivals |
+| Leader board | The names of all four with their distances, or their points on a drift track |
+| Lap info | Laps or metres to go, the clock, the course's name with the bar below it, and the last and the best lap of a free run. The clock of a time trial stays |
+| Splits | The gates and the time to the next one |
+| Style points | Their sum and the news. They count all the same |
+
+Warnings always come: a bend, the traffic, damage, the wrong way and a hot engine. So do the points
+of a drift race, which are the race itself.
+
+### Where they are kept
 
 The options are kept with the records. The v19 package has no page for them, but
 it follows those in its save file, which is the first KiB of the one here. It does not
@@ -271,6 +326,10 @@ the memories with the disc.
 | music, sound page | See [the songs](songs.md#checks) |
 | movies, story movies | See [the movies](movies.md#checks) |
 | stick | A gamepad whose stick and triggers go all the way drives the same race as the keys, value by value. A part of the way takes the car less far |
+| race options | One rival and one civilian car start on a circuit of five laps, and nobody catches up. A sprint has its own choices. A rival gets farther with every skill, and the save file has it all |
+| free run | The test driver is alone on the street and drives over the line. The lap has its time, the street goes on, and the statistics get the road and nothing else. It needs `--original` |
+| pause | A race goes on behind a pause as if nothing had been, value by value. A gear lever from there works at once, a volume and mph reach the save file, and a race only starts again when the player is sure |
+| instruments | Each switch takes its instrument away, in two races with half of them each: there the picture is the one without any instrument, and elsewhere it is as usual. The race stays the same |
 | options | All switches and other keys for the throttle and the hand brake reach the race, which shifts only when told to, has no mirror and leaves a gamepad still. The save file keeps them, and the v19 package drives the same race with that file |
 | camera | A race from the bumper is the same as one from behind, value by value. A pause changes the camera, and the save file keeps it |
 | hand brake | In a bend it at least doubles the slip of the car, costs speed and shakes a gamepad. The keys for the camera and the instruments do what they say, and the race stays the same |
@@ -292,5 +351,5 @@ because the memory holds parts of two while the board works on one.
 First car, prize money, lost event, tournament and style points put a small career of
 their own on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 23 of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 26 of
 these cases on the [made-up garage](demo.md).

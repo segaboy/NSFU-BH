@@ -61,7 +61,7 @@ static void planes19_draw(void) {
     static const uint8_t throttle_core[4]={0x82,0x96,0x98,0x9a};
     static int shown;
     if(!JOB->frame) planes19_init();
-    if(shown!=(JOB->phase && !display_off)) {
+    if(shown!=(JOB->phase && !gauges_off)) {
         // The board shows both insets while their mark is in place.
         shown=!shown;
         PEDAL_CTRL=0x7fe00003;

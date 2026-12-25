@@ -59,6 +59,7 @@ static int circuit; // The place of this course among the records of its kind.
 #define own_keys keys_usual
 #define keys_changed 0
 #endif
+#define gauges_off (display_off || option(OPTION_NO_GAUGES)) // The dial, and the small ones of the other chips below the car.
 #if defined(NSFU_PACK) && defined(NSFU_GEARS)
 #define has_lever option(OPTION_LEVER)
 #else
@@ -99,9 +100,14 @@ static int section(int distance);
 #include "riders.h"
 #include "career_race.h"
 #include "style_race.h"
+#include "quick_race.h"
 #include "shake.h"
 #include "sounds.h"
+#define race_free lineup.free
+#define race_full (lineup.rivals==3)
 #else
+#define race_free 0
+#define race_full 1
 #define career_live() 0
 #define career_lineup()
 #define riders_name()
@@ -134,6 +140,9 @@ static void fault(int reason) {
     for(;;) IDLE();
 }
 static void restart(void) {
+#ifdef NSFU_HUB
+    stats_restart();
+#endif
     drive_init(&driver);
     half=tapped=boost_batch=0;
     batch=1;
@@ -152,6 +161,9 @@ static void restart(void) {
     lineup_quick(JOB->pro);
     riders_name();
     if(career_live()) career_lineup();
+#ifdef NSFU_HUB
+    else if(hub_live()) quick_lineup();
+#endif
 #endif
 #ifdef NSFU_DRIFT
 #ifdef NSFU_PACK
@@ -334,6 +346,9 @@ static void worker_batch(int nitro,int gas,int brake,int turn) {
 }
 #ifdef NSFU_HUB
 #include "front.h"
+#define pause_deep front_deep()
+#else
+#define pause_deep 0
 #endif
 static void update(int keys) {
     int down=keys&~previous;
@@ -357,6 +372,7 @@ static void update(int keys) {
     if(driver.finish) {
         if(down&(64|512)) sound_tone(TONE_SELECT);
         down=style_result(down);
+        stats_finish();
     }
     if(driver.finish && career_live()) { career_result(down); return; }
     if(driver.finish && hub_live() && (down&(64|512))) { front_open(PAGE_RACE,RACE_START); return; }
@@ -366,11 +382,15 @@ static void update(int keys) {
     if((down&64) && driver.finish) { menu_open(); return; }
 #endif
     if(down&256) { restart(); return; }
-    if(down&64) {
+    if((down&64) && !pause_deep) {
         sound_tone(JOB->phase==3?TONE_BACK:TONE_NOTICE);
         if(JOB->phase==3) JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
         else {
             mute(); JOB->phase=3;
+#ifdef NSFU_HUB
+            front_pan=camera_pan;
+            front_pause(PAUSE_RESUME);
+#endif
 #ifdef NSFU_DISC
             menu_row=PAUSE_RESUME;
 #endif
@@ -508,6 +528,7 @@ static void update(int keys) {
 #ifdef NSFU_HUB
         style_step(live,nitro);
         sounds_step();
+        quick_step();
 #endif
         if(driver.finish) break;
 #else
@@ -529,7 +550,8 @@ static void update(int keys) {
     if(driver.best_lap && (!JOB->best || driver.best_lap<JOB->best)) JOB->best=driver.best_lap;
 #ifdef NSFU_RECORDS
     if(driver.best_lap) record_lap(RECORDS,circuit,driver.best_lap);
-    if(driver.finish && !career_live()) record_finish(RECORDS,circuit,driver.finish);
+    // A win counts against all three rivals, and a free run not at all.
+    if(driver.finish && !career_live() && !race_free) record_finish(RECORDS,circuit,race_full?driver.finish:2);
 #endif
     if(driver.finish) mute();
 }
@@ -679,7 +701,7 @@ static void render(void) {
     history19_draw();
 #endif
 #ifdef NSFU_RASTER_BASE
-    if(JOB->phase && !display_off) shift_lights();
+    if(JOB->phase && !gauges_off) shift_lights();
 #endif
 #ifdef NSFU_PACK
     proximity_draw();

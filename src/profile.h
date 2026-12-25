@@ -5,6 +5,8 @@
 #include "career.h"
 #include "options.h"
 #include "bodywork.h"
+#include "quick.h"
+#include "stats.h"
 #define RECORD_MAGIC 0x0142484eU
 /* The circuits, the same in reverse, the sprints and those in reverse. A
  * course that crosses its line again has a Drift Attack too. */
@@ -18,7 +20,7 @@ typedef struct {
     unsigned drift_best[8];
     unsigned track_1302[3];
     unsigned drag_best[2];
-    unsigned menu_car, menu_tune, menu_pro; // Of front.h. The car counts from one. Tune 4 is the mix.
+    unsigned menu_car, menu_tune, menu_pro; // Of front.h. The car counts from one. Tune 4 is the mix. The last one is the usual skill in quick.h.
     // The courses behind the first eight.
     unsigned more_best[RECORD_COURSES-RECORD_CIRCUITS];
     unsigned more_drift[RECORD_DRIFTS-RECORD_CIRCUITS];
@@ -53,6 +55,8 @@ typedef struct {
     unsigned turns;        // Whose turn it is in that list, eight bits for the menu and eight for the races.
     unsigned movies, seen; // A bit for each movie that the player has turned off, and for each that the career has shown. See movies.h.
     unsigned keys;         // Of the actions that only the menu's board has, in options.h.
+    unsigned quick[QUICK_KINDS]; // What the player has changed about the quick races. See quick.h.
+    Stats stats;           // All races so far.
 } Extras;
 #define EXTRAS_MAGIC 0x3145484eU /* NHE1 */
 #define EXTRAS ((volatile Extras *)0x1a0400u)

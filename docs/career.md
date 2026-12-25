@@ -17,7 +17,7 @@ and part free.
 | Result | The places, the points of a tournament, the purse and what is new in the shop, or why the race is lost |
 
 Only a win pays and opens the next events. A lost event can be tried again at
-once. In a pause, a second **Space** gives the event up. The first race has to be
+once. The last row of the [pause](menu.md#the-pause) gives the event up. The first race has to be
 won, or there is no career. Until then **E** on its page leads back to the quick races.
 
 **Tournaments** have three or four races. A place is worth 8, 6, 4 or 2 points,

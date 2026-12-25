@@ -15,7 +15,7 @@ static int h_drag_at(int lateral,int distance) {
 }
 static int h_drag_y(int at) { return bound(431-(at-(JOB->distance>>8))/3,385,442); }
 
-static void h_strip(void) {
+static void h_strip_road(void) {
     h_sprite(16,356,148,0,108,108,H_WHITE);
     for(int i=0;i<4;i++) {
         int x=h_drag_x(i);
@@ -39,7 +39,12 @@ static void h_strip(void) {
     }
     int finish=431-((LENGTH-JOB->distance)>>8)/3;
     if(finish>=385 && finish<442) h_line(39,finish,62,2,0xffffff);
+}
+/* The lanes in place of the map. Without it, there is still the warning. */
+static void h_strip(void) {
+    const int map=!option(OPTION_NO_MAP);
     int risk=0;
+    if(map) h_strip_road();
     for(int i=0;i<PACK_PLAYER;i++) {
         PackCar *c=pack_cars+i;
         int dz=(c->distance-JOB->distance)>>8;
@@ -48,13 +53,16 @@ static void h_strip(void) {
         int x=h_drag_at(c->lateral,c->distance);
         if(i>=PACK_TRAFFIC && drag_lane(c->lateral,c->distance)==drag.lane && dz>0 &&
            dz*256<2*(driver.speed-c->speed)) risk=1;
+        if(!map) continue;
         h_line(x-4,y-5,9,11,0x030912);
         h_line(x-3,y-4,7,9,i<3?h_paint(i):0xe1e3e7);
         h_line(x-2,y-2,5,2,0x192936);
     }
-    int x=h_drag_at(JOB->lateral,JOB->distance);
-    tri(rawxy(x,423),rawxy(x-7,438),rawxy(x+7,438),0x091a2a);
-    tri(rawxy(x,425),rawxy(x-5,436),rawxy(x+5,436),0x60faff);
+    if(map) {
+        int x=h_drag_at(JOB->lateral,JOB->distance);
+        tri(rawxy(x,423),rawxy(x-7,438),rawxy(x+7,438),0x091a2a);
+        tri(rawxy(x,425),rawxy(x-5,436),rawxy(x+5,436),0x60faff);
+    }
     if(JOB->phase==2 && (risk || JOB->warning)) {
         h_slash(16,119,91,19,0x161d2d);
         h_text(29,121,"TRAFFIC",risk?H_HOT:H_GOLD);
@@ -117,33 +125,44 @@ static void h_drag_rev(int y) {
 }
 
 static void h_drag(void) {
-    h_corner(14,171,0);
-    h_place();
-    h_text(114,20,"DRAG",H_GOLD);
+    const int laps=!option(OPTION_NO_LAPS), gauges=!gauges_off;
+    const int top=laps?44:81, below=gauges?120:81;
+    if(!option(OPTION_NO_POSITION)) {
+        h_corner(14,171,0);
+        if(lineup.rivals) h_place();
+        else h_text(26,20,"TRIAL",H_COOL);
+        h_text(114,20,"DRAG",H_GOLD);
+    }
     h_standings();
     h_title();
-    h_corner(467,158,1);
-    h_sprite(477,19,128,188,44,16,H_COOL);
-    h_clock(540,19,JOB->elapsed,H_WHITE);
-    h_shade(476,44,146,76);
-    h_text(481,45,"TO GO",H_COOL);
-    h_metres(598,45,(LENGTH-JOB->distance+255)>>8,H_WHITE);
-    h_char(599,45,'M',H_WHITE);
-    h_text(481,63,"PERFECT",H_COOL);
-    h_number(583,63,drag.perfect%10,1,H_GREEN);
-    h_char(583,63,'/',H_COOL);
-    h_number(607,63,drag.shifts%10,1,H_WHITE);
-    h_text(481,82,"HEAT",drag.heat>840?H_HOT:H_COOL);
-    h_line(533,88,75,5,0x30465c);
-    if(drag.heat>=16) h_line(533,88,drag.heat>>4,5,drag.heat>840?0xff431d:0xffb829);
-    if(JOB->phase==1) h_drag_rev(221);
+    if(below>top) h_shade(476,top,146,below-top);
+    if(laps) {
+        h_corner(467,158,1);
+        h_sprite(477,19,128,188,44,16,H_COOL);
+        h_clock(540,19,JOB->elapsed,H_WHITE);
+        h_text(481,45,"TO GO",H_COOL);
+        h_metres(598,45,(LENGTH-JOB->distance+255)>>8,H_WHITE);
+        h_char(599,45,'M',H_WHITE);
+        h_text(481,63,"PERFECT",H_COOL);
+        h_number(583,63,drag.perfect%10,1,H_GREEN);
+        h_char(583,63,'/',H_COOL);
+        h_number(607,63,drag.shifts%10,1,H_WHITE);
+    }
+    if(gauges) {
+        h_text(481,82,"HEAT",drag.heat>840?H_HOT:H_COOL);
+        h_line(533,88,75,5,0x30465c);
+        if(drag.heat>=16) h_line(533,88,drag.heat>>4,5,drag.heat>840?0xff431d:0xffb829);
+        if(JOB->phase==1) h_drag_rev(221);
+    }
     if(JOB->phase==2) {
         h_drag_ahead();
-        h_drag_rev(111);
-        // The original NES gearbox suggests a ratio while the player
-        // retains manual control. Highlight a mismatch after a short shift.
-        h_text(483,101,"AUTO GEAR",H_COOL);
-        h_number(608,101,w.gear,1,w.gear==driver.gear?H_WHITE:H_GOLD);
+        if(gauges) {
+            h_drag_rev(111);
+            // The original NES gearbox suggests a ratio while the player
+            // retains manual control. Highlight a mismatch after a short shift.
+            h_text(483,101,"AUTO GEAR",H_COOL);
+            h_number(608,101,w.gear,1,w.gear==driver.gear?H_WHITE:H_GOLD);
+        }
         if(drag.heat>840) h_text(242,177,"ENGINE OVERHEAT",H_HOT);
     }
 }
@@ -155,8 +174,9 @@ static void h_drag_results(void) {
     glow(89,29,142,95,0x061325);
     h_line(178,58,284,2,drag.status?0xed4718:0x6bd9ff);
     h_text(191,66,pause?"DRAG":drag.status==DR_BLOWN?"BLOWN ENGINE":
-           drag.status==DR_TOTAL?"TOTALLED":title[JOB->place-1],drag.status?H_HOT:H_WHITE);
-    h_text(393,66,JOB->pro?"PRO":"CLUB",H_GOLD);
+           drag.status==DR_TOTAL?"TOTALLED":lineup.rivals?title[JOB->place-1]:"FINISHED",drag.status?H_HOT:H_WHITE);
+    if(JOB->pro || !lineup.skill[0]) h_text(393,66,JOB->pro?"PRO":"CLUB",H_GOLD);
+    else h_text(369,66,"SEMI PRO",H_GOLD);
     h_line(190,87,260,1,0x43617c);
     if(pause) {
         h_text(192,93,"F    NEXT RACE",H_COOL);
