@@ -75,7 +75,8 @@ def _read_solid(raw, sub):
     positions = block(0x134b01, 128)
     require(0 < count <= 16384 and len(positions) == count * VERTEX.itemsize, "bad car vertex count")
     verts = np.frombuffer(positions, VERTEX)
-    for attr, limit in (("p", 4), ("n", 2), ("uv", 256)):
+    # A small texture can repeat hundreds of times over a lamp. Every reader wraps the coordinate.
+    for attr, limit in (("p", 4), ("n", 2), ("uv", 4096)):
         require(np.all(np.abs(verts[attr]) <= limit), f"invalid car vertex {attr}")
 
     def keys(tag):
