@@ -1,6 +1,6 @@
 # NSFU-BH
 
-Race 20 cars on 52 courses, with circuits, sprints, drag, drift and a career, on BootHush's full IDEA-0002 board. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to small guest processors. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
+Drive an RX7 through circuit 1001 on BootHush's full IDEA-0002 board. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to small guest processors. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
 
 ## Open in BootHush Desktop
 
@@ -61,11 +61,6 @@ the bends gently. Pro drives close to the limit of the tyres.
 shop signs beside the street used to be stretched over eight metres or more. Lit
 windows and neon tubes now shine on the wall that they belong to. See
 [the city](docs/city.md#pictures-that-repeat).
-
-**Sharper walls, coming in 0.18.0.** The pictures of the walls now load while you drive, so
-each can have almost four times as many pixels and its own colours. Bricks and
-windows on a wall close to the car no longer run in a zigzag. See
-[how the pictures load](docs/city.md#pictures-loaded-on-the-way).
 
 **The street has depth.** Barriers, marker posts and cabinets line the kerb.
 Lamps light the road, the pavement and the building fronts. Lane lines stay
@@ -168,7 +163,7 @@ Use CPython 3.11 or newer with lzma, zlib, NumPy and Pillow. Building guest firm
 
 ### The v19 board
 
-The port uses the v19 board in the main BootHush repository, checked out beside this one. It needs a revision that contains `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`, and the board generator and runtime must come from the same checkout. The 0.13.0 to 0.15.0 packages were built from that revision itself, and 0.16.0 and 0.17.0 from `c7f60d4`, which also has the media drive of board v20. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
+The port uses the v19 board in the main BootHush repository, checked out beside this one. It needs a revision that contains `9a9e5f70499e228ff438e6c9b896f7dcd221ed47`, and the board generator and runtime must come from the same checkout. The 0.13.0 to 0.15.0 packages were built from that revision itself, and 0.16.0 from `c7f60d4`, which also has the media drive of board v20. Use the game's own packaged executable for play. Builds with no explicit revision continue to select v17 for compatibility with the published SDK. The following commands use the isolated Windows build and a fresh private destination.
 
 ```powershell
 $workspace = (Get-Item ..)
