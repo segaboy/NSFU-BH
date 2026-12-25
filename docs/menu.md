@@ -152,9 +152,10 @@ share.
 | ARM60 RAM | Contents |
 | --- | --- |
 | `0x1a0000` | Save page, 4 KiB. The drive writes it to the save file. Its first KiB is the one of v19 |
-| `0x1a1000`, `0x1a2800` | The mixer for the [vinyls](vinyls.md#memory) and the list of those for the car on display |
+| `0x1a1000` | The mixer for the [vinyls](vinyls.md#memory) |
 | `0x1a4800` | The table of the [style points](style.md#data) |
 | `0x1a5800` | The makers of the [decals](decals.md#memory) |
+| `0x1a9000` | The list of the vinyls for the car on display |
 | `0x1b0000` | Loader, `src/loader.c` |
 | `0x1b1000` | Session: the player's choices and what is in memory |
 | `0x1b2000` | Catalogue of the disc |

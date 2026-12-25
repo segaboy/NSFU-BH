@@ -78,7 +78,7 @@ A window needs no mixing. Its decal goes line by line into the texture of the bo
 | Where | Contents |
 | --- | --- |
 | Disc | For each car one file with the pictures for all of its places. The pictures for the windows are there once for all cars |
-| `0x1a2800` | The places of the car on display, behind the list of its [vinyls](vinyls.md#memory) |
+| `0x1a9000` | The places of the car on display, behind the list of its [vinyls](vinyls.md#memory) |
 | `0x1a5800` | The makers: name, colours, and the cars that they have built. Up to 96 |
 | PowerVR2, `0x4c7000` | The desk for the picture of a window |
 | `0x1a0400` | In the second part of the save page, behind the [style points](style.md): 28 bytes for each car and 28 for the career |

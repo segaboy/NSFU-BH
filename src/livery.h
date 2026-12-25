@@ -22,7 +22,7 @@ typedef struct {
     uint32_t held[2][LIVERY_KEYS]; /* What the picture in each place is made of. */
 } LiveryMemory;
 #define LIVERY ((LiveryMemory *)HUB_SKIN)
-_Static_assert(HUB_SKIN+sizeof(LiveryMemory)<=HUB_VINYLS,"the mixer reaches the list of vinyls");
+_Static_assert(HUB_SKIN+sizeof(LiveryMemory)<=HUB_STYLE,"the mixer reaches the style points");
 _Static_assert(HUB_PLACES==STICKER_PLACES && sizeof(EXTRAS->own_sticker)==STICKER_BYTES,"the stickers have other places");
 
 /* A layer is one word: ten bits for the number of its vinyl, and seven for each of three colors. */

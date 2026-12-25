@@ -13,9 +13,9 @@
 #define HUB_RUN 0x1b1180u          /* The event of the career on its way. See career_race.h. */
 #define HUB_CATALOGUE 0x1b2000u
 #define HUB_SKIN 0x1a1000u         /* What mixes the picture on the paint of a car with vinyls. See livery.h. */
-#define HUB_VINYLS 0x1a2800u       /* The vinyls and stickers that fit the car on display. */
 #define HUB_STYLE 0x1a4800u        /* What the races pay in style points, and what these are good for. See style.h. */
 #define HUB_MAKERS 0x1a5800u       /* The makers of the stickers. */
+#define HUB_VINYLS 0x1a9000u       /* The vinyls and stickers that fit the car on display. */
 #define HUB_CAREER 0x1b8000u       /* The career's table of events. See career.h. */
 #define HUB_SHAPES 0x1be800u       /* The blocks that the car on display can wear. Behind the looks. */
 #define HUB_CAST 0x1bf800u         /* The other cars that the disc has for the races. */
@@ -69,7 +69,7 @@ typedef struct {
 #define SHAPES_MAGIC 0x3153484eu   /* "NHS1" */
 /* The vinyls to choose from, in the order of their numbers and so of their groups. Each is one layer of skin.h.
  * Behind them come the places for the stickers of sticker.h. Each has a picture for every row of a maker. */
-enum { HUB_VINYLS_MOST=255, HUB_VINYL_GROUPS=18, HUB_PLACES=30, HUB_PIECES=220, HUB_PANE_SECTORS=2 };
+enum { HUB_VINYLS_MOST=512, HUB_VINYL_GROUPS=18, HUB_PLACES=30, HUB_PIECES=220, HUB_PANE_SECTORS=2 };
 typedef struct {
     unsigned magic, target;        /* The drive's number for the memory of the PVR2. */
     unsigned lines;                /* The lines of the doors, which lie on all layers: their first sector, */
@@ -214,9 +214,9 @@ typedef struct {
 
 #define HUB ((volatile HubSession *)HUB_SESSION)
 #define HUB_DISC ((const HubCatalogue *)HUB_CATALOGUE)
-_Static_assert(sizeof(HubCourse)==332 && sizeof(HubCar)==96 && sizeof(HubShapes)==4096 && sizeof(HubVinyls)==8180 && sizeof(HubMakers)==14224,"catalogue layout");
-_Static_assert(HUB_VINYLS+sizeof(HubVinyls)<=HUB_STYLE,"the vinyls reach the style points");
-_Static_assert(HUB_MAKERS+sizeof(HubMakers)<=HUB_LOADER,"the makers reach the loader");
+_Static_assert(sizeof(HubCourse)==332 && sizeof(HubCar)==96 && sizeof(HubShapes)==4096 && sizeof(HubVinyls)==14348 && sizeof(HubMakers)==14224,"catalogue layout");
+_Static_assert(HUB_VINYLS+sizeof(HubVinyls)<=HUB_LOADER,"the vinyls reach the loader");
+_Static_assert(HUB_MAKERS+sizeof(HubMakers)<=HUB_VINYLS,"the makers reach the vinyls");
 _Static_assert(HUB_SHAPES+sizeof(HubShapes)<=HUB_CAST && HUB_CAST+sizeof(HubCast)<=HUB_KIT,"the blocks or the other cars reach the kit");
 _Static_assert(HUB_SESSION+sizeof(HubSession)<=HUB_RUN,"the session reaches the career");
 _Static_assert(HUB_CATALOGUE+HUB_INDEX_SECTORS*2048<=HUB_CAREER,"the catalogue reaches the career");

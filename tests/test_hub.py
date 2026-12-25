@@ -289,7 +289,7 @@ class Layout(unittest.TestCase):
         raw, found = bytes(disc.data), {}
         for i, car in enumerate(package.index["cars"]):
             lba, count, target, offset = struct.unpack("<4I", hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)[-1])
-            self.assertEqual((count, targets[target], offset), (4, hub.g.DRAM, hub.AT["VINYLS"]))
+            self.assertEqual((count, targets[target], offset), (8, hub.g.DRAM, hub.AT["VINYLS"]))
             self.assertFalse(any(raw[lba*2048+skins.LIST.size+skins.MOST*skins.VINYL.size:][:stickers.TAIL.size]))
             table = raw[lba*2048:][:count*2048]
             magic, drive, lines, sectors, most = skins.LIST.unpack_from(table)
