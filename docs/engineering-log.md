@@ -139,6 +139,23 @@ The pictures of the far camera are the same as before, apart from single drops o
 rain, whose generator runs freely. The street program of the ST018 grew by 152
 bytes to 13,972 of 15,360.
 
+### Pictures at their own size
+
+Beside the street, bricks and windows had become blocks of 20 pixels and more.
+The converter laid one copy of a picture over one or two sectors of 8 m, however
+small it is in the PC game.
+
+| Question | Answer |
+| --- | --- |
+| How does a wall show a picture several times? | With the [texture window](city.md#pictures-that-repeat) of the PS1 GPU. The first word of a panel is now the command that sets it. In older cities it is only the number of a page, and the street program still reads them |
+| Where do 192 KB of pictures for a whole course go? | To what a driver sees most. The converter looks at every panel from seven places along the road and gives each step in size to the picture that gains most |
+| Why did many buildings have no lit window? | The PC game adds them to the wall as a second picture. They stood in the street without a wall. Now they are part of its picture |
+| What if a picture repeats along a wall close to the camera? | The GPU knows no perspective and bends it. Such a wall has a corner halfway |
+
+Recorded races on twelve courses of the PC game run exactly as before. Their median
+frame takes up to 1.1 ms longer and the slowest one 27.2 ms of 33.3, and none is late.
+The boards before v19 keep their cities byte for byte.
+
 ### Checks
 
 `check_courses.py` is new. It lets the test driver race every course to its finish
@@ -163,6 +180,7 @@ between two frames.
 | Nobody got past a slow car on 1214, where only the outer lanes are open for a while and each has walls on both sides | A slow car only needed a lane that stays open | It also needs an open lane beside it where racers catch up with it. On such strips of the race lab most modelled drivers used to crash into it |
 | The frame that starts a career event took 33.8 ms | It also set the street behind the menu to its start and worked out the car's figures | The street goes on, and only the pages that show the figures work them out, once for each car. On the made-up game the frame takes 18.0 ms instead of 29.5 |
 | The frame that starts a quick race was the slowest of all, 29.0 ms on the made-up game | It also drew the mask of the spray into the picture memory and moved the street behind the menu | The mask is drawn once, when a program begins, and the street stands still in that frame. It takes 22.0 ms, and the slowest frame of all menu checks 25.2 instead of 29.4 |
+| The amber letters of the chosen row in the menu had a smeared edge | The sheet of letters has a dark blue edge around each. Amber ink takes the blue out of it, and black shows the picture behind | Dark colors of the sheet have something in each channel. A test puts them under all inks of the guest |
 
 ## 2026-12-22 / 0.16.0
 

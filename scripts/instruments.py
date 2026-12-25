@@ -282,7 +282,11 @@ def atlas(idx, face, lcd, name, nodes, span, track, finish=None):
 
 
 def _pack(sheet):
-    """Separate opaque and half-blend palette ranges. Index zero means a hole."""
+    """Separate opaque and half-blend palette ranges. Index zero means a hole.
+
+    Black is a hole as well, also when an ink of the guest makes it out of a dark color. Every ink
+    has one channel at unity, so a dark color with something in each channel stays what it is.
+    """
     rgb = sheet.convert("RGB")
     alpha = sheet.getchannel("A").tobytes()
     inputs = rgb.tobytes()
@@ -297,8 +301,10 @@ def _pack(sheet):
         for i, entry in zip(active, indexed.tobytes()):
             page[i] = first + entry
         for i, (r, g, b) in enumerate(struct.iter_unpack("BBB", bytes(indexed.getpalette())[:colors*3])):
-            word = (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10) | stp
-            struct.pack_into("<H", clut, (first+i)*2, word or 0x0400)
+            levels = [r >> 3, g >> 3, b >> 3]
+            if not stp and max(levels) < 8:
+                levels = [max(1, level) for level in levels]
+            struct.pack_into("<H", clut, (first+i)*2, levels[0] | levels[1] << 5 | levels[2] << 10 | stp)
     return bytes(page), bytes(clut)
 
 

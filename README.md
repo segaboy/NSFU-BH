@@ -57,6 +57,11 @@ barrier. A hit now turns the car, and rubbing along costs speed. See
 **Rivals drive your class of car.** A tuned car meets tuned rivals. Club takes
 the bends gently. Pro drives close to the limit of the tyres.
 
+**Buildings show their pictures as large as the PC game does.** Bricks, windows and
+shop signs beside the street used to be stretched over eight metres or more. Lit
+windows and neon tubes now shine on the wall that they belong to. See
+[the city](docs/city.md#pictures-that-repeat).
+
 **The street has depth.** Barriers, marker posts and cabinets line the kerb.
 Lamps light the road, the pavement and the building fronts. Lane lines stay
 straight in the distance.
