@@ -3,16 +3,16 @@
 
 The events, prices and texts come from the player's own game data. How they are stored and what they
 mean follows Michael Malura's re-nfsu, engine/assets/track_data.cpp and engine/game/career.cpp. See
-NOTICE. Changed for NSFU-BH: magazines and wide bodies are left out, and the stars of the
-events belong to style.py. src/career.h has
-the rules for the guest. Career below has them once more, for the tests.
+NOTICE. Changed for NSFU-BH: magazines and wide bodies are left out, and the stars of the events belong
+to style.py. For its first event the game lends the player a car. loan.py finds what that one wears.
+src/career.h has the rules for the guest. Career below has them once more, for the tests.
 """
 import json
 from pathlib import Path
 import struct
 
 if __package__:
-    from . import convert, instruments, powertrain
+    from . import convert, instruments, powertrain, presets
     from .chassis import Levels
     from .convert import require
 else:
@@ -21,8 +21,10 @@ else:
     import powertrain
     from chassis import Levels
     from convert import require
+    import presets
 
 FILE = "career.json"
+RECORD, LENT = 0x14c, 0xd0    # Bytes of an event, and where the first one names the car on loan.
 SLOTS, STAGES, RIVALS, NEEDS, REWARDS = 128, 4, 3, 6, 5
 NEVER = 255
 TOURNAMENT, SAFETY = 1, 8     # Kinds of event.
@@ -41,8 +43,10 @@ RESCUE = (50, (225, 300, 375)), (78, (525, 700, 825)), (NEVER, (2250, 3000, 3750
 
 TITLE, LINE, LINES, TEXT = 48, 560, 5, 512  # Bytes, pixels, lines and bytes.
 COLUMN = 384                  # Pixels for a title in the list of events.
+FIRST = "THE FIRST RACE", "This car is only on loan. Win the race, and its purse pays for one of your own."  # If the game says nothing.
 EVENT = struct.Struct("<48s36s4B6B2B4B4B12B8B3I3I3II")
 HEAD = struct.Struct("<4s2I27I9I24I30I27B24B9B30B2B")
+LOAN = struct.Struct("<16I")
 SECTOR = 2048
 
 
@@ -127,21 +131,27 @@ def read(data, cars):
              ("FrontEnd/FrontB.lzc", "Global/GLOBALB.BUN")}
     front, language = files["FrontEnd/FrontB.lzc"], instruments._language(data)
     keys = {convert.solid_key(car.encode("ascii")): car for car in cars}
-    events, prices = [], {}
+    events, prices, lent = [], {}, None
     for tag, start, end in convert.chunks(front, recursive=True):
         if tag == 0x34a02:
-            require((end-start) % 0x14c == 0, "bad career events")
-            events += [_event(front, at, language, keys) for at in range(start, end, 0x14c)]
+            require((end-start) % RECORD == 0, "bad career events")
+            for at in range(start, end, RECORD):
+                events.append(_event(front, at, language, keys))
+                if events[-1]["id"] == 0:
+                    events[-1].update(title=events[-1]["title"] or FIRST[0], text=events[-1]["text"] or FIRST[1])
+                    lent = presets.presets(front).get(*struct.unpack_from("<I", front, at+LENT))
         elif tag == 0x34a01:
             for category, *levels in struct.iter_unpack("<4i16x", front[start:end-(end-start) % 32]):
                 prices[category] = levels
     require(events and {*CATEGORIES, *LOOKS, *COATS} <= set(prices), "no career in this game data")
+    require(lent is not None and lent.car in cars, "nobody knows the car for the first event")
     worth = {car: struct.unpack_from("<i", powertrain.find_record(files["Global/GLOBALB.BUN"], car), 0xc7c)[0]
              for car in cars}
     career = dict(events=sorted(events, key=lambda event: event["id"]), final=FINAL, cars=worth,
                   prices=[prices[category] for category in CATEGORIES],
                   looks=[[0, 0, 0], *(prices[category] for category in LOOKS[1:])],
-                  coats=[prices[category] for category in COATS])
+                  coats=[prices[category] for category in COATS],
+                  loan=dict(car=lent.car, parts=sorted(map(list, lent.parts.items()))))
     check(career)
     return career
 
@@ -151,9 +161,12 @@ def check(career):
     require(all(len(rows) == count and all(len(row) == 3 and min(row) >= 0 for row in rows) for rows, count in
                 ((career["prices"], len(CATEGORIES)), (career["looks"], len(LOOKS)), (_coats(career), len(COATS)))),
             "prices of the career")
+    require("loan" not in career or career["loan"]["car"] in career["cars"], "nobody can drive the car for the first event")
     known = {event["id"]: event for event in career["events"]}
     require(len(known) == len(career["events"]) and {0, career["final"]} <= set(known) and career["final"],
             "career events need different numbers")
+    free = [career["cars"][car] for car, event in unlocks(career)[1].items() if event in (0, NEVER)]
+    require(known[0]["kind"] == 0 and min(known[0]["purse"]) >= min(free, default=1e6), "nobody can pay for a first car")
     for number, event in known.items():
         where = f"career event {number}"
         require(0 <= number < SLOTS and event["mode"] in EVENTS, f"{where} is of an unknown kind")
@@ -189,11 +202,12 @@ def unlocks(career):
     return parts, {car: first.get(("car", car), NEVER) for car in career["cars"]}, looks, coats, zones
 
 
-def pack(career, courses, cars, rides=()):
+def pack(career, courses, cars, rides=(), lent=None):
     """The table of src/career.h and the briefings, TEXT bytes for each of its places.
 
     courses and cars are the names on the disc, in its order. None if it lacks some of what the career needs.
     rides has the keys of the cars that the rivals can drive. One whose car is not among them drives any.
+    lent is what loan.py says about the car for the first event. Without it that is the first car as it was built.
     """
     check(career)
     if not {str(track) for event in career["events"] for track, _ in event["stages"]} <= set(courses) or \
@@ -223,7 +237,9 @@ def pack(career, courses, cars, rides=()):
         text = "\n".join(wrap(event["text"])).encode("ascii")
         briefings[TEXT*event["id"]:TEXT*event["id"]+len(text)] = text
         require(len(text) < TEXT, "a briefing is too long")
-    return head+b"".join(slots), bytes(briefings)
+    lent = lent or dict(car=cars[0], look=0, coat=[0]*3, layers=[0]*4, stickers=[0]*7)
+    loan = LOAN.pack(1+cars.index(lent["car"]), lent["look"], *lent["coat"], *lent["layers"], *lent["stickers"])
+    return head+b"".join(slots)+loan, bytes(briefings)
 
 
 EVENT_FIELDS = 2+4+6+2+4+4+12+8+3+3+3+1
@@ -245,11 +261,17 @@ class Career:
         self.asked, self.look_worth, self.steps = dict(asked), worth, steps
         self.won, self.used = set(), set()
 
-    def begin(self, car, level):
-        """The first event only tells the story. Its purse pays for the first car."""
-        self.won.add(0)
-        self.cash = self.earned = round(self.events[0]["purse"][level])
-        require(car in self.showroom() and self.worth[car] <= self.cash, "the first car is too expensive")
+    def begin(self, level):
+        """Win the first event, in the car on loan."""
+        self.finish(0, level, True)
+
+    def offered(self):
+        """The cars that the player's cash pays for without another one to trade in."""
+        return [car for car in self.showroom() if self.worth[car] <= self.cash]
+
+    def choose(self, car):
+        """The first car of the player's own."""
+        require(car in self.offered(), "the first car is too expensive")
         self.cash -= self.worth[car]
         self.car = car
 

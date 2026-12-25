@@ -30,6 +30,7 @@ import mesh
 import nightscape
 import polygons
 import powertrain
+import presets
 import rear
 import style as points
 import visuals
@@ -513,7 +514,7 @@ class Source:
 
 
 def career():
-    """A made-up career on the made-up courses: two ways to begin, a tournament and a last race."""
+    """A made-up career on the made-up courses: a race in the car on loan, two ways to begin, a tournament and a last race."""
     def event(number, mode, stages, needs, purse, *rewards, title, text, rivals=3, skill=2, **more):
         names = "ANVIL", "BIRCH", "COMET"
         return dict(dict(id=number, kind=0, stars=0, mode=mode, title=title, text=text, stages=stages, needs=needs, any=False,
@@ -525,12 +526,13 @@ def career():
     return dict(final=9, cars=dict(COUPE=6000, HATCH=4500), prices=[[200+50*part, 400+50*part, 800+50*part] for part in range(9)],
                 looks=[[0, 0, 0], [60, 90, 120], [150, 250, 350]],
                 coats=[[100+20*kind, 200+20*kind, 400+20*kind] for kind in range(10)], events=[
-        event(0, "sprint", [[1102, 1]], [], 6500, ("car", "COUPE"), title="THE FIRST CAR", text="A garage has a car for you."),
+        event(0, "sprint", [[1102, 1]], [], 6500, ("car", "COUPE"), ("car", "HATCH"), title="SOMEBODY ELSE'S CAR", traffic=1,
+              text="A friend lends you this one for a night. Bring it back in first place, and the purse pays for one of your own."),
         event(1, "circuit", [[1001, 2]], [], 400, ("part", 2, 1), ("part", 7, 1), ("look", 1, 1), ("coat", 0, 1),
               ("coat", 8, 1), title="LUNCH BREAK",
               text="Two laps around the block. Three drivers from the noodle bar think they own South Loop!"),
-        event(2, "sprint", [[1102, 1]], [], 500, ("car", "HATCH"), ("part", 6, 1), ("coat", 5, 1), ("coat", 1, 1),
-              ("coat", 7, 1), title="DOWN THE RIVER",
+        event(2, "sprint", [[1102, 1]], [], 500, ("part", 6, 1), ("coat", 5, 1), ("coat", 1, 1), ("coat", 7, 1),
+              title="DOWN THE RIVER",
               text="From the bridge to the harbor, as fast as you can. What could go wrong?"),
         event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), ("look", 2, 1), ("look", 0, 3), ("coat", 3, 1), ("coat", 4, 1),
               title="A MILE IS A MILE", rivals=1,
@@ -549,7 +551,26 @@ def career():
         event(9, "circuit", [[1002, 2]], [7], 5000, title="NIGHT SHIFT", skill=6, traffic=3,
               text="The last race. Win it and every part and car in town is yours to buy."),
         event(12, "circuit", [[1003, 1]], [], 200, title="PIZZA RUN", kind=8, skill=0, traffic=0,
-              text="Short of money? One lap pays the bill.")])
+              text="Short of money? One lap pays the bill.")], loan=dict(car="COUPE", parts=tuned("COUPE")))
+
+
+def tuned(car):
+    """What the car on loan wears, as the slots and keys of a preset: a part of each kind, colours, two vinyls and names of makers."""
+    import decals  # These import this module or the builders of the real cars.
+    import kits
+    shell = {"front bumper": 3, "rear bumper": 3, "skirts": 2, "hood": 2, "roof scoop": 1, "spoiler": 4, "headlights": 1, "taillights": 1,
+             "rims": 4, "exhaust": 2}
+    parts = {kits.SLOTS[kind]: presets.named(car, kind, number) for kind, number in shell.items()}
+    parts.update({presets.PAINT: presets.named("paints", 31), presets.TINT: presets.named("tints", 4), presets.NEON: presets.named("neons", 4)})
+    for i, (vinyl, inks) in enumerate(((("FLAMES", 2), (25, 26, 1)), (("CLAWS", 1), (25,)))):
+        parts[presets.VINYLS+i] = presets.named(car, *vinyl)
+        parts.update({presets.INKS+4*i+n: presets.named("inks", ink) for n, ink in enumerate(inks)})
+    for zone, names in {"windshield": ["OAK MOTOR"], "rear window": ["NOVA"], **dict.fromkeys(("left door", "right door"), ["KITE", "LANTERN", "NOVA"]),
+                        **dict.fromkeys(("left panel", "right panel"), ["GRIDLIGHT", "SEVEN MILES"])}.items():
+        slot = decals.SLOTS[zone]
+        parts[slot] = presets.named(car, zone, "small" if zone.endswith("panel") else "large")
+        parts.update({presets.BRANDS+presets.PLACES*(slot-presets.HOOD_DECAL)+n: presets.named(name, "white") for n, name in enumerate(names)})
+    return sorted(map(list, parts.items()))
 
 
 def style():
@@ -582,11 +603,12 @@ def looks():
         [[255]*3, [150]*3, [70]*3, [24]*3, *(wheel(i, 20) for i in range(20))])]
     metal = [paint(1, 1+i//4, wheel(i, 12, .7, .8), wheel(i, 12, .8, .45), [220]*3, [190]*3) for i in range(12)]
     pearl = [paint(2, 1+i//5, wheel(i, 13, .8, .85), wheel(i+4, 13, .8, .9), wheel(i+4, 13, .3), wheel(i+4, 13, .5)) for i in range(13)]
-    return dict(paints=gloss+metal+pearl,
-                tints=[dict(level=1+i//3, glass=wheel(i, 7, .8, .9) if i else [40]*3, depth=60+20*i) for i in range(8)],
-                neons=[dict(level=1+i//4, light=wheel(i%6, 6), other=wheel((i+3*(i > 5))%6, 6)) for i in range(12)],
-                inks=[dict(level=1+i//24, color=[(255, 36, 24), (250, 250, 250), (20, 20, 24)][i] if i < 3 else
-                           wheel(i%12, 12, 1-.35*(i//24), 1-.3*(i//12%2))) for i in range(72)])
+    found = dict(paints=gloss+metal+pearl,
+                 tints=[dict(level=1+i//3, glass=wheel(i, 7, .8, .9) if i else [40]*3, depth=60+20*i) for i in range(8)],
+                 neons=[dict(level=1+i//4, light=wheel(i%6, 6), other=wheel((i+3*(i > 5))%6, 6)) for i in range(12)],
+                 inks=[dict(level=1+i//24, color=[(255, 36, 24), (250, 250, 250), (20, 20, 24)][i] if i < 3 else
+                            wheel(i%12, 12, 1-.35*(i//24), 1-.3*(i//12%2))) for i in range(72)])
+    return {kind: [dict(row, key=presets.named(kind, i)) for i, row in enumerate(rows)] for kind, rows in found.items()}
 
 
 def garage(package, boothush):

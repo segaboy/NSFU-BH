@@ -161,8 +161,8 @@ class Package(unittest.TestCase):
     def test_the_same_files_come_out_of_the_cache(self):
         library, of = self.root.parent/"art-cache", self.index["cars"][CAR]
         with mock.patch.object(decals, "convert_car", side_effect=AssertionError("made again")):
-            raw, places, windows, facts = decals.job(self.data, library, [CAR], CAR)
-        self.assertEqual((kits.digest(raw), places, windows), (of["sha256"], of["places"], of["windows"]))
+            raw, places, windows, layouts, facts = decals.job(self.data, library, [CAR], CAR)
+        self.assertEqual((kits.digest(raw), places, windows, layouts), (of["sha256"], of["places"], of["windows"], of["layouts"]))
         self.assertEqual(facts, {name: self.facts[name] for name in facts})
 
     def test_other_packages_are_refused(self):

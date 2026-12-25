@@ -19,6 +19,7 @@ import build
 import career as story
 import cast
 import garage as g
+import loan
 import looks as wardrobe
 import movie
 import moviebank
@@ -91,6 +92,8 @@ class Package:
         self.songs = songbank.load(self.root, digest(base))
         self.movies = moviebank.load(self.root, digest(base))
         self.prizes = points.prizes(self.vinyls) if (self.root/points.FILE).is_file() else []
+        self.colors = machine.read(local(self.root, wardrobe.FILE)) if (self.root/wardrobe.FILE).is_file() else {}
+        self.lost = []  # What the car on loan of the career would wear, had the disc a place for it.
         self.slots = [row["path"] for row in self.manifest["images"]]
         self.fixed = {row["path"]: row["sha256"] for row in self.manifest["images"]
                       if row["path"] not in (*PARTS, "gear.bin", "mesh.pvr")}
@@ -266,28 +269,27 @@ def career(disc, package, courses, cars):
     path = package.root/story.FILE
     packed = None
     if path.is_file() and "parts" in package.index:
-        packed = story.pack(machine.read(local(package.root, story.FILE)), list(map(str, courses)), cars,
-                            [row["key"] for row in package.rides["rivals"]])
+        table = machine.read(local(package.root, story.FILE))
+        # A package of an older version does not know the car of the first event.
+        lent, package.lost = loan.worn(table.get("loan") or dict(car=cars[0], parts=[]), package)
+        packed = story.pack(table, list(map(str, courses)), cars, [row["key"] for row in package.rides["rivals"]], lent)
     if not packed:
         return bytes(2*16)
     table, briefings = packed
-    require(AT["CAREER"]+len(table) <= AT["KIT"], "the career does not fit its memory")
+    require(AT["CAREER"]+len(table) <= AT["LOOKS"], "the career does not fit its memory")
     return disc.load(table, g.DRAM, AT["CAREER"])+disc.load(briefings, g.DRAM, AT["TEXT"])
 
 
 def looks(disc, package):
     """The load of the paints, tints, neon lights and inks. It is empty if the package has none."""
-    if not (package.root/wardrobe.FILE).is_file():
-        return bytes(16)
-    return disc.load(wardrobe.pack(machine.read(local(package.root, wardrobe.FILE))), g.DRAM, AT["LOOKS"])
+    return disc.load(wardrobe.pack(package.colors), g.DRAM, AT["LOOKS"]) if package.colors else bytes(16)
 
 
 def levels(package):
     """The levels that every car finds for each kind of looks: the parts of its body, then paint, tint and light."""
     cars = [[{part["level"] for part in parts} for parts in kinds[1:]] for kinds, _ in package.blocks.values()]
-    colors = machine.read(local(package.root, wardrobe.FILE)) if (package.root/wardrobe.FILE).is_file() else {}
     return [set.intersection(*rows) for rows in zip(*cars or [[set()]*len(story.COATS)])]+[
-        {row["level"] for row in colors.get(kind+"s", [])} for kind in wardrobe.KINDS]
+        {row["level"] for row in package.colors.get(kind+"s", [])} for kind in wardrobe.KINDS]
 
 
 def style(disc, package):
@@ -444,7 +446,7 @@ def prepare(package, out, boothush, exe=None, shortcut=None):
     build.checksums(out)
     sides = sum((package.root/f"{folder}.images.json").is_file() for folder in SIDES.values())
     return dict(courses=len(package.index["tracks"])+sides+len(package.more["titles"]),
-                cars=len(package.index["cars"]), disc_bytes=len(disc.data), tour_seconds=tours,
+                cars=len(package.index["cars"]), disc_bytes=len(disc.data), not_on_loan=package.lost, tour_seconds=tours,
                 manifest=str(out/"nsfu.images.json"))
 
 

@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import demo_car
+from presets import named
 import skins
 
 FINE = 2                          # Samples of a texel along each axis.
@@ -150,5 +151,5 @@ def layers(name):
             share, cover = rule(along, across, part, i)
             cover = np.where(part < 0, 0, cover)
             found.append(dict(raw=skins.pack(share, cover, inks), name=f"{title} {i+1}", group=group, level=level,
-                              points=900+300*group+6000*(level-1)))
+                              points=900+300*group+6000*(level-1), key=named(name, title, i+1)))
     return skins.doors(car.lines()), found

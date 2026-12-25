@@ -25,10 +25,30 @@ SHAPE = struct.Struct("<IH2B")
 CHOICES = (1, 64, 64, 64, 64, 64, 128, 64, 64, 256, 32)  # As many as the save page of src/bodywork.h can tell apart.
 
 
+def fields():
+    """Where the save page keeps the number of the part of each kind but the first: one of two words, a shift and a mask."""
+    shift = [0, 0]
+    for most in CHOICES[1:]:
+        size = most.bit_length()-1
+        word = int(shift[0]+size > 32 or shift[1] > 0)
+        yield word, shift[word], most-1
+        shift[word] += size
+
+
+def words(numbers, levels):
+    """What the save page has for a car: those two words, and two bits for the level of each part. Both lists begin with the body itself."""
+    found = [0, 0, sum(level << 2*kind for kind, level in enumerate(levels))]
+    for number, (word, shift, mask) in zip(numbers[1:], fields(), strict=True):
+        require(0 <= number <= mask, "nobody can wear such a part")
+        found[word] |= number << shift
+    return found
+
+
 def keep(package, base, cars):
     """Write the blocks of all cars. cars has a list of parts for each kind of block of shapes.BLOCKS.
 
-    A part has its raw block, or None if nobody sees it, its level and maybe a brand. The first one is stock.
+    A part has its raw block, or None if nobody sees it, its level, maybe a brand, and the key by which the game knows it.
+    The first one is stock.
     """
     folder = Path(package)/FOLDER
     folder.mkdir()
@@ -40,14 +60,14 @@ def keep(package, base, cars):
             require(0 < len(parts) <= most, f"{car} has too many or no parts of the kind {kind}")
             row = []
             for part in parts:
-                raw, key = part["raw"], None
+                raw, name = part["raw"], None
                 if raw is not None:
                     shapes.about(raw)
                     require(len(raw) <= shapes.ROOM[kind], f"a part of the kind {kind} of {car} is too large")
-                    key = digest(raw)
-                    if not (folder/f"{key}.bin").exists():
-                        (folder/f"{key}.bin").write_bytes(raw)
-                row.append(dict(sha256=key, level=part.get("level", 0), brand=part.get("brand", "")))
+                    name = digest(raw)
+                    if not (folder/f"{name}.bin").exists():
+                        (folder/f"{name}.bin").write_bytes(raw)
+                row.append(dict(sha256=name, level=part.get("level", 0), brand=part.get("brand", ""), key=part.get("key", 0)))
             rows.append(row)
         require(rows[0][0]["sha256"] and rows[2][0]["sha256"], f"{car} has no body")
         index["cars"][car] = rows

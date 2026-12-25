@@ -18,6 +18,7 @@ import demo_cast
 import kits
 import mesh
 import pcgame
+import presets
 import rivals
 
 CAR, key = pcgame.CAR, art.key
@@ -143,14 +144,14 @@ class Cars(unittest.TestCase):
         return float((rgb @ colour > .985*size*np.linalg.norm(colour))[size > 3].sum()/len(rgb))
 
     def test_the_game_says_who_drives_what(self):
-        found = rivals.presets(art.source(self.data, rivals.FRONT))
+        found = presets.presets(art.source(self.data, rivals.FRONT))
         self.assertEqual([preset.name for preset in found.values()], ["Anvil_Coupe_1", "BIRCH_COUPE_2", "CEDAR_3", "NOBODY"])
         anvil = found[key("ANVIL_COUPE_1")]
         self.assertEqual((anvil.car, anvil.parts[30], anvil.parts[116]), (CAR, key("RED_PAINT"), key("GLOW")))
-        self.assertNotIn(rivals.HOOD_DECAL, anvil.parts)
+        self.assertNotIn(presets.HOOD_DECAL, anvil.parts)
         self.assertEqual(rivals.traffic(art.source(self.data, kits.GLOBAL)), {"VAN": (30., [1, 2, 3])})
         with self.assertRaisesRegex(ValueError, "no cars of rivals"):
-            rivals.presets(pcgame.chunk(0x30221, bytes(rivals.PRESET)))
+            presets.presets(pcgame.chunk(0x30221, bytes(presets.PRESET)))
 
     def test_the_package_has_them_all(self):
         """The one whose paint nobody has is missing. The career knows a rival by the key of his car."""

@@ -12,10 +12,12 @@ from tempfile import TemporaryDirectory
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT/"scripts"))
+sys.path[:0] = [str(ROOT/"scripts"), str(ROOT/"tests")]
 import career
 import convert
 import demo
+import pcgame
+import presets
 import style
 
 COURSES = [str(row[0]) for row in demo.STREETS]
@@ -85,7 +87,8 @@ class Rules(unittest.TestCase):
         codes = {None: "0", "locked": "1", "money": "2", "safety": "3", "parts": "4", "stars": "5"}
         car = draw.choice(me.by_car and [car for car, by in me.by_car.items() if by in (0, career.NEVER)])
         level = draw.randrange(3)
-        me.begin(car, level)
+        me.begin(level)
+        me.choose(car)
         moves, expected = [("begin", cars.index(car), level, 0)], []
 
         def note(answer):
@@ -159,7 +162,8 @@ class Rules(unittest.TestCase):
         events = demo.career()
         career.check(events)
         me = career.Career(events)
-        me.begin("COUPE", 1)
+        me.begin(1)
+        me.choose("COUPE")
         self.assertEqual(me.opened(), [1, 2])
         self.assertEqual(me.buy(2, 1), "locked")
         for _ in range(40):
@@ -174,7 +178,8 @@ class Rules(unittest.TestCase):
 
     def test_paint_is_free_and_lights_are_paid_once(self):
         me = career.Career(demo.career())
-        me.begin("COUPE", 0)
+        me.begin(0)
+        me.choose("COUPE")
         paint, tint, neon = range(3)
         self.assertEqual([me.look(paint, 9, level) for level in (1, 2, 3)], [None, "locked", "locked"])
         self.assertEqual(me.look(neon, 1, 1), "locked")
@@ -188,7 +193,8 @@ class Rules(unittest.TestCase):
 
     def test_a_part_of_the_body_is_paid_once(self):
         me = career.Career(demo.career())
-        me.begin("COUPE", 0)
+        me.begin(0)
+        me.choose("COUPE")
         front, rims = 0, 8
         self.assertEqual(me.dress(rims, 1, 1), "locked")
         me.finish(1, 0, True)
@@ -199,7 +205,8 @@ class Rules(unittest.TestCase):
 
     def test_places_for_stickers_cost_nothing(self):
         me = career.Career(demo.career())
-        me.begin("COUPE", 0)
+        me.begin(0)
+        me.choose("COUPE")
         found = []
         for number in (1, 2, 3, 4, 6):
             me.finish(number, 0, True)
@@ -209,13 +216,15 @@ class Rules(unittest.TestCase):
         for event in events["events"]:
             event["rewards"] = [reward for reward in event["rewards"] if reward[0] != "zone"]
         me = career.Career(events)
-        me.begin("COUPE", 0)
+        me.begin(0)
+        me.choose("COUPE")
         self.assertEqual([me.free(event) for event in me.by_zone], [True, True])  # Nothing would unlock them.
 
     def test_poor_player_gets_a_safety_race(self):
         events = demo.career()
         me = career.Career(events)
-        me.begin("COUPE", 0)
+        me.begin(0)
+        me.choose("COUPE")
         for number in (1, 2, 3, 4, 5, 6):
             me.finish(number, 0, True)
         me.cash = 100
@@ -234,7 +243,8 @@ class Rules(unittest.TestCase):
         asked = style.asked(events, points, [{0, 1, 2, 3}]*(len(career.COATS)+len(career.LOOKS)))
         self.assertEqual(asked, {7: 1})
         me = career.Career(events, asked, points["worth"], style.stars(points["worth"]))
-        me.begin("COUPE", 0)
+        me.begin(0)
+        me.choose("COUPE")
         for number in (1, 2, 3, 4, 5, 6):
             me.finish(number, 0, True)
         me.cash = 100000
@@ -254,9 +264,10 @@ class Rules(unittest.TestCase):
 class Table(unittest.TestCase):
     def test_layout(self):
         source = (ROOT/"src/career.h").read_text("utf-8")
-        self.assertIn(f"sizeof(CareerEvent)=={career.EVENT.size} && sizeof(CareerTable)=={career.HEAD.size}+", source)
-        self.assertLessEqual(career.HEAD.size+career.SLOTS*career.EVENT.size, 0x8000)
+        self.assertIn(f"sizeof(CareerEvent)=={career.EVENT.size} && sizeof(CareerLoan)=={career.LOAN.size} && "
+                      f"sizeof(CareerTable)=={career.HEAD.size}+", source)
         table, texts = career.pack(demo.career(), COURSES, list(demo.CARS))
+        self.assertEqual(len(table), career.HEAD.size+career.SLOTS*career.EVENT.size+career.LOAN.size)
         self.assertEqual(struct.unpack_from("<4s2I", table), (b"NHC1", 10, 9))
         text = texts[4*career.TEXT:].split(b"\0")[0].decode("ascii")
         self.assertEqual(text, "IT LEAVES IN %. NOBODY WAITS FOR YOU.")
@@ -266,7 +277,7 @@ class Table(unittest.TestCase):
         """The table has their places in the list of the disc. One whose car is not there drives any."""
         cars, events = [convert.solid_key(name) for name in (b"COMET", b"DRUM", b"ANVIL")], demo.career()
         table, _ = career.pack(events, COURSES, list(demo.CARS), cars)
-        rows, counts = [list(row[22:34]) for row in career.EVENT.iter_unpack(table[career.HEAD.size:])], set()
+        rows, counts = [list(row[22:34]) for row in career.EVENT.iter_unpack(table[career.HEAD.size:-career.LOAN.size])], set()
         self.assertEqual(list(table[career.HEAD.size-2:career.HEAD.size]), [4, 6])  # The events with places for stickers.
         for event in events["events"]:
             *skill, first, second, third = rows[event["id"]]
@@ -345,19 +356,23 @@ def stored(event, cars):
     for i, rival in enumerate(event["rivals"]):
         put(0xd4+0x1c*i, "8s4xI3h", rival["name"].encode(), rival["car"], *rival["skill"])
     put(0x128, "IfxxxxI", len(event["rivals"]), event["band"], event["traffic"])
+    if event["id"] == 0:
+        put(career.LENT, "I", presets.named("a_friends_car"))
     return bytes(raw)
 
 
 class Files(unittest.TestCase):
     def test_the_tables_lie_in_containers(self):
-        """The made-up career goes through files like those of the PC game and comes back the same."""
+        """The made-up career goes through files like those of the PC game and comes back the same. The game has no words for
+        its first event."""
         made = demo.career()
+        made["events"][0].update(title=career.FIRST[0], text=career.FIRST[1])
         # The last event of the PC game has a number of its own.
         for event in made["events"]:
             event["id"] = {made["final"]: career.FINAL}.get(event["id"], event["id"])
         made["events"].sort(key=lambda event: event["id"])
         keys = {car: convert.solid_key(car.encode()) for car in made["cars"]}
-        texts = {f"EVENT_{event['id']}_{name}": event[key].replace("\n", "^") for event in made["events"]
+        texts = {f"EVENT_{event['id']}_{name}": event[key].replace("\n", "^") for event in made["events"][1:]
                  for name, key in (("TITLE", "title"), ("DESCRIPTION", "text"))}
         words, offsets = b"", []
         for text in texts.values():
@@ -374,8 +389,9 @@ class Files(unittest.TestCase):
         prices = b"".join(struct.pack("<4i16x", category, *row) for category, row in
                           zip(career.CATEGORIES+career.LOOKS+career.COATS, [*made["prices"], [9, 9, 9], *made["looks"][1:], *made["coats"]]))
         events = b"".join(stored(event, keys) for event in reversed(made["events"]))
+        lent = pcgame.presets([("SOMEBODY", "HATCH", []), ("A_Friends_Car", made["loan"]["car"], [*made["loan"]["parts"], (presets.HOOD_DECAL, 5)])])
         with TemporaryDirectory() as folder:
-            for name, raw in {"FrontEnd/FrontB.lzc": chunk(0x1234, bytes(8))+chunk(0x80034a00, chunk(0x34a01, prices)+chunk(0x34a02, events)),
+            for name, raw in {"FrontEnd/FrontB.lzc": chunk(0x1234, bytes(8))+chunk(0x80034a00, chunk(0x34a01, prices)+chunk(0x34a02, events))+lent,
                               "Global/GLOBALB.BUN": chunk(0x34600, bytes(8)+cars),
                               "Languages/English.bin": chunk(0x39000, struct.pack("<IIII", 16, len(texts), 16, 16+len(table))+table+words)}.items():
                 path = Path(folder)/name
@@ -392,7 +408,8 @@ class Private(unittest.TestCase):
         self.assertLessEqual({track for event in events["events"] for track, _ in event["stages"]}, set(convert.COURSES))
         for level in range(3):
             me = career.Career(events)
-            me.begin(min(me.worth, key=lambda car: (car not in [c for c, by in me.by_car.items() if by == 0], me.worth[car])), level)
+            me.begin(level)
+            me.choose(min(me.offered(), key=me.worth.get))
             for _ in range(300):
                 opened = [number for number in me.opened() if me.lock(number) is None]
                 if me.final in me.won or not opened:

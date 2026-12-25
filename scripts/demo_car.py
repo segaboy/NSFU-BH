@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 import car_art as art
 from convert import require
 import mesh
+from presets import named
 import shapes
 import stickers
 
@@ -435,6 +436,6 @@ def blocks(name):
 
 
 def choices(name):
-    """The same as a list for each kind, with the level and the brand of every part, as bodywork.keep() takes them."""
-    return [[dict(raw=raw, level=(0, *OFFERS.get(kind, ()))[i], brand=BRANDS[kind][i] if kind in BRANDS else "")
+    """The same as a list for each kind, with the level, the brand and the key of every part, as bodywork.keep() takes them."""
+    return [[dict(raw=raw, level=(0, *OFFERS.get(kind, ()))[i], brand=BRANDS[kind][i] if kind in BRANDS else "", key=named(name, kind, i))
              for i, raw in enumerate(raws)] for kind, raws in blocks(name).items()]

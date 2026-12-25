@@ -96,13 +96,13 @@ def whole(values, most=255.):
 def inks(parts):
     """The colours for vinyls. Those of the first level come first, in the order of their numbers."""
     numbers = {convert.solid_key(f"VINYL_L{level}_COLOR{i:02}".encode()): i for level in (1, 2, 3) for i in range(1, 100)}
-    found = [(level, numbers.get(part, 100+i), i, colour(more)) for i, (kind, brand, level, more, part) in enumerate(parts)
+    found = [(level, numbers.get(part, 100+i), i, colour(more), part) for i, (kind, brand, level, more, part) in enumerate(parts)
              if kind == "paint" and brand == convert.solid_key(b"VINYL")]
-    return [dict(level=level, color=whole(rgb)) for level, _, _, rgb in sorted(found, key=lambda row: row[:3])]
+    return [dict(level=level, color=whole(rgb), key=part) for level, _, _, rgb, part in sorted(found, key=lambda row: row[:3])]
 
 
 def convert_looks(raw):
-    """Every paint, tint, neon light and ink in an unpacked GLOBALB.BUN."""
+    """Every paint, tint, neon light and ink in an unpacked GLOBALB.BUN, each with the key by which the game knows it."""
     parts, stuff = database(raw), materials(raw)
     brands = {convert.solid_key(name.encode()): i for i, name in enumerate(FINISHES)}
 
@@ -110,27 +110,27 @@ def convert_looks(raw):
         require(attributes.get(MATERIAL) in stuff, "a paint has an unknown material")
         return stuff[attributes[MATERIAL]]
 
-    paints = sorted(((brands[brand], level, i, colour(more), made_of(more)) for i, (kind, brand, level, more, _)
+    paints = sorted(((brands[brand], level, i, colour(more), made_of(more), part) for i, (kind, brand, level, more, part)
                      in enumerate(parts) if kind == "paint" and brand in brands), key=lambda row: row[:3])
     require(paints and paints[0][0] == 0, "no gloss paints in this game data")
     gloss = paints[0][4]
     # White gloss paint gets all the light. A gloss paint also keeps its brightness when it is seen from the side.
-    gain = 255/max(max((rgb*of["front"]).max() for finish, _, _, rgb, of in paints if not finish), 1e-3)
+    gain = 255/max(max((rgb*of["front"]).max() for finish, _, _, rgb, of, _ in paints if not finish), 1e-3)
     even = gloss["front"].mean()/max(gloss["side"].mean(), 1e-3)
-    looks = dict(paints=[dict(finish=finish, level=level, facing=whole(rgb*of["front"]*gain),
+    looks = dict(paints=[dict(finish=finish, level=level, key=part, facing=whole(rgb*of["front"]*gain),
                               turned=whole(rgb*of["side"]*gain*even),
                               strength=int(np.clip(np.rint(128*gain*of["front"].mean()), 1, 255)),
                               **{name: whole(128*of[name]/max(gloss[name].max(), 1e-3)) for name in ("shine", "sheen")})
-                         for finish, level, _, rgb, of in paints])
-    glass = [(level, made_of(more)) for kind, _, level, more, _ in parts if kind == "tint"]
-    brightest = max([of["front"].max() for _, of in glass], default=1)
-    looks["tints"] = [dict(level=level, glass=whole(255*of["front"]/max(brightest, 1e-3)),
-                           depth=int(np.clip(255*of["solid"], 0, 255))) for level, of in glass]
-    lights = [(level, *(colour(more, suffix)*(more.get(convert.solid_key(b"ALPHA"+suffix.encode()), 255) & 255)
-                        for suffix in ("", "2"))) for kind, _, level, more, _ in parts if kind == "neon"]
-    brightest = max([max(light.max(), other.max()) for _, light, other in lights], default=1)
-    looks["neons"] = [dict(level=level, light=whole(255*light/max(brightest, 1)), other=whole(255*other/max(brightest, 1)))
-                      for level, light, other in lights]
+                         for finish, level, _, rgb, of, part in paints])
+    glass = [(level, made_of(more), part) for kind, _, level, more, part in parts if kind == "tint"]
+    brightest = max([of["front"].max() for _, of, _ in glass], default=1)
+    looks["tints"] = [dict(level=level, key=part, glass=whole(255*of["front"]/max(brightest, 1e-3)),
+                           depth=int(np.clip(255*of["solid"], 0, 255))) for level, of, part in glass]
+    lights = [(level, part, *(colour(more, suffix)*(more.get(convert.solid_key(b"ALPHA"+suffix.encode()), 255) & 255)
+                              for suffix in ("", "2"))) for kind, _, level, more, part in parts if kind == "neon"]
+    brightest = max([max(light.max(), other.max()) for _, _, light, other in lights], default=1)
+    looks["neons"] = [dict(level=level, key=part, light=whole(255*light/max(brightest, 1)), other=whole(255*other/max(brightest, 1)))
+                      for level, part, light, other in lights]
     looks["inks"] = inks(parts)
     check(looks)
     return looks

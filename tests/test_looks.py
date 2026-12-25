@@ -65,19 +65,20 @@ class Converter(unittest.TestCase):
 
     def test_paints_tints_and_lights(self):
         found = self.convert([
-            (30, 2, b"GLOSS", made_of(b"SHINY", **rgb(200, 0, 0))), (30, 1, b"GLOSS", made_of(b"SHINY", **rgb(0x1ff, 255, 255))),
-            (30, 3, b"PEARL", made_of(b"SHELL", **rgb(100, 100, 100))), (30, 1, b"METAL", made_of(b"FLAKE", **rgb(255, 128, 0))),
+            (30, 2, b"GLOSS", made_of(b"SHINY", **rgb(200, 0, 0)), b"RED"), (30, 1, b"GLOSS", made_of(b"SHINY", **rgb(0x1ff, 255, 255)), b"WHITE"),
+            (30, 3, b"PEARL", made_of(b"SHELL", **rgb(100, 100, 100)), b"SEA"), (30, 1, b"METAL", made_of(b"FLAKE", **rgb(255, 128, 0)), b"SUN"),
             (30, 4, b"GLOSS", {}), (30, 1, b"RIMS", {}), (7, 1, b"GLOSS", {}),
-            (115, 0, b"", {}), (115, 1, b"", made_of(b"SMOKE")), (115, 2, b"", made_of(b"RUBY")),
-            (116, 0, b"", {}), (116, 1, b"", {**rgb(0, 0, 255, ALPHA=255), **rgb(0, 0, 0, suffix="2", ALPHA2=255)}),
-            (116, 3, b"", {**rgb(200, 100, 0, ALPHA=128), **rgb(0, 200, 0, suffix="2", ALPHA2=255)}),
+            (115, 0, b"", {}), (115, 1, b"", made_of(b"SMOKE"), b"DARK"), (115, 2, b"", made_of(b"RUBY"), b"RED GLASS"),
+            (116, 0, b"", {}), (116, 1, b"", {**rgb(0, 0, 255, ALPHA=255), **rgb(0, 0, 0, suffix="2", ALPHA2=255)}, b"BLUE"),
+            (116, 3, b"", {**rgb(200, 100, 0, ALPHA=128), **rgb(0, 200, 0, suffix="2", ALPHA2=255)}, b"TWO"),
             (30, 2, b"VINYL", rgb(9, 9, 9), b"VINYL_L2_COLOR01"), (30, 1, b"VINYL", rgb(2, 2, 2), b"VINYL_L1_COLOR02"),
             (30, 1, b"VINYL", rgb(1, 1, 1), b"VINYL_L1_COLOR01"), (30, 1, b"VINYL", rgb(3, 3, 3), b"ANOTHER")],
             [material(b"SHINY", (.4,)*3, (.8,)*3, shine=(.5,)*3, sheen=(.2,)*3),
              material(b"FLAKE", (.1,)*3, (.8,)*3, shine=(1., 1., .5), sheen=(.1,)*3),
              material(b"SHELL", (.8, .1, .4), (.4, .4, .8)), material(b"SMOKE", (0,)*3, (.1,)*3, solid=.25),
              material(b"RUBY", (0,)*3, (.5, 0, 0), solid=2.)])
-        self.assertEqual([(row["finish"], row["level"]) for row in found["paints"]], [(0, 1), (0, 2), (1, 1), (2, 3)])
+        self.assertEqual([(row["finish"], row["level"], row["key"]) for row in found["paints"]],
+                         [(0, 1, key(b"WHITE")), (0, 2, key(b"RED")), (1, 1, key(b"SUN")), (2, 3, key(b"SEA"))])
         white, red, metal, pearl = found["paints"]
         # White gloss gets all the light from every side, and it is the measure for the others.
         self.assertEqual([white[name] for name in ("facing", "turned", "shine", "sheen")], [[255]*3, [255]*3, [128]*3, [128]*3])
@@ -87,10 +88,12 @@ class Converter(unittest.TestCase):
         self.assertEqual((pearl["facing"], pearl["turned"]), ([50, 50, 100], [200, 25, 100]))
         # A vinyl on a finish is as bright as the finish itself. White gloss shows all of it.
         self.assertEqual([row["strength"] for row in found["paints"]], [128, 128, 128, 85])
-        self.assertEqual(found["inks"], [dict(level=level, color=[i]*3) for level, i in ((1, 1), (1, 2), (1, 3), (2, 9))])
-        self.assertEqual(found["tints"], [dict(level=1, glass=[51]*3, depth=63), dict(level=2, glass=[255, 0, 0], depth=255)])
-        self.assertEqual(found["neons"], [dict(level=1, light=[0, 0, 255], other=[0]*3),
-                                          dict(level=3, light=[100, 50, 0], other=[0, 200, 0])])
+        self.assertEqual(found["inks"], [dict(level=level, color=[i]*3, key=key(name)) for level, i, name in (
+            (1, 1, b"VINYL_L1_COLOR01"), (1, 2, b"VINYL_L1_COLOR02"), (1, 3, b"ANOTHER"), (2, 9, b"VINYL_L2_COLOR01"))])
+        self.assertEqual(found["tints"], [dict(level=1, glass=[51]*3, depth=63, key=key(b"DARK")),
+                                          dict(level=2, glass=[255, 0, 0], depth=255, key=key(b"RED GLASS"))])
+        self.assertEqual(found["neons"], [dict(level=1, light=[0, 0, 255], other=[0]*3, key=key(b"BLUE")),
+                                          dict(level=3, light=[100, 50, 0], other=[0, 200, 0], key=key(b"TWO"))])
 
     def test_bad_files_are_refused(self):
         white, shiny = (30, 1, b"GLOSS", made_of(b"SHINY", **rgb(255, 255, 255))), material(b"SHINY", (.4,)*3, (.8,)*3)
@@ -115,8 +118,9 @@ class Table(unittest.TestCase):
         self.assertEqual(len(table), looks.BYTES)
         self.assertEqual(looks.HEAD.unpack_from(table), (b"NHL2", 24, 12, 13, 8, 12, 72))
         self.assertEqual(looks.pack(looks.unpack(table)), table)
-        self.assertEqual(looks.unpack(table), {name: [dict(row, **{key: list(value) for key, value in row.items() if isinstance(value, tuple)})
-                                                      for row in rows] for name, rows in demo.looks().items()})
+        # The guest has no use for the key by which the game knows a look.
+        self.assertEqual(looks.unpack(table), {name: [{word: list(value) if isinstance(value, tuple) else value for word, value in row.items()
+                                                       if word != "key"} for row in rows] for name, rows in demo.looks().items()})
 
     def test_what_the_guest_cannot_hold(self):
         for change in (lambda table: table["paints"].reverse(), lambda table: table["paints"].clear(),

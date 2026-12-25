@@ -1,5 +1,43 @@
 # NSFU-BH engineering log
 
+## 2026-12-25 / 0.25.0
+
+### The first race of the story
+
+The career used to begin with some cash and a first car, because the first event of the PC game
+needs something that the port did not have: a car on loan with all that a tuner can put on it. Now
+it begins with that race.
+
+| Question | Answer |
+| --- | --- |
+| Which car is it? | The event has the key of one of the cars that the PC game has put together for its rivals. That one names each part by its key |
+| How does the guest know these parts? | It does not. Each list of the menu's disc now keeps the key of every row while it is built. `scripts/loan.py` turns the keys into the numbers of a saved game, 16 words at the end of the career's table. From there on the car on loan is one that the player might have tuned |
+| What if the disc lacks a part? | The car wears the stock one, and `hub.py` prints what is missing. For now that is a wide body, and rims or a spoiler in a colour of their own |
+| Which parts does it have under the hood? | Stock ones, like in the PC game. The rivals take the performance of the player's car as always |
+| And who loses? | Races again. re-nfsu shows its main menu, and says that nobody knows what the PC game does there. Here the page of the event opens again |
+
+Three things changed on the way:
+
+| Before | Now |
+| --- | --- |
+| A page asked for the difficulty and the first car at once | The first career begins with medium, and every briefing can change that. The next page only has the cars that the purse of the first race pays for |
+| START OVER made the first car of the new career the one of the quick races | The quick races keep their own. A check goes back to the main menu and looks |
+| The page of an event hides the car, because its map lies there | The first one shows the car on loan in the showroom instead of the map |
+
+### Checks
+
+All of them ran on one build of the made-up game, without a display.
+
+| Check | Result |
+| --- | --- |
+| `check_hub.py`, 41 cases | All pass. The slowest frame takes 25.9 of 33.3 ms |
+| `check_courses.py --menu`, seven courses from the launchers and again from the menu | The same place, time, hits and points on both ways and as in 0.24.0, and no late frame. The slowest one takes 27.2 ms |
+| `causal.py --fixture` | 40 of 40 processors change what the player sees or hears when they stop |
+| Unit tests | 565 in 73 modules, all pass. 21 of them need game data or programs that this machine does not have, and skip |
+
+Two tests of the disc failed first. Their stand-in for a package did not have the table of
+paints that the car on loan needs. The builder itself was right.
+
 ## 2026-12-25 / 0.24.0
 
 ### The last four keys
