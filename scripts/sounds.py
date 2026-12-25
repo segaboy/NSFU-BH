@@ -108,9 +108,12 @@ LOWEST, SPAN = 10., 9*OCTAVE      # Hertz of its first step, and all of its step
 FIRING = 22., 480.                # Hertz between which the cylinders of a car ignite.
 CHOICES = 12                      # Candidates for each loop.
 BETWEEN = 1/2, 1/3, 2/3, 1/4, 3/4, 1/5, 2/5, 3/5, 4/5  # Of the time from one ignition to the next.
-APART = 1.                        # What it costs a loop to lie an octave beside those of the other recordings.
+# What it costs a loop to lie an octave beside those of the other recordings, and what it brings if the loops at the same place
+# of both banks are equally fast. In an engine whose loops play one note each recording has octaves of its own.
+APART, TWINS = 1., 1.5
+APART_ON_A_NOTE, TWINS_ON_A_NOTE = .15, .3
 CYLINDERS = 4, 6, 8
-SLOWEST, FASTEST = 4500, 9500     # Turns per minute between which the fastest loop of an engine lies.
+SLOWEST, FASTEST = 3400, 9500     # Turns per minute between which the fastest loop of an engine lies.
 USUAL = 8500                      # Few engines go beyond this one.
 
 
@@ -158,12 +161,19 @@ def repeats(clip):
     return fit
 
 
-def candidates(engine, exhaust):
+def aside(steps):
+    """How many steps these are beside a whole number of octaves."""
+    return abs((steps+OCTAVE//2) % OCTAVE-OCTAVE//2)
+
+
+def listen(engine, exhaust):
     """Which steps of the scale the loops of one recording may have, for its engine and for its exhaust, and how well each pair of
     both fits.
 
     Many frequencies fit a single loop, such as the half and the double of the right one. But all loops of an engine
-    show the same pattern of tones at different heights, and those at the same place of both banks have the same speed.
+    show the same pattern of tones at different heights, and those at the same place of both banks mostly have the same speed.
+    This returns a function, because there are two kinds of engines: the loops play one note in several octaves, or all of them
+    have different speeds.
     """
     loops = [*engine, *exhaust]
     lines = np.array(list(map(outline, loops)))
@@ -182,7 +192,8 @@ def candidates(engine, exhaust):
         return np.array([[np.corrcoef(x, y)[0, 1] for y in b] for x in a])
 
     def side(which):
-        """The best sets for one bank, and how well they fit."""
+        """All sets for one bank, how well they fit, and what costs an engine of each kind: loops with the same speed, and
+        those beside the note of the others."""
         sets = np.array(list(product(*(range(len(choices[i])) for i in which))))
         score = sum(fits[i][choices[i][sets[:, n]]] for n, i in enumerate(which))
         for n, i in enumerate(which):
@@ -190,14 +201,26 @@ def candidates(engine, exhaust):
                 score = score+alike(which[m], i)[sets[:, m], sets[:, n]]
         steps = np.array([choices[i][sets[:, n]] for n, i in enumerate(which)])
         at = np.sort(steps, 0)
-        # Loops of the same speed would be of no use, and nobody records them further apart than this.
-        score = score-3*np.sum((np.diff(at, axis=0) < .1*OCTAVE) | (np.diff(at, axis=0) > 1.6*OCTAVE), 0)
-        score = score-np.square(at.mean(0)/OCTAVE-np.log2(110/LOWEST))
-        best = np.argsort(-score)[:300]
-        return steps[:, best], score[best]
+        gap = np.diff(at, axis=0)
+        # Nobody records them further apart than this.
+        score = score-3*np.sum(gap > 1.6*OCTAVE, 0)-np.square(at.mean(0)/OCTAVE-np.log2(110/LOWEST))
+        return steps, score, np.sum(gap < .1*OCTAVE, 0), len(steps)-(aside(steps[:, None]-steps) <= 2).sum(1).max(0)
     half = len(engine)
-    (a, first), (b, second) = side(range(half)), side(range(half, len(loops)))
-    return a, b, first[:, None]+second+1.5*(abs(a[:, :, None]-b[:, None, :]) <= 2).sum(0)
+    banks = [side(which) for which in (range(half), range(half, len(loops)))]
+
+    def candidates(note, twins):
+        """The best sets for both banks of an engine whose loops play one note, or have different speeds."""
+        kept = []
+        for steps, score, same, beside in banks:
+            score = score-3*(beside if note else same)
+            best = np.argsort(-score)[:300]
+            kept.append((steps[:, best], score[best]))
+        (a, one), (b, two) = kept
+        fits = one[:, None]+two+twins*(abs(a[:, :, None]-b[:, None, :]) <= 2).sum(0)
+        if note:                      # Both banks play the same one.
+            fits -= 3*(aside(a[0][:, None]-b[0]) > 2)
+        return a, b, fits
+    return candidates
 
 
 def speeds(*recordings):
@@ -205,31 +228,39 @@ def speeds(*recordings):
     from 0 to 1.
 
     A recording is a list with the loops of the engine and one with those of the exhaust. Whoever records an engine again after
-    every change to it does that at about the same speeds. So one that lies apart from the others has to fit much better there.
+    every change to it does that at about the same speeds. So one that lies apart from the others has to fit better there.
     """
-    found = [candidates(*both) for both in recordings]
+    heard = [listen(*both) for both in recordings]
 
-    def choose(middle):
-        """The best pair of sets for each recording if this is where they all should lie, and its score with those of all others."""
-        def apart(steps, at):
-            return APART*np.minimum(abs(np.sort(steps, 0)-at[:, None])/OCTAVE, 1).sum(0)
-        picked = []
-        for a, b, fits in found:
-            fits = fits-apart(a, middle[0])[:, None]-apart(b, middle[1]) if len(found) > 1 else fits
-            picked.append((*np.unravel_index(np.argmax(fits), fits.shape), fits))
-        return picked
+    def agree(note, twins, cost):
+        """The best pairs of sets if all recordings are of one kind: the sum of their scores, the sets, and which of them."""
+        found = [candidates(note, twins) for candidates in heard]
 
-    def between(picked):
-        return [np.median([np.sort(sets[side][:, pick[side]]) for sets, pick in zip(found, picked)], 0) for side in (0, 1)]
-    tries = []
-    for a, b, fits in found:  # Each of them may be the one that is right.
-        n, m = np.unravel_index(np.argmax(fits), fits.shape)
-        picked = choose([np.sort(a[:, n]), np.sort(b[:, m])])
-        for _ in range(8):
-            picked = choose(between(picked))
-        tries.append((sum(fits[n, m] for n, m, fits in picked), picked))
+        def choose(middle):
+            """The best pair for each recording if this is where they all should lie, and its score with those of all others."""
+            def apart(steps, at):
+                return cost*np.minimum(abs(np.sort(steps, 0)-at[:, None])/OCTAVE, 1).sum(0)
+            picked = []
+            for a, b, fits in found:
+                fits = fits-apart(a, middle[0])[:, None]-apart(b, middle[1]) if len(found) > 1 else fits
+                picked.append((*np.unravel_index(np.argmax(fits), fits.shape), fits))
+            return picked
+
+        def between(picked):
+            return [np.median([np.sort(sets[side][:, pick[side]]) for sets, pick in zip(found, picked)], 0) for side in (0, 1)]
+        tries = []
+        for a, b, fits in found:  # Each of them may be the one that is right.
+            n, m = np.unravel_index(np.argmax(fits), fits.shape)
+            picked = choose([np.sort(a[:, n]), np.sort(b[:, m])])
+            for _ in range(8):
+                picked = choose(between(picked))
+            tries.append((sum(fits[n, m] for n, m, fits in picked), picked))
+        best, picked = max(tries, key=lambda row: row[0])
+        return best, found, picked
+    several, one = (agree(note, TWINS, APART) for note in (False, True))
+    _, found, picked = several if several[0] >= one[0] else agree(True, TWINS_ON_A_NOTE, APART_ON_A_NOTE)
     result = []
-    for loops, (a, b, _), (n, m, fits) in zip(recordings, found, max(tries, key=lambda row: row[0])[1]):
+    for loops, (a, b, _), (n, m, fits) in zip(recordings, found, picked):
         # The best set in which the engine has another speed somewhere says how clear this one is.
         other = fits[(abs(a-a[:, [n]]) > 3).any(0)]
         sure = float(np.clip((fits[n, m]-other.max())/3, 0, 1)) if len(other) else 1.
@@ -274,12 +305,14 @@ def read(data, name, places):
 
 
 def ladder(loops, ignitions, count):
-    """The loops of an engine in the order of their speeds. One that is as fast as the one before it is left out."""
+    """The loops of an engine in the order of their speeds, and of those that are equally fast the loudest one."""
     found = []
     for often, loop in sorted(zip(ignitions, loops), key=lambda pair: pair[0]):
-        speed = 120*often/count       # Each cylinder ignites once in two turns.
-        if not found or speed > 1.06*found[-1].speed:
-            found.append(replace(loop, speed=speed))
+        loop = replace(loop, speed=120*often/count)   # Each cylinder ignites once in two turns.
+        if not found or loop.speed > 1.06*found[-1].speed:
+            found.append(loop)
+        elif soundbank.loudness(loop) > soundbank.loudness(found[-1]):
+            found[-1] = loop
     return found
 
 
