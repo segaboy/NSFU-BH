@@ -412,7 +412,7 @@ def write(folder):
     wide = demo_car.join(*(demo_car.mesh.Surface(s.xyz*np.where(s.xyz[:, 2:] < car.deck-.02, [1, 1.08, 1], 1), s.faces, s.mat, s.uv, s.normals) for s in wide))
     part("WIDE BODY", 6, 4, 1, solid(CAR+"_WIDE1_A", wide, markers=[("REAR_LICENSE_PLATE", marker((tail, 0, .52)))]))
     street, (hull, tyre) = Geometry(), van()
-    street.add("VAN_BASE_A", named(hull, {art.PAINT: ("CARSKIN", "VAN_SKIN1"), art.GLASS: (art.GLASS, "WINDOW_REAR"), art.LAMP: ("BRAKELIGHT", key("VAN_BRAKELIGHT_LEFT"))}))
+    street.add("VAN_BASE_A", named(hull, {art.PAINT: ("TRAFFIC", "VAN_SKIN1"), art.GLASS: ("TRAFFICWINDOWS", "WINDOW_REAR"), art.LAMP: ("BRAKELIGHT", key("VAN_BRAKELIGHT_LEFT"))}))
     street.add("VAN_TIRE_A", named(tyre, {art.TIRE: ("RUBBER", "VAN_TIRE"), art.RIM: ("MAGSILVER", "VAN_TIRE"), art.WHEEL_BACK: ("PLAINNOTHING", "TIREBACK")}))
     part("VAN BODY", 0, model="VAN_BASE_A", owner="VAN")
     part("VAN WHEEL", 17, model="VAN_TIRE_A", owner="VAN")
@@ -556,7 +556,8 @@ def song(pcm, sizes, whole=()):
         data += bytes(-len(data) % 4)
         blocks += struct.pack("<4sI", b"SCDl", 8+len(data))+data
         start += size
-    head = tags(x80=2, x82=2, x84=songs.RATE, x85=len(pcm))
+    # Half of the songs leave out their rate, which stands for this one.
+    head = tags(x80=2, x82=2, **({} if len(pcm) % 2 else dict(x84=songs.RATE)), x85=len(pcm))
     head += bytes(-len(head) % 4)
     piece = struct.pack("<4sI", b"SCHl", 8+len(head))+head+struct.pack("<4s2I", b"SCCl", 12, len(sizes))+blocks+struct.pack("<4sI", b"SCEl", 8)
     used = (np.arange(28) < np.array(heard[0])[:, None]).reshape(-1)
