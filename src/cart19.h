@@ -117,7 +117,7 @@ static void cart19_draw(void) {
     int edge=320+pos+cart19_run(CART19_MMC3[tile]);
     int middle=320+pos+cart19_run(CART19_MMC3[tile+2]);
 
-    if(display_off) return;
+    if(gauges_off) return;
     const int y=JOB->view==VIEW_CLOSE?448:424; // Below the car, which reaches lower for the close camera.
     cart19_rect(250,y+2,140,4,0x0b1027);
     cart19_rect(256,y+3,128,2,0x394962);

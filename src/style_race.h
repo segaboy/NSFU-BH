@@ -11,7 +11,7 @@ static int style_page;                   /* They have a page of their own behind
 
 static void style_restart(void) {
     int kind=mode==DRAG?STYLE_DRAG:solo?STYLE_DRIFT:mode==SPRINT?STYLE_SPRINT:STYLE_CIRCUIT;
-    style_reset(&style,style_here()?STYLE->item:0,kind);
+    style_reset(&style,style_here() && !lineup.free?STYLE->item:0,kind); /* A free run has no end that could book them. */
     style_booked=style_page=0;
 }
 /* Behind everything else in a step. nitro is the player's key for the nitrous. */

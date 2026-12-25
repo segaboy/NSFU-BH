@@ -18,8 +18,7 @@ under the cursor. **Space** keeps it, and **E** goes back with what was kept.
 | Windows | A colour over the glass. The first cell is clear glass |
 | Neon | A light below the car that swings between its two colours. It lies on the road and shows in the wet behind the car. The first cell is off |
 
-Every car keeps its own look. A car that never had one wears the paint of the v19 package,
-which **A** and **D** still change in a pause.
+Every car keeps its own look. A car that never had one wears one of the four paints of the v19 package.
 
 In the career a win unlocks three levels of paint, tint and light each. Paint is free.
 A tint or a light is paid once. The page shows its price and dims what is still locked.

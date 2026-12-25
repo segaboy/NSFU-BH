@@ -554,9 +554,9 @@ class Menu(unittest.TestCase):
         self.assertEqual((named["LISTEN"]-named["VOLUME"], named["PLACE"]-named["VOLUME"]), (12, 20))
 
     def test_menu(self):
-        names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "options",
-                 "damaged disc", "camera", "hand brake", "look back", "other cars", "car on loan", "first event", "lost event", "locked vinyl", "sounds",
-                 "stick", "music", "sound page", "movies", "story movies"]
+        names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "race options", "pause", "save file", "options",
+                 "instruments", "damaged disc", "camera", "hand brake", "look back", "other cars", "car on loan", "first event", "lost event",
+                 "locked vinyl", "sounds", "stick", "music", "sound page", "movies", "story movies"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
@@ -565,6 +565,10 @@ class Menu(unittest.TestCase):
         self.assertEqual(results["drag"]["title"], "TEST MILE")
         self.assertEqual(results["sprint"]["title"], "RIVER RUN")
         self.assertEqual(results["reverse"]["title"], "SOUTH LOOP")
+        self.assertEqual(len(results["race options"]["rival_metres"]), 3)
+        self.assertLess(results["pause"]["lever"], results["pause"]["gear"])
+        # The mirror has no place in the picture. The check looks into its memory instead.
+        self.assertEqual(set(results["instruments"]["percent_of_their_places"]), set(check_hub.SHOWN)-{"mirror"})
         self.assertEqual(results["save file"], dict(car="HATCH", tune=1))
         self.assertEqual((results["car on loan"]["title"], results["car on loan"]["car"]), ("RIVER RUN", "COUPE"))
         self.assertEqual((results["first event"]["event"], results["first event"]["cash"]), (1, 500))

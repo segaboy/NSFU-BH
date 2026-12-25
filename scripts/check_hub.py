@@ -49,7 +49,7 @@ HAND, BEHIND, CAMERA, DISPLAY = 1024, 2048, 4096, 8192  # Only the board of the 
 OLD_KEYS = 1023  # And v19 has all others.
 UP, DOWN = GAS, BRAKE
 KEY_BITS = 16
-CIRCUIT, ATTACK, KNOCKOUT, DRIFT, DRAG, SPRINT = range(6)
+CIRCUIT, ATTACK, KNOCKOUT, DRIFT, DRAG, SPRINT, FREE = range(7)  # The last one is a way to drive the circuits and the sprints.
 STATE = FIELDS+METRO_FIELDS
 SESSION = """magic boots frames late racing course wanted event pro car tune mesh mesh_car kit_car fitted
 error""".split()
@@ -71,7 +71,9 @@ STYLE = 1+skins.LAYERS*25  # Words behind these records in the save of the menu:
 STUCK = STYLE+1  # and the stickers of 24 cars and of the career.
 TUNED = STUCK+stickers.WORDS*25  # Then what the player has changed in the list of songs, the volumes, and whose turn it is.
 FILMED = TUNED+4  # And the movies: a bit for each one that is turned off, and for each that the career has shown. Then the last four keys.
-EXTRAS = FILMED+3
+RULES = FILMED+3  # What the player has changed about each kind of quick race, as in src/quick.h.
+TOLD = RULES+FREE+1  # And the statistics of src/stats.h: starts, wins and style points of four kinds of races, then two sums.
+EXTRAS = TOLD+14
 WINDOWS, NEON = 3, 4  # Groups on the page of looks, behind the finishes of the paint.
 RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
@@ -84,12 +86,19 @@ SIGHTS = {"visible", "four_frames", *(f"{name}_{count}" for name in METRO_NAMES 
 # These depend on the camera.
 EYES = SIGHTS | {"view", "camera_x", "camera_y", "camera_z", "horizon", "intersections", "wet_lights", "sidewalks", "returns"}
 FAR, CLOSE, BUMPER = (0, 0), (1, 32), (3, 256)  # The number of a view, and its bit among the options.
+# The rows of the page INSTRUMENTS: the bit that hides one, and where it is on the screen. The mirror is on another layer, and the
+# leader board has names that differ from race to race, but not its distances.
+SHOWN = dict(gauges=(1024, (478, 622, range(344, 464, 8)), (190, 450, (426, 430, 464))), map=(4, (20, 120, range(368, 456, 8))),
+             mirror=(16,), position=(2048, (18, 94, range(18, 40, 4))), places=(8, (120, 168, range(48, 108, 6))),
+             laps=(4096, (484, 620, range(18, 40, 4))), splits=(8192, (508, 612, range(48, 60, 4))),
+             style=(16384, (486, 614, range(93, 108, 4))))
+HIDDEN = sum(bit for bit, *_ in SHOWN.values())
 # These count from the start of a program.
 STEPS = {"request", "reply", "frame", "tick"}
 FIRST = 100000  # The first frame of a program that boots the board, in microseconds.
 LEAD = 30000  # From the start of a program to its first frame.
 COUNTDOWN = 81  # Frames from a restart to GO.
-RACING, RESULTS = 2, (4, 5)  # Phases.
+RACING, PAUSED, RESULTS = 2, 3, (4, 5)  # Phases.
 LOOKING = g.DRAM, 0x180000+4*(len(STATE)+3), 4  # Whether the player looks back, one of the words behind those of STATE.
 BARE = g.DRAM, hub.AT["SESSION"]+len(hub.session([0]*len(hub.PARTS)))-4, 4  # The last word of the session: the race has no instruments.
 MIRROR = [(f"sega32x.fb_dram_{i}_128k", 0, 8192) for i in range(2)]  # The mirror has both pictures of the 32X to itself.
@@ -126,16 +135,26 @@ BOOT = [(0, 15)]
 OPEN_RACE = tap(UP, 4)+tap(SPACE)
 OPEN_GARAGE = tap(UP, 3)+tap(SPACE)
 OPEN_BODY = OPEN_GARAGE+tap(DOWN, 3)+tap(SPACE)
-LEAVE = tap(PAUSE)+[(0, 4)]+tap(SPACE)+[(0, 4)]  # From a race to its menu page.
+QUIT = tap(PAUSE)+tap(UP)+tap(SPACE, 2)  # The last row of a pause leaves the race, and asks before it does.
+LEAVE = QUIT+[(0, 4)]  # From a race to its menu page.
 OPEN_EVENTS = tap(SPACE)+[(0, 10)]  # The career with its map. Without a car, it opens where it goes on.
 START_FIRST = OPEN_EVENTS+tap(SPACE)+[(0, 10)]  # A new career. It opens with the briefing of its first event.
 BUY_CAR = OPEN_EVENTS+[(0, 30)]+tap(DOWN)+tap(SPACE)+[(0, 10)]  # Behind that event, the first car on offer.
 START_EVENT = (tap(SPACE)+[(0, 10)])*2  # From the row of an event to its briefing and to its race.
+TO_SPRINT, TO_FREE = -2, -1  # Steps along the events of the race page. To the left of the first one are the last ones.
 
 
-def start(events=0, tracks=0, turn=0):
-    """From START on the race page: move three choices by some places and start."""
-    return tap(UP, 5)+step(events)+tap(DOWN)+step(tracks)+tap(DOWN)+step(turn)+tap(DOWN, 3)+tap(SPACE)
+def choose(events=0, tracks=0, turn=0, *more):
+    """From START on the race page and back to it: move its choices by some places. More of them are the laps, the rivals, their
+    skill, the traffic, and whether anybody catches up."""
+    moves = events, tracks, turn, *more
+    # The way down from the last row leads to the first one.
+    return [press for count in moves for press in tap(DOWN)+step(count)]+tap(UP, len(moves))
+
+
+def start(*moves, **named):
+    """The same, and then the race."""
+    return choose(*moves, **named)+tap(SPACE)
 
 
 def fit(cars, tunes):
@@ -584,6 +603,9 @@ class Run:
         self.points = extras[STYLE]
         self.stickers = [extras[i:i+stickers.WORDS] for i in range(STUCK, TUNED, stickers.WORDS)]  # The same for these.
         self.tuned, self.filmed, self.more_keys = extras[TUNED:FILMED], extras[FILMED:FILMED+2], extras[FILMED+2]
+        self.rules, told = extras[RULES:TOLD], extras[TOLD:]
+        # Starts, wins and style points of circuits, sprints, drag and drift races, then blown engines and metres.
+        self.told = *(told[i:i+3] for i in range(0, 12, 3)), *told[12:]
         words = iter(struct.unpack(f"<{len(session)//4}I", session))
         self.session = dict(zip(SESSION, islice(words, len(SESSION))))
         self.session["have"] = tuple(islice(words, len(hub.PARTS)))
@@ -1016,7 +1038,7 @@ def staged(game, folder, seconds):
     films, _, first, scenes = game.films()
     me, save, seen = new_career(game), folder/"Test.sav", []
     shop, offers = tap(DOWN, len(me.opened()))+tap(SPACE), game.offers([car["name"] for car in game.cars].index(me.car))
-    give_up = [(0, 110)]+tap(PAUSE)+tap(SPACE, 2)  # In the countdown.
+    give_up = [(0, 110)]+QUIT  # Behind the countdown.
 
     def watch(name, steps, number):
         """This movie has to be on the screen, or none."""
@@ -1108,6 +1130,75 @@ def event(game, folder, seconds, mode, tracks=0, turn=0):
     return result
 
 
+def ruled(game, folder, seconds):
+    """A circuit of five laps with one civilian car against one rival, who does not catch up. The save file has these options, and
+    a sprint has its own ones. A rival with a better skill gets farther, but on the first straight one does not see that."""
+    save, steps, races = folder/"Test.sav", [(GAS, 30*max(seconds, 12)+120)], []
+    # As in src/quick.h: two rivals and two civilian cars less, nobody catches up, and two laps more than v19 has.
+    rules, others = 2 | 2 << 2 | 1 << 4 | 2 << 5, (0,)*FREE
+    run = play(game, BOOT+OPEN_RACE+choose(0, 0, 0, 4, -2, 0, -2, 1)+tap(PAUSE)+[(0, 30)], folder/"page", save=save)
+    require(run.rules == (rules, *others) and struct.pack(f"<{FREE+1}I", *run.rules) in save.read_bytes(), f"other options: {run.rules}")
+    for name, skill, own, turns in (("run", 0, 0, 0), ("semi", 2, 2, 1), ("pro", 1, 3, 1)):
+        run = play(game, BOOT+OPEN_RACE+start(0, 0, 0, 0, 0, turns)+steps, folder/name, game.scenery(0), save)
+        result, state = on_course(game, run, 0, CIRCUIT, rivals=1), run.state
+        require((state["laps"], run.session["pro"], run.rules) == (5, skill, (rules | own << 9, *others)),
+                f"{state['laps']} laps, skill {run.session['pro']}, options {run.rules}")
+        require(not state["traffic2_frames"] and not state["traffic3_frames"], "there are more civilian cars")
+        races.append(state["skyline_distance"]//256)
+    require(races == sorted(set(races)), f"the rivals do not get better: {races} m")
+    if game.forward(SPRINT):
+        other = game.forward(SPRINT)[0]
+        on_course(game, play(game, BOOT+OPEN_RACE+start(TO_SPRINT)+steps, folder/"sprint", game.scenery(other), save), other, SPRINT)
+    return dict(result, rival_metres=races)
+
+
+def alone(game, folder, seconds):
+    """A free run. The test driver has the street to itself, and behind the lap the same street goes on. The lap has its record,
+    and the statistics get the road and nothing else."""
+    drives = game.original/DRIVES
+    course, most = (driven(game, "lap"), machine.read(drives)["lap"]["seconds"]) if drives.is_file() else (0, 4*seconds)
+    first = 1000+int(game.courses[course]["name"]) % 1000
+    names = [row["name"] for row in game.courses]
+    place = game.forward(CIRCUIT).index(names.index(str(first)))
+    package, save = chauffeur(game, folder, names[course]), folder/"Test.sav"
+    way = BOOT+OPEN_RACE+start(TO_FREE, place, int(names[course] != str(first)))
+    run = play(game, way+[(0, round(30*most)+150)], folder/"run", package=package, save=save)
+    state, best = run.state, one_time(run, names[course])
+    require((run.session["course"], state["phase"], run.event[13], state["lap"], state["place"]) == (course, RACING, CIRCUIT, 0, 1),
+            f"no free run on {names[course]}: {run.session}, {state['phase']}")
+    require(not any(state[f"{name}_frames"] for name in FIELD_NAMES+["traffic2", "traffic3"]), "somebody else is on the street")
+    require(0 < state["best"] < state["elapsed"] and 0 < state["distance"] < 256*game.courses[course]["metres"],
+            f"no second lap: {state['distance']//256} m after {state['elapsed']} ticks")
+    require(max(run.costs) < 33_000, "a frame took too long")
+    left = play(game, way+[(0, round(30*most)+150)]+LEAVE+[(0, 30)], folder/"left", package=package, save=save)
+    metres = game.courses[course]["metres"]+state["distance"]//256  # It stops a picture later than the race that the player leaves.
+    require(left.told[:5] == (*[(0, 0, 0)]*4, 0) and abs(left.told[5]-metres) < 5 and not left.points,
+            f"other statistics: {left.told}, not {metres} m")
+    return dict(title=game.courses[course]["title"], best_s=best, metres=left.told[5], worst_us=max(run.costs))
+
+
+def halted(game, folder, seconds):
+    """A pause and its options. The race goes on behind them as if nothing had been. A gear lever from there works at once, and a
+    lap starts again when the player is sure."""
+    save, way, on = folder/"Test.sav", BOOT+OPEN_RACE+start()+[(GAS, 150)], [(0, 2), (GAS, 90)]
+    options, back = tap(PAUSE)+tap(DOWN, 2)+tap(SPACE), tap(PAUSE)+[(PAUSE, 3), (GAS, 90)]
+    # The speed in mph, and the first of the volumes.
+    wander = tap(DOWN)+step(1)+tap(UP, 4)+tap(SPACE)+tap(DOWN, 2)+step(-2)+tap(PAUSE)
+    plain, run, lever = (play(game, way+steps, folder/name, game.scenery(0), save if name == "run" else None) for name, steps in
+                         (("plain", on), ("run", options+wander+back), ("lever", options+tap(SPACE)+back)))
+    result = on_course(game, run, 0, CIRCUIT)
+    moves = [f"{prefix}{name}" for prefix in ("", *(f"{car}_" for car in FIELD_NAMES)) for name in ("distance", "lateral", "speed")]
+    wrong = {k: (run.state[k], plain.state[k]) for k in (*moves, "elapsed", "gear", "hits") if run.state[k] != plain.state[k]}
+    require(not wrong, f"the pause changes the race: {wrong}")
+    require(run.records[OPTIONS] == 2 and run.tuned[2] != plain.tuned[2], f"options {run.records[OPTIONS]}, volumes {run.tuned[2]:#x}")
+    require(lever.records[OPTIONS] == 1 and lever.state["gear"] < plain.state["gear"], f"gear {lever.state['gear']} with a lever")
+    asked = play(game, way+tap(PAUSE)+tap(DOWN)+tap(SPACE)+tap(DOWN)+tap(UP)+tap(SPACE), folder/"asked")
+    require(asked.state["phase"] == PAUSED and asked.state["elapsed"], "a lap starts again before the player is sure")
+    again = play(game, way+tap(PAUSE)+tap(DOWN)+tap(SPACE, 2)+[(GAS, 30)], folder/"again")
+    require((again.state["phase"], again.state["elapsed"]) == (1, 0), f"the race did not start again: phase {again.state['phase']}")
+    return dict(result, gear=plain.state["gear"], lever=lever.state["gear"], worst_paused_us=max(asked.costs))
+
+
 def kept(game, folder, seconds):
     """Leave the garage, let the drive save, and boot again with the save file."""
     save, car, tune = folder/"Test.sav", 1, 1
@@ -1122,10 +1213,11 @@ def kept(game, folder, seconds):
 
 
 def chosen(game, folder, seconds):
-    """Every switch of the options page, SPACE for the throttle, the key of the look back for the hand brake, and a race with
-    the gear lever. The save file keeps it all."""
-    save, words = folder/"Test.sav", (63 | 512, 0x76043215, 0xba89)
-    switches = (tap(UP)+tap(SPACE)+(tap(SPACE)+tap(DOWN))*7+tap(DOWN, 2)+tap(SPACE)+step(5)+tap(UP, 4)+step(1)+tap(PAUSE)*2)
+    """Every switch of the options, SPACE for the throttle, the key of the look back for the hand brake, and a race with the gear
+    lever and without instruments. The save file keeps it all."""
+    save, words = folder/"Test.sav", (1 | 2 | 32 | 512 | HIDDEN, 0x76043215, 0xba89)
+    switches = (tap(UP)+tap(SPACE)+(tap(SPACE)+tap(DOWN))*4+tap(SPACE)+(tap(SPACE)+tap(DOWN))*len(SHOWN)+tap(PAUSE) +
+                tap(DOWN, 3)+tap(SPACE)+step(5)+tap(UP, 4)+step(1)+tap(PAUSE)*2)
     pull = (30*seconds+120)//4
     lever = [(0, 10), (SPACE, pull), *[(SPACE | SHIFT_UP, 2), (SPACE, pull-2)]*3]
     run = play(game, BOOT+switches+tap(UP, 3)+tap(SPACE)+start()+lever, folder/"run", game.scenery(0), save, peek=MIRROR)
@@ -1147,15 +1239,15 @@ def chosen(game, folder, seconds):
 
 
 def seated(game, folder, seconds):
-    """The camera at the bumper, from the options page. The race stays the same. In a pause W goes one camera back, and the
-    save file keeps that."""
+    """The camera at the bumper, from the options page. The race stays the same. A pause has that page too, there one step goes
+    one camera back, and the save file keeps that."""
     save, options = folder/"Test.sav", tap(UP)+tap(SPACE)+tap(DOWN, 2)+step(2)+tap(PAUSE)
     run = play(game, BOOT+options+tap(UP, 3)+tap(SPACE)+start()+[(GAS, 30*seconds+120)], folder/"run", game.scenery(0), save)
     result = on_course(game, run, 0, CIRCUIT)
     require((run.state["view"], run.records[OPTIONS]) == BUMPER, f"view {run.state['view']}, options {run.records[OPTIONS]}")
     if game.original:
         twin(game, run, game.dedicated(0), folder/"twin", apart=EYES)
-    pause = tap(PAUSE)+tap(UP)+tap(PAUSE)
+    pause = tap(PAUSE)+tap(DOWN, 2)+tap(SPACE)+tap(DOWN, 2)+step(-1)+tap(PAUSE, 2)
     again = play(game, BOOT+OPEN_RACE+start()+[(GAS, 120)]+pause+[(GAS, 30)], folder/"again", game.scenery(0), save)
     on_course(game, again, 0, CIRCUIT)
     require((again.state["view"], again.records[OPTIONS]) == CLOSE, f"view {again.state['view']} after the pause")
@@ -1165,6 +1257,42 @@ def seated(game, folder, seconds):
     require(left.state["phase"] == 0 and left.records[OPTIONS] == 0 and page in save.read_bytes(),
             f"options {left.records[OPTIONS]} in the menu, not saved")
     return dict(result, slowest_behind_us=max(again.costs))
+
+
+def displayed(game, folder, seconds):
+    """The switches of the instruments. What one of them hides looks as it does without any instrument, by the key for that, and the
+    others look as usual. They never change the race."""
+    lines = sorted({y for _, *spots in SHOWN.values() for *_, rows in spots for y in rows})
+    peek = [*MIRROR, *(("ps1.vram_1m", 2048*y, 2*640) for y in lines)]
+    drive, hide = [(GAS, 30*seconds+116)], [(GAS, 60), (GAS | DISPLAY, 2), (GAS, 30*seconds+54)]
+    some = "gauges", "mirror", "places", "style"  # The gates move up to the place of the clock if only that is away.
+
+    def page(off):
+        switches = [press for row in SHOWN for press in tap(SPACE, int(row in off))+tap(DOWN)]
+        return tap(UP)+tap(SPACE)+tap(DOWN, 4)+tap(SPACE)+switches+tap(PAUSE)*2+tap(UP, 3)+tap(SPACE)
+
+    def race(name, off=(), steps=drive):
+        # There are lamps that flash. In all pictures they do it at the same time, because every race begins at the same time.
+        way = page(off) if off else OPEN_RACE
+        wait = sum(frames for _, frames in page(some))-sum(frames for _, frames in way)
+        run = play(game, BOOT+[(0, wait)]+way+start()+steps, folder/name, game.scenery(0), peek=peek)
+        on_course(game, run, 0, CIRCUIT)
+        left, right, *picture = run.peeked
+        return run, any(map(any, (left, right))), {y: np.frombuffer(line, np.uint16) for y, line in zip(lines, picture)}
+
+    plain, bare = race("run"), race("bare", steps=hide)
+    result, changes = on_course(game, plain[0], 0, CIRCUIT), {}
+    for name, off in (("some", some), ("others", [row for row in SHOWN if row not in some])):
+        run, mirror, picture = race(name, off)
+        moves = {k: (run.state[k], plain[0].state[k]) for k in ("distance", "lateral", "speed", "elapsed", "place") if run.state[k] != plain[0].state[k]}
+        require(not moves and run.records[OPTIONS] == sum(SHOWN[row][0] for row in off), f"options {run.records[OPTIONS]}, another race: {moves}")
+        require(mirror == ("mirror" not in off), f"{name}: the mirror does not follow its switch")
+        for row, left, right, rows in ((row, *spot) for row, (_, *spots) in SHOWN.items() for spot in spots):
+            here, usual, empty = (np.stack([shown[y][left:right] for y in rows]) for shown in (picture, plain[2], bare[2]))
+            wrong, change = (100*float(np.mean(a != b)) for a, b in ((here, empty if row in off else usual), (usual, empty)))
+            require(wrong < 2 and change > 5, f"{row} {'off' if row in off else 'on'}: {wrong:.0f} percent look different, of {change:.0f}")
+            changes[row] = round(change)
+    return dict(result, percent_of_their_places=changes)
 
 
 def handled(game, folder, seconds):
@@ -1463,7 +1591,7 @@ def save_career(game, path, me, level=0, races=0, score=0, off=0xffffffff):
             page[SHELL+word] |= number << shift
             page[SHELL+2] |= level << 2*kind
         page[SHELL+3:SHELL+19] = bits((first[kind]+number for kind, number in me.coats if number), 16)
-    more = struct.pack(f"<4s{EXTRAS-1}I", b"NHE1", *[0]*(STYLE-1), score, *[0]*(FILMED-STUCK), off, 0, 0)
+    more = struct.pack(f"<4s{EXTRAS-1}I", b"NHE1", *[0]*(STYLE-1), score, *[0]*(FILMED-STUCK), off, *[0]*(EXTRAS-FILMED-1))
     path.write_bytes(saves.pack(at, (struct.pack(f"<{RECORDS}I", *page)+more).ljust(at["length"], b"\0")))
 
 
@@ -1507,12 +1635,14 @@ def new_career(game):
     return me
 
 
-def quiet(game, path, off=0xffffffff):
-    """A save file for a game that nobody has played. off has a bit for each movie that is turned off."""
+def quiet(game, path, off=0xffffffff, told=()):
+    """A save file for a game that nobody has played. off has a bit for each movie that is turned off, and told has other words for
+    the statistics."""
     at = game.manifest["save"]
     page = bytearray(at["length"])
     struct.pack_into("<4s", page, 4*RECORDS, b"NHE1")
     struct.pack_into("<I", page, 4*(RECORDS+FILMED), off)
+    struct.pack_into(f"<{len(told)}I", page, 4*(RECORDS+TOLD), *told)
     path.write_bytes(saves.pack(at, bytes(page)))
     return path
 
@@ -1670,18 +1800,28 @@ def onward(game):
     return tap(SPACE, 3 if game.style["sectors"] else 1)
 
 
-def one_record(run, name, save):
-    """The save file holds a time for this course and for no other."""
-    magic, _, _, wins, finishes = run.records[:5]
+def one_time(run, name):
+    """The records hold a time for this course and for no other. In seconds."""
     # The order of record_index in src/profile.h.
     names = [first+i for first in (1001, 2001, 1102, 2102) for i in range(8)]
     times = dict(zip(names, run.records[6:14]+run.records[30:54]))
     time = times.pop(int(name))
-    require(magic == 0x0142484e and time and not any(times.values()) and finishes+wins <= 2,
-            f"wrong records {run.records}")
-    page = struct.pack(f"<{RECORDS}I", *run.records)
-    require(run.drive["save_commits"] >= 1 and page in save.read_bytes(), "the record is not in the save file")
-    return dict(best_s=round(time/60, 2), finishes=finishes, wins=wins)
+    require(time and not any(times.values()), f"wrong records {run.records}")
+    return round(time/60, 2)
+
+
+def one_record(game, run, course, kind, save):
+    """The save file holds a time for this course and for no other, and the statistics know about one race of this kind."""
+    magic, _, _, wins, finishes = run.records[:5]
+    best, metres = one_time(run, game.courses[course]["name"]), game.courses[course]["metres"]
+    require(magic == 0x0142484e and finishes+wins <= 2, f"wrong records {run.records}")
+    told = [(0, 0, 0)]*4
+    told[kind] = 1, wins, run.points
+    require(run.told[:5] == (*told, 0) and metres <= run.told[5] < metres+20, f"wrong statistics {run.told}, {run.points} points")
+    for words in (run.records, [word for row in run.told[:4] for word in row]+[*run.told[4:]]):
+        require(struct.pack(f"<{len(words)}I", *words) in save.read_bytes(), "the record is not in the save file")
+    require(run.drive["save_commits"] >= 1, "nothing was saved")
+    return dict(best_s=best, finishes=finishes, wins=wins, points=run.points)
 
 
 def driven(game, name):
@@ -1782,7 +1922,7 @@ def lent(game, folder, seconds):
                 (0, 0, other, other, other+1) and run.blocks == parts, f"not the car of the quick races: {run.session}, {run.records[CHOICE]}")
         require(car_and_cash(run) == dict(NOTHING, level=level), f"no new career: {car_and_cash(run)}")
 
-    give_up = START_FIRST+[(0, 110)]+tap(PAUSE)+tap(SPACE, 2)+[(0, 30)]
+    give_up = START_FIRST+[(0, 110)]+QUIT+[(0, 30)]
     run = play(game, BOOT+give_up+tap(SPACE)+[(0, 10)]+drive(mode, seconds), folder/"again", save=save)
     on_course(game, run, course, mode, loan.car, mix=0, rivals=rivals)
     loan.worn(game, run)
@@ -1955,10 +2095,10 @@ def presentable(game, folder, seconds):
 def finish(game, folder, seconds):
     """The recorded sprint up to its results."""
     course = driven(game, "sprint")
-    run = race(game, folder, "sprint", dict(events=-1, tracks=game.forward(SPRINT).index(course)), course)
+    run = race(game, folder, "sprint", dict(events=TO_SPRINT, tracks=game.forward(SPRINT).index(course)), course)
     result = on_course(game, run, course, SPRINT, phases=RESULTS)
     require(result["metres"] >= game.courses[course]["metres"], f"the race ended after {result['metres']} m")
-    return dict(result, **one_record(run, game.courses[course]["name"], folder/"Test.sav"))
+    return dict(result, **one_record(game, run, course, 1, folder/"Test.sav"))
 
 
 def lap(game, folder, seconds):
@@ -1968,7 +2108,7 @@ def lap(game, folder, seconds):
     forward = names.index("1"+names[course][1:])
     run = race(game, folder, "lap", dict(tracks=game.forward(CIRCUIT).index(forward), turn=1), forward,
                [(0, 4), *onward(game), (0, 10), *start(turn=1), (GAS, 180)])
-    return dict(on_course(game, run, forward, CIRCUIT), **one_record(run, names[course], folder/"Test.sav"))
+    return dict(on_course(game, run, forward, CIRCUIT), **one_record(game, run, course, 0, folder/"Test.sav"))
 
 
 def damaged(game, folder, seconds):
@@ -2029,7 +2169,8 @@ def cases(game, other=1):
     and left of Circuit comes the last one."""
     found = {"another circuit": partial(there, other=other, tracks=other), "back again": partial(back, other=other),
              "another car": fitted, "drift attack": partial(event, mode=ATTACK), "knockout": partial(event, mode=KNOCKOUT),
-             "save file": kept, "options": chosen, "camera": seated, "hand brake": handled, "look back": turned, "damaged disc": damaged}
+             "race options": ruled, "pause": halted, "save file": kept, "options": chosen, "instruments": displayed,
+             "camera": seated, "hand brake": handled, "look back": turned, "damaged disc": damaged}
     if game.cars[0]["mixes"]["sectors"]:
         found["own parts"] = own_parts
     if game.looks["sectors"]:
@@ -2078,7 +2219,9 @@ def cases(game, other=1):
             if (game.original/DRIVES).is_file() and "sprint" in machine.read(game.original/DRIVES):
                 found["style points"] = scored
     if game.forward(SPRINT):
-        found["sprint"] = partial(there, other=game.forward(SPRINT)[0], events=-1)
+        found["sprint"] = partial(there, other=game.forward(SPRINT)[0], events=TO_SPRINT)
+    if game.original and (game.original/line.DRIVERS).is_dir():
+        found["free run"] = alone
     if game.original and (game.original/DRIVES).is_file():
         found.update((case, test) for drive, case, test in (("sprint", "finish line", finish), ("lap", "a lap", lap))
                      if drive in machine.read(game.original/DRIVES))

@@ -8,6 +8,8 @@
 | Drift-NSFU-BH.cmd | Drift Attack |
 | Drift-Track-NSFU-BH.cmd | RX7 on Drift Track 2 |
 
+This is the pause of the v19 package. The menu of board v22 has [its own](menu.md#the-pause).
+
 Pause with E, cycle road events with Space and start with R. E resumes
 the current race. While driving, Space still recovers the car. In setup,
 F changes difficulty, A/D selects paint, and W/S adjusts the lap count
@@ -37,6 +39,16 @@ The first car over the line wins, as on a circuit, and the race ends when the
 player or all three rivals have finished. A rival behind the line slows down
 and stops. Two splits at a third and two thirds of the way stand in for the
 circuits' gates where a track has no markers of its own.
+
+## Free Run
+
+Every circuit and every sprint can be driven alone, to learn the way. The PC game has this
+event too. The street is empty unless the player asks for [traffic](menu.md#a-race-of-your-own).
+
+On a circuit the run has no end. Behind the line the street begins again, and the display
+shows the number of the lap, the time in it, the last lap and the best one. A lap here counts for
+the records of its circuit like any other. A sprint ends at its finish line with a time. There is no place, there
+are no style points, and nobody wins.
 
 ## Reversed tracks
 

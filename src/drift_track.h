@@ -34,14 +34,14 @@ static void track_step(int foul) {
         const int *row=drift_zones[zone_count%DRIFT_ZONES];
         if(driver.distance<lap*LENGTH+row[0]) break;
         int base=row[1+(lap!=0)];
-        for(int i=0;i<3;i++) {
+        for(int i=0;i<lineup.rivals;i++) {
             int scale=6+((i+zone_count)%3)+rival_blend(0,6,lineup.skill[i]);
             points[i]+=(((base*scale+128)>>8)*lineup.points)>>8;
         }
         ++zone_count;
     }
     driver.place=1;
-    for(int i=0;i<3;i++) driver.place+=points[i]>slide.score;
+    for(int i=0;i<lineup.rivals;i++) driver.place+=points[i]>slide.score;
     if(done) {
         driver.finish=driver.place==1 && slide.score>0 ? 1:2;
         if(slide.score>personal) {

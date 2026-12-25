@@ -1,5 +1,48 @@
 # NSFU-BH engineering log
 
+## 2026-12-25 / 0.26.0
+
+### A race of your own
+
+The page of the quick race had a track, its direction, laps and two skills. The PC game has more:
+re-nfsu found a block of options for each kind of race in it, but does not use most of them yet.
+Now the [page](menu.md#a-race-of-your-own) has laps, rivals, skill, traffic and catching up.
+
+| Question | Answer |
+| --- | --- |
+| Where do they live? | In a word for each kind of event on the second part of the save page. Zero is the race that v19 has, so an old save file changes nothing, and every check against v19 still holds |
+| How good is a Semi Pro? | `race_lab.py` raced its drivers over two laps of twelve made-up roads. The best rival takes 210.8 seconds on average in the Club, 200.4 as a Semi Pro and 187.4 as a Pro. The careful driver wins 8, 0 and 0 of 12 races, the average one 11, 10 and 2 |
+| How can a [free run](events.md#free-run) go on for hours? | A race measures its way from the start in Q8 metres. Behind the line of a free run the street begins again: one lap less for the player, for the traffic and for the gates in the same step. So no number grows, except that of the laps |
+| Does a [pause](menu.md#the-pause) change the race? | No. The same drive with a pause and a walk through its options ends on the same metre, at the same speed, with the same rivals beside it |
+| When does a race count for the [statistics](menu.md#statistics)? | Once, at its end. The road counts also when the player leaves |
+
+### A switch for every instrument
+
+The PC game's pause has a switch for each of its instruments. The port had three, and the key **Q** for all of them.
+Now there are [eight](menu.md#instruments). The corners move together: without the place the laps take its
+seat, and without the clock the gates do.
+
+One thing went wrong on the way. With the gauges off, the bars and lamps below the car stayed. They do not
+come from the program that draws the dial, but from the Mega Drive's VDP, the PC Engine's and the
+small consoles, each of which has a display of its own on this board. They follow the same switch now,
+and `check_hub.py` compares their place in the picture as well.
+
+### Checks
+
+All of them ran on one build of the made-up game, without a display.
+
+| Check | Result |
+| --- | --- |
+| `check_hub.py`, 45 cases | All pass. The slowest frame takes 26.1 of 33.3 ms |
+| `check_courses.py --menu`, seven courses from the launchers and again from the menu | The same place, time, hits and points on both ways and as in 0.25.0, and no late frame. The slowest one takes 27.6 ms |
+| `causal.py --fixture` | 40 of 40 processors change what the player sees or hears when they stop |
+| Unit tests | 566 in 74 modules, all pass. 21 of them need game data or programs that this machine does not have, and skip |
+
+The test of the menu failed first, because its races are only four seconds long. On the first straight
+a better rival is not faster yet, so that check drives longer now. Another one took a lamp that
+flashes for an instrument, because one of its races began later than the others. Now they all
+begin at the same time.
+
 ## 2026-12-25 / 0.25.0
 
 ### The first race of the story

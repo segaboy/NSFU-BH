@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Who takes part in a race. A quick race has three rivals of one skill, Club
- * or Pro, and three civilian cars. The career brings its own, see
- * career_race.h. A skill in between blends what Club and Pro rivals do. */
+ * or Pro, and three civilian cars. The menu's board lets the player change
+ * that, see quick_race.h, and the career brings its own, see career_race.h.
+ * A skill in between blends what Club and Pro rivals do. */
 #pragma once
 enum { SKILL_CLUB=0, SKILL_PRO=256 };
 static struct {
@@ -12,6 +13,7 @@ static struct {
     int points;              /* How much of a drift zone's points they get, in 1/256. */
     int limit;               /* A race against the clock ends after so many ticks. Zero for none. */
     int dry;                 /* No nitrous on board. */
+    int free;                /* A free run: nobody to beat, and a circuit has no last lap. */
 } lineup;
 
 static void lineup_quick(int pro) {
@@ -26,5 +28,5 @@ static void lineup_quick(int pro) {
         lineup.name[i]=cars[i];
     }
     lineup.band=lineup.points=256;
-    lineup.limit=lineup.dry=0;
+    lineup.limit=lineup.dry=lineup.free=0;
 }

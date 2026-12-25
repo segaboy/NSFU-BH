@@ -8,7 +8,6 @@ _Static_assert(CAREER_LAYERS==SKIN_LAYERS && CAREER_STICKERS==STICKER_WORDS,"the
 
 static uint8_t career_list[CAREER_OPEN]; /* The events on the map. */
 static int career_count;
-static int career_sure;                  /* The next Space throws something away. */
 static int career_answer;                /* What the shop said last. */
 static const char *const career_levels[]={"EASY","MEDIUM","HARD"};
 
@@ -187,13 +186,10 @@ static void career_result(int down) {
         career_launch();
     }
 }
-/* In a pause, the second Space gives the event up. */
-static void career_paused(int down) {
-    if(down&512) {
-        if(!career_sure) { career_sure=1; return; }
-        RUN->state=RUN_LOST;
-        career_ends();
-    } else if(down) career_sure=0;
+/* The player gives the event up in a pause. */
+static void career_paused(void) {
+    RUN->state=RUN_LOST;
+    career_ends();
 }
 
 /* ------------------------------------------------------------- drawing --- */

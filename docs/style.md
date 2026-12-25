@@ -8,7 +8,8 @@ more looks earns more.
 
 The sum of the race stands below the clock, and under it the latest news: what it was
 for, its points and its level. What costs points is red. A message stays for a second, or
-for half of one if others wait.
+for half of one if others wait. The options have [a switch](menu.md#instruments) for this display.
+The points count all the same.
 
 | News | What it is for |
 | --- | --- |
@@ -98,6 +99,7 @@ The rules follow Michael Malura's re-nfsu, `engine/game/style_points.cpp` and
 | The simulation knows the slipstream | It is worked out from the places of the cars, with the same limits |
 | Jumps, full spins, shortcuts and bonus zones pay | The courses have none of them |
 | No Drift Attack | It counts like a circuit race without a winner |
+| Free Run is a race like the others | It pays nothing, because it can go on for hours |
 | Stars also count wide bodies | The port has none, and five stars take all the looks that it has |
 | A tournament asks for a fixed number of stars | Never for more than the looks bring that are open by then |
 | Without stars and money, the career can end for good | The player gets a safety race |
