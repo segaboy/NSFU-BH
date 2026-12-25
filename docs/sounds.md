@@ -30,10 +30,10 @@ python -B scripts/sounds.py --package $pkg --data $data --pictures "$local\sound
 ```
 
 It prints a row for each group: the rate, length, format, loudness and engine speed of
-every sound, and for an engine how many cylinders it assumes and how sure it is of the
-speeds, from 0 to 1. `--pictures` draws the spectrum of the loops of each engine, with a
-line at every multiple of the frequency at which this program heard its cylinders ignite.
-The lines should lie on the peaks.
+every sound, and for an engine how many cylinders it has, how well each number of them
+fits, and how sure it is of the speeds, from 0 to 1. `--pictures` draws the spectrum of the
+loops of each engine, with a line at every multiple of the frequency at which this program
+heard its cylinders ignite. The lines should lie on the peaks.
 
 `scripts/demo_sounds.py` calculates engines, tyres and all the others for the
 [made-up game](demo.md).
@@ -43,7 +43,8 @@ The lines should lie on the peaks.
 | Step | What happens |
 | --- | --- |
 | Banks | A bank has a table of sounds, each with a header of tags. The samples are plain or packed with EA's ADPCM. `scripts/sounds.py` reads both |
-| Speeds | An engine is four loops at different speeds, and four more of its exhaust. No bank says at which speed one was recorded, so the converter listens. A loop repeats after every ignition and nowhere between, all loops of an engine have the same pattern of tones at other heights, and the loops at the same place of both banks have the same speed. The set that fits all of that best wins |
+| Speeds | An engine is four loops at different speeds, and four more of its exhaust. No bank says at which speed one was recorded, so the converter listens. A loop repeats after every ignition and nowhere between, all loops of an engine have the same pattern of tones at other heights, and the loops at the same place of both banks have the same speed. The set that fits all of that best wins. There are four recordings of each engine, one for each of its levels, and they were made at about the same speeds. So one that lies an octave beside the others has to fit much better there |
+| Cylinders | No two of them sound the same, so a loop is most like itself when all of them have ignited once. That says whether an engine has four, six or eight. Only numbers count with which its fastest loop turned 4,500 to 9,500 times a minute |
 | Loudness | One table, `LOUD` in `scripts/soundbank.py`, says how loud each kind of sound is beside the others, whatever the level of its recording |
 | Groups | The sounds that belong together become one file: those that every race needs, the engines of other cars, 16 engines, four sets of tyres and two of nitrous. A group that is too large for its place first gets four bits for each sample, the format of the Dreamcast's ADPCM, and then a lower rate |
 
@@ -101,16 +102,17 @@ A group that cannot be read three times stays silent, and the race starts withou
 | Check | What must hold |
 | --- | --- |
 | `tests/test_soundbank.py` | Loops keep their length at another rate, packed sounds stay close to the plain ones, groups fit their places, damaged ones are refused |
-| `tests/test_sounds.py` | Made-up sounds, written in the PC game's own file formats, come back from the converter. It finds the speeds of engines with four, six and eight cylinders within 1 %. Damaged banks are refused |
+| `tests/test_sounds.py` | Made-up sounds, written in the PC game's own file formats, come back from the converter. It finds the speeds of engines with four, six and eight cylinders within 1 %, counts these, and lets the recordings of an engine agree. Damaged banks are refused |
 | `tests/test_hub.py` | The list on the disc has the layout of `src/hub.h`, and equal groups share their sectors |
 | `check_hub.py`, sounds | A car with another engine and the best parts starts a drift event. The five groups in the sound memory are those of the disc, and the chip plays them without clipping. An engine that nobody can read is silent, and the race goes on |
 
 All other checks of the menu run with the sounds too. Their races still equal those of the
 v19 package, value by value.
 
-The speeds were tried on 120 calculated engines of all kinds with noise as loud as the
-tones: 109 are right in all eight loops. The converter gives most of the others a low
-number for how sure it is.
+The speeds were tried on 60 calculated engines of all kinds with four recordings each, and
+noise that was a tenth to more than four times as loud as the engine. Alone, 219 of the 240
+recordings are right in all eight loops, and 223 when those of an engine help each other.
+The number of cylinders is right for 28 of the 30 engines on which it was tried.
 
 ## Differences from the PC game
 
