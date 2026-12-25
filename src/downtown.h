@@ -38,13 +38,34 @@ static int center,horizon,front;
 static const int *inv;
 
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-// One shared copy. Inlined clamps took a kilobyte of the 16 KiB program RAM.
-__attribute__((noinline)) static unsigned pt(int x,int y) {
+// The GPU adds its offset to every corner. With this one the leftmost column and the highest row
+// are zero. So a corner that lies between the limits takes two comparisons and no mask.
+#define LEFTMOST (-185)
+#define HIGHEST (-12)
+#define OFFSET (0xe5000000|(LEFTMOST&2047)|(HIGHEST&2047)<<11)
+__attribute__((noinline,used)) static unsigned moved_pt(int x,int y) {
+    return rawxy(bound(x,LEFTMOST,830)-LEFTMOST,bound(y,HIGHEST,498)-HIGHEST);
+}
+// One shared copy. Inlined clamps took a kilobyte of the 16 KiB program RAM. A frame has 2,000
+// corners, and every instruction costs almost 0.2 ms for all of them.
+#ifdef __arm__
+__attribute__((naked,noinline)) static unsigned pt(int x,int y) {
+    __asm__("add r3,r1,%0\n\t"
+            "cmp r3,#508\n\t"  // The last rows take the long way, for 511 does not fit into an instruction.
+            "addlo r2,r0,%1\n\t"
+            "cmplo r2,%2\n\t"
+            "orrlo r0,r2,r3,lsl #16\n\t"
+            "movlo pc,lr\n\t"
+            "b moved_pt" :: "I"(-HIGHEST),"I"(-LEFTMOST),"I"(831-LEFTMOST));
+}
+#else
+#define pt moved_pt
+#endif
 #else
 static inline unsigned pt(int x,int y) {
-#endif
     return rawxy(bound(x,-185,830),bound(y,-12,498));
 }
+#endif
 static inline int scale(int z) {
     return (inv[bound((z*41+256)>>9,NEAREST,2047)]*400)>>5;
 }
@@ -73,10 +94,12 @@ __attribute__((noinline)) static int lower_edge(Projected *a,const Projected *b)
     return mix;
 }
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-__attribute__((noinline)) static void shared_quad(unsigned a,unsigned b,unsigned c,unsigned d,unsigned rgb) {
-    quad(a,b,c,d,rgb);
+// It takes a whole command, for most colours are constants.
+__attribute__((noinline)) static void flat(unsigned a,unsigned b,unsigned c,unsigned d,unsigned command) {
+    GP0=command; GP0=a; GP0=b; GP0=c; GP0=d;
 }
-#define quad shared_quad
+#define FLAT(rgb) (0x28000000|RGB(rgb))
+#define quad(a,b,c,d,rgb) flat(a,b,c,d,FLAT(rgb))
 #endif
 #define UV(u,v) ((unsigned)(u)|((unsigned)(v)<<8))
 // The GPU counts palettes in steps of 16 colors, 64 of them in a row of its memory.
@@ -433,6 +456,9 @@ static void project(void) {
 #endif
     GP0=0x02000000; GP0=0; GP0=rawxy(640,480);
     GP0=0xe1000200;
+#ifdef OFFSET
+    GP0=OFFSET;
+#endif
     int x=-((relative*100)>>8),z=LENS_Z-((front*100)>>8);
 #ifdef NSFU_PACK
     z+=(JOB->camera_z*100)>>10;
@@ -610,5 +636,8 @@ static void project(void) {
     }
 #endif
     GP0=0xe1000000;
+#ifdef OFFSET
+    GP0=0xe5000000;
+#endif
     JOB->horizon=horizon;
 }

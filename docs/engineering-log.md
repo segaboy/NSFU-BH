@@ -71,6 +71,19 @@ course as well. It has to drive the same race there, and no frame may come late.
 On the seven made-up courses each race has the same place, time, hits and points. The slowest
 frame of a race takes up to 1.1 ms longer than in the v19 package, and 29.9 ms of 33.3 at most.
 
+### More room in a frame
+
+The ARM60 waits for the ST018, which draws the street and needs the most time in the slowest
+frames. A count of every instruction showed where that time goes.
+
+| Question | Answer |
+| --- | --- |
+| Which part of the street costs the most? | None of them. The clamp that keeps each corner within the limits of the GPU took 3.1 of 14 ms. It ran 1,900 times in a frame, with 17 instructions each time |
+| Can it do with less? | With six for most corners. The GPU adds an offset of its own to every corner, so the program sends places without a sign and saves the masks |
+| What else was cheap to save? | The strip of shift lights went to the GPU sample by sample, and its dark rim was calculated again in every frame. The words are ready now, and their chips draw while the ST018 is still busy |
+| Is it the same picture? | Yes. Recorded drives on four made-up courses show the same 676 pictures as before, dot by dot. For that comparison the wind was off, because its generator runs freely and never repeats |
+| How much room is there now? | All seven made-up courses run the same race as before. Their slowest frame took 29.9 of 33.3 ms and takes 27.4 now |
+
 ## 2026-12-23 / 0.21.0
 
 ### Vinyls for the player's car

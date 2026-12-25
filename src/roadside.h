@@ -49,24 +49,23 @@ static void barrier_strip(int x,int z,int ay,int by,int as,int bs,int side,int v
 }
 
 // A post or cabinet: the face toward the driver, the road side and the top.
-static void block(const Ground *g,int side,int in,int size,int high,unsigned color) {
+static void block(const Ground *g,int side,int in,int size,int high,unsigned command) {
     int x=side*(g->w+in);
     CityRay a=city_ray(g,x,0),b=city_ray(g,x+side*size,0),c=city_ray(g,x,size);
     if((unsigned)a.x>=640) return;
     int up=EYE-g->h-high,down=row(EYE-g->h-16,a.s);
     int t=row(up,a.s),r=row(up,c.s);
-    unsigned half=(color>>1)&0x7f7f7f;
-    quad(pt(a.x,t),pt(c.x,r),pt(a.x,down),pt(c.x,row(EYE-g->h-16,c.s)),color);
-    quad(pt(a.x,t),pt(b.x,t),pt(a.x,down),pt(b.x,down),half);
+    flat(pt(a.x,t),pt(c.x,r),pt(a.x,down),pt(c.x,row(EYE-g->h-16,c.s)),command);
+    flat(pt(a.x,t),pt(b.x,t),pt(a.x,down),pt(b.x,down),0x28000000|((command>>1)&0x7f7f7f));
 }
 static void roadside(const Ground *g,int street) {
     if(g->z<300 || street==1) return;
     for(int side=-1;side<=1;side+=2) {
         unsigned n=((unsigned)g->id*5+(side>0?3:0))&15;
         if(barrier(g->id,side)) {
-            if(g->id&3) block(g,side,0,45,85,0x74777c);
-            block(g,side,-2,9,70,0xffa030);
-        } else if(n==8) block(g,side,60,70,125,0x3f6858);
-        else if(n&1) block(g,side,30,14,95,0xb4b8c0);
+            if(g->id&3) block(g,side,0,45,85,FLAT(0x74777c));
+            block(g,side,-2,9,70,FLAT(0xffa030));
+        } else if(n==8) block(g,side,60,70,125,FLAT(0x3f6858));
+        else if(n&1) block(g,side,30,14,95,FLAT(0xb4b8c0));
     }
 }

@@ -106,26 +106,33 @@ static uint32_t lamp_render(unsigned slot,unsigned live,unsigned previous,uint16
     return packed;
 }
 
-static void shift_lights(void) {
+// A row across the lamps, and their dark rim above and below. The PS1 takes two samples in a word.
+static union { uint16_t sample[200]; uint32_t pair[100]; } lamp_row;
+static uint32_t lamp_rim[100];
+
+// The chips draw when a lamp goes on or off, while the ST018 still draws the street.
+static void shift_lights_ready(void) {
     static int last=-1;
-    static uint16_t row[200];
     int n=JOB->phase==1?bound((180-JOB->countdown)*25/180,0,25)
                        :bound((JOB->rpm*25+30)/60,0,25);
-    if(n!=last) {
-        uint32_t packed=0;
-        for(unsigned pos=0;pos<25;pos++) {
-            // HuC6270 precedes the HuC6260 palette in the sample path.
-            unsigned slot=pos==17?18:pos==18?17:pos;
-            packed=lamp_render(slot,pos<(unsigned)n,packed,row+pos*8);
-        }
-        last=n;
+    if(n==last) return;
+    last=n;
+    uint32_t packed=0;
+    for(unsigned pos=0;pos<25;pos++) {
+        // HuC6270 precedes the HuC6260 palette in the sample path.
+        unsigned slot=pos==17?18:pos==18?17:pos;
+        packed=lamp_render(slot,pos<(unsigned)n,packed,lamp_row.sample+pos*8);
     }
+    for(unsigned j=0;j<100;j++) lamp_rim[j]=((lamp_row.pair[j]&0x7bde7bde)>>1)|0x04010401;
+}
+
+static void shift_lights(void) {
     GP0=0xa0000000; GP0=rawxy(220,462); GP0=rawxy(200,5);
     for(unsigned y=0;y<5;y++) {
-        for(unsigned j=0;j<200;j+=2) {
-            uint32_t pair=row[j]|((uint32_t)row[j+1]<<16);
-            if(!y || y==4) pair=((pair&0x7bde7bde)>>1)|0x04010401;
-            GP0=pair;
+        const uint32_t *p=y&3?lamp_row.pair:lamp_rim;
+        for(const uint32_t *end=p+100;p<end;p+=4) {
+            uint32_t a=p[0],b=p[1],c=p[2],d=p[3];
+            GP0=a; GP0=b; GP0=c; GP0=d;
         }
     }
 }

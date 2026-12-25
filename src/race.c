@@ -586,6 +586,9 @@ static void render(void) {
 #ifdef NSFU_MIRROR
     rear_view();
 #endif
+#ifdef NSFU_RASTER_BASE
+    if(JOB->phase) shift_lights_ready();
+#endif
     while(JOB->reply!=seq) {
         if(TIME-start>=120000) fault(51);
         IDLE();
