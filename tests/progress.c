@@ -116,6 +116,27 @@ int main(void) {
     assert(keys_mean(map,1|2|512)==(1|2|512) && keys_mean(map,2|8)==(1|8));
     assert(!keys_valid(0x76543218) && !keys_valid(1) && keys_valid(0));
 
+    // The stick and the triggers belong to four keys, wherever the player puts these. A key without them goes all the way.
+    static const unsigned full[4]={255u<<24,255u<<16,129,127};
+    for (int action=0;action<KEYS;action++) {
+        assert(!key_travel(0,action,0) && !key_travel(map,action,0));
+        for (int key=0;key<4;key++) {
+            assert(key_travel(0,action,full[key])==(action==key?256:0));
+            assert(key_travel(map,action,full[key])==(key_for(map,action)==key?256:0));
+        }
+    }
+    for (int i=1,last=0;i<256;i++) {
+        int gas=key_travel(0,KEY_GAS,(unsigned)i<<24|0x7f00), brake=key_travel(0,KEY_BRAKE,(unsigned)i<<16|0x7f);
+        assert(gas>last && gas==brake && gas<=i+1);
+        last=gas;
+    }
+    for (int i=1,last=0;i<128;i++) {
+        int right=key_travel(0,KEY_RIGHT,(unsigned)i|0xffff0000), left=key_travel(0,KEY_LEFT,(unsigned)(256-i)|0xffff0000);
+        assert(right==left && right>=last+(i<120) && right<=256 && (right==256)==(i>=120));
+        assert(!key_travel(0,KEY_LEFT,(unsigned)i) && !key_travel(0,KEY_RIGHT,(unsigned)(256-i)));
+        last=right;
+    }
+
     assert(!in_miles(0) && in_miles(1)==1 && in_miles(100)==62 && in_miles(161)==100 && in_miles(322)==200);
     return 0;
 }

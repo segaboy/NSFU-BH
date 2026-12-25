@@ -42,7 +42,7 @@ def encoded(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
 
 
-def local(root, name):
+def local(root, name, most=convert.MAX_BYTES):
     """Resolve a fixed game-relative file case-insensitively, without escaping its root."""
     path = root
     for component in name.split("/"):
@@ -50,7 +50,7 @@ def local(root, name):
         require(len(matches) == 1, f"missing or ambiguous {name}")
         path = matches[0].resolve(strict=True)
         require(path.is_relative_to(root), f"{name} escaped its directory")
-    require(path.is_file() and 0 < path.stat().st_size <= convert.MAX_BYTES, f"invalid size for {name}")
+    require(path.is_file() and 0 < path.stat().st_size <= most, f"invalid size for {name}")
     return path
 
 
@@ -172,7 +172,7 @@ def course_image(tmp, abi, road, meta, inv, crew, records=False, extra=()):
     if records:
         flags.append("-DNSFU_RECORDS=1")
     if records and abi["version"] >= 19:
-        flags.append("-DNSFU_HUB")  # The menu of board v20. It sleeps on v19.
+        flags.append("-DNSFU_HUB")  # The menu of board v21. It sleeps on v19.
     # Dynamic constants change signedness diagnostics for nonnegative gear counts.
     return compile_guest(tmp, "race", ["-Wno-sign-compare", *flags, *extra], BODY)
 
@@ -334,6 +334,7 @@ def audit(package):
             slot = "mesh.pvr" if BOARDS[index["board"]] >= 16 else "car.vram"
             art = dict(index["courses"][track], **{slot: index["views"][car]})
             require(set(art) == {slot,"city.bin","surface.vram","night.rgb565"} | ({"sky.vdp2"} if BOARDS[index["board"]]>=17 else set())
+                    | ({"pictures.bin"} & set(slots))
                     and all(set(i)=={"path","sha256"} for i in art.values()),"bad garage art map")
         # Reconstruct the expected map without trusting any timing or CPU fields.
         refs = [dict(path=images[i]["path"], sha256=images[i]["sha256"])

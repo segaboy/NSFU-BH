@@ -6,29 +6,37 @@
  * scripts/career.py writes the table and checks its limits. */
 #pragma once
 #include <stdint.h>
+#include "bodywork.h"
+#include "style.h"
 enum { CAREER_SLOTS=128, CAREER_STAGES=4, CAREER_RIVALS=3, CAREER_NEEDS=6, CAREER_REWARDS=8, CAREER_OPEN=12,
-       CAREER_PARTS=9, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999 };
+       CAREER_PARTS=9, CAREER_LOOKS=3, CAREER_COATS=COAT_KINDS-1, CAREER_ZONES=126, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999 };
 enum { KIND_TOURNAMENT=1, KIND_SAFETY=8 };
-enum { CAREER_FINE, CAREER_LOCKED, CAREER_POOR, CAREER_SAFETY_FIRST, CAREER_PARTS_FIRST };
+enum { CAREER_FINE, CAREER_LOCKED, CAREER_POOR, CAREER_SAFETY_FIRST, CAREER_PARTS_FIRST, CAREER_STARS_FIRST };
 
 typedef struct {
     char title[48], name[CAREER_RIVALS][12];
     uint8_t kind, event, stages, rivals;            /* An event of race.c. */
     uint8_t need[CAREER_NEEDS], any, traffic;       /* Events to win first, all of them or any. */
     uint8_t course[CAREER_STAGES], laps[CAREER_STAGES];
-    uint8_t skill[3][4];                            /* 0 to 9 by difficulty and rival. */
-    uint8_t reward[CAREER_REWARDS];                 /* Three levels of nine parts, then cars from 64 on. */
+    uint8_t skill[3][CAREER_RIVALS];                /* 0 to 9 by difficulty and rival. */
+    uint8_t ride[CAREER_RIVALS];                    /* The places of their cars in HubCast, or CAREER_NEVER for any. */
+    /* Three levels of nine parts, from 32 on of three looks, cars from 64 on, and from 96 on of ten parts of the body.
+     * The last two are the places for stickers on the sides and on the hood. */
+    uint8_t reward[CAREER_REWARDS];
     uint32_t purse[3], limit[3], factor[3], band;   /* Limits in 1/60 s, for a race against the clock. */
 } CareerEvent;
 /* The place of an event is its number. An empty place has the kind CAREER_NEVER. */
 typedef struct {
     uint32_t magic, events, final;
-    uint32_t price[CAREER_PARTS][3], worth[CAREER_CARS];
-    uint8_t part_by[CAREER_PARTS*3], car_by[CAREER_CARS], end; /* The event that unlocks each of them. */
+    uint32_t price[CAREER_PARTS][3], look_price[CAREER_LOOKS][3], worth[CAREER_CARS], coat_price[CAREER_COATS][3];
+    /* The event that unlocks each of them. The looks are paint, tint and neon, as in looks.h. The coats are the
+     * parts of the body in the order of shape.h, without the body itself. */
+    uint8_t part_by[CAREER_PARTS*3], car_by[CAREER_CARS], look_by[CAREER_LOOKS*3], coat_by[CAREER_COATS*3], zone_by[2];
     CareerEvent event[CAREER_SLOTS];
 } CareerTable;
 #define CAREER_MAGIC 0x3143484eu /* NHC1 */
-_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerTable)==268+CAREER_SLOTS*164,"layout of the career");
+_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerTable)==464+CAREER_SLOTS*164,"layout of the career");
+_Static_assert(STYLE_EVENTS==CAREER_SLOTS && STYLE_LOOKS==CAREER_COATS+CAREER_LOOKS,"the stars belong to another career");
 
 /* What the save page keeps. */
 typedef struct {
@@ -40,6 +48,10 @@ typedef struct {
     uint32_t won[4], used;   /* A bit for each event, and for each safety race that is over. */
     uint32_t races, wins;
 } Career;
+typedef struct {
+    uint32_t worn;           /* A look of looks.h. */
+    uint32_t owned[CAREER_LOOKS]; /* A bit for each tint and each neon light. Paint needs none. */
+} CareerLooks;
 
 static inline int career_won(const volatile Career *c,unsigned event) { return c->won[event>>5]>>(event&31)&1; }
 /* Something that an event unlocks. */
@@ -63,6 +75,13 @@ static inline unsigned career_missing(const CareerTable *t,const volatile Career
     }
     return cost;
 }
+/* What the player's car gets for its looks, and what the events ask for. */
+typedef struct {
+    const uint8_t *asked;    /* Whole stars for each event. Without any table this is zero. */
+    int stars;
+    unsigned next;           /* The price of the cheapest level that is worth more than what the car wears, or zero. */
+} CareerStars;
+static inline int career_dull(const CareerStars *l,unsigned event) { return l->asked && l->asked[event]>l->stars>>8; }
 static inline int career_ready(const CareerTable *t,const volatile Career *c,unsigned event) {
     const CareerEvent *e=t->event+event;
     int all=1, any=0;
@@ -74,16 +93,17 @@ static inline int career_ready(const CareerTable *t,const volatile Career *c,uns
     return e->any?any:all;
 }
 /* The events on the map in their order. A player who is left with tournaments
- * and cannot pay for the parts they ask for gets a safety race. */
-static inline int career_open(const CareerTable *t,volatile Career *c,uint8_t list[CAREER_OPEN]) {
-    int count=0, stuck=0, missing;
+ * and cannot pay for the parts or the looks they ask for gets a safety race. */
+static inline int career_open(const CareerTable *t,volatile Career *c,const CareerStars *l,uint8_t list[CAREER_OPEN]) {
+    int count=0, stuck=0, dull=1, missing;
     for(unsigned i=0;i<CAREER_SLOTS;i++) {
         if(!career_ready(t,c,i)) continue;
         if(t->event[i].kind!=KIND_TOURNAMENT) stuck=-1;
         else if(!stuck) stuck=1;
+        if(!career_dull(l,i)) dull=0;
         if(count<CAREER_OPEN) list[count++]=(uint8_t)i;
     }
-    if(stuck<=0 || career_missing(t,c,&missing)<=c->cash) return count;
+    if(stuck<=0 || (career_missing(t,c,&missing)<=c->cash && !(dull && l->next>c->cash))) return count;
     for(int again=0;again<2;again++) {
         int bit=0;
         for(unsigned i=0;i<CAREER_SLOTS;i++) {
@@ -100,9 +120,11 @@ static inline int career_open(const CareerTable *t,volatile Career *c,uint8_t li
     return count;
 }
 /* Why an event on the map cannot start. */
-static inline int career_lock(const CareerTable *t,const volatile Career *c,const uint8_t *list,int count,unsigned event) {
+static inline int career_lock(const CareerTable *t,const volatile Career *c,const CareerStars *l,const uint8_t *list,int count,
+                              unsigned event) {
     int missing;
     if(t->event[event].kind==KIND_SAFETY) return CAREER_FINE;
+    if(career_dull(l,event)) return CAREER_STARS_FIRST;
     for(int i=0;i<count;i++) if(t->event[list[i]].kind==KIND_SAFETY) return CAREER_SAFETY_FIRST;
     if(t->event[event].kind!=KIND_TOURNAMENT) return CAREER_FINE;
     career_missing(t,c,&missing);
@@ -127,6 +149,55 @@ static inline int career_buy(const CareerTable *t,volatile Career *c,int part,in
     }
     c->fitted=(c->fitted&~(3u<<2*part))|(unsigned)level<<2*part;
     return CAREER_FINE;
+}
+/* The third level of paint brings the second one along. */
+static inline int career_look_free(const CareerTable *t,const volatile Career *c,int look,int level) {
+    return !level || (!look && level==1) || career_free(t,c,t->look_by[3*look+level-1]) ||
+           (!look && level==2 && career_free(t,c,t->look_by[2]));
+}
+static inline unsigned career_look_cost(const CareerTable *t,const volatile CareerLooks *l,int look,unsigned number,int level) {
+    return level && !(l->owned[look]>>(number&31)&1)?t->look_price[look][level-1]:0;
+}
+/* Pay for a paint, a tint or a neon light. The player only pays for the first time. */
+static inline int career_look_buy(const CareerTable *t,volatile Career *c,volatile CareerLooks *l,int look,unsigned number,int level) {
+    unsigned cost=career_look_cost(t,l,look,number,level);
+    if(!career_look_free(t,c,look,level)) return CAREER_LOCKED;
+    if(cost>c->cash) return CAREER_POOR;
+    c->cash-=cost;
+    if(look && number) l->owned[look]|=1u<<(number&31);
+    return CAREER_FINE;
+}
+/* The same for a part of the body. place is its row in the list of the car. */
+static inline int career_coat_free(const CareerTable *t,const volatile Career *c,int kind,int level) {
+    return !level || career_free(t,c,t->coat_by[3*(kind-1)+level-1]);
+}
+static inline unsigned career_coat_cost(const CareerTable *t,const volatile CareerCoat *l,int kind,unsigned place,int level) {
+    return level && !coat_owned(l,place)?t->coat_price[kind-1][level-1]:0;
+}
+static inline int career_coat_buy(const CareerTable *t,volatile Career *c,volatile CareerCoat *l,int kind,unsigned number,
+                                  unsigned place,int level) {
+    unsigned cost=career_coat_cost(t,l,kind,place,level);
+    if(!career_coat_free(t,c,kind,level)) return CAREER_LOCKED;
+    if(cost>c->cash) return CAREER_POOR;
+    c->cash-=cost;
+    coat_wear(l,kind,number,place,level);
+    return CAREER_FINE;
+}
+/* The places for stickers cost nothing. The windows are free from the start, the sides and then the hood are not. */
+static inline int career_zone_free(const CareerTable *t,const volatile Career *c,int hood) { return career_free(t,c,t->zone_by[hood]); }
+/* The stars of the player's car, for the levels of its looks in the order of style.h. */
+static inline void career_shine(const CareerTable *t,const StyleTable *s,const volatile Career *c,
+                                const uint8_t level[STYLE_LOOKS],CareerStars *l) {
+    unsigned least=~0u;
+    l->asked=s->asked;
+    l->stars=style_stars(s,level);
+    for(int i=0;i<STYLE_LOOKS;i++) for(int more=1;more<4;more++) {
+        int look=i-CAREER_COATS, worn=level[i]?s->worth[i][level[i]-1]:0;
+        unsigned price=look<0?t->coat_price[i][more-1]:t->look_price[look][more-1];
+        if(s->worth[i][more-1]>worn && price<least && (look<0?career_coat_free(t,c,i+1,more):career_look_free(t,c,look,more)))
+            least=price;
+    }
+    l->next=least==~0u?0:least;
 }
 /* What another car costs. The old one is part of the payment. */
 static inline unsigned career_trade_cost(const CareerTable *t,const volatile Career *c,unsigned car) {

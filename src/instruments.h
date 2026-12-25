@@ -21,6 +21,10 @@ static inline void h_sprite(int x,int y,int u,int v,int w,int h,unsigned ink) {
     GP0=H_CLUT|(unsigned)u|((unsigned)v<<8); GP0=rawxy(w,h);
 }
 
+static void h_line(int x,int y,int w,int h,unsigned rgb) {
+    GP0=0x60000000|RGB(rgb); GP0=rawxy(x,y); GP0=rawxy(w,h);
+}
+
 static void h_char(int x,int y,int c,unsigned ink) {
     int n=c>='0' && c<='9'?c-'0':c>='A' && c<='Z'?c-'A'+10:
         c=='-'?36:c=='/'?37:c==':'?38:c=='.'?39:-1;
@@ -28,9 +32,18 @@ static void h_char(int x,int y,int c,unsigned ink) {
     n=c=='!'?0:c=='#'?1:c=='?'?2:c=='$'?3:c==',' || c=='\''?4:-1;
     int wide=n>0 && n<4;
     if(n>=0) h_sprite(x+2*wide,y+(c==','?3:c=='\''?-5:2),206+10*n,196,10,12,ink);
+#ifdef NSFU_HUB
+    if(c=='(' || c==')') { /* These are not on the sheet. A letter has twice its ink. */
+        unsigned rgb=(ink<<1&0xfefefe)|(ink>>7&0x10101)*255;
+        int side=c=='('?1:-1, middle=x+6-2*side;
+        h_line(middle,y+4,2,8,rgb);
+        h_line(middle+2*side,y+2,2,2,rgb);
+        h_line(middle+2*side,y+12,2,2,rgb);
+    }
+#endif
 }
 /* How far a character moves the next one. */
-static int h_advance(int c) { return c==' ' || c==',' || c=='\''?5:c=='!' || c=='.'?6:c=='I'?8:10; }
+static int h_advance(int c) { return c==' ' || c==',' || c=='\''?5:c=='!' || c=='.' || c=='(' || c==')'?6:c=='I'?8:10; }
 /* One character of a text, and where the next one goes. A full stop stands close to its word. */
 static int h_letter(int x,int y,int c,unsigned ink) {
     h_char(c=='.'?x-4:x,y,c,ink);
@@ -61,10 +74,6 @@ static void h_clock(int x,int y,int ticks,unsigned ink) {
     h_number(x+72,y,((unsigned)ticks%60)*5/3,2,ink);
 }
 
-static void h_line(int x,int y,int w,int h,unsigned rgb) {
-    GP0=0x60000000|RGB(rgb); GP0=rawxy(x,y); GP0=rawxy(w,h);
-}
-
 /* Darkens the street behind text. */
 static void h_shade(int x,int y,int w,int h) {
     glow(x>>1,y>>1,w>>1,h>>1,0x02091a);
@@ -75,6 +84,18 @@ static void h_big(int x,int y,int digit,unsigned ink) {
     h_sprite(x,y,56+20*bound(digit,0,9),164,20,23,ink);
 }
 
+/* The speed of the engine in hundreds of turns per minute. */
+static int h_revs(void) {
+#ifdef NSFU_HUB
+    /* It is the speed that one hears, so the needle also moves while the car waits for the start. */
+    if(recorded && JOB->phase<4) return (heard.turns*41+8192)>>14;
+#endif
+#ifdef NSFU_REDLINE
+    return (JOB->rpm*NSFU_REDLINE+3000)/6000;
+#else
+    return (JOB->rpm*8+3)/6;
+#endif
+}
 /* Every 100 rpm moves the needle through 1.8 degrees. Rotation uses a 63-pixel
  * vector from the fixed hub to the tip. The 16x70 source points downwards. */
 static void h_needle(int cx,int cy) {
@@ -91,11 +112,7 @@ static void h_needle(int cx,int cy) {
         {29,-56},{30,-55},{32,-54},{34,-53},{35,-52},{37,-51},{39,-50},{40,-49},{42,-47},{43,-46},
         {45,-45},
     };
-#ifdef NSFU_REDLINE
-    int n=bound((JOB->rpm*NSFU_REDLINE+3000)/6000,0,100);
-#else
-    int n=bound((JOB->rpm*8+3)/6,0,100);
-#endif
+    int n=bound(h_revs(),0,100);
     int x=tip[n][0], y=tip[n][1], wx=(y+4)>>3, wy=(4-x)>>3;
     int tx=cx-wx, ty=cy-wy, bx=tx-((x+4)>>3), by=ty-((y+4)>>3);
     GP0=0x2e000000|RGB(0xff573a);
@@ -144,7 +161,10 @@ static void h_dash(void) {
 // Stable car identities follow the mesh/atlas order. Place comes from the
 // simulation, so inserting the player in that slot keeps ties and the final
 // classification consistent even on interpolated display frames.
-static const unsigned h_paint[4]={0x73abff,0xabf334,0xff852b,0x50eaff};
+static unsigned h_paint(int id) {
+    static const unsigned first[]={0x73abff,0xabf334,0xff852b};
+    return id<3?rider_mark(id,first[id]):0x50eaff; /* The last one is the player. */
+}
 static void h_standings(void) {
     int order[3],dist[3],cars=1+lineup.rivals,slot=bound(JOB->place,1,cars)-1;
     if(cars==1 || option(OPTION_NO_PLACES)) return;
@@ -166,7 +186,7 @@ static void h_standings(void) {
         int id=i==slot?3:order[i-(i>slot)];
         int y=44+17*i;
         if(id==3) h_line(16,y,154,16,0x0b3653);
-        h_line(16,y+1,4,14,h_paint[id]);
+        h_line(16,y+1,4,14,h_paint(id));
         h_char(23,y,'1'+i,id==3?H_WHITE:H_COOL);
         h_text(42,y,id==3?CAR_NAME:lineup.name[id],H_WHITE);
 #ifdef NSFU_DRIFT
@@ -259,7 +279,7 @@ static void h_markers(void) {
         last_x[i]=rx=bound(rx,20,119);
         last_y[i]=ry=bound(ry,360,459);
         h_line(rx-3,ry-3,7,7,0x071429);
-        h_line(rx-2,ry-2,5,5,h_paint[i]);
+        h_line(rx-2,ry-2,5,5,h_paint(i));
         h_line(rx-1,ry-1,2,1,0xffffff);
     }
 #else
@@ -441,18 +461,18 @@ static void h_stats(void) {
     if(JOB->corner_light) glow(10,(bend_y+15)>>1,37,2,JOB->corner_light*0x451809);
     if(JOB->danger) h_text(128,bend_y,"SLOW",JOB->danger>=2?H_HOT:H_GOLD);
     // Below the car, or to its right for the close camera.
-    const int x=JOB->view?398:288, y=JOB->view?443:435;
+    const int close=JOB->view==VIEW_CLOSE, x=close?398:288, y=close?443:435;
 #ifdef NSFU_PACK
     if(JOB->drift>=16 && JOB->phase==2) {
         int strength=bound(JOB->drift,16,256);
         h_text(x+7,y,"DRIFT",strength>=192?H_HOT:H_GOLD);
-        h_line(x,y+(JOB->view?14:18),64,3,0x212b40);
-        h_line(x,y+(JOB->view?14:18),strength>>2,3,strength>=192?0xff603c:0xffca45);
+        h_line(x,y+(close?14:18),64,3,0x212b40);
+        h_line(x,y+(close?14:18),strength>>2,3,strength>=192?0xff603c:0xffca45);
         return;
     }
 #endif
     if(JOB->slip && JOB->speed>0) h_text(x,y,"DRAFT",H_COOL);
-    if(JOB->delta) h_line(x+6,y+(JOB->view?14:19),JOB->delta*7,2,0x7cefff);
+    if(JOB->delta) h_line(x+6,y+(close?14:19),JOB->delta*7,2,0x7cefff);
 }
 
 /* The 32X mirror is disabled until the start signal has cleared. */
@@ -631,6 +651,9 @@ static void front_draw(void);
 static void front_draw_pause(void);
 static void front_draw_exit(void);
 static void career_draw_result(void);
+static void style_draw_race(void);
+static void style_draw_page(void);
+static void song_draw(void);
 #endif
 static void hud(void) {
     GP0=0xe1000000|H_TEX;
@@ -652,12 +675,17 @@ static void hud(void) {
 #endif
     h_map();
     h_dash();
+#ifdef NSFU_HUB
+    if(!driver.finish) style_draw_race();
+    if(hub_live()) song_draw();
+#endif
 #ifdef NSFU_DISC
     if(!JOB->phase || JOB->phase==3) { GP0=0xe1000000; return; } // menu.h draws these.
 #endif
     if(JOB->phase==1) h_start();
 #ifdef NSFU_HUB
     else if(JOB->phase==3 && hub_live()) front_draw_pause();
+    else if(style_page) style_draw_page();
     else if(career_live() && (JOB->phase==4 || JOB->phase==5)) career_draw_result();
 #endif
     else if(JOB->phase>=3 && JOB->phase<=5) {

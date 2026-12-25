@@ -1,5 +1,9 @@
 # Rival cars and traffic
 
+These are the six cars of the v19 package. The menu of board v21 replaces them with the
+[rivals and the traffic of the PC game](rivals.md), which are made and drawn in the same
+way but look different in every race.
+
 The private 0.8 build converts four stock assemblies into reduced exterior
 meshes for the road ahead. The player uses the separate [chase mesh](mesh.md).
 The following numbers are per model. A model outside the current view can be

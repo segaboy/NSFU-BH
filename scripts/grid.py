@@ -17,36 +17,45 @@ TABLE = ATLAS+4*STRIDE
 EXTRA = ((255,98,112), (76,208,206))
 
 
-def pack(models,atlas):
-    require(len(models)==4 and len(atlas)==ATLAS,"invalid shared field atlas or count")
+def listed(positions,faces,uv,colors,mode,texture,extra=(0,0),limits=(3.5,1.6,2.6)):
+    """One vehicle for the ST018: its positions in centimetres, each with the corners
+    that it moves, and the commands for the TA. mode and texture say where its picture lies."""
+    n,t = len(positions),len(faces)
+    require(3<=n<=240 and 1<=t<=256 and positions.shape==(n,3)
+            and (np.abs(positions)<=limits).all(),"field geometry limits")
+    require(faces.shape==(t,3) and np.issubdtype(faces.dtype,np.integer)
+            and faces.min()>=0 and faces.max()<n and colors.shape==(t,3)
+            and uv.shape==(t,3,2) and np.all((uv>=0)&(uv<=1)),"field corner bounds")
+    data = bytearray(8192+96*t)
+    struct.pack_into("<4I",data,0,n,t,*extra)
     # The command templates have no projected coordinates. Each 32-byte
     # header starts a fresh strip group. The player list owns the terminator.
+    struct.pack_into("<4I",data,HEADER,0x8484000e,0xc2000000,mode,texture)
+    refs = [[] for _ in range(n)]
+    for face,indices in enumerate(faces):
+        for j,v in enumerate(indices):
+            k = face*3+j
+            refs[v].append(k)
+            struct.pack_into("<4I2f2I",data,8192+32*k,0xf0000000 if j==2 else 0xe0000000,
+                             0,0,0,*uv[face,j],int(colors[face,j]),0)
+    pos = 16
+    for xyz,jobs in zip(np.rint(positions*100).astype(int),refs):
+        struct.pack_into(f"<3iI{len(jobs)}I",data,pos,*xyz,len(jobs),*jobs)
+        pos += 16+4*len(jobs)
+    require(pos<=HEADER and len(data)<=STRIDE,"field list overlap")
+    return bytes(data)
+
+
+def pack(models,atlas):
+    require(len(models)==4 and len(atlas)==ATLAS,"invalid shared field atlas or count")
     data = bytearray(TABLE)
     data[:ATLAS] = atlas
     counts = []
-    for i, (positions,faces,uv,colors) in enumerate(models):
-        n,t = len(positions),len(faces)
-        require(3<=n<=240 and 1<=t<=256 and positions.shape==(n,3)
-                and (np.abs(positions)<=[3.5,1.6,2.6]).all(),"field geometry limits")
-        require(faces.shape==(t,3) and np.issubdtype(faces.dtype,np.integer)
-                and faces.min()>=0 and faces.max()<n and colors.shape==(t,3)
-                and uv.shape==(t,3,2) and np.all((uv>=0)&(uv<=1)),"field corner bounds")
+    for i, model in enumerate(models):
         start = ATLAS+i*STRIDE
-        struct.pack_into("<4I",data,start,n,t,0,0)
-        struct.pack_into("<4I",data,start+HEADER,0x8484000e,0xc2000000,0x2091a0f6,0x04070000)
-        refs = [[] for _ in range(n)]
-        for face,indices in enumerate(faces):
-            for j,v in enumerate(indices):
-                k = face*3+j
-                refs[v].append(k)
-                struct.pack_into("<4I2f2I",data,start+8192+32*k,0xf0000000 if j==2 else 0xe0000000,
-                                 0,0,0,*uv[face,j],int(colors[face,j]),0)
-        pos = start+16
-        for xyz,jobs in zip(np.rint(positions*100).astype(int),refs):
-            struct.pack_into(f"<3iI{len(jobs)}I",data,pos,*xyz,len(jobs),*jobs)
-            pos += 16+4*len(jobs)
-        require(pos<=start+HEADER and 8192+96*t<=STRIDE,"field list overlap")
-        counts.append(dict(vertices=n,triangles=t,header=start+HEADER+BASE))
+        raw = listed(*model,0x2091a0f6,0x04070000)
+        data[start:start+len(raw)] = raw
+        counts.append(dict(vertices=len(model[0]),triangles=len(model[1]),header=start+HEADER+BASE))
     # Generic 400 px pinhole projection. Inputs are centimetres, outputs
     # are Q3 pixels and IEEE reciprocal metres. Model and view stay separate.
     z = np.maximum(np.arange(16384),175)

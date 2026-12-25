@@ -5,6 +5,7 @@ The real game needs the owner's PC data. This module draws stand-ins for the
 same converted images, so the complete guest program can run and be tested
 anywhere. Every texture is painted here and every number is invented.
 """
+from colorsys import hsv_to_rgb
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
@@ -30,6 +31,7 @@ import nightscape
 import polygons
 import powertrain
 import rear
+import style as points
 import visuals
 
 CARS = ("COUPE", "HATCH")
@@ -467,28 +469,28 @@ class Source:
         rear.write(rear._art(self.index, convert.source(self.street.number)[0]), tmp/"rear_art.h")
 
     def scenery(self):
-        """The four images that change with the street."""
+        """The five images that change with the street."""
         street, idx = self.street, self.index
         cards, pictures = _blocks(street)
         for high in (False, True):
             city._frontage(cards, street.widths, high)
         sectors = city._architecture(city._layered(cards), street.widths)
-        pages, cluts, places = city._atlas(sectors, pictures, ta=True, urban=True)
+        pages, palettes, places, store = city._loaded(sectors, pictures)
         face = {c: self.glyph(c, 29) for c in (*instruments.LETTERS, *instruments.SIGNS)}
         lcd = {c: self.glyph(c, 40) for c in "0123456789"}
         sheet = instruments.atlas(idx, face, lcd, street.name, self.nodes, self.span, street.number, street.finish)
         back, sky = nightscape._skyline(idx, street.number, True)
-        return {"night.rgb565": back, "sky.vdp2": sky, "city.bin": city._pack(sectors, places),
+        return {"night.rgb565": back, "sky.vdp2": sky, "city.bin": city._pack(sectors, places), "pictures.bin": store,
                 "surface.vram": visuals.surface([visuals.asphalt(idx) if street.number in convert.DRIFTS else visuals.road(idx),
-                                                 *zip(pages, cluts),
-                                                 visuals.effects(idx, []), instruments._pack(sheet)])}
+                                                 *((page, b"") for page in pages),
+                                                 visuals.effects(idx, []), instruments._pack(sheet)], palettes)}
 
     def images(self, tmp):
         mesh_image, info = player()
         blobs = {**self.scenery(), "car.vram": visuals.saturn(), "mesh.pvr": mesh_image}
         (tmp/"art.json").write_text(json.dumps(dict(inputs={}, assets={"mesh-"+CAR: info}, layout=visuals.PAGES),
                                                indent=2)+"\n", encoding="utf-8")
-        return [(name, visuals.DEST[name], raw) for name, raw in blobs.items()]
+        return list(blobs.items())
 
     @staticmethod
     def glyph(letter, size):
@@ -514,29 +516,35 @@ def career():
     """A made-up career on the made-up courses: two ways to begin, a tournament and a last race."""
     def event(number, mode, stages, needs, purse, *rewards, title, text, rivals=3, skill=2, **more):
         names = "ANVIL", "BIRCH", "COMET"
-        return dict(dict(id=number, kind=0, mode=mode, title=title, text=text, stages=stages, needs=needs, any=False,
-                         rivals=[dict(name=name, skill=[max(0, skill-i), skill, skill+2]) for i, name in
+        return dict(dict(id=number, kind=0, stars=0, mode=mode, title=title, text=text, stages=stages, needs=needs, any=False,
+                         rivals=[dict(name=name, car=convert.solid_key(name.encode()), skill=[max(0, skill-i), skill, skill+2]) for i, name in
                                  enumerate(names[:rivals])],
                          traffic=2, band=1., limit=[0., 0., 0.], purse=[purse, 1.5*purse, 2*purse], factor=[1.]*3,
                          rewards=[list(reward) for reward in rewards]), **more)
 
     return dict(final=9, cars=dict(COUPE=6000, HATCH=4500), prices=[[200+50*part, 400+50*part, 800+50*part] for part in range(9)],
-                events=[
+                looks=[[0, 0, 0], [60, 90, 120], [150, 250, 350]],
+                coats=[[100+20*kind, 200+20*kind, 400+20*kind] for kind in range(10)], events=[
         event(0, "sprint", [[1102, 1]], [], 6500, ("car", "COUPE"), title="THE FIRST CAR", text="A garage has a car for you."),
-        event(1, "circuit", [[1001, 2]], [], 400, ("part", 2, 1), ("part", 7, 1), title="LUNCH BREAK",
+        event(1, "circuit", [[1001, 2]], [], 400, ("part", 2, 1), ("part", 7, 1), ("look", 1, 1), ("coat", 0, 1),
+              ("coat", 8, 1), title="LUNCH BREAK",
               text="Two laps around the block. Three drivers from the noodle bar think they own South Loop!"),
-        event(2, "sprint", [[1102, 1]], [], 500, ("car", "HATCH"), ("part", 6, 1), title="DOWN THE RIVER",
+        event(2, "sprint", [[1102, 1]], [], 500, ("car", "HATCH"), ("part", 6, 1), ("coat", 5, 1), ("coat", 1, 1),
+              ("coat", 7, 1), title="DOWN THE RIVER",
               text="From the bridge to the harbor, as fast as you can. What could go wrong?"),
-        event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), title="A MILE IS A MILE", rivals=1,
+        event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), ("look", 2, 1), ("look", 0, 3), ("coat", 3, 1), ("coat", 4, 1),
+              title="A MILE IS A MILE", rivals=1,
               text="One rival, four lanes. Shift in the green."),
-        event(4, "trial", [[1102, 1]], [2], 500, ("part", 1, 1), title="THE LAST FERRY", rivals=0,
+        event(4, "trial", [[1102, 1]], [2], 500, ("part", 1, 1), ("zone", 0, 1), title="THE LAST FERRY", rivals=0,
               limit=[48., 44., 40.], text="It leaves in %s. Nobody waits for you."),
-        event(5, "knockout", [[1001, 3]], [1, 2], 700, ("part", 5, 1), title="ONE LESS EACH LAP", any=True,
+        event(5, "knockout", [[1001, 3]], [1, 2], 700, ("part", 5, 1), ("look", 0, 2), ("coat", 0, 2), ("coat", 8, 2),
+              title="ONE LESS EACH LAP", any=True,
               text="The last car of each lap goes home."),
-        event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), title="YARD WORK", any=True, factor=[.5, 1., 1.],
+        event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), ("coat", 5, 2), ("coat", 2, 1), ("zone", 0, 2),
+              title="YARD WORK", any=True, factor=[.5, 1., 1.],
               text="Slide through all zones of the yard."),
         event(7, "circuit", [[1003, 2], [2001, 1], [1002, 1]], [3, 4, 5, 6], 2000, ("part", 2, 2), ("part", 2, 3),
-              title="THREE STREETS CUP", kind=1, skill=4,
+              title="THREE STREETS CUP", kind=1, skill=4, stars=1,
               text="Three races in a row. Points count, and all your parts have to be fitted."),
         event(9, "circuit", [[1002, 2]], [7], 5000, title="NIGHT SHIFT", skill=6, traffic=3,
               text="The last race. Win it and every part and car in town is yours to buy."),
@@ -544,14 +552,64 @@ def career():
               text="Short of money? One lap pays the bill.")])
 
 
+def style():
+    """Made-up style points: what each item of style.py pays in which kinds of race, and what looks are worth."""
+    def item(kinds, rate, limit=0., lasting=False, least=0., pause=.5, top=1, climb=0, most=-1):
+        return dict(lasting=lasting, kinds=kinds, least=least, pause=pause, limit=limit, cap=0., rate=rate, top=top, climb=climb, most=most)
+
+    road, every = points.CIRCUIT | points.SPRINT, 15
+    found = {points.WALL: item(points.DRIFT, -6., -30.), points.CHAIN: item(points.DRIFT, 90., top=4, climb=1),
+             points.SLIDE: item(road, 160., 12., True, .4, .3), points.VICTORY: item(every, 600.), points.PURGE: item(road, 80., most=1),
+             points.TRAFFIC: item(road | points.DRAG, -200.), points.LEAD: item(road, 150., top=4, climb=1),
+             points.SECTION: item(road | points.DRAG, 60., top=5, climb=1), points.LAP: item(points.CIRCUIT, 180., top=3, climb=1),
+             points.RACE: item(road | points.DRAG, 500.), points.MISS: item(road | points.DRAG, 70., top=4, climb=1),
+             points.DRAFT: item(road | points.DRAG, 90., 10., True, .5, .3), points.TIME: item(road, 40.),
+             points.START: item(points.DRAG, 120., most=1), points.WRECK: item(points.DRAG, -1.), points.ENGINE: item(points.DRAG, -1.)}
+    found.update({points.LONG+i: item(points.DRIFT, 70.*2**i, least=600.*2**i) for i in range(7)})
+    return dict(items=[found.get(i, item(0, 0.)) for i in range(points.ITEMS)],
+                worth=[[8+2*(i % 5), 20+4*(i % 5), 45+6*(i % 5)] for i in range(len(points.LOOKS))])
+
+
+def looks():
+    """Made-up colours: a wheel of gloss, metallic and pearl paints, some tints and lights, and inks for vinyls."""
+    def wheel(i, count, strength=1., bright=1.):
+        return [round(255*v) for v in hsv_to_rgb(i/count, strength, bright)]
+
+    def paint(finish, level, facing, turned, shine, sheen):
+        return dict(finish=finish, level=level, facing=facing, turned=turned, shine=shine, sheen=sheen, strength=(128, 104, 112)[finish])
+
+    gloss = [paint(0, 1+i//8, c, c, [128]*3, [128]*3) for i, c in enumerate(
+        [[255]*3, [150]*3, [70]*3, [24]*3, *(wheel(i, 20) for i in range(20))])]
+    metal = [paint(1, 1+i//4, wheel(i, 12, .7, .8), wheel(i, 12, .8, .45), [220]*3, [190]*3) for i in range(12)]
+    pearl = [paint(2, 1+i//5, wheel(i, 13, .8, .85), wheel(i+4, 13, .8, .9), wheel(i+4, 13, .3), wheel(i+4, 13, .5)) for i in range(13)]
+    return dict(paints=gloss+metal+pearl,
+                tints=[dict(level=1+i//3, glass=wheel(i, 7, .8, .9) if i else [40]*3, depth=60+20*i) for i in range(8)],
+                neons=[dict(level=1+i//4, light=wheel(i%6, 6), other=wheel((i+3*(i > 5))%6, 6)) for i in range(12)],
+                inks=[dict(level=1+i//24, color=[(255, 36, 24), (250, 250, 250), (20, 20, 24)][i] if i < 3 else
+                           wheel(i%12, 12, 1-.35*(i//24), 1-.3*(i//12%2))) for i in range(72)])
+
+
 def garage(package, boothush):
     """Give a --demo package every made-up street, car and tuning level, in the layout of garage.py."""
+    import bodywork
     import build  # These import this module or the builders of the real courses.
     import career as story
+    import cast
     import courses
+    import looks as wardrobe
+    import demo_car
+    import demo_cast
+    import demo_decals
+    import demo_songs
+    import demo_sounds
+    import demo_vinyls
     import drift_course
     import line
     import parts
+    import skins
+    import songbank
+    import soundbank
+    import stickers
     package = Path(package).resolve(strict=True)
     base = g.local(package, "nsfu.images.json").read_bytes()
     manifest = json.loads(base)
@@ -607,6 +665,14 @@ def garage(package, boothush):
                                          {"race.arm": programs[number].result(), **streets[number].scenery()})
                                 for number in MORE})
         (package/story.FILE).write_text(json.dumps(career(), indent=1)+"\n", encoding="utf-8")
+        (package/wardrobe.FILE).write_text(json.dumps(looks())+"\n", encoding="utf-8")
+        (package/points.FILE).write_text(json.dumps(style())+"\n", encoding="utf-8")
+        bodywork.keep(package, g.digest(base), {car: demo_car.choices(car) for car in CARS})
+        cast.keep(package, g.digest(base), *demo_cast.cars())
+        skins.keep(package, g.digest(base), {car: demo_vinyls.layers(car) for car in CARS})
+        stickers.keep(package, g.digest(base), demo_decals.makers(), {car: demo_decals.car(car) for car in CARS})
+        soundbank.keep(package, g.digest(base), demo_sounds.banks(), demo_sounds.FAMILY)
+        songbank.keep(package, g.digest(base), demo_songs.songs())
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
                 courses.record(package, name, number)

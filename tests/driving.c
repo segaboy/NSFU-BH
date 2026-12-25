@@ -84,9 +84,9 @@ static void fixed_tests(void) {
      * The initial edge is capped by 110 * 1.65 * 4.5 * 0.78 / 60. */
     start(&d);
     d.speed=9102;
-    d.steer=drive_steering(&d,1,1,0);
+    d.steer=drive_steering(&d,1,256,0);
     CHECK(abs(d.steer-2718)<12);
-    for(int i=0;i<20;++i) d.steer=drive_steering(&d,1,1,0);
+    for(int i=0;i<20;++i) d.steer=drive_steering(&d,1,256,0);
 #ifdef NSFU_GEARS
     CHECK(abs(d.steer-4083*NSFU_STEER_Q8/256)<32);
 #else

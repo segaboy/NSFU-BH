@@ -38,10 +38,24 @@ typedef struct {
     int near_side,near_forward,range_q6,approach_q4,alerts;
     int beam,skyline_cut;
     unsigned intersections,wet_lights,sidewalks,returns;
+    // Behind the 164 words that the checks read.
+    int room; // The menu shows the showroom of room.h instead of the street.
+    int riders; // The other cars come from the disc. See field.h.
 #endif
 } RaceBus;
 #ifdef NSFU_PACK
+// What the ST018 keeps for itself behind the bus. Its own 16 KiB are for the program.
+typedef struct { int16_t x,y,s,tint; } Highlight;
+typedef struct { int x,z,h,w,dir,id,flags; } Ground;
+typedef struct {
+    int seen[6][7];    // Where each car of the field was drawn last. See pursuit.h.
+    Highlight wet[20]; // The lights on the road of this frame. See downtown.h.
+    Ground line[17];   // The road ahead in this frame. The cars stand on sectors 0 to 15 and on the end of the last one.
+} StreetNotes;
+#define NOTES ((StreetNotes *)(BASE+STATE+0x400))
+_Static_assert(sizeof(RaceBus)<=0x400 && 0x400+sizeof(StreetNotes)<=0x1000,"the notes of the ST018 reach other data");
 #include "view.h"
+#include "field.h"
 // Unwrapped race progress sets rank. Spatial queries use the shortest arc.
 static inline int physical_gap(int distance,int reference) {
     int gap=distance-reference, lap=JOB->count*2048;

@@ -305,6 +305,10 @@ static void pack_step(void) {
 static void pack_twist(int push,int offset) {
     pack_spin+=drive_scale(drive_scale(push*offset,8)*NSFU_LEVER,4);
 }
+// How hard car i has hit the player. The style points tell the traffic apart.
+static void pack_knock(int i,int impulse) {
+    for(int k=0;k<(i>=PACK_TRAFFIC?3:2);k++) if(mag(impulse)>driver.knock[k]) driver.knock[k]=mag(impulse);
+}
 // Axis-aligned contact in the lane frame. Split the impulse between
 // both cars and separate the overlap. A persistent pair counts once.
 static void pack_hit(int i,int j,unsigned *active) {
@@ -334,7 +338,7 @@ static void pack_hit(int i,int j,unsigned *active) {
             int impulse=((relative*151+128)>>8)*sign;
             a->speed-=impulse; b->speed+=impulse;
             if(a->speed<0) a->speed=0;
-            if(j==PACK_PLAYER) pack_twist(impulse,dx>>1);
+            if(j==PACK_PLAYER) { pack_twist(impulse,dx>>1); pack_knock(i,impulse); }
             // Off-centre bumper strikes displace the lighter traffic car.
             if(i>=PACK_TRAFFIC) {
                 int kick=bound((dx*relative)>>10,-1750,1750);
@@ -352,7 +356,7 @@ static void pack_hit(int i,int j,unsigned *active) {
         if(relative>0) {
             int impulse=((relative*151+128)>>8)*sign;
             a->side-=impulse; b->side+=impulse;
-            if(j==PACK_PLAYER) pack_twist(impulse,-(dz>>1));
+            if(j==PACK_PLAYER) { pack_twist(impulse,-(dz>>1)); pack_knock(i,impulse); }
             // Tangential friction on a scrape.
             int drag=bound((a->speed-b->speed)>>3,-(relative>>2),relative>>2);
             a->speed-=drag; b->speed+=drag;

@@ -4,7 +4,7 @@
 Layout reference: Michael Malura's re-nfsu (Apache-2.0). Adapted for bounded
 Python parsing, offline route sampling, texture atlases and PS1 quad packing.
 """
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, namedtuple
 import heapq
 import math
 from pathlib import Path
@@ -26,7 +26,32 @@ QUAD = struct.Struct("<I" + "hhhBB" * 4)
 STRIDE = 4 + QUADS * QUAD.size
 # A picture can go over a panel this many times in each direction.
 REPEATS = 8
-SIDES = 8, 16, 32, 64, 128
+# The street program loads the pictures on the way, in cells of 1 KiB. A cell has
+# 32 rows of 16 halfwords in the memory of the PS1. Three areas have room for
+# eight by eight of them. See src/pictures.h.
+CELL, GRID = 32, 8
+SIDES = 32, 64, 128
+# The shapes of a picture, in cells and in texels. With 16 colours a cell is 64
+# texels wide, with 256 it is 32. The first shape is the smallest.
+Shape = namedtuple("Shape", "w h width height colours")
+SHAPES = [Shape(width // texels, height // CELL, width, height, colours) for colours, texels in ((16, 64), (256, 32))
+          for width in SIDES if width >= texels for height in SIDES]
+# Each picture has a palette of its own. They lie below the screen, in ROWS rows
+# from TOP on, at these multiples of 16 halfwords. src/spray.h needs the gap.
+TOP, ROWS, COLUMNS = 480, 20, (*range(32), *range(33, 40))
+# It draws so many panels of a sector, up to that many sectors ahead. Their
+# pictures arrive two sectors earlier, and the car can go back by one.
+DRAWN = (10, 5), (6, 9), (3, 15)
+EARLY, LATE = 2, 1
+# Behind that many panels a sector has a word for each of them, with the palette
+# and the texture page of its picture.
+LOOKS_AT = 4 + DRAWN[0][0] * QUAD.size
+# When a race starts again, the pictures of the first sectors arrive in a single
+# frame. It has time for so many cells.
+CLOSE, BURST = 4, 72
+# The store in Dreamcast RAM. Its header fills the first cell.
+HEADER = struct.Struct("<Ii256H")
+STORE = 0xf0000
 # The ends of the names of lights that belong to the wall of the same name.
 LAYERS = "_ILLU", "_NEON", "_NEO", "_LIT", "LIT", "_WIN", "_L", "L", "_N", "W"
 # What stands on a bridge and is not the bridge.
@@ -787,6 +812,13 @@ def _tile(texture, textures, size, curves, urban, wrap=(False, False)):
     return tile
 
 
+def _colours(indexed, most):
+    """The palette of a picture as the PS1 has it. A zero would be transparent, so black is another word."""
+    rgb = np.array(indexed.getpalette(), dtype=np.uint16).reshape(-1, 3)[:most] >> 3
+    words = rgb[:, 0] | (rgb[:, 1] << 5) | (rgb[:, 2] << 10)
+    return np.where(words, words, 0x8000)
+
+
 def _pages(images):
     """Reduce every page to 255 colours of its own. Colour 0 is transparent."""
     pages, cluts = [], []
@@ -795,12 +827,38 @@ def _pages(images):
         data = np.asarray(indexed) + 1
         data[np.asarray(img)[:, :, 3] < 64] = 0
         pages.append(data.tobytes())
-        rgb = np.array(indexed.getpalette(), dtype=np.uint16).reshape(-1, 3)[:255] >> 3
-        colors = rgb[:, 0] | (rgb[:, 1] << 5) | (rgb[:, 2] << 10)
+        words = _colours(indexed, 255)
         palette = np.zeros(256, dtype="<u2")
-        palette[1:1 + len(rgb)] = np.where(colors, colors, 0x8000)
+        palette[1:1 + len(words)] = words
         cluts.append(palette.tobytes())
     return pages, cluts
+
+
+def _own(tile, colours):
+    """Reduce a picture to a palette of its own. Returns the numbers of its colours and the palette.
+
+    A picture with transparent parts has the colour 0 for them.
+    """
+    rgba = np.asarray(tile)
+    solid = rgba[:, :, 3] >= 64
+    clear = int(not solid.all())
+    numbers, palette = np.zeros(solid.shape, np.uint8), np.zeros(colours, "<u2")
+    if solid.any():
+        indexed = Image.fromarray(rgba[solid][None, :, :3]).quantize(
+            colors=colours - clear, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE, kmeans=1)
+        numbers[solid] = np.asarray(indexed)[0] + clear
+        words = _colours(indexed, colours - clear)
+        palette[clear:clear + len(words)] = words
+    return numbers, palette
+
+
+def _noise(picture):
+    """How far 16 colours are from the picture, as _losses counts it. With 256 of its own the difference is small."""
+    small = picture.reduce(2)
+    numbers, palette = _own(small, 16)
+    rgba = np.asarray(small)
+    off = np.dstack([palette[numbers] >> shift & 31 for shift in (0, 5, 10)]).astype(int) - (rgba[:, :, :3] >> 3)
+    return 8 * np.abs(off[rgba[:, :, 3] >= 64]).sum() / rgba.size
 
 
 def _curves(tint):
@@ -855,13 +913,13 @@ def _views(sectors, road=None):
     return {int(k): seen[:, (key == k) & (seen[0] > 0)] for k in np.unique(key)}
 
 
-def _sizes(sectors, textures, sample, road=None):
-    """Share the three pages out among the materials: each step goes where it helps the picture most.
+def _losses(sectors, textures, sample, road=None):
+    """What a driver misses of every material in each of the shapes.
 
-    What counts is how far a tile is from its picture and how large its texels
-    are on the screen. sample() returns a picture at 128 x 128. A tile never
-    has more texels than the screen shows of it, and at most 256 of them fit on
-    a panel.
+    What counts is how far a tile is from its picture, in detail and in colour,
+    and how large its texels are on the screen. sample() returns a picture at
+    128 x 128. A tile never has more texels than the screen shows of it, and at
+    most 256 of them fit on a panel.
     """
     most = defaultdict(lambda: [1., 1.])
     for sector in sectors:
@@ -870,9 +928,10 @@ def _sizes(sectors, textures, sample, road=None):
                 most[key][j] = max(most[key][j], *(point[3 + j] for point in points))
     views = _views(sectors, road)
     sides, steps = np.array(SIDES), np.arange(len(SIDES))
-    loss = {}
+    losses = {}
     for key, limits in most.items():
-        rgba = np.asarray(sample(key), dtype=np.float32)
+        picture = sample(key)
+        rgba = np.asarray(picture, dtype=np.float32)
         rgba = np.concatenate([rgba[:, :, :3] * (rgba[:, :, 3:] / 255), rgba[:, :, 3:] / 2], axis=2)
         table = np.empty((len(SIDES),) * 2)
         for i, w in enumerate(SIDES):
@@ -882,79 +941,204 @@ def _sizes(sectors, textures, sample, road=None):
         area, along, down = views[key]
         i, j = (np.minimum(np.searchsorted(sides, side)[:, None], steps).clip(max=len(SIDES) - 1) for side in (along, down))
         texel = np.maximum(1, along[:, None] / sides)[:, :, None] + np.maximum(1, down[:, None] / sides)[:, None]
-        total = (area[:, None, None] * texel * table[i[:, :, None], j[:, None]]).sum(axis=0)
-        if _readable(textures[key].name):
-            total *= 2
-        total[sides * limits[0] > 256.5] = np.inf
-        total[:, sides * limits[1] > 256.5] = np.inf
-        loss[key] = total
-    sizes = {key: (0, 0) for key in loss}
-    room = 3 * 65536 - len(sizes) * SIDES[0] ** 2
+        totals = {}
+        for colours, errors in ((16, np.hypot(table, _noise(picture))), (256, table)):
+            total = (area[:, None, None] * texel * errors[i[:, :, None], j[:, None]]).sum(axis=0)
+            if _readable(textures[key].name):
+                total *= 2
+            total[sides * limits[0] > 256.5] = np.inf
+            total[:, sides * limits[1] > 256.5] = np.inf
+            totals[colours] = total
+        losses[key] = [totals[shape.colours][SIDES.index(shape.width), SIDES.index(shape.height)] for shape in SHAPES]
+    return losses
+
+
+def _stays(sectors):
+    """Where the car is while a picture has to be in memory: for each of them a flag per sector."""
+    stays = defaultdict(lambda: np.zeros(len(sectors), bool))
+    for i, sector in enumerate(sectors):
+        for rank, (_, _, key, _) in enumerate(sector[:DRAWN[0][0]]):
+            ahead = max(far for panels, far in DRAWN if rank < panels)
+            stays[key][np.arange(i - ahead - EARLY, i + LATE + 1) % len(sectors)] = True
+    return dict(stays)
+
+
+def _shapes(losses, stays, room, store):
+    """Share the memory out among the pictures: each step goes where it helps the driver most.
+
+    A picture has one shape on the whole course. The store holds all of them,
+    and the areas those of any one place. Room and store count cells. The room
+    can be another one at each place.
+    """
+    small = [shape for shape in SHAPES if shape.w * shape.h == 1]
+    # A picture that repeats often has no shape of 64 texels.
+    shapes = {key: next((shape for shape in small if losses[key][SHAPES.index(shape)] < math.inf), small[0]) for key in stays}
+    load = np.sum(list(stays.values()), axis=0)
+    left = store - len(shapes)
+    # Beside the small palettes there is room for so many large ones, at most two in a row.
+    large = min(2 * ROWS, (len(COLUMNS) * ROWS - len(shapes)) // 15) - sum(shape.colours == 256 for shape in shapes.values())
+    require(min(left, large) >= 0 and np.all(load <= room), "too many roadside materials")
 
     def step(key):
-        i, j = sizes[key]
-        now, texels = loss[key][i, j], SIDES[i] * SIDES[j]
-        return max(((now - loss[key][m, n]) / (SIDES[m] * SIDES[n] - texels), key, m, n)
-                   for m in range(i, len(SIDES)) for n in range(j, len(SIDES))
-                   if (m, n) != (i, j)) if (i, j) != (len(SIDES) - 1,) * 2 else (0, key, i, j)
+        """The next shape of a picture: of all that still fit, the one that helps most for its bytes."""
+        old = shapes[key]
+        free, now = min(left, (room - load)[stays[key]].min()), losses[key][SHAPES.index(old)]
+        steps = [(0, key, old)]
+        for loss, new in zip(losses[key], SHAPES):
+            cells, colours = new.w * new.h - old.w * old.h, new.colours - old.colours
+            if loss < now and cells <= free and colours <= 256 * large:
+                steps.append(((loss - now) / max(1, cells * CELL**2 + 2 * colours), key, new))
+        return min(steps)
 
-    heap = [(-gain, key, m, n) for gain, key, m, n in map(step, sizes)]
+    heap = [step(key) for key in shapes]
     heapq.heapify(heap)
     while heap:
-        gain, key, m, n = heapq.heappop(heap)
-        i, j = sizes[key]
-        cost = SIDES[m] * SIDES[n] - SIDES[i] * SIDES[j]
-        if gain >= 0:
-            break
-        if cost <= room:
-            sizes[key] = m, n
-            room -= cost
-            gain, key, m, n = step(key)
-            heapq.heappush(heap, (-gain, key, m, n))
-    return {key: (SIDES[i], SIDES[j]) for key, (i, j) in sizes.items()}
+        best = heapq.heappop(heap)
+        _, key, new = best
+        old = shapes[key]
+        if new == old:
+            continue
+        # In the meantime others may have taken the room.
+        if step(key) == best:
+            cells = new.w * new.h - old.w * old.h
+            shapes[key] = new
+            left -= cells
+            load[stays[key]] += cells
+            large -= (new.colours - old.colours) // 240
+        heapq.heappush(heap, step(key))
+    return shapes
 
 
-def _places(sizes):
-    """Put the tiles on the pages. A texture window needs each of them at a multiple of its own size."""
-    free = [(256, 256, page, 0, 0) for page in range(3)]
-    places = {}
-    for key, (w, h) in sorted(sizes.items(), key=lambda item: (-max(item[1]), -min(item[1]), item[0])):
-        fits = []
-        while not fits:
-            fits = [slot for slot in free if slot[0] >= w and slot[1] >= h]
-            if not fits:
-                require(max(w, h) > SIDES[0], "too many roadside materials")
-                w, h = (w // 2, h) if w >= h else (w, h // 2)
-        slot = min(fits, key=lambda slot: (slot[0] * slot[1], slot))
-        free.remove(slot)
-        wide, tall, page, x, y = slot
-        while wide > w:
-            wide //= 2
-            free.append((wide, tall, page, x + wide, y))
-        while tall > h:
-            tall //= 2
-            free.append((wide, tall, page, x, y + tall))
-        places[key] = page, x, y, w - 1, h - 1
+def _palettes(shapes):
+    """The place of each picture's palette, as the PS1 counts them: 64 in a row of its memory."""
+    large, small = (sorted(key for key in shapes if shapes[key].colours == colours) for colours in (256, 16))
+    places = {key: 64 * (TOP + i // 2) + 16 * (i % 2) for i, key in enumerate(large)}
+    taken = {place + i for place in places.values() for i in range(16)}
+    free = (64 * row + x for row in range(TOP, TOP + ROWS) for x in COLUMNS if 64 * row + x not in taken)
+    places.update(zip(small, free))
+    require(len(places) == len(shapes) and len(large) <= 2 * ROWS, "too many palettes")
     return places
 
 
-def _windowed_atlas(sectors, textures, road):
+def _stretches(stay):
+    """The runs of sectors with a flag. The road is a loop."""
+    if stay.all():
+        return [np.arange(len(stay))]
+    return [(start + np.arange(np.argmin(np.roll(stay, -start)))) % len(stay)
+            for start in np.flatnonzero(stay & ~np.roll(stay, 1))]
+
+
+def _places(shapes, stays):
+    """Give each picture a place for every stretch of the road that needs it.
+
+    A texture window needs a tile at a multiple of its own size. Returns the
+    first cell of each picture for every sector. If there is not enough room for
+    all, it also returns the first stretch where one is missing.
+    """
+    # The cells of an area quarter by quarter. That keeps large places whole.
+    order = np.zeros((1, 1), int)
+    while len(order) < GRID:
+        order = np.block([[order, order + order.size], [order + 2 * order.size, order + 3 * order.size]])
+    order = np.stack([order + area * order.size for area in range(3)])
+    count = len(next(iter(stays.values())))
+    taken = np.zeros((3, GRID, GRID, count), bool)
+    places = {key: np.full(count, -1) for key in shapes}
+
+    def first(item):
+        """Large pictures need a place first, and of the same size those that come first."""
+        key, stretch = item
+        return *sorted((-shapes[key].w, -shapes[key].h)), int(stretch[0]), key
+    for key, stretch in sorted(((key, stretch) for key in shapes for stretch in _stretches(stays[key])), key=first):
+        w, h = shapes[key][:2]
+        blocks = taken[..., stretch].any(axis=3).reshape(3, GRID // h, h, GRID // w, w).any(axis=(2, 4))
+        if blocks.all():
+            return places, stretch
+        area, y, x = np.unravel_index(np.where(blocks, order.size, order[:, ::h, ::w]).argmin(), blocks.shape)
+        taken[area, y * h:(y + 1) * h, x * w:(x + 1) * w, stretch] = True
+        places[key][stretch] = (area * GRID + y * h) * GRID + x * w
+    return places, None
+
+
+def _corner(spot):
+    """The number of a cell in the memory of the GPU. It has two of the areas side by side and the third below."""
+    area, y, x = spot // GRID**2, spot // GRID % GRID, spot % GRID
+    return (area // 2 * GRID + y) * 2 * GRID + area % 2 * GRID + x
+
+
+def _location(shape, spot, palette):
+    """How the GPU finds a picture: palette and texture page in one word, the first texel and the last one inside it."""
+    corner = _corner(spot)
+    x, y = corner % (2 * GRID) * 16 + 768, corner // (2 * GRID) * CELL
+    # A page is 256 texels wide, which are 64 halfwords with 16 colours. The PS1 lets a page begin at any 64 halfwords.
+    wide = 64 if shape.colours == 16 else 128
+    page = x // wide * wide // 64 | y // 256 << 4 | (shape.colours == 256) << 7
+    return palette << 16 | page, x % wide * 256 // wide, y % 256, shape.width - 1, shape.height - 1
+
+
+def _loaded(sectors, textures, road=None):
+    """Plan the pictures that the street program loads on the way.
+
+    Returns three areas as the first sector needs them, the rows with all
+    palettes, the places of the pictures in each sector, and the store.
+    """
     curves = _curves((.58, .68, .87))
-    places = _places(_sizes(sectors, textures, lambda key: _tile(textures[key], textures, (128, 128), curves, True), road))
+    losses = _losses(sectors, textures, lambda key: _tile(textures[key], textures, (128, 128), curves, True), road)
+    stays = _stays(sectors)
+    # The start counts as one more place.
+    close = {key for sector in sectors[:CLOSE] for _, _, key, _ in sector[:DRAWN[0][0]]}
+    needs = {key: np.append(stay, key in close) for key, stay in stays.items()}
+    plan = struct.Struct(f"<{DRAWN[0][0]}I")
+    store = (STORE - plan.size * len(sectors)) // CELL**2 - 1  # One cell is the header.
+    room = np.append(np.full(len(sectors), 3 * GRID**2), BURST)
+    while True:
+        shapes = _shapes(losses, needs, room, store)
+        places, tight = _places(shapes, stays)
+        if tight is None:
+            break
+        # Some pieces between the pictures stay empty. There has to be less where one did not fit.
+        load = sum(stays[key] * shape.w * shape.h for key, shape in shapes.items())
+        room[tight] = np.minimum(room[tight], load[tight].max()) - 4
+    palettes = _palettes(shapes)
+
     wraps = defaultdict(lambda: [False, False])
     for sector in sectors:
         for _, _, key, points in sector:
             for j in range(2):
                 wraps[key][j] |= max(point[3 + j] for point in points) > 1.001
-    images = [Image.new("RGBA", (256, 256)) for _ in range(3)]
-    for key, (page, x, y, w, h) in places.items():
-        images[page].paste(_tile(textures[key], textures, (w + 1, h + 1), curves, True, wraps[key]), (x, y))
-    return (*_pages(images), places)
+    first, cells, below = {}, [], np.zeros((ROWS, 640), "<u2")
+    for key, shape in sorted(shapes.items()):
+        tile = _tile(textures[key], textures, (shape.width, shape.height), curves, True, wraps[key])
+        numbers, colours = _own(tile, shape.colours)
+        if shape.colours == 16:
+            numbers = numbers[:, ::2] | numbers[:, 1::2] << 4
+        first[key] = 1 + len(cells)
+        cells.extend(numbers.reshape(shape.h, CELL, shape.w, CELL).swapaxes(1, 2).reshape(-1, CELL, CELL))
+        row, column = divmod(palettes[key], 64)
+        below[row - TOP, 16 * column:16 * column + shape.colours] = colours
+    cells = np.stack(cells)
+
+    locations, plans = [], []
+    for i, sector in enumerate(sectors):
+        locations.append({})
+        words = []
+        for _, _, key, _ in sector[:DRAWN[0][0]]:
+            shape, spot = shapes[key], int(places[key][i])
+            words.append(first[key] | _corner(spot) << 10 | shape.w << 18 | shape.h << 21)
+            locations[i][key] = _location(shape, spot, palettes[key])
+        plans.append(plan.pack(*words, *[0] * (DRAWN[0][0] - len(words))))
+    have, pages = np.zeros(4 * GRID**2, int), np.zeros((3 * GRID**2, CELL, CELL), np.uint8)
+    for key, shape in shapes.items():
+        if places[key][0] >= 0:
+            spots = (places[key][0] + np.arange(shape.h)[:, None] * GRID + np.arange(shape.w)).ravel()
+            have[_corner(spots)] = first[key] + np.arange(shape.w * shape.h)
+            pages[spots] = cells[have[_corner(spots)] - 1]
+    pages = pages.reshape(3, GRID, GRID, CELL, CELL).swapaxes(2, 3).reshape(3, -1)
+    header = HEADER.pack((1 + len(cells)) * CELL**2, 0, *have)
+    return [page.tobytes() for page in pages], below.tobytes(), locations, b"".join(
+        [header.ljust(CELL**2, b"\0"), cells.tobytes(), *plans])
 
 
-def _atlas(sectors, textures, ta=False, urban=False, road=None):
-    if urban:
-        return _windowed_atlas(sectors, textures, road)
+def _atlas(sectors, textures, ta=False):
     frequency = Counter()
     for sector in sectors:
         for rank, score, key, _ in sector:
@@ -993,20 +1177,22 @@ def _atlas(sectors, textures, ta=False, urban=False, road=None):
 def _pack(sectors, locations):
     """Write the sectors as the street program reads them.
 
-    The first word of a panel is the texture window command of the PS1 GPU,
-    with the page in bits that the GPU ignores. A picture that goes over its
-    panel once needs no window. The old boards take only the number of a page.
+    The first word of a panel is the texture window command of the PS1 GPU. A
+    picture that goes over its panel once needs no window. Behind the panels
+    follow the words that say where their pictures are. The old boards take only
+    the number of a page. The pictures can have other places in every sector.
     """
     result = bytearray(len(sectors) * STRIDE)
     for i, sector in enumerate(sectors):
-        count = 0
+        count, looks = 0, []
+        here = locations[i] if isinstance(locations, list) else locations
         for _, _, key, vertices in sector:
-            if key not in locations:
+            if key not in here:
                 continue
-            page, x, y, *edges = locations[key]
-            word = page
+            word, x, y, *edges = here[key]
             if len(edges) == 2:
-                word = 0xe2000000 | page << 20
+                looks.append(word)
+                word = 0xe2000000
             spots = [(x, edges[0]), (y, edges[-1])]
             for j, (corner, edge) in enumerate(spots):
                 if len(edges) == 2 and max(vertex[3 + j] for vertex in vertices) > 1.001:
@@ -1019,11 +1205,18 @@ def _pack(sectors, locations):
             QUAD.pack_into(result, STRIDE * i + 4 + count * QUAD.size, word, *coords)
             count += 1
         struct.pack_into("<I", result, STRIDE * i, count)
+        if looks:
+            require(count <= DRAWN[0][0], "too many panels")
+            struct.pack_into(f"<{count}I", result, STRIDE * i + LOOKS_AT, *looks)
     return bytes(result)
 
 
 def bake(data, track=1001, *, ta=False, urban=False):
-    """Return three 8bpp pages, three 256-color CLUTs and sector records."""
+    """Return three texture pages, their palettes, the sector records and the store of an urban course.
+
+    The older boards have one palette of 256 colours for each page. On an urban
+    course each picture has its own, and all of them come in one piece.
+    """
     require(type(track) is int and track in COURSES, "unknown course")
     root = Path(data).resolve(strict=True)
     path = (root / f"Tracks/TRACKB{source(track)[0]}.lzc").resolve(strict=True)
@@ -1047,5 +1240,9 @@ def bake(data, track=1001, *, ta=False, urban=False):
     if urban:
         lit = {key: texture.wall.key for key, texture in textures.items() if isinstance(texture, _Lit)}
         sectors = _architecture(sectors, widths, lit)
-    pages, cluts, locations = _atlas(sectors, textures, ta=ta, urban=urban, road=(route, forward, heights))
-    return pages, cluts, _pack(sectors, locations)
+    if urban:
+        pages, palettes, locations, store = _loaded(sectors, textures, (route, forward, heights))
+    else:
+        pages, palettes, locations = _atlas(sectors, textures, ta=ta)
+        store = b""
+    return pages, palettes, _pack(sectors, locations), store

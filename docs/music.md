@@ -22,6 +22,10 @@ return the completed command. The 68000 checks every acknowledgement
 before committing the batch. The main ARM timeout bounds this exchange.
 The sound players use no host code once the guest starts.
 
+In the menu of board v21 the player can choose between Grid Lights and the
+[songs](songs.md) of the PC game. While a song plays, or without music, the clock
+position stays zero and all players of Grid Lights rest.
+
 | Job | CPU and memory | Wire | Action |
 | --- | --- | --- | --- |
 | Pulse | dreamcast.aica_arm7 in dreamcast.audio_ram_2m | Genesis byte 0x40007D to ARM7 0x802000 | Two bass layers from a little-endian 16-byte row, 32-bit writes to AICA 0x801000 |

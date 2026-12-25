@@ -1,5 +1,276 @@
 # NSFU-BH engineering log
 
+## 2026-12-24 / 0.22.0
+
+### The recordings of the PC game
+
+The engine was one voice of a Mega Drive. The menu package now plays the PC game's own
+[sounds](sounds.md) on the Dreamcast's sound chip, which BootHush models as a sample player
+since board v21.
+
+| Question | Answer |
+| --- | --- |
+| Why a new board? | The chip of board v20 was a tone generator with two channels. A frozen board does not change, so v21 has the real registers: 64 channels, plain and packed samples, loops, pitch, level and side. It is the first board with stereo sound |
+| Who plays the sounds? | The ARM7 beside the chip. The ARM60 only says in every picture what should be heard, which takes 0.3 ms on average. Races have the same results as before, value by value |
+| At which speed was each loop of an engine recorded? | The files do not say, and without it the loops cannot play side by side. The converter listens instead. The first attempt looked for lines at equal distances in the spectrum and was off by a simple ratio for four of ten calculated engines. The sound repeats after every ignition but also half between them if it is a multiple, so the second one asks where it does not repeat. 109 of 120 are right now, with noise as loud as the tones |
+| Do 106 banks fit into 2 MiB? | A race needs five groups with 32 sounds. They load one at a time while the page of the race is open |
+| What happens to the tune? | It plays on. The mix has room for both, and the tune is as loud as it was beside the old engine |
+
+A new menu check compares the sound memory with the disc, and `sounds` films two cars with
+different engines. The rev counter follows the engine that one hears, so its needle now
+moves at the start line.
+
+The converter has seen made-up recordings in the PC game's own file formats, and some free
+ones of real engines, but not yet those of the game.
+
+### The songs
+
+Until now the game had one tune of its own. The menu package now plays the 26
+[songs](songs.md) of the PC game. They take turns in the menu and in the races, and each one
+shows its name.
+
+| Question | Answer |
+| --- | --- |
+| Does 97 minutes of music fit? | On the disc, yes: 138 MB in the four bits for each sample that the PC game uses too. In memory a song never is. A ring holds the next 11 seconds of it, and the ARM7 unpacks 86 milliseconds at a time |
+| Why pack the songs again? | A frame of the PC game's file needs everything before it. The drive brings the music in pieces, and the ARM7 should begin with any of them. So each sector now starts with the two samples before it. The frames stay where they were, and the noise of the second packing lies 48 to 57 decibels below made-up songs |
+| Who has the time to unpack them? | The ARM7 beside the sound chip, between the steps in which it moves the levels of the engine. In a race it still looks at its clock after 100 samples at most, and a step has 88 |
+| What if the drive is busy? | It does one thing at a time, and another course takes 0.4 seconds. The music has more than that in memory. The parts of a car wait when a song has less than three seconds left |
+| Do races stay the same? | Yes. The new check compares a race with the one of the v19 package, value by value. Its pictures take as long as with Grid Lights: over 330 of them the average differs by 0.02 ms |
+| And Grid Lights? | It is a choice on the new page for the sound. While a song plays, the 33 voices of Grid Lights rest. A film with songs has a measured signal from 217 of the board's 255 parts |
+
+A new menu check finds the samples of the disc in the memory of the sound chip, for a song that
+went on while another course loaded. The first version let Grid Lights start for one tick
+before the first song. Now the choice is made before the other processors get their first
+command.
+
+The converter has seen made-up songs in the PC game's own file format, but not yet those of
+the game.
+
+### A stick and two triggers
+
+A gamepad was a keyboard with other keys. Board v21 also has a word for the ARM60 with the
+position of its stick and triggers, and the [driving model](handling.md#a-stick-and-two-triggers)
+takes parts of each input now.
+
+| Question | Answer |
+| --- | --- |
+| Do keys still drive the same car? | Yes. Old and new model agree in every step of ten drives with 2.4 million random steps, each with another car. A menu check drives a race with keys and with a gamepad that goes all the way, and compares every value |
+| How does the answer grow? | Without a jump. For ten cars at 11 speeds and in four bends, one of 256 steps of the stick moves the car by at most 19 cm more in one second. The first version did nothing in the first eighth of the stick at 180 km/h, because angles below one degree counted as straight |
+| What was wrong with the brakes? | A light touch replaced the drag of the engine with less than that, so the car rolled farther than without any pedal. The two add up now |
+| And with other keys? | Whoever puts the throttle on another key takes the trigger along |
+
+Nobody has driven with a real gamepad yet. The checks replay its positions.
+
+### Every course from the menu
+
+`check_courses.py` raced the courses of the v19 package only. The menu package has more to do
+in each frame: rivals with bodies of their own, traffic, recordings, and a song that comes from
+the disc. With [`--menu`](menu.md#checks) the test driver now goes through the menu to every
+course as well. It has to drive the same race there, and no frame may come late.
+
+On the seven made-up courses each race has the same place, time, hits and points. The slowest
+frame of a race takes up to 1.1 ms longer than in the v19 package, and 29.9 ms of 33.3 at most.
+
+### More room in a frame
+
+The ARM60 waits for the ST018, which draws the street and needs the most time in the slowest
+frames. A count of every instruction showed where that time goes.
+
+| Question | Answer |
+| --- | --- |
+| Which part of the street costs the most? | None of them. The clamp that keeps each corner within the limits of the GPU took 3.1 of 14 ms. It ran 1,900 times in a frame, with 17 instructions each time |
+| Can it do with less? | With six for most corners. The GPU adds an offset of its own to every corner, so the program sends places without a sign and saves the masks |
+| What else was cheap to save? | The strip of shift lights went to the GPU sample by sample, and its dark rim was calculated again in every frame. The words are ready now, and their chips draw while the ST018 is still busy |
+| Is it the same picture? | Yes. Recorded drives on four made-up courses show the same 676 pictures as before, dot by dot. For that comparison the wind was off, because its generator runs freely and never repeats |
+| How much room is there now? | All seven made-up courses run the same race as before. Their slowest frame took 29.9 of 33.3 ms and takes 27.4 now |
+
+## 2026-12-23 / 0.21.0
+
+### Vinyls for the player's car
+
+The rivals came with their vinyls baked on. The player's car could only change its paint.
+Now it wears up to four of the PC game's [vinyls](vinyls.md), and the player picks them and
+their colours while the car stands in the showroom.
+
+| Question | Answer |
+| --- | --- |
+| Can the board draw four layers on a car? | It could, by drawing the car five times. The ARM60 turns every point of it, and there is no time for more. So the menu mixes paint and vinyls into one picture, and the car is drawn once, as before |
+| When is there time to mix a picture of 512 KiB? | In the few milliseconds that each frame of the menu waits for the next one. The picture lies in 1,024 tiles, and one tile takes 0.29 ms at most. A change is on the car in less than half a second |
+| What does the car show in the meantime? | The picture from before. There are two places for it, and the car changes between two frames |
+| Does the disc hold them all? | A car has about 220 vinyls of 512 × 512 texels. Packed to 16 colours in tiles, one takes a quarter of such a texture at most, and much less if it leaves most of the car free |
+| Where do the places on the skin come from? | The converter already had them, to bake the paint of the rivals. Each block of the car now stores them beside the ones of its small texture, and the guest exchanges both when the first vinyl comes |
+| How does a pearl shine through a picture? | The picture has the colour that one sees from the front, and the light has the rest. The second colour of the pearl is added on top of it |
+| Does a race run differently? | No. It takes the same time, and the checks compare it with the v19 package, value by value |
+
+A new check puts four vinyls on the car and compares the picture in the memory of the
+PowerVR2 with the converter's model, texel by texel. It found two faults that stopped the
+board. A game that started with a saved vinyl wrote the first picture over the car that was
+still on display. And the nitrous read the places of its two flames from memory that the
+picture now takes.
+
+The save page had 16 free words, and the layers of 24 cars need 100. It has 4 KiB now, and
+`scripts/saves.py` carries an older file over.
+
+The converter has seen eight made-up vinyls in the PC game's own file formats, but no real
+one yet.
+
+### Decals
+
+The names of tuning makers were only on the rivals. The player's car has them now as well,
+on its windows, doors, wings and hood. See [the decals](decals.md).
+
+| Question | Answer |
+| --- | --- |
+| The PC game draws each decal as a model of its own above the paint. Can the board do that? | Not 24 more of them. But the menu already mixes paint and vinyls into one picture, and the decals on the paint go on top of it. In a race they cost nothing |
+| Which texels of that picture lie below a decal? | The converter takes four samples along each side of every texel of the skin, finds their places on the car, and looks for the decal in front of them. Each place of a car becomes a small mask, and every maker is cut to it once |
+| And on the glass? | That has no picture, only a colour. The car's body got a thin patch over either window, with a corner of its own texture. In a race that makes 12 triangles more, because the windshield never shows |
+| How does the player find an empty place? | It has a yellow frame while the cursor is on it |
+| What if the PC game uses one part of the skin for both sides of a car? | Then a decal shows on both, and the name on the far side is mirrored. The converter prints how much of a decal that is |
+
+A new menu check reads a car with eleven decals back from the memory of the PowerVR2. A
+second one plays the career, where one event opens the sides of the car and another one the
+hood. The first check found two faults, both with a disc that cannot be read: the menu began
+the whole picture again for each lost decal, and with two lost ones on the windows it tried
+one after the other for ever.
+
+The street program of the ST018 has to fit into 15,360 bytes with all of its variables.
+With the vinyls and the sharper buildings it was 96 bytes too large. Two of its tables now
+lie [behind the RaceBus](machine.md#playback-and-profiling), which leaves 240 bytes.
+
+The converter has seen made-up decals in the PC game's own file formats, but no real ones
+yet.
+
+### A camera for the finish
+
+After a race the car covered the line that leads on to the next page. The PowerVR2 draws
+its cars above the whole picture of the PS1 GPU, so letters can never lie on top of one.
+
+| Question | Answer |
+| --- | --- |
+| Why not move the letters? | The results take the place from the sky down to the car. With the close camera there is even less of it |
+| How far back does the camera go? | 9.5 m behind the car and 3.7 m above the road. A roof 1.45 m high then begins below the last line, and a test in `tests/field_lens.c` checks that |
+| What does the street need for it? | One more row in `src/view.h`. The street, the shadows and the finish gate already read their camera from there. The road stays drawn down to the lower edge of the screen |
+| What about the v19 package? | It keeps its camera. Its results end higher up, and its race must stay the same |
+
+The three result boxes offered the setup page of the v19 package too, which the menu
+replaces. The line is gone when the menu is there.
+
+After a won career race the box said "NOT WON" for one picture before "YOU WIN". A race
+ends in the middle of a frame, and only the next one settles what it pays. The box waits
+for that now.
+
+### Style points and stars
+
+A race paid nothing for a clean lap or a close pass, and all vinyls were free in the
+career. Now a race pays [style points](style.md) by the rules of the PC game, and they
+unlock the vinyls there. A car gets up to five stars for its looks. They multiply the
+points, and some tournaments ask for them.
+
+| Question | Answer |
+| --- | --- |
+| Where do the rules run? | On the ARM60, behind each step of a race. They see what has happened and change nothing, so the same drive gives the same race with and without them |
+| What do they cost? | 0.3 ms in a frame, with the messages on the screen |
+| Are they the rules of the PC game? | Those of re-nfsu are there a second time, in Python and floating point. 48 made-up races of 50 seconds go through both, and every kind of news pays the same to within 2 % |
+| What had to change? | All cars drive in the player's direction, so a close pass needs half the difference in speed. A car turns 24 degrees from its way at most, so a chained drift counts from two thirds of the angles on |
+| Can a career get stuck? | In the PC game it can, when only a tournament is left that asks for stars and there is no money for looks. Here a safety race helps, and no tournament asks for more stars than its player can have, whatever the car |
+
+Three new menu checks play the page: a car with four stars gets four times the points for
+the same sprint, a vinyl opens at exactly its points, and a tournament waits for its star.
+The film of a career race now shows the page with the points as well.
+
+The converter has seen made-up tables in the PC game's own file formats, but no real ones
+yet.
+
+## 2026-12-23 / 0.20.0
+
+### Rivals and traffic in their own cars
+
+Every race had the same three rivals and three civilian cars, in paint that the port had
+made up. The menu now brings the cars that the [rivals of the PC game](rivals.md) drive,
+and its traffic.
+
+| Question | Answer |
+| --- | --- |
+| How does any car become 120 triangles? | The first four had measures taken by hand. Now a program looks at the car in 80 slices, each a curve of width over height and of height over width. It finds four corners for every slice that fit it and change little to the next one, and then the seven slices between which straight lines lose least. Made-up cars stay within 3 cm on average |
+| And its livery? | Paint, vinyls and stickers lie on the surfaces of the original car. The converter takes four pictures of it, from behind, above, the side and along the rear window, and the few triangles wear those |
+| Where do they fit? | On the disc, with 150 KB for each. In memory there are six, where the old six were |
+| When is there time to load them? | While the player looks at the page of the race. The street behind the menu is empty, so six cars change in 0.2 seconds without anyone seeing it |
+| What if the drawing processor still has the corners of the old car? | It keeps them as long as nothing moves. Every loaded car has a number, and a new one makes it start again |
+| Does a race run differently? | No. Driving, crashes and places know nothing of the looks. The menu checks compare each race with the v19 package, value by value |
+| What does it cost? | Nothing that shows. The slowest frame of a race stays below 27 ms |
+
+The converter has seen three made-up rivals and a van in the PC game's own file formats,
+but no real car yet.
+
+## 2026-12-23 / 0.19.0
+
+### Body parts, rims and a showroom
+
+The player's car was one mesh, seen from behind, with everything that it came with. Now it
+is a shell with ten [parts](bodywork.md) that the garage exchanges, and it can be looked at
+from all sides.
+
+| Question | Answer |
+| --- | --- |
+| Can the board load parts one by one? | Yes. Each kind has two places in the memory of the PowerVR2. The next part loads into the one that is not on the screen |
+| Who puts a car together? | Nobody has to. Each part has its own list of strips and its own texture, and the depth buffer sorts them. The lists follow one another in one frame |
+| What about the gaps between two parts? | Every part loses triangles on its own, so the lines where parts meet would no longer fit. The first part of a kind sets its line, and the ones beside it move their edge there |
+| What does a rim cost? | As a model thousands of triangles, as a picture on four rings 592 for the whole car, and 384 in a race |
+| Is there time to turn a finer car? | Not at first. The slowest frame of the garage took 31.8 of 33.3 ms |
+| Where did the time go? | Each corner of a strip looked up its point, its place and its light. Now the list is sorted the other way: each point knows its corners, and its results go straight to them. The car in the garage went from 18.4 to 14.0 ms, although every multiplication costs as much as a move |
+| And the rest? | A new paint, a new tune, its measurement and the workers' batch could fall into one frame. Now each frame of the menu does one of them at most, and the slowest one takes 21.9 ms |
+| What became of the gain? | About 15 percent more points and faces for every part, so that bumpers and lamps look rounder. The slowest frame is at 23.4 ms in the garage and 25.7 ms in a race |
+
+These times are from a made-up car in the PC game's own file formats, which went through
+the whole converter. The converter has not seen a real car yet.
+
+## 2026-12-22 / 0.18.0
+
+### Paint, windows and light
+
+The player's car had four paints that the port had made up. The PC game has 120, with 18
+window tints and 24 neon lights. All of them are now on [one page](looks.md) of the menu.
+
+| Question | Answer |
+| --- | --- |
+| Where are the colours? | In the list of parts, next to spoilers and rims. A paint names a colour and a material, and the material says how it answers to light |
+| Can the guest mix a paint itself? | It has no divider and no floating point, but it needs neither. Each of 16 slopes has seven weights, and a colour takes three multiplications of small numbers. 32 slopes for paint and glass take two frames |
+| What does it cost? | Nothing. The four finished tables made up 196 KB of every race program and one is left, so each program is 147 KB smaller |
+| Does the usual paint look the same? | Yes, bit for bit. The other three differ by one step of 255 at most |
+| How does the light get around the car? | It is painted on the street, below the layer of the car. One large soft light was hidden behind the car. Five small ones along its edges are not |
+
+### Wall pictures loaded on the way
+
+All walls of a course used to share three pages of the PS1's memory. A sprint needs
+more than 400 pictures there, and many of them had only 16 × 16 pixels. The pictures of
+the whole course now wait in Dreamcast main RAM. The ST018 sends the GPU those that
+the car comes close to. [city.md](city.md#pictures-loaded-on-the-way) describes the format.
+
+| Question | Answer |
+| --- | --- |
+| Who carries the pictures over? | The ST018. It draws the street, so it knows first which sectors come into view, and it can reach both memories |
+| Is there time for it? | A picture is sent once, when its sector comes into view. At 96 m/s six cells of 1 KiB in a frame would do, and a frame may send eight |
+| What if the car jumps back to the start? | The next four sectors come in the same frame, the rest within the next few. A frame has time for about 80 cells, so the converter leaves those four no more than 72 |
+| Where does a picture go? | The converter decides that for every stretch of road, as it knows the whole course. The guest only compares its notes with the plan of the new sector |
+| What else did the walls lack? | Colours. Up to 150 pictures had one palette. Now each has its own, with 16 or with 256 colours. Bricks and windows lose nothing visible with 16, and then they can have twice as many pixels |
+
+The converter compares each picture on the wall with the one in the game, pixel by
+pixel, and counts a picture more the longer and the larger a driver sees it. On a
+scale from 0 to 255 the average difference on all 52 courses fell from 14.2 to 7.7. A
+picture has almost four times as many pixels as before.
+
+The test driver raced all 52 courses as in 0.17.0, metre for metre. No frame came
+late, and the slowest took 29.8 ms of the 33.3 there are. On the 14 courses that
+were measured with both versions, a frame takes the guest 0.2 ms longer on average.
+The emulator needed about 2 % more time, measured before the corners below were added.
+The street program had 128 of its 15,360 bytes left. Its list of the road ahead has since
+moved to the 3DO's memory, which leaves room for 476 more.
+
+| Fault | Cause | Now |
+| --- | --- | --- |
+| Window bars and rows of bricks on a near wall ran in a zigzag | The GPU draws every panel as two triangles and without perspective | The street program divides a wall that comes close, along it where perspective asks for a corner, and across it where the triangles meet |
+| A frame came late when a race started again on a reversed circuit | The compiler had turned the copy of a picture into a loop with one word at a time | The copy moves four words at a time, and the converter knows how much a frame can take |
+
 ## 2026-12-22 / 0.17.0
 
 ### All drag strips and drift tracks

@@ -5,11 +5,18 @@ menu.json         the garage, a race and the drift track. Both drives are the on
                   of itself. The tour only moves them to the time at which the menu starts the race, so the
                   car takes the same line. The board's own clock says when that is
 options.json      manual gears, mph, the close camera and the keys, then a race with them
+paint.json        some paints of each finish, window tints and neon lights, then the race of the v19 package with them
+body.json         a part of each kind for the body of the car, from bumpers to exhausts, then the same race with them
+vinyls.json       vinyls of some kinds, two layers in colours of their own, then the same race with them
+decals.json       stickers of some makers in every zone of the car, then the same race with them
+rivals.json       the beginning of the same race four times, each time against other cars
+sounds.json       the same race in two cars with different engines
+music.json        the page for the sound and the list of songs, then a race on another course with a song for it
 new-career.json   a new career: its first car, its events, and the beginning of a race
-career-race.json  a drag race of a career that is under way, its purse and the parts shop. career-race.sav is
-                  the save file that it begins with
+career-race.json  a drag race of a career that is under way, its purse, its style points and the parts shop.
+                  career-race.sav is the save file that it begins with
 
-In all but the first one the test driver races in a copy of the package. The tour repeats its buttons.
+In the others the test driver races in a copy of the package. The tour repeats its buttons.
 """
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -17,19 +24,28 @@ import shutil
 import subprocess
 
 import career as story
-from check_hub import (BOOT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE, UP,
-                       Game, Run, car_and_cash, chauffeur, dump, moment, recorded, require, save_career, schedule, started)
+from check_hub import (BOOT, CIRCUIT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, LOOK, NEON, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE,
+                       UP, WINDOWS, Game, Labels, Palette, Run, Sheet, car_and_cash, chauffeur, dump, moment, next_win,
+                       recorded, require, save_career, schedule, started)
 import line
+import looks
 import nsfu_machine as machine
 from replay import TOURS
+import skins
 
 DRIVES = ("race.json", "drift-track.json")
 RACE_S, DRIFT_S = 13, 20  # Countdown and drive.
 LOAD_S = 2.5              # More than a course takes to load.
 CHOSEN_S = 30             # Countdown and drive of the race with manual gears.
+PAINTED_S = 16            # The same for the race with a new paint, new parts or vinyls.
+RIVALS_S, RIVALS = 10, 4  # Countdown and drive against other cars, and how often.
+HEARD_S = 18              # Countdown and drive of each race for its sounds.
+PLAYED_S = 25             # The same for the race behind the list of songs.
 FIRST_S = 34              # Countdown and drive of the first race of a career.
 MILE_S = 48               # A slow car has reached the end of a strip by then.
 LONGEST_S = 60            # The limit of replay.py for a film.
+SHOWN_S = 31              # A page of the garage may take that long in a film that also shows a race.
+PAGE = 135                # Frames for the page with the style points of a drag race, which has ten rows at most.
 
 
 def press(key, times=1, rest=11):
@@ -37,11 +53,22 @@ def press(key, times=1, rest=11):
     return [(key, 3), (0, rest)]*times
 
 
-GARAGE = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(RIGHT, 2, 30)+press(LEFT, 2, 20) +
-          press(DOWN, 2, 6)+press(SPACE, rest=20)+press(DOWN, 2, 6)+press(RIGHT, 3, 15)+press(PAUSE, rest=15) +
-          press(UP)+press(RIGHT, rest=15)+press(DOWN, 2, 6)+press(RIGHT, rest=20)+press(DOWN)+press(SPACE, rest=30) +
-          [(SPACE, 3)])
+def hurried(steps):
+    """The same steps with shorter rests, should they take longer than SHOWN_S. What a page offers depends on the game data."""
+    rests = sum(frames for keys, frames in steps if not keys)
+    left = rests-max(0, sum(frames for _, frames in steps)-30*SHOWN_S)
+    return [(keys, frames if keys else max(3, frames*left//rests)) for keys, frames in steps]
+
+
 TRACK = "1302"  # Where the drift drive was recorded.
+
+
+def garage(game):
+    """Look at two cars, fit some parts, choose a paint and start a race."""
+    return (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(RIGHT, 2, 30)+press(LEFT, 2, 20) +
+            press(DOWN, 2, 6)+press(SPACE, rest=20)+press(DOWN, 2, 6)+press(RIGHT, 3, 15)+press(PAUSE, rest=15) +
+            press(UP)+press(RIGHT, rest=15)+press(DOWN, 3, 6)+press(RIGHT, rest=20)+press(DOWN, len(game.below())) +
+            press(SPACE, rest=30)+[(SPACE, 3)])
 
 
 def again(tracks):
@@ -61,7 +88,7 @@ def write(game, folder):
         require(not result.state["fault"] and result.session["magic"], f"the tour stops at its {name}")
         return result
 
-    keys, frame = schedule(GARAGE)
+    keys, frame = schedule(garage(game))
     # The race must run before it tells when it began.
     _, began = started(run([*keys, (moment(frame)-15000, GAS)], frame+COUNTDOWN+15, "race"))
     keys += recorded(game.original/DRIVES[0], began, RACE_S)
@@ -94,16 +121,17 @@ def run(game, folder, name, keys, until, save=None, package=None, log=False):
     return result
 
 
-def race(game, folder, steps, number, seconds, save=None):
-    """Lead the test driver to a race on the course with this number.
+def race(game, folder, steps, number, seconds, save=None, before=(), frame=0):
+    """Lead the test driver to a race on the course with this number. before are the keys up to a frame of the tour.
 
-    Returns the keys of the steps and of the drive, the time at which the race began, and the end of the drive.
+    Returns all keys with those of the drive, the time at which the race began, and the end of the drive.
     """
     # The test driver adds its own buttons to the ones that are held.
-    keys, frame = schedule([*steps, (0, 1)])
-    before, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN)+1e6*LOAD_S, save))
+    more, frame = schedule([*steps, (0, 1)], frame)
+    keys = [*before, *more]
+    first, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN)+1e6*LOAD_S, save))
     drive = run(game, folder, "rehearsal", keys, began+1e6*seconds, save, chauffeur(game, folder, number), True)
-    return keys+[(began+1000*ms-FIRST, value) for ms, value in line.presses(drive.pressed[before:])], began, drive
+    return keys+[(began+1000*ms-FIRST, value) for ms, value in line.presses(drive.pressed[first:])], began, drive
 
 
 def repeat(game, folder, keys, until, drive, save=None):
@@ -121,7 +149,7 @@ def choices(game, folder):
     # The first three rows are the gears, the speed and the camera, and the last one has the keys.
     # There the nitrous takes the key of another action and gets its own back.
     steps = (BOOT+[(0, 30)]+press(UP, rest=20)+press(SPACE, rest=35)+press(SPACE, rest=30) +
-             (press(DOWN)+press(SPACE, rest=30))*2+press(DOWN, 4, 6)+press(SPACE, rest=45)+press(DOWN, 4, 6) +
+             (press(DOWN)+press(SPACE, rest=30))*2+press(DOWN, 5, 6)+press(SPACE, rest=45)+press(DOWN, 4, 6) +
              press(RIGHT, rest=35)+press(LEFT, rest=25)+press(PAUSE, rest=20)*2+press(UP, 3, 6)+press(SPACE, rest=30) +
              [(SPACE, 3)])
     keys, began, drive = race(game, folder, steps, int(game.courses[0]["name"]), CHOSEN_S)
@@ -130,9 +158,149 @@ def choices(game, folder):
     return keep(game, "options", keys, film.until)
 
 
+def dressing(game, folder):
+    """Write paint.json. Returns its length in seconds."""
+    page, steps, picks = Palette(game.read(game.looks["lba"], 1)), [], []
+    # Where the cursor stops in each group, as shares of its cells. The car keeps the last one of a pearl paint, a tint and a light.
+    for group, stops in ((0, (.1, .45, .8)), (1, (.2, .7)), (2, (.25, .6)), (WINDOWS, (.3, .7)), (NEON, (.25, .5, .8))):
+        cells = [int(stop*page.cells(group)) for stop in stops if page.cells(group)]
+        for cell in cells:
+            steps += page.go(group, cell, lambda key, times: press(key, times, 4))+[(0, 18)]
+        if cells and group >= 2:
+            steps += press(SPACE, rest=12)
+            picks.append((group, cells[-1]))
+    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=25)+press(DOWN, 4, 6)+press(SPACE, rest=35)+hurried(steps)+[(0, 15)] +
+             press(PAUSE, rest=25)+press(DOWN, len(game.below()))+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
+    keys, frame = schedule(steps)
+    _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
+    keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
+    film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
+    require(film.records[LOOK] == page.look(*picks), "the car has another look")
+    return keep(game, "paint", keys, film.until)
+
+
+def tailoring(game, folder):
+    """Write body.json. Returns its length in seconds."""
+    rows, steps, picks = game.wardrobe(0), [], [0]
+    for row in rows[1:]:
+        # The plate turns until one sees the part. Try two of them and go back to the first one, or as many as there are.
+        steps += [(0, 22)]+press(RIGHT, min(2, len(row)-1), 20)+press(LEFT, int(len(row) > 2), 16)+press(DOWN, rest=8)
+        picks.append(min(1, len(row)-1))
+    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, 3, 6)+press(SPACE, rest=20)+hurried(steps)+[(0, 30)] +
+             press(PAUSE, rest=25)+press(DOWN, 1+len(game.below()), 6)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
+    keys, frame = schedule(steps)
+    _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
+    keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
+    film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
+    require(film.blocks == [row[pick][0] for row, pick in zip(rows, picks)], "the car has other parts")
+    return keep(game, "body", keys, film.until)
+
+
+def decorating(game, folder):
+    """Write vinyls.json. Returns its length in seconds."""
+    (offers, _), inks = game.vinyls(0), len(looks.unpack(game.read(game.looks["lba"], game.looks["sectors"]))["inks"])
+    kinds, sheet = list(dict.fromkeys(row["group"] for row in offers)), Sheet(offers)
+
+    def show(rest):
+        return lambda key, times=1: press(key, times, rest)
+
+    # The first vinyl of some kinds, one after the other. Then two layers, each of a kind that most cars have.
+    steps = sheet.pick(next(row for row in offers if row["group"] == kinds[min(6, len(kinds)-1)]), show(25))
+    for layer, wish, shares in ((0, "LIGHTNING", (.75, .3)), (1, "STRIPES", (.2, .5))):
+        steps += sheet.turn(layer, show(8)) if layer else []
+        left = sheet.on_offer(skins.GROUPS.index(wish)) or sheet.on_offer()
+        steps += sheet.pick(left[-1], show(8))+[(0, 20)]
+        for i, share in list(enumerate(shares))[:left[-1]["inks"]]:
+            steps += sheet.dye(i, int(share*inks), show(7))+[(0, 12)]
+    steps += sheet.lower(show(35))
+    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, 5, 6)+press(SPACE, rest=35)+hurried(steps) +
+             press(PAUSE, rest=25)+press(DOWN, game.onward("vinyls"), 6)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
+    keys, frame = schedule(steps)
+    _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
+    keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
+    film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
+    require(film.layers[0] == sheet.words() and film.skin, "the car has other vinyls")
+    return keep(game, "vinyls", keys, film.until)
+
+
+def labelling(game, folder):
+    """Write decals.json. Returns its length in seconds."""
+    labels, steps = Labels(game, 0), []
+    near = [labels.offered[i % len(labels.offered)] for i in (0, -1, 1, -2, 2, -3)]  # Few presses away from an empty place.
+
+    def show(rest):
+        return lambda key, times=1: press(key, times, rest)
+
+    for i, zone in enumerate(labels.zones):
+        steps += labels.turn(zone, show(14))+labels.arrange(zone == "right panel", show(14))
+        for spot in range(min(3, labels.zones[zone][labels.layout(zone)])):
+            steps += labels.place(spot, show(8))+labels.pick(near[(2*i+spot) % len(near)], False, show(10))+[(0, 15)]
+    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, 6, 6)+press(SPACE, rest=35)+hurried(steps) +
+             press(PAUSE, rest=25)+press(DOWN, game.onward("decals"), 6)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
+    keys, frame = schedule(steps)
+    _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
+    keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
+    film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
+    require(film.stickers[0] == labels.words() and film.skin, "the car has other stickers")
+    return keep(game, "decals", keys, film.until)
+
+
+def visitors(game, folder):
+    """Write rivals.json. Returns its length in seconds."""
+    begin = [*press(SPACE, rest=35), (SPACE, 3), (0, 1)]
+    keys, frame = schedule([*BOOT, (0, 30), *press(UP, 4, 6), *begin])
+    first = run(game, folder, "start", keys, moment(frame+COUNTDOWN+15))
+    # Each race begins as long after its key as the first one.
+    began = started(first)[1]
+    wait = began-moment(frame)
+    keys += recorded(game.original/DRIVES[0], began, RIVALS_S)
+    for _ in range(RIVALS-1):
+        more, frame = schedule(press(PAUSE, rest=15)+begin, round((began+RIVALS_S*1e6-FIRST)*3/1e5)+1)
+        began = moment(frame)+wait
+        keys += more+recorded(game.original/DRIVES[0], began, RIVALS_S)
+    film = run(game, folder, "film", keys, began+1e6*RIVALS_S)
+    require(abs(started(film)[1]-began) < 1000 and film.rides != first.rides, "the last race is not another one")
+    return keep(game, "rivals", keys, film.until)
+
+
+def listening(game, folder):
+    """Write sounds.json. Returns its length in seconds."""
+    engines = game.groups()[2]
+    other = next((i for i, engine in enumerate(engines) if engine != engines[0]), min(1, len(engines)-1))
+    number, keys, frame = int(game.courses[0]["name"]), [], 0
+    way = BOOT+[(0, 30)]+press(UP, 3, 6)
+    for name, cars in (("one", 0), ("another", other)):
+        # From the garage with the best parts that the car has.
+        steps = (way+press(SPACE, rest=30)+press(RIGHT, cars, 35)+press(DOWN, rest=8)+press(RIGHT, game.cars[cars]["tunes"]-1, 12) +
+                 press(UP, 2, 8)+press(SPACE, rest=30)+[(SPACE, 3)])
+        (folder/name).mkdir()
+        keys, began, drive = race(game, folder/name, steps, number, HEARD_S, None, keys, frame)
+        frame = round((began+HEARD_S*1e6-FIRST)*3/1e5)+1
+        way = press(PAUSE, rest=20)+press(SPACE, rest=15)+press(PAUSE, rest=10)+press(DOWN, rest=6)
+    film = repeat(game, folder, keys, began+1e6*HEARD_S, drive)
+    require(film.session["mesh_car"] == other and all(film.sounds), "the film has other sounds")
+    return keep(game, "sounds", keys, film.until)
+
+
+def playing(game, folder):
+    """Write music.json. Returns its length in seconds."""
+    course = game.forward(CIRCUIT)[:2][-1]
+    # The list opens at the song that plays, the first one for the menu. Listen to the one behind it and to the last one for the
+    # races, which may play everywhere then. After that turn the music down and up again.
+    steps = (BOOT+[(0, 100)]+press(UP, rest=15)+press(SPACE, rest=15)+press(UP, 2, 8)+press(SPACE, rest=30)+press(DOWN, rest=15) +
+             press(SPACE, rest=30)+press(DOWN, rest=10)+press(SPACE, rest=110)+press(UP, 2, 10)+press(SPACE, rest=110) +
+             press(RIGHT, rest=40)+press(PAUSE, rest=15)+press(DOWN, rest=10)+press(LEFT, 4, 12)+press(RIGHT, 4, 12) +
+             press(PAUSE, 2, 12)+press(UP, 3, 6)+press(SPACE, rest=20)+press(UP, 4, 6)+press(RIGHT, int(course > 0), 25) +
+             press(DOWN, 4, 6)+[(SPACE, 3)])
+    keys, began, drive = race(game, folder, steps, int(game.courses[course]["name"]), PLAYED_S)
+    film = repeat(game, folder, keys, began+1e6*PLAYED_S, drive)
+    require(film.song["song"] == 1 and any(film.tuned), "the film has another song")
+    return keep(game, "music", keys, film.until)
+
+
 def beginning(game, folder):
     """Write new-career.json. Returns its length in seconds."""
-    me = story.Career(machine.read(game.original/story.FILE))
+    me = game.player()
     me.won.add(0)
     cash = round(me.events[0]["purse"][0])
     # The third car that the player can have, or the last one before it.
@@ -149,17 +317,14 @@ def beginning(game, folder):
     return keep(game, "new-career", keys, film.until)
 
 
-def drag_night(me):
-    """Win events in their order and buy parts in between until a drag race is on the map. Returns its number."""
+def drag_night(me, offers=()):
+    """Win events in their order until a drag race is on the map, and buy what they ask for. Returns its number.
+    offers are the looks for the car, see career.Career.groom()."""
     while me.opened():
-        ready = [number for number in me.opened() if not me.lock(number)]
-        for number in ready:
-            if me.events[number]["mode"] == "drag" and me.events[number]["kind"] != story.TOURNAMENT:
+        for number in me.opened():
+            if me.events[number]["mode"] == "drag" and me.events[number]["kind"] != story.TOURNAMENT and not me.lock(number):
                 return number
-        for part, level in me.missing():
-            me.buy(part, level)
-        if ready:
-            me.finish(ready[0], 0, True)
+        next_win(me, offers)
     raise ValueError("the career has no other drag race")
 
 
@@ -175,14 +340,16 @@ def shopping(me, most=2):
     return steps
 
 
-def afterwards(me, seconds):
-    """From the results to the shop and up to two new parts, or fewer if there is no time for them.
+def afterwards(me, seconds, scored=False):
+    """From the results to the shop and up to two new parts, or fewer if there is no time for them. With style points, their
+    page comes in between. The rows appear one after the other, or together if there is no time for that either.
 
     Returns the career with its new parts, the keys and the number of frames.
     """
-    way = [(0, 110)]+press(SPACE, rest=40)+press(DOWN, len(me.opened()), 8)+[(0, 10)]+press(SPACE, rest=20)
-    for most in (2, 1, 0):
+    slow, fast = press(SPACE, rest=PAGE), press(SPACE, rest=45)+press(SPACE, rest=60)
+    for most, page in ((2, slow), (1, slow), (0, slow), (0, fast)):
         buyer = deepcopy(me)
+        way = [(0, 90)]+page*scored+press(SPACE, rest=40)+press(DOWN, len(me.opened()), 8)+[(0, 10)]+press(SPACE, rest=20)
         keys, frames = schedule(way+shopping(buyer, most)+[(0, 20)]+press(PAUSE, rest=30))
         if frames <= 30*seconds:
             break
@@ -191,12 +358,12 @@ def afterwards(me, seconds):
 
 def evening(game, folder, tries=3):
     """Write career-race.json and career-race.sav. Returns the length of the tour in seconds."""
-    me, save = story.Career(machine.read(game.original/story.FILE)), folder/"career-race.sav"
+    me, save = game.player(), folder/"career-race.sav"
     cars = [car["name"] for car in game.cars]
     me.won.add(0)
     me.begin(next(car for car in cars if car in me.showroom() and me.worth[car] <= round(me.events[0]["purse"][0])), 0)
     for attempt in range(tries):
-        number, races = drag_night(me), len(me.won)-1
+        number, races = drag_night(me, game.offers(cars.index(me.car))), len(me.won)-1
         save_career(game, save, me, races=races)
         row = me.opened().index(number)
         steps = BOOT+[(0, 30)]+press(SPACE, rest=40)+press(DOWN, row, 10)+press(SPACE, rest=80)+[(SPACE, 3)]
@@ -209,7 +376,7 @@ def evening(game, folder, tries=3):
     else:
         raise ValueError("the test driver won none of the drag races")
     done = began+1e6*(COUNTDOWN/30+drive.state["elapsed"]/60)
-    me, more, frames = afterwards(me, LONGEST_S-done/1e6)
+    me, more, frames = afterwards(me, LONGEST_S-done/1e6, game.style["sectors"] > 0)
     keys = [row for row in keys if row[0] < done]+[(done+us-FIRST+15000, value) for us, value in more]
     until = done+frames*1e5/3
     film = run(game, folder, "film", keys, until, save)
@@ -227,11 +394,13 @@ def record(package, original, folder):
     game = Game(package, original)
     if not all((game.original/name).is_file() for name in DRIVES):
         return {}  # It was built with --skip-drives.
-    jobs = dict(zip(TOURS, (write, choices, beginning, evening), strict=True))
-    if not (game.original/line.DRIVERS).is_dir():
-        jobs = dict(menu=write)
-    elif not game.career["sectors"]:
-        del jobs["new-career"], jobs["career-race"]
+    drivers = (game.original/line.DRIVERS).is_dir()
+    events = drivers and game.career["sectors"]
+    jobs = {name: job for name, (job, possible) in zip(TOURS, (
+        (write, True), (choices, drivers), (dressing, game.looks["sectors"]), (tailoring, game.cars[0]["shapes"]["sectors"]),
+        (decorating, game.cars[0]["vinyls"]["sectors"]), (labelling, "decals" in game.below()), (visitors, game.cast["sectors"]),
+        (listening, drivers and game.sounds["sectors"]), (playing, drivers and game.songs["sectors"]), (beginning, events), (evening, events)),
+        strict=True) if possible}
 
     def tour(name):
         (folder/name).mkdir()

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run the whole ST018 street pass on a synthetic road and read its packets."""
+from itertools import groupby
 import os
 from pathlib import Path
 import shutil
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SIZES = {0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1, 0xe2: 1}
+SIZES = {0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1, 0xe2: 1, 0xe5: 1}
 # Packet words hold blue, green and red.
 ROAD, KERB, BARRIER, SIDE_STREET, GROUND = 0x8a, 0x817977, 0xffffff, 0x615d60, 0x3c3d42
 RAIL = 0x988c83
@@ -44,7 +45,13 @@ int main(int argc,char **argv) {
         p->v[2].z=-30000; p->v[3].z=1200;
         if(argc>4 && *argv[4]=='s') { p->v[0].x=p->v[1].x=2500; p->v[2].x=p->v[3].x=2615; }  // a shop behind the pavement
         if(argc>4 && *argv[4]=='l') { for(int k=0;k<4;k++) p->v[k].x=-900; p->v[3].z=-1200; }  // on the left
-        if(argc>5) p->page=strtoul(argv[5],0,16);
+        if(argc>4 && (*argv[4]=='p' || *argv[4]=='t')) {  // a plain wall, or one whose picture lies on its side
+            for(int k=0;k<4;k++) p->v[k].z=k&1?400:-400;
+            if(*argv[4]=='t') for(int k=0;k<4;k++) p->v[k].uv=UV(k<2?0:63,k&1?63:0);
+        }
+        p->page=argc>5?strtoul(argv[5],0,16):0xe2000000;
+        ((Sector *)sectors)->look[0]=0x7d400000|0x8c;
+        GP0=OFFSET;
         urban_city(&(Ground){0,atoi(argv[1]),0,800,0,0,atoi(argv[2])},10);
         reflections();
         for(unsigned i=0;i<words;i++) printf("%08x\n",cmds[i]);
@@ -70,11 +77,20 @@ int main(int argc,char **argv) {
 
 
 def packets(stream):
-    i = 0
+    """The commands with the corners where they are on the screen. The GPU adds its offset to each of them."""
+    i, move = 0, (0, 0)
     while i < len(stream):
-        size = SIZES[stream[i] >> 24]
-        yield stream[i:i+size]
-        i += size
+        code = stream[i] >> 24
+        packet = stream[i:i+SIZES[code]]
+        i += SIZES[code]
+        if code == 0xe5:
+            move = [(packet[0] >> bits & 2047 ^ 1024)-1024 for bits in (0, 11)]
+            continue
+        if code >> 5 == 1:  # Every other word of a textured shape is a place in its picture.
+            for k in range(1, len(packet), 2 if code & 4 else 1):
+                x, y = (at+by & 0xffff for at, by in zip(xy(packet[k]), move))
+                packet[k] = x | y << 16
+        yield packet
     assert i == len(stream)
 
 
@@ -97,10 +113,26 @@ class Street(unittest.TestCase):
         cls.scenes = [cls.scene(step*2048+step*331, (step % 5-2)*400) for step in range(48)]
 
     @classmethod
-    def scene(cls, distance, lateral, **setting):
+    def words(cls, distance, lateral, **setting):
         out = subprocess.run([cls.exe, str(distance), str(lateral)], check=True, capture_output=True, text=True, timeout=10,
                              env={**os.environ, **{name: str(value) for name, value in setting.items()}}).stdout
-        return list(packets([int(w, 16) for w in out.split()]))
+        return [int(word, 16) for word in out.split()]
+
+    @classmethod
+    def scene(cls, distance, lateral, **setting):
+        return list(packets(cls.words(distance, lateral, **setting)))
+
+    def test_no_corner_needs_a_sign(self):
+        """The offset of the GPU makes the clamps short. The ARM60 draws its instruments without it."""
+        for step in range(0, 48, 5):
+            stream = self.words(step*2048+step*331, (step % 5-2)*400)
+            offsets = [word for word in stream if word >> 24 == 0xe5]
+            self.assertEqual(offsets, [0xe5000000 | -185 & 2047 | (-12 & 2047) << 11, 0xe5000000])
+            self.assertEqual(stream[-1], offsets[-1])
+        corners = [xy(p[k]) for scene in self.scenes for p in scene if p[0] >> 29 == 1
+                   for k in range(1, len(p), 2 if p[0] >> 24 & 4 else 1)]
+        self.assertTrue(all(-185 <= x <= 830 and -12 <= y <= 498 for x, y in corners))
+        self.assertGreater(sum(x < 0 or y < 0 for x, y in corners), 100)
 
     def test_lane_dash_always_lies_on_an_edge(self):
         checked = 0
@@ -265,32 +297,54 @@ class Street(unittest.TestCase):
             # The upper and the lower edge show the same part of the picture.
             self.assertEqual([sides[0][k] & 255 for k in (2, 4)], [sides[0][k] & 255 for k in (6, 8)])
 
-    def one_wall(self, z, page, place="right"):
-        out = subprocess.run([self.exe, str(z), "0", "0", place, f"{page:x}"], check=True, capture_output=True,
+    def one_wall(self, z, window, place="right"):
+        out = subprocess.run([self.exe, str(z), "0", "0", place, f"{window:x}"], check=True, capture_output=True,
                              text=True, timeout=10).stdout
         return list(packets([int(w, 16) for w in out.split()]))
 
     def test_texture_window_belongs_to_one_wall(self):
-        for page, sent, texpage, clut in ((0, 0xe2000000, 0x8c, 501), (2, 0xe2000000, 0x9c, 503),
-                                          (0xe2120318, 0xe2120318, 0x8e, 502)):
-            found = self.one_wall(6000, page)
-            self.assertEqual(found[0], [sent])
+        for window in (0xe2000000, 0xe2020318):
+            found = self.one_wall(6000, window)
+            self.assertEqual(found[0], [window])
             # Cars, signs and the road use the whole pages.
             self.assertEqual([p for p in found if p[0] >> 24 == 0xe2][1:], [[0xe2000000]])
             faces = [p for p in found if p[0] >> 24 == 0x2c]
             self.assertEqual(len(faces), 5)
-            self.assertEqual({(p[4] >> 16, p[2] >> 22) for p in faces}, {(texpage, clut)})
-        self.assertEqual(self.one_wall(6000, 0xe2300000), [[0xe2000000]])  # There is no fourth page.
+            self.assertEqual({(p[4] >> 16, p[2] >> 16) for p in faces}, {(0x8c, 0x7d40)})
 
-    def test_near_wall_has_a_corner_halfway(self):
-        """The GPU bends a picture along a wall that comes close, and more so when it repeats."""
-        faces = [p for p in self.one_wall(1200, 0, "left") if p[0] >> 24 == 0x2c and p[0] & 0xffffff != 0x60483e]
-        # The lowest storey of either half.
-        near, far = (next(p for p in reversed(faces) if p[2] & 255 == u) for u in (0, 31))
-        self.assertEqual([p[k] & 255 for p in (near, far) for k in (2, 4)], [0, 31, 31, 63])
-        self.assertEqual((near[3], near[7]), (far[1], far[5]))
-        # In perspective the middle of the wall is much closer to its far end.
-        self.assertGreater(abs(xy(near[3])[0]-xy(near[1])[0]), 2*abs(xy(far[3])[0]-xy(far[1])[0]))
+    def test_near_wall_has_corners_in_perspective(self):
+        """The GPU bends a picture along a wall that comes close, so it has to know places in between."""
+        for place, side in (("left", -900), ("right", 900)):
+            # First the far half, then half of the rest. What is left lies beyond the edge of the screen.
+            for z, corners in ((1200, [15, 31, 63]), (1700, [0, 31, 63]), (6000, [0, 63])):
+                columns = {}
+                for p in self.one_wall(z, 0xe2000000, place):
+                    if p[0] >> 24 == 0x2c and p[0] & 0xffffff != 0x60483e:
+                        for k in (1, 3, 5, 7):
+                            columns.setdefault(p[k+1] & 255, set()).add(xy(p[k])[0])
+                self.assertEqual(sorted(columns), corners, (place, z))
+                for u, found in columns.items():
+                    self.assertEqual(len(found), 1, "a gap between two pieces")
+                    self.assertAlmostEqual(found.pop(), 320+side*400/(z-445+890*u/63), delta=5)
+
+    def test_near_wall_is_cut_into_strips(self):
+        """The GPU draws a panel as two triangles. The lines of a tall wall used to bend where they meet."""
+        for place, down in (("plain", 8), ("turned", 0)):
+            # At 12 m there are two halves, and the uppermost strip of the near one is above the screen.
+            for z, pieces, bend in ((1200, 7, 14), (2000, 6, 6), (3000, 2, 6), (9000, 1, 2)):
+                faces = [p for p in self.one_wall(z, 0xe2000000, place) if p[0] >> 24 == 0x2c]
+                self.assertEqual((len(faces), len({p[0] for p in faces})), (pieces, 1), z)
+                for p in faces:
+                    left, right = (xy(p[k+4])[1]-xy(p[k])[1] for k in (1, 3))
+                    self.assertLessEqual(abs(left-right), 4*bend, z)
+                for _, half in groupby(faces, lambda p: xy(p[1])[0]):
+                    half = list(half)
+                    self.assertEqual(half[-1][6] >> down & 255, 63)
+                    if z > 2000:  # Closer up the wall begins above the screen.
+                        self.assertEqual(half[0][2] >> down & 255, 0)
+                    for a, b in zip(half, half[1:]):  # no gap in place or texture
+                        self.assertEqual((a[5], a[7], a[6] & 0xffff, a[8] & 0xffff),
+                                         (b[1], b[3], b[2] & 0xffff, b[4] & 0xffff))
 
     def lights(self, scene):
         """Added light: streak or pool, colour, then the middle, top and half width."""

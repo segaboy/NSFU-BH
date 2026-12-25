@@ -4,6 +4,7 @@
  */
 #pragma once
 #include "optics.h"
+#include "looks.h"
 
 #define PVR(reg) PORT(PVR2_BASE+(reg))
 /* One image per car: a 1024 x 1024 atlas, the model, then its list. The menu
@@ -16,17 +17,24 @@ static unsigned pvr_mesh=PVR_MESH;
 
 static int mount_x[4],mount_y[4],pipes;
 static int car_hidden; /* front.h drives without the car for a while. */
+#ifdef NSFU_PACK
+#include "blocks.h"
+#include "room.h"
+#define car_skin (block_skin!=0)
+/* The paint in the table of light. A picture with vinyls has one of its own. */
+static unsigned car_style(void) { return car_skin?block_style:(unsigned)JOB->style; }
+#else
+#define car_skin 0
+#define car_style() ((unsigned)JOB->style)
+#endif
 // Reuse the transformed list when the driver and illumination hold still.
 // The TA still receives and renders a full list into its target every frame.
 static void pvr_transform(void) {
     static int last_cx,last_cy,last_camera,last_yaw;
     static const unsigned *last_light;
-    static unsigned last_mesh;
+    static unsigned last_mesh,last_look;
     const volatile int *model=PVR_MODEL;
     volatile unsigned *const list=PVR_LIST;
-    int vertices=model[0];
-    pipes=model[2];
-    model+=4;
 #ifdef NSFU_PACK
     int steer=JOB->body_yaw;
 #else
@@ -53,9 +61,29 @@ static void pvr_transform(void) {
 #endif
     int phase=((JOB->distance>>8)&31)-16;
     int shine=(32+(yaw>>3)+((16-mag(phase))>>2))&31;
-    const unsigned *light=finish_lut+((JOB->style&3)*96*64+shine)*2;
+    // The paint first, then the glass. The menu takes a few more frames for that. But when a picture on the
+    // paint has come or gone, its color must change with it.
+    const unsigned style=car_style(), tinted=look_get(look_worn,LOOK_TINT);
+    const int at_once=JOB->phase || (int)(look_mixed>>16)!=car_skin;
+    if(look_left(style,tinted,car_skin) && (at_once || spare)) {
+        look_mix(LOOKS,style,tinted,car_skin,at_once?16:11);
+        spare=0;
+    }
+#ifdef NSFU_PACK
+    if(block_worn) {
+        Pose pose={cs,sn,cx,cy,camera,eye-bob,tilt,roll,256,shine*4,0};
+        if(JOB->room) room_pose(&pose);
+        blocks_turn(&pose);
+        return;
+    }
+#endif
+    // Behind the blocks of a car lies no mesh any more.
+    int vertices=model[0];
+    pipes=model[2];
+    model+=4;
+    const unsigned *light=finish_lut+shine*2;
     if(cx==last_cx && cy==last_cy && camera==last_camera && yaw==last_yaw && light==last_light
-       && last_mesh==pvr_mesh
+       && last_mesh==pvr_mesh && last_look==look_changes
 #ifdef NSFU_PACK
        && last_pitch==tilt && last_roll==roll && last_bob==bob && last_eye==eye
 #endif
@@ -64,7 +92,7 @@ static void pvr_transform(void) {
     last_pitch=tilt; last_roll=roll; last_bob=bob; last_eye=eye;
 #endif
     last_cx=cx; last_cy=cy; last_camera=camera; last_yaw=yaw; last_light=light;
-    last_mesh=pvr_mesh;
+    last_mesh=pvr_mesh; last_look=look_changes;
     // The converter links a position to all its UV seams / hard edges.
     // Share a single transform, scatter to packed 32-byte vertex records.
     for(int i=0;i<vertices;++i) {
@@ -126,9 +154,14 @@ static void pvr_field(void) {
     if((mask&7)==7) ++JOB->four_frames;
     for(int i=0;i<6;i++) {
         if(!(mask&(1<<i))) continue;
-        PVR(0x1000)=0x401fe0+((i<4?i:i+4)<<16);
+        PVR(0x1000)=field_list(i)+FIELD_HEAD;
         PVR(0x1004)=32+96*JOB->submitted[i];
         ++JOB->draws[i];
+    }
+    if(block_worn) {
+        blocks_send(JOB->room!=0);
+        PVR(0x14)=1;
+        return;
     }
     int triangles=PVR_MODEL[1];
 #endif
@@ -146,13 +179,16 @@ static void pvr_field(void) {
 
 static void draw_car(void) {
     car_list=SATPTR(0);
-    int light=bound(JOB->lights,0,5);
-    for(int j=0;j<2 && !car_hidden;j++) {
+    int light=bound(JOB->lights,0,5), lamps=!car_hidden;
+#ifdef NSFU_PACK
+    if(JOB->room) lamps=0;
+#endif
+    for(int j=0;j<2 && lamps;j++) {
         int x=mount_x[j],y=mount_y[j];
         part(0x64000+(light>=3)*0x1000,48,24,x-24,y-8-light,0xa8,16+2*light);
         if(JOB->backup) part(0x66000,48,24,x-24,y,0xa8,11);
     }
-    if(JOB->flame && !car_hidden)
+    if(JOB->flame && lamps)
         for(int j=2;j<2+pipes;j++)
             part(0x67000,32,48,mount_x[j]-16,mount_y[j]-4,0xa8,10+JOB->flame*3+((JOB->frame*7)&7));
     *car_list=0x8000;

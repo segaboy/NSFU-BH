@@ -4,9 +4,13 @@
 #pragma once
 typedef struct { int16_t x,y,z; uint16_t uv; } Vertex;
 typedef struct { unsigned page; Vertex v[4]; } Panel;
+#ifdef NSFU_PACK
+// For each panel the palette and the texture page of its picture, as the GPU takes them.
+typedef struct { unsigned count; Panel panels[10]; unsigned look[10],unused[44]; } Sector;
+#else
 typedef struct { unsigned count; Panel panels[16]; } Sector;
+#endif
 _Static_assert(sizeof(Sector)==580,"city layout");
-typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 typedef struct { int x,y,w,s; } Projected;
 // NEAREST is for things beside the road, in steps of 12.5 cm. The road itself
 // goes on to CLOSEST cm. Its last strip begins at least UNDER cm from the lens.
@@ -24,24 +28,44 @@ static const View *view=view_of;
 #define CLOSEST (NEAREST*25/2+1)
 #define UNDER 300
 #endif
-#if defined(NSFU_PACK) && defined(NSFU_AUX19)
-// The fleet samples sectors 0..15 and the following endpoint. Reclaim the
-// unused suffix of the old sprite camera's array for ST018 lighting code.
-static Ground line[17];
+#ifdef NSFU_PACK
+static Ground *const line=NOTES->line;
 #else
+typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 static Ground line[24];
 #endif
 static int center,horizon,front;
 static const int *inv;
 
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-// One shared copy. Inlined clamps took a kilobyte of the 16 KiB program RAM.
-__attribute__((noinline)) static unsigned pt(int x,int y) {
+// The GPU adds its offset to every corner. With this one the leftmost column and the highest row
+// are zero. So a corner that lies between the limits takes two comparisons and no mask.
+#define LEFTMOST (-185)
+#define HIGHEST (-12)
+#define OFFSET (0xe5000000|(LEFTMOST&2047)|(HIGHEST&2047)<<11)
+__attribute__((noinline,used)) static unsigned moved_pt(int x,int y) {
+    return rawxy(bound(x,LEFTMOST,830)-LEFTMOST,bound(y,HIGHEST,498)-HIGHEST);
+}
+// One shared copy. Inlined clamps took a kilobyte of the 16 KiB program RAM. A frame has 2,000
+// corners, and every instruction costs almost 0.2 ms for all of them.
+#ifdef __arm__
+__attribute__((naked,noinline)) static unsigned pt(int x,int y) {
+    __asm__("add r3,r1,%0\n\t"
+            "cmp r3,#508\n\t"  // The last rows take the long way, for 511 does not fit into an instruction.
+            "addlo r2,r0,%1\n\t"
+            "cmplo r2,%2\n\t"
+            "orrlo r0,r2,r3,lsl #16\n\t"
+            "movlo pc,lr\n\t"
+            "b moved_pt" :: "I"(-HIGHEST),"I"(-LEFTMOST),"I"(831-LEFTMOST));
+}
+#else
+#define pt moved_pt
+#endif
 #else
 static inline unsigned pt(int x,int y) {
-#endif
     return rawxy(bound(x,-185,830),bound(y,-12,498));
 }
+#endif
 static inline int scale(int z) {
     return (inv[bound((z*41+256)>>9,NEAREST,2047)]*400)>>5;
 }
@@ -70,18 +94,24 @@ __attribute__((noinline)) static int lower_edge(Projected *a,const Projected *b)
     return mix;
 }
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-__attribute__((noinline)) static void shared_quad(unsigned a,unsigned b,unsigned c,unsigned d,unsigned rgb) {
-    quad(a,b,c,d,rgb);
+// It takes a whole command, for most colours are constants.
+__attribute__((noinline)) static void flat(unsigned a,unsigned b,unsigned c,unsigned d,unsigned command) {
+    GP0=command; GP0=a; GP0=b; GP0=c; GP0=d;
 }
-#define quad shared_quad
+#define FLAT(rgb) (0x28000000|RGB(rgb))
+#define quad(a,b,c,d,rgb) flat(a,b,c,d,FLAT(rgb))
 #endif
 #define UV(u,v) ((unsigned)(u)|((unsigned)(v)<<8))
-#define CLUT(n) ((unsigned)(n)<<22)
-static inline void face(unsigned code,unsigned page,unsigned clut,
+// The GPU counts palettes in steps of 16 colors, 64 of them in a row of its memory.
+static inline void textured(unsigned code,unsigned page,unsigned clut,
         unsigned a,unsigned b,unsigned c,unsigned d,unsigned u,unsigned v,unsigned l,unsigned r) {
     GP0=code;
-    GP0=a; GP0=u|CLUT(clut); GP0=b; GP0=v|(page<<16);
+    GP0=a; GP0=u|(clut<<16); GP0=b; GP0=v|(page<<16);
     GP0=c; GP0=l; GP0=d; GP0=r;
+}
+static inline void face(unsigned code,unsigned page,unsigned row,
+        unsigned a,unsigned b,unsigned c,unsigned d,unsigned u,unsigned v,unsigned l,unsigned r) {
+    textured(code,page,row<<6,a,b,c,d,u,v,l,r);
 }
 // Effects page. Mode 1 adds light, mode 2 subtracts shadows.
 static void fx(int x,int y,int w,int h,unsigned color,int mode,int streak) {
@@ -156,6 +186,9 @@ static void city(const Ground *g,int budget) {
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 #include "roadside.h"
+#endif
+#ifdef PICTURES_BASE
+#include "pictures.h"
 #endif
 #ifdef NSFU_PACK
 // 1 is the mouth of a side street, 2 has a rail behind the pavement. Decide
@@ -256,8 +289,12 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,in
 #ifdef NSFU_TA
 // Queue wet-road highlights until all asphalt strips have been drawn.
 // Short streaks start close to their source and fan out toward the camera.
+#ifdef NSFU_PACK
+static Highlight *const wet=NOTES->wet;
+#else
 typedef struct { int16_t x,y,s,tint; } Highlight;
 static Highlight wet[20];
+#endif
 static int streaks;
 #ifdef NSFU_PACK
 static void store_light(int x,int y,int s,int style) {
@@ -367,6 +404,21 @@ static void project(void) {
     view=VIEW;
 #endif
     inv=(const int *)(BASE+JOB->inverse);
+#ifdef NSFU_PACK
+    if(JOB->room) {
+        // The picture of the showroom lies in the place of the sky, 640 pixels wide instead of 1024. The ARM60
+        // draws on it.
+        PORT(PVR2_BASE+0x50)=0;
+        PORT(PVR2_BASE+0x5c)=(1u<<20)|(479u<<10)|319;
+#ifdef SATURN_VDP2_BASE
+        *(volatile uint16_t *)SATURN_VDP2_BASE=0;
+#endif
+        GP0=0x02000000; GP0=0; GP0=rawxy(640,480);
+        JOB->visible=0;
+        return;
+    }
+    PORT(PVR2_BASE+0x5c)=(193u<<20)|(479u<<10)|319;
+#endif
     int start=JOB->segment,n=JOB->count,relative=JOB->lateral;
     int steer=bound(JOB->steer>>8,-17,17);
     front=JOB->distance&2047;
@@ -399,8 +451,14 @@ static void project(void) {
     sky[2]=bound(207-horizon,-8,8)&255;
     sky[0]=1;
 #endif
+#ifdef PICTURES_BASE
+    pictures(start,n);
+#endif
     GP0=0x02000000; GP0=0; GP0=rawxy(640,480);
     GP0=0xe1000200;
+#ifdef OFFSET
+    GP0=OFFSET;
+#endif
     int x=-((relative*100)>>8),z=LENS_Z-((front*100)>>8);
 #ifdef NSFU_PACK
     z+=(JOB->camera_z*100)>>10;
@@ -578,5 +636,8 @@ static void project(void) {
     }
 #endif
     GP0=0xe1000000;
+#ifdef OFFSET
+    GP0=0xe5000000;
+#endif
     JOB->horizon=horizon;
 }

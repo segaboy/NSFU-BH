@@ -6,6 +6,7 @@ from convert import require
 
 MODEL, STREAM = 0x200000, 0x240000  # relative to the 1 MiB texture base
 MATERIALS = ("other", "paint", "glass", "metal", "lamp", "tire")
+PAINTS = (25,110,255), (255,48,20), (12,222,170), (255,177,39)  # Without the ones of the PC game.
 
 
 def pack(positions, faces, uv, atlas, metadata):
@@ -55,39 +56,71 @@ def pack(positions, faces, uv, atlas, metadata):
     return bytes(buf), info
 
 
-def colours():
-    # Sweep two street lights and a narrow strip of overhead light through
-    # the surface normals. Repeated columns allow a single phase per frame.
+def lamps():
+    """What the two street lights beside the car do to a surface in each of 32 directions: how bright it
+    gets, and the red, green and blue of their reflection. A strip of light overhead moves with the slope."""
+    theta = np.arange(32)*np.pi/16
+    cold = ((np.cos(theta-.88)+1)*.5)**18
+    warm = ((np.cos(theta+1.15)+1)*.5)**26
+    return np.maximum(cold,warm), cold[:,None]*[88,113,142]+warm[:,None]*[164,115,68]
+
+
+def surface(material):
+    """For each of 16 slopes: the share of its own colour that a material shows, how much the lamps add to
+    that, the share of their reflection, and the light from above."""
+    z = (np.arange(16)-5)/10
+    sky = np.maximum(0,z)
+    rim = np.exp(-((z-.4)/.16)**2)
+    none = np.zeros(16)
+    own, glow, shine, sheen = none+1, none, none, np.zeros((16,3))
+    if material == "paint":
+        own, glow = .54+.36*sky+.22*rim+.34*np.minimum(0,z), none+.18
+        shine = .16+.41*sky+.47*rim
+        sheen = rim[:,None]*[26,49,67]+sky[:,None]*[8,19,27]
+    elif material == "glass":
+        shine, sheen = .06+.19*sky+.15*rim, sky[:,None]*[1,5,11]
+    elif material == "metal":
+        own, shine = .67+.25*sky, .75+.26*sky
+    elif material == "lamp":
+        sheen = sheen+[14,1,0]
+    elif material == "tire":
+        own = .64+.29*sky
+    return own, glow, shine, sheen
+
+
+def satin():
+    """How bright neutral paint is on each of the 16 slopes. The textures of mesh.py have this in them. The picture
+    for a car with vinyls does not, so there the table of light has it."""
+    z = (np.arange(16)-5)/10
+    return (182+42*z+32*np.exp(-((z-.35)/.14)**2))/255
+
+
+def colours(paint=PAINTS[0], skin=False):
+    """The colour and the highlight of every material, slope and direction. The directions come twice, so
+    one phase per frame moves the lamps along the car. With skin, the picture on the paint has its colour."""
     def argb(a, rgb):
         r,g,b = np.clip(np.rint(rgb),0,255).astype(int).T
         return (a<<24)|(r<<16)|(g<<8)|b
-    theta = np.arange(64)*np.pi/16
-    for paint in ([25,110,255],[255,48,20],[12,222,170],[255,177,39]):
-        for material in MATERIALS:
-            for level in range(16):
-                z = (level-5)/10
-                sky = max(0,z)
-                rim = np.exp(-((z-.4)/.16)**2)
-                cold = ((np.cos(theta-.88)+1)*.5)**18
-                warm = ((np.cos(theta+1.15)+1)*.5)**26
-                glow = np.maximum(cold,warm)
-                shine = (cold[:,None]*[88,113,142] + warm[:,None]*[164,115,68])
-                base = np.full((64,3),255.)
-                add = np.zeros((64,3))
-                if material == "paint":
-                    base = np.array(paint)*(.54+.36*sky+.18*glow[:,None]+.22*rim+.34*min(0,z))
-                    add = (shine*(.16+.41*sky+.47*rim) + rim*np.array([26,49,67])
-                           + sky*np.array([8,19,27]))
-                elif material == "glass":
-                    add = shine*(.06+.19*sky+.15*rim)+sky*np.array([1,5,11])
-                elif material == "metal":
-                    base *= .67+.25*sky
-                    add = shine*(.75+.26*sky)
-                elif material == "lamp":
-                    add += [14,1,0]
-                elif material == "tire":
-                    base *= .64+.29*sky
-                yield from zip(argb(255,base),argb(0,add))
+    bright, light = lamps()
+    for material in MATERIALS:
+        rows = zip(*surface(material))
+        for share, (own,glow,shine,sheen) in zip(satin() if skin and material == "paint" else np.ones(16), rows):
+            base = np.multiply.outer(own+glow*bright, paint if material == "paint" and not skin else (255*share,)*3)
+            yield from [*zip(argb(255,base),argb(0,light*shine+sheen))]*2
+
+
+def looks():
+    """The same weights as whole numbers, 256 for one, so that the guest can mix paint and glass of other
+    colours. See src/looks.h. The last weight is how far a paint turns into its second colour, or how
+    much of a tint the glass shows."""
+    z = (np.arange(16)-5)/10
+    more = dict(paint=np.clip((z+.2)/.6,0,1), glass=.14+.2*np.maximum(0,z)+.12*np.exp(-((z-.4)/.16)**2))
+    levels = []
+    for material, share in more.items():
+        own, glow, shine, sheen = surface(material)
+        levels += np.rint(np.column_stack((own*256,glow*256,shine*256,sheen,share*256))).astype(int).tolist()
+    bright, light = lamps()
+    return levels, np.rint(np.column_stack((bright*255,light))).astype(int).tolist()
 
 
 def optics(path):
@@ -95,14 +128,20 @@ def optics(path):
     # functions only, independently of the vehicle, race, screen or viewpoint.
     angles = np.arange(-96,97)*np.pi/720
     depth = np.arange(3072,13312)
-    def array(name, values):
-        return "static const unsigned "+name+"[]={\n"+ "".join(
+    def array(name, values, kind="const unsigned"):
+        return "static "+kind+" "+name+"={\n"+ "".join(
             ",".join(map(str,v))+",\n" for v in values)+"};\n"
-    path.write_text(array("yaw_cs",np.rint(np.column_stack((np.cos(angles),np.sin(angles)))*16384).astype(int))
+    levels, lights = looks()
+    path.write_text(array("yaw_cs[]",np.rint(np.column_stack((np.cos(angles),np.sin(angles)))*16384).astype(int))
         +"#ifdef NSFU_PACK\n"
-        +array("lens",zip((400*16*65536)//depth,(1024/depth).astype("<f4").view("<u4")))
+        +array("lens[]",zip((400*16*65536)//depth,(1024/depth).astype("<f4").view("<u4")))
         +"#else\n"
-        +array("lens",zip((450*16*65536)//depth,(1024/depth).astype("<f4").view("<u4")))
+        +array("lens[]",zip((450*16*65536)//depth,(1024/depth).astype("<f4").view("<u4")))
         +"#endif\n"
-        +array("pixels",(np.arange(10240)/16).astype("<f4").view("<u4").reshape(-1,16))
-        +array("finish_lut",colours()),encoding="ascii")
+        +array("pixels[]",(np.arange(10240)/16).astype("<f4").view("<u4").reshape(-1,16))
+        +array("finish_lut[]",colours(),"unsigned")  # The guest mixes other colours into it.
+        +array("look_basic[][3]",[["{%d,%d,%d}"%paint] for paint in PAINTS],"const unsigned char")
+        +array("look_satin[]",[np.rint(255*satin()).astype(int)],"const unsigned char")
+        +array("look_level[][7]",[["{"+",".join(map(str,row))+"}"] for row in levels],"const short")
+        +array("look_light[][4]",[["{"+",".join(map(str,row))+"}"] for row in lights],"const unsigned char"),
+        encoding="ascii")

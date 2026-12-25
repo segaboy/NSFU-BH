@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -10,12 +11,26 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
+import bodywork
+import career
+import cast
+import check_courses
 import check_hub
+import demo
 import hub
 import line
+import looks
 import replay
+import skins
+import songbank
+import soundbank
+import stickers
+import style
+import visuals
 
 LLVM = os.environ.get("BOOTHUSH_ARM_LLVM_BIN")
 ARM = shutil.which("clang", path=LLVM or os.environ.get("PATH"))
@@ -30,11 +45,36 @@ LAYOUT = r'''
 int main(void) {
     printf("{\"course\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubCourse), offsetof(HubCourse, title),
            offsetof(HubCourse, event), offsetof(HubCourse, part), offsetof(HubCourse, map));
-    printf("\"car\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubCar), offsetof(HubCar, tunes), offsetof(HubCar, mesh),
-           offsetof(HubCar, kit), offsetof(HubCar, mixes));
-    printf("\"disc\":[%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car));
-    printf("\"session\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
-           offsetof(HubSession, kit_car), offsetof(HubSession, error), offsetof(HubSession, have));
+    printf("\"car\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCar), offsetof(HubCar, tunes), offsetof(HubCar, mesh),
+           offsetof(HubCar, kit), offsetof(HubCar, mixes), offsetof(HubCar, shapes), offsetof(HubCar, vinyls));
+    printf("\"vinyls\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d,%d],", sizeof(HubVinyls), offsetof(HubVinyls, target),
+           offsetof(HubVinyls, lines), offsetof(HubVinyls, sectors), offsetof(HubVinyls, vinyl), offsetof(HubVinyls, vinyl[1]),
+           offsetof(HubVinyls, vinyl[0].lba), offsetof(HubVinyls, vinyl[0].unlock), HUB_VINYLS_MOST, HUB_VINYL_GROUPS);
+    printf("\"stickers\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d,%d],", offsetof(HubVinyls, pane), offsetof(HubVinyls, stickers),
+           offsetof(HubVinyls, first), offsetof(HubVinyls, place), offsetof(HubVinyls, piece), offsetof(HubVinyls, piece[0].wide),
+           offsetof(HubVinyls, piece[1]), HUB_PLACES, HUB_PIECES);
+    printf("\"makers\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d],", sizeof(HubMakers), offsetof(HubMakers, target), offsetof(HubMakers, count),
+           offsetof(HubMakers, maker), offsetof(HubMakers, maker[0].row), offsetof(HubMakers, maker[0].cars),
+           offsetof(HubMakers, maker[0].color), offsetof(HubMakers, maker[1]), HUB_MAKERS_MOST);
+    printf("\"disc\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car),
+           offsetof(HubCatalogue, career), offsetof(HubCatalogue, looks), offsetof(HubCatalogue, room), offsetof(HubCatalogue, cast),
+           offsetof(HubCatalogue, style), offsetof(HubCatalogue, makers), offsetof(HubCatalogue, sounds),
+           offsetof(HubCatalogue, songs));
+    printf("\"cast\":[%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCast), offsetof(HubCast, target), offsetof(HubCast, rivals),
+           offsetof(HubCast, weight), offsetof(HubCast, ride), sizeof(HubRide));
+    printf("\"shapes\":[%zu,%zu,%zu,%zu],", sizeof(HubShapes), offsetof(HubShapes, first), offsetof(HubShapes, brand),
+           offsetof(HubShapes, shape));
+    printf("\"sounds\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSounds), offsetof(HubSounds, target),
+           offsetof(HubSounds, at), offsetof(HubSounds, bank), offsetof(HubSounds, bank[0].sectors), offsetof(HubSounds, bank[1]),
+           offsetof(HubSounds, family), offsetof(SoundGroup, sound), sizeof(Sound), offsetof(Sound, start), offsetof(Sound, rate),
+           offsetof(Sound, format), offsetof(Sound, speed));
+    printf("\"songs\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSongs), offsetof(HubSongs, target), offsetof(HubSongs, count),
+           offsetof(HubSongs, menu), offsetof(HubSongs, song), offsetof(HubSongs, song[0].sectors), offsetof(HubSongs, song[0].level),
+           offsetof(HubSongs, song[0].title), offsetof(HubSongs, song[0].artist), offsetof(HubSongs, song[1]));
+    printf("\"session\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
+           offsetof(HubSession, kit_car), offsetof(HubSession, error), offsetof(HubSession, have),
+           offsetof(HubSession, shapes_car), offsetof(HubSession, block), offsetof(HubSession, next), offsetof(HubSession, ride),
+           offsetof(HubSession, skin), offsetof(HubSession, pane), offsetof(HubSession, sound), offsetof(HubSession, song));
     printf("\"program\":[%zu,%zu]}", sizeof(HubProgram), offsetof(HubProgram, event));
 }
 '''
@@ -54,7 +94,8 @@ class Fake:
     """What hub.fill() needs of a v19 package: two circuits, a drift track, a drag strip, a sprint, a reversed
     circuit and two cars."""
     def __init__(self, root, tracks=(1001, 1002)):
-        self.root, self.images = root, {}
+        self.root, self.images, self.blocks, self.vinyls, self.rides = root, {}, {}, {}, dict(rivals=[], traffic=[])
+        self.prizes, self.stickers, self.sounds, self.songs = [], {}, {}, []
         self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"},
                           parts={})
         for car in self.index["cars"]:
@@ -73,14 +114,14 @@ class Fake:
     def add(self, name, course, event, look, car, tune):
         images = {"race.arm": program(course, event, CIRCLE), "night.rgb565": b"sky", "surface.vram": b"road"+look,
                   "city.bin": b"city"+look*3000, "sky.vdp2": b"clouds", "body.bin": car.encode()*9,
-                  "tune.bin": b"%s %d" % (car.encode(), tune), "mesh.pvr": b"mesh of "+car.encode()}
+                  "tune.bin": b"%s %d" % (car.encode(), tune), "mesh.pvr": b"mesh of "+car.encode(),
+                  "pictures.bin": b"walls"+look*2000}
         rows = {}
         for part, raw in images.items():
             path = self.root/hub.digest(raw)
             path.write_bytes(raw)
-            target = "dreamcast.powervr2_vram_8m" if part == "mesh.pvr" else hub.g.DRAM
-            rows[part] = dict(path=path, sha256=hub.digest(raw), target_id=target, raw=raw,
-                              offset=0x100000 if part == "mesh.pvr" else 0)
+            target = {"mesh.pvr": "dreamcast.powervr2_vram_8m", "pictures.bin": visuals.DEST["pictures.bin"]}.get(part, hub.g.DRAM)
+            rows[part] = dict(path=path, sha256=hub.digest(raw), target_id=target, raw=raw, offset=visuals.OFFSET.get(part, 0))
         self.images[name] = rows
 
     def profile(self, name):
@@ -91,7 +132,7 @@ class Fake:
 
 
 class Layout(unittest.TestCase):
-    targets = [hub.g.DRAM, "dreamcast.powervr2_vram_8m"]
+    targets = [hub.g.DRAM, "dreamcast.powervr2_vram_8m", visuals.DEST["pictures.bin"]]
 
     @unittest.skipUnless(shutil.which("clang", path=LLVM) or shutil.which("cc"), "requires a C compiler")
     def test_the_builder_and_the_guest_agree(self):
@@ -101,15 +142,36 @@ class Layout(unittest.TestCase):
             source.write_text(LAYOUT)
             subprocess.run([cc, "-std=c11", "-I", ROOT/"src", source, "-o", exe], check=True, capture_output=True)
             seen = json.loads(subprocess.run([exe], check=True, capture_output=True).stdout)
-        most, session = hub.MOST, 4*len(check_hub.SESSION)
+        most, session, end = hub.MOST, 4*len(check_hub.SESSION), 16+hub.MOST["COURSES"]*hub.COURSE.size+hub.MOST["CARS"]*hub.CAR.size
+        behind = session+4*most["PARTS"]
+        riders = behind+4*check_hub.BLOCKS
+        skin, tail = riders+4*check_hub.RIDERS, skins.LIST.size+skins.MOST*skins.VINYL.size
+        sound, choices = skin+4*check_hub.SKIN, 8+4*check_hub.SOUNDS
+        song = sound+4*check_hub.SOUNDS
+        self.assertEqual((hub.PARTS[most["SURFACE"]], hub.PARTS[most["PICTURES"]]), ("surface.vram", "pictures.bin"))
         at = {name: 4*i for i, name in enumerate(check_hub.SESSION)}
         self.assertEqual(seen, dict(
             course=[hub.COURSE.size, 8, 32, 44, 44+16*most["PARTS"]],
-            car=[hub.CAR.size, 12, 16, 32, 48],
-            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size],
-            session=[session+4*most["PARTS"], at["mesh"], at["kit_car"], at["error"], session],
+            car=[hub.CAR.size, 12, 16, 32, 48, 64, 80],
+            vinyls=[tail+stickers.TAIL.size+stickers.PIECE.size*stickers.PIECES, 4, 8, 12, skins.LIST.size, skins.LIST.size+skins.VINYL.size,
+                    skins.LIST.size+16, skins.LIST.size+skins.VINYL.size-1, skins.MOST, len(skins.GROUPS)],
+            stickers=[tail, tail+8, tail+12, tail+44, tail+stickers.TAIL.size, tail+stickers.TAIL.size+4,
+                      tail+stickers.TAIL.size+stickers.PIECE.size, stickers.PLACES, stickers.PIECES],
+            makers=[stickers.MAKERS.size+stickers.MOST*stickers.MAKER.size, 4, 8, stickers.MAKERS.size, stickers.MAKERS.size+14,
+                    stickers.MAKERS.size+16, stickers.MAKERS.size+20, stickers.MAKERS.size+stickers.MAKER.size, stickers.MOST],
+            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size, end, *map(hub.behind, ("looks", "room", "cast", "style", "makers", "sounds", "songs"))],
+            sounds=[soundbank.LISTED.size, 4, 8, choices, choices+4, choices+8, choices+8*len(soundbank.BANKS), soundbank.GROUP.size,
+                    soundbank.SOUND.size, 4, 8, 10, 12],
+            songs=[songbank.LISTED.size+songbank.MOST*songbank.SONG.size, 4, 8, 10, songbank.LISTED.size, songbank.LISTED.size+4,
+                   songbank.LISTED.size+6, songbank.LISTED.size+8, songbank.LISTED.size+8+songbank.TITLE, songbank.LISTED.size+songbank.SONG.size],
+            cast=[cast.HEAD.size+cast.MOST*cast.RIDE.size, 4, 8, 12, cast.HEAD.size, cast.RIDE.size],
+            shapes=[4096, 8, 8+2*(most["KINDS"]+1), bodywork.HEAD.size],
+            session=[song+4*len(check_hub.SONG), at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12, riders,
+                     riders+4*most["RIDERS"], skin, skin+8, sound, song],
             program=[28, 16]))
-        self.assertEqual(len(hub.session([1, 2, 3, 4, 5])), session+4*most["PARTS"])
+        self.assertEqual(len(hub.session(range(len(hub.PARTS)))), song+4*len(check_hub.SONG))
+        self.assertEqual((cast.MOST, cast.SECTORS), (most["RIDES"], most["RIDE_SECTORS"]))
+        self.assertEqual(end, hub.behind("career"))
 
     def test_every_image_lies_where_the_catalogue_says(self):
         with TemporaryDirectory() as tmp:
@@ -138,8 +200,8 @@ class Layout(unittest.TestCase):
                 self.assertEqual((blob.rstrip(b"\0"), target, offset),
                                  (image["raw"].rstrip(b"\0"), image["target_id"], image["offset"]))
         for i, name in enumerate(("COUPE", "HATCH")):
-            car, tunes, mesh, kit, mixes = hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)
-            self.assertEqual((car.rstrip(b"\0").decode(), tunes), (name, 2))
+            car, tunes, mesh, kit, mixes, blocks, vinyls = hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)
+            self.assertEqual((car.rstrip(b"\0").decode(), tunes, blocks, vinyls), (name, 2, bytes(16), bytes(16)))
             blob, target, offset = sector(mesh)
             self.assertEqual((blob.rstrip(b"\0"), target, offset), (b"mesh of "+name.encode(), self.targets[1], 0x100000))
             blob, target, offset = sector(kit)
@@ -151,9 +213,203 @@ class Layout(unittest.TestCase):
             blob, target, offset = sector(mixes)
             self.assertEqual((blob, target, offset), (package.mixes(name), hub.g.DRAM, hub.AT["ROWS"]))
         # The session names the sectors of the first course. Equal images share theirs.
-        self.assertEqual(have, [struct.unpack_from("<I", raw, 16+44+16*k)[0] for k in range(5)])
+        self.assertEqual(have, [struct.unpack_from("<I", raw, 16+44+16*k)[0] for k in range(len(hub.PARTS))])
         self.assertEqual(have[1], struct.unpack_from("<I", raw, 16+hub.COURSE.size+44+16)[0])
         self.assertIs(first, package.images[names[0]])
+
+    def test_a_car_of_blocks_has_no_mesh(self):
+        """Every block lies on the disc once, and the car has a list of them. Three pictures of the showroom come along."""
+        targets = [*self.targets, hub.VIDEO]
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(targets)
+            (Path(tmp)/bodywork.FOLDER).mkdir()
+            for car in package.index["cars"]:
+                kinds = [[dict(sha256=None, level=0, brand="")] for _ in range(bodywork.KINDS)]
+                for kind, words in {0: [b"body of "+car.encode()], 2: [b"rear"], 9: [b"rim", b"another rim"]}.items():
+                    kinds[kind] = [dict(sha256=hub.digest(word), level=i, brand="KITE"*i) for i, word in enumerate(words)]
+                    for word in words:
+                        (Path(tmp)/bodywork.FOLDER/f"{hub.digest(word)}.bin").write_bytes(word)
+                package.blocks[car] = kinds, ["", "KITE"]
+            hub.fill(disc, package)
+        raw, found = bytes(disc.data), {}
+
+        def sectors(load):
+            lba, count, target, offset = struct.unpack("<4I", load)
+            return raw[lba*2048:(lba+count)*2048], targets[target], offset
+
+        for i, name in enumerate(package.index["cars"]):
+            *_, mesh, _, _, load, _ = hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)
+            self.assertEqual(mesh, bytes(16))
+            table, target, offset = sectors(load)
+            self.assertEqual((len(table), target, offset), (4096, hub.g.DRAM, hub.AT["SHAPES"]))
+            magic, drive, *first = struct.unpack_from(f"<4sI{bodywork.KINDS+1}H", table)
+            self.assertEqual((magic, targets[drive], first[9:12]), (b"NHS1", hub.VIDEO, [9, 11, 12]))
+            found[name] = [bodywork.SHAPE.unpack_from(table, bodywork.HEAD.size+8*k) for k in range(first[-1])]
+            words = [raw[lba*2048:][:count*2048].rstrip(b"\0") for lba, count, _, _ in found[name] if lba]
+            self.assertEqual(words, [b"body of "+name.encode(), b"rear", b"rim", b"another rim"])
+            self.assertEqual([row[2:] for row in found[name] if row[2]], [(1, 1)])
+        self.assertNotEqual(found["COUPE"][0], found["HATCH"][0])
+        self.assertEqual(found["COUPE"][1:], found["HATCH"][1:])
+        for i in range(3):
+            picture, target, offset = sectors(raw[hub.behind("room")+16*i:][:16])
+            self.assertEqual((len(picture), target, offset), (640*480*2, hub.VIDEO, 0))
+
+    def test_the_vinyls_lie_on_the_disc_once(self):
+        """A vinyl that two cars share is one file, and it has the same number on both. Each car has a list of its own."""
+        targets = [*self.targets, hub.VIDEO]
+        squares = [np.zeros((512, 512, 3)) for _ in range(4)]
+        for i, square in enumerate(squares):
+            square[40*i:40*i+30, 100:200] = 60*i+60
+        layers = [skins.pack(square, square.any(2), inks) for square, inks in zip(squares, (0, 1, 3, 0))]
+
+        def row(name, group, layer):
+            return dict(name=name, group=group, level=1, raw=layers[layer])
+
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(targets)
+            skins.keep(tmp, "base", dict(COUPE=(layers[0], [row("TEAR 1", 0, 1), row("BLAZE 1", 7, 2), row("BODY 1", 17, 3)]),
+                                         HATCH=(layers[0], [row("TEAR 1", 0, 1), row("TEAR 2", 0, 2), row("BODY 1", 17, 2)])))
+            package.vinyls = skins.load(tmp, "base")
+            hub.fill(disc, package)
+        raw, found = bytes(disc.data), {}
+        for i, car in enumerate(package.index["cars"]):
+            lba, count, target, offset = struct.unpack("<4I", hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)[-1])
+            self.assertEqual((count, targets[target], offset), (4, hub.g.DRAM, hub.AT["VINYLS"]))
+            self.assertFalse(any(raw[lba*2048+skins.LIST.size+skins.MOST*skins.VINYL.size:][:stickers.TAIL.size]))
+            table = raw[lba*2048:][:count*2048]
+            magic, drive, lines, sectors, most = skins.LIST.unpack_from(table)
+            self.assertEqual((magic, targets[drive], most, skins.trimmed(raw[lines*2048:][:sectors*2048])), (b"NHV1", hub.VIDEO, 3, layers[0]))
+            found[car] = [skins.VINYL.unpack_from(table, skins.LIST.size+k*skins.VINYL.size) for k in range(most)]
+        self.assertEqual([(name.rstrip(b"\0"), number, inks, group) for name, number, _, _, inks, group, _ in found["COUPE"]],
+                         [(b"TEAR 1", 1, 1, 0), (b"BLAZE 1", 3, 3, 7), (b"BODY 1", 4, 0, 17)])
+        self.assertEqual([row[1] for row in found["HATCH"]], [1, 2, 4])
+        for car, wanted in dict(COUPE=(1, 2, 3), HATCH=(1, 2, 2)).items():
+            self.assertEqual([skins.trimmed(raw[lba*2048:][:sectors*2048]) for _, _, lba, sectors, *_ in found[car]], [layers[i] for i in wanted])
+        self.assertEqual((found["COUPE"][0], found["COUPE"][1][2]), (found["HATCH"][0], found["HATCH"][1][2]))
+
+    def test_the_stickers_lie_on_the_disc_once(self):
+        """The makers and the pictures for the windows are the same for all cars. Each car has its own pictures for its paint."""
+        targets, square = [*self.targets, hub.VIDEO], np.zeros((512, 512, 3))
+        square[40:70, 100:200] = 90
+        layer = skins.pack(square, square.any(2), 0)
+        picture = np.zeros((16, 32, 4))
+        picture[4:12, 4:28] = 250, 250, 250, 255
+        makers = [stickers.Maker("NOVA", (dict(WIDE=picture), dict(WIDE=picture//2)), ("HATCH",)), stickers.Maker("KITE", (dict(WIDE=picture), dict(WIDE=picture)))]
+        texels = np.arange(64)*512+300
+        places = {number: (stickers.Place(texels+number, np.column_stack((np.arange(64)/64, np.arange(64)/64)), np.ones(64)), "WIDE") for number in (0, 13)}
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(targets)
+            skins.keep(tmp, "base", {car: (layer, [dict(name="TEAR 1", group=0, level=1, raw=layer)]) for car in package.index["cars"]})
+            stickers.keep(tmp, "base", makers, dict(COUPE=(*stickers.fitted(places, makers), ("WIDE", None)), HATCH=(*stickers.fitted({}, makers), ("WIDE", "WIDE"))))
+            package.vinyls, package.stickers = skins.load(tmp, "base"), stickers.load(tmp, "base")
+            files = {path.stem: path.read_bytes() for path in (Path(tmp)/stickers.FOLDER).glob("*.bin")}
+            hub.fill(disc, package)
+        raw, found = bytes(disc.data), []
+        for i, car in enumerate(package.index["cars"]):
+            lba, count, _, _ = struct.unpack("<4I", hub.CAR.unpack_from(raw, 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size)[-1])
+            found.append(stickers.places_of(raw[lba*2048:][:count*2048][skins.LIST.size+skins.MOST*skins.VINYL.size:]))
+        (panes, sector, rows), (others, none, empty) = found
+        self.assertEqual((panes[1], none, others[0] == others[1] == panes[0]), (0, 0, True))
+        windows, own = files[package.stickers["windows"]], files[package.stickers["cars"]["COUPE"]["sha256"]]
+        self.assertEqual((raw[panes[0]*2048:][:len(windows)], raw[sector*2048:][:len(own)]), (windows, own))
+        self.assertEqual([i for i, row in enumerate(rows) if row["pieces"]], [0, 13])
+        self.assertFalse(any(row["pieces"] or row["bytes"] for row in empty))
+        lba, count, target, offset = struct.unpack_from("<4I", raw, hub.behind("makers"))
+        self.assertEqual((count, targets[target], offset), (7, hub.g.DRAM, hub.AT["MAKERS"]))
+        self.assertEqual([(maker["name"], maker["cars"], maker["offered"]) for maker in stickers.makers_of(raw[lba*2048:][:count*2048])],
+                         [("NOVA", 2, False), ("KITE", 0, False)])
+
+    def test_the_other_cars_lie_on_the_disc_once(self):
+        targets = [*self.targets, hub.VIDEO]
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(targets)
+            blocks = [bytes([i])*cast.BYTES for i in range(1, 6)]
+            cast.keep(tmp, "base", [dict(car=car, key=i, mark=[i, 0, 0], raw=blocks[i]) for i, car in enumerate(("HATCH", "COUPE", "BARGE"))],
+                      [dict(car="VAN", weight=1., mark=[0, 0, i], raw=blocks[i]) for i in (2, 3, 4)])
+            package.rides = cast.load(tmp, "base")
+            hub.fill(disc, package)
+        raw = bytes(disc.data)
+        lba, count, target, offset = struct.unpack_from("<4I", raw, hub.behind("cast"))
+        self.assertEqual((count, targets[target], offset), (1, hub.g.DRAM, hub.AT["CAST"]))
+        table = raw[lba*2048:][:count*2048]
+        magic, drive, rivals, traffic, weight = cast.HEAD.unpack_from(table)
+        self.assertEqual((magic, targets[drive], rivals, traffic, weight), (b"NHF1", hub.VIDEO, 3, 3, 600))
+        rows = [cast.RIDE.unpack_from(table, cast.HEAD.size+i*cast.RIDE.size) for i in range(6)]
+        self.assertEqual([where >> 24 for where, _ in rows], [1, 0, 128, 129, 129, 129])  # Models of the garage, then others.
+        self.assertEqual([raw[(where & 0xffffff)*2048:][:cast.BYTES] for where, _ in rows], [*blocks[:3], *blocks[2:]])
+        self.assertEqual(len({where & 0xffffff for where, _ in rows}), 5)
+
+    def test_the_sounds_lie_on_the_disc_once(self):
+        """Groups that are equal share their sectors. Every car knows its engine."""
+        targets = [*self.targets, hub.AUDIO]
+
+        def group(name):
+            """An engine here sounds the same on all levels, and both kinds of nitrous and all tyres are alike."""
+            count, family = soundbank.SOUNDS[soundbank.BANKS[name]], int(name.split()[1]) if name.startswith("engine") else 0
+            size = 300+2000*family
+            return [soundbank.Clip(np.arange(size), 22050, (0, size), 1, 1000*(i % soundbank.LOOPS+1)) for i in range(count)]
+
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(targets)
+            soundbank.keep(tmp, "base", {name: group(name) for name in soundbank.BANKS}, dict(COUPE=2, HATCH=1))
+            package.sounds = soundbank.load(tmp, "base")
+            files = {name: (Path(tmp)/soundbank.FOLDER/f"{key}.bin").read_bytes() for name, key in package.sounds["banks"].items()}
+            hub.fill(disc, package)
+        raw = bytes(disc.data)
+        lba, count, target, offset = struct.unpack_from("<4I", raw, hub.behind("sounds"))
+        self.assertEqual((count, targets[target], offset), (1, hub.g.DRAM, hub.AT["SOUNDS"]))
+        magic, drive, *words = soundbank.LISTED.unpack_from(raw, lba*2048)
+        places, rows, families = words[:check_hub.SOUNDS], words[check_hub.SOUNDS:-24], words[-24:]
+        self.assertEqual((magic, targets[drive], families), (b"NHA1", hub.AUDIO, [2, 1]+[0]*22))
+        self.assertEqual(places, soundbank.places({name: len(blob) for name, blob in files.items()}))
+        for name, first, sectors in zip(soundbank.BANKS, rows[::2], rows[1::2]):
+            self.assertEqual(raw[first*2048:(first+sectors)*2048].rstrip(b"\0"), files[name].rstrip(b"\0"))
+        self.assertEqual(len(set(rows[::2])), len(set(files.values())))
+        self.assertEqual(len(set(files.values())), soundbank.FAMILIES+4)
+
+    def test_the_songs_lie_on_the_disc_once(self):
+        """The list names the sectors of every song. Two with the same samples share them."""
+        random = np.random.default_rng(4)
+        pcm = [random.normal(0, 900*(i+1), (4000*(i+1), 2)) for i in range(3)]
+        made = [songbank.Song(samples, title, "Nobody & Friends", menu) for samples, title, menu in
+                ((pcm[0], "One", False), (pcm[1], "Two (Again)", False), (pcm[0], "Three", True), (pcm[2], "Four", True))]
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc([*self.targets, hub.AUDIO])
+            songbank.keep(tmp, "base", made)
+            package.songs = songbank.load(tmp, "base")
+            hub.fill(disc, package)
+        raw = bytes(disc.data)
+        lba, count, target, offset = struct.unpack_from("<4I", raw, hub.behind("songs"))
+        self.assertEqual((count, disc.targets[target], offset), (1, hub.g.DRAM, hub.AT["SONGS"]))
+        magic, drive, count, menu = songbank.LISTED.unpack_from(raw, lba*2048)
+        self.assertEqual((magic, disc.targets[drive], count, menu), (b"NHM2", hub.AUDIO, 4, 2))
+        rows = [songbank.SONG.unpack_from(raw, lba*2048+songbank.LISTED.size+i*songbank.SONG.size) for i in range(4)]
+        self.assertEqual([(title.rstrip(b"\0"), artist.rstrip(b"\0")) for *_, title, artist in rows],
+                         [(name, b"NOBODY AND FRIENDS") for name in (b"ONE", b"TWO (AGAIN)", b"THREE", b"FOUR")])
+        for (first, sectors, level, _, _), song in zip(rows, made):
+            self.assertEqual(raw[first*2048:(first+sectors)*2048], songbank.packed(song.pcm))
+            self.assertAlmostEqual(level/255*songbank.loudness(song.pcm), min(songbank.LOUD, songbank.loudness(song.pcm)), delta=30)
+        self.assertTrue(rows[0][0] == rows[2][0] != rows[1][0])
+
+    def test_the_style_points_know_what_every_car_can_wear(self):
+        targets, made = [*self.targets, hub.VIDEO], demo.style()
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(targets)
+            self.assertEqual((hub.style(disc, package), hub.levels(package)), (bytes(16), [set()]*len(style.LOOKS)))
+            for name, table in ((style.FILE, made), (career.FILE, demo.career()), (looks.FILE, demo.looks())):
+                (Path(tmp)/name).write_text(json.dumps(table))
+            for car, rims in (("COUPE", (0, 1, 3)), ("HATCH", (0, 1, 2))):
+                kinds = [[dict(sha256=None, level=0, brand="")] for _ in range(bodywork.KINDS)]
+                kinds[9] = [dict(sha256=None, level=level, brand="") for level in rims]
+                package.blocks[car] = kinds, [""]
+            package.prizes = [(900, "TEAR 1")]
+            load, levels = hub.style(disc, package), hub.levels(package)
+        self.assertEqual(levels, [{0}]*8+[{0, 1}, {0}]+[{1, 2, 3}]*3)
+        lba, count, target, offset = struct.unpack("<4I", load)
+        self.assertEqual((count, targets[target], offset), (2, hub.g.DRAM, hub.AT["STYLE"]))
+        found, asked = style.unpack(bytes(disc.data[lba*2048:])), style.asked(demo.career(), made, levels)
+        self.assertEqual((found["prizes"], found["stars"], found["worth"]), (package.prizes, style.stars(made["worth"]), made["worth"]))
+        self.assertEqual(found["asked"], {number: stars for number, stars in asked.items() if stars})
 
     def test_a_garage_without_parts_has_only_tunes(self):
         with TemporaryDirectory() as tmp:
@@ -215,6 +471,13 @@ class Drives(unittest.TestCase):
         self.assertEqual((first, frame), ([(85000, 1), (185000, 0)], 5))
         self.assertEqual(check_hub.schedule([(2, 1)], frame), ([(check_hub.moment(5)-15000, 2)], 6))
 
+    def test_neighbours_share_a_view_of_the_memory(self):
+        places = [("ram", 9000, 100), ("ram", 100, 8), ("vram", 104, 8), ("ram", 4192, 4), ("ram", 4192, 8), ("ram", 104, 4)]
+        shown, found = check_hub.views(places)
+        # The place that ends 4,100 bytes behind the first one needs another view.
+        self.assertEqual(shown, [["ram", 100, 4096], ["ram", 4192, 8], ["ram", 9000, 100], ["vram", 104, 8]])
+        self.assertEqual(found, [(2, 0), (0, 0), (3, 0), (0, 4092), (1, 0), (0, 4)])
+
 
 @unittest.skipUnless(os.environ.get("BOOTHUSH_ROOT") and os.environ.get("NSFU_EXE") and ARM,
                      "set BOOTHUSH_ROOT and NSFU_EXE and install Clang for ARM for the live menu")
@@ -229,16 +492,27 @@ class Menu(unittest.TestCase):
         for args in (["build.py", "--demo", "--skip-drives", "--v19", "--crew", "--ensemble", "--records", *engine,
                       "--out", cls.root/"v19"],
                      ["garage.py", "--package", cls.root/"v19", "--demo", *engine[:2]],
-                     ["hub.py", "--package", cls.root/"v19", "--out", cls.root/"v20", *engine]):
+                     ["hub.py", "--package", cls.root/"v19", "--out", cls.root/"menu", *engine]):
             done = subprocess.run([sys.executable, "-B", ROOT/"scripts"/args[0], *args[1:]], capture_output=True,
                                   text=True, timeout=120)
             if done.returncode:
                 raise RuntimeError(f"{args[0]}: {done.stderr[-800:]}")
-        cls.game = check_hub.Game(cls.root/"v20", cls.root/"v19")
+        cls.game = check_hub.Game(cls.root/"menu", cls.root/"v19")
+
+    def test_the_programs_know_their_board(self):
+        """The programs of a course also run on v19, so src names what only the board of the menu has."""
+        abi = json.loads((self.game.root/(hub.BOARD+".lock.json")).read_bytes())["guest_abi"]
+        named = {name: int(value, 16) for file in ("race.c", "sounds.h", "mixer.c") for name, value in re.findall(
+            r"#define (\w+) (?:WORD\()?0x([0-9a-f]+)u", (ROOT/"src"/file).read_text(encoding="utf-8"))}
+        arm60, arm7 = (abi["aica_bases"][cpu] for cpu in ("3do.cpu_arm60", "dreamcast.aica_arm7"))
+        self.assertEqual((named["PLAY_AXES"], named["SOUND_RAM"], named["VOLUME"]),
+                         (abi["arm60_play_axes"], arm60["memory"], arm7["registers"]+abi["aica_common_offset"]))
+        # Of the chip: which channel the program asks for, and its place in the samples.
+        self.assertEqual((named["LISTEN"]-named["VOLUME"], named["PLACE"]-named["VOLUME"]), (12, 20))
 
     def test_menu(self):
         names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "options",
-                 "damaged disc", "first event", "lost event"]
+                 "damaged disc", "other cars", "first event", "lost event", "locked vinyl", "sounds", "stick", "music", "sound page"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
@@ -249,6 +523,16 @@ class Menu(unittest.TestCase):
         self.assertEqual(results["reverse"]["title"], "SOUTH LOOP")
         self.assertEqual(results["save file"], dict(car="HATCH", tune=1))
         self.assertEqual((results["first event"]["event"], results["first event"]["cash"]), (1, 500))
+        self.assertEqual(results["locked vinyl"], dict(vinyl="TEAR 1", points=900))
+        self.assertEqual(results["sounds"]["car"], "HATCH")
+        self.assertEqual((results["music"]["songs"], results["sound page"]["song"]), (5, "SLOW LANE"))
+
+    def test_the_menu_leads_to_the_same_race(self):
+        (_, facts), = check_courses.check(self.root/"v19", [1201], disc=self.root/"menu")
+        if isinstance(facts, Exception):
+            raise facts
+        self.assertEqual((facts["place"], facts["perfect"], facts["cleared"], facts["late"]), (1, 5, 2, 0))
+        self.assertLess(facts["menu"]["p95_ms"], facts["menu"]["slowest_ms"])
 
     def test_replay_counts_the_frames_of_every_program(self):
         keys, _ = check_hub.schedule(check_hub.BOOT+check_hub.OPEN_RACE+check_hub.start(tracks=1)+[(check_hub.GAS, 1)])

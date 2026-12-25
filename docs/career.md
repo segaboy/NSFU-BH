@@ -1,7 +1,7 @@
 # Career
 
 The PC game's Underground mode: 116 events that open one another, prize money,
-tournaments, and parts and cars that wins unlock. The menu of [board v20](menu.md)
+tournaments, and parts and cars that wins unlock. The menu of [board v21](menu.md)
 lists it first if the disc has it. Quick races stay as they are, with every car
 and part free.
 
@@ -12,7 +12,7 @@ and part free.
 | First car | A new career starts with some cash. **A** and **D** pick the difficulty, which decides how much, and one of the first cars |
 | Career | The events that are open now, with their kind and purse, the shop, and a row that starts the career over |
 | Briefing | The story of an event, its map, laps and rivals. Every event can be easy, medium or hard. That changes the purse, the rivals' skill and the time limit |
-| Shop | Another car for the difference in price, and three levels for each of the nine parts. **A** and **D** show a level and what it does to the car. **Space** buys it, or fits it if it is already the player's |
+| Shop | Another car for the difference in price, and three levels for each of the nine parts. **A** and **D** show a level and what it does to the car. **Space** buys it, or fits it if it is already the player's. The last four rows open the [body parts and rims](bodywork.md), the [paints, window tints and neon lights](looks.md), the [vinyls](vinyls.md) and the [decals](decals.md) |
 | Result | The places, the points of a tournament, the purse and what is new in the shop, or why the race is lost |
 
 Only a win pays and opens the next events. A lost event can be tried again at
@@ -21,15 +21,19 @@ once. In a pause, a second **Space** gives the event up.
 **Tournaments** have three or four races. A place is worth 8, 6, 4 or 2 points,
 the most points win, and the player wins a tie. A race can start again, but
 leaving ends the tournament. It only begins once every part that is in the shop
-belongs to the player.
+belongs to the player, and some of them ask for a car with
+[stars](style.md#play) as well.
 
 **Time trials** have no rivals. The clock at the top right counts down.
 
 **Records.** A lap or a time from the career counts for the records of its course,
 but not as a win of the quick race.
 
-**Money.** A player who is left with tournaments and cannot pay for their parts
-gets a safety race.
+**Style points.** Every race pays them, also a lost one, and they unlock
+[vinyls](vinyls.md). See [style points](style.md).
+
+**Money.** A player who is left with tournaments and cannot pay for the parts or the
+looks that they ask for gets a safety race.
 
 ## Data
 
@@ -45,7 +49,7 @@ ten events.
 | `0x1b8000` | The table. It stays in memory |
 | `0x1c4000` | The sector with the briefing on display |
 | `0x1b1100` | The event on its way: stage, places and points. It outlives the race programs of its stages |
-| `0x1a0000` | The end of the save page: cash, car, parts, and the events that are won |
+| `0x1a0000` | The end of the save page: cash, car, parts, colours, and the events that are won |
 
 `src/career.h` has the rules. It touches no hardware, so `tests/career.c` plays 60
 random careers with it and compares every step with `scripts/career.py`.
@@ -56,7 +60,7 @@ the pages.
 
 `src/lineup.h` says who takes part. A quick race has three rivals of one skill,
 Club or Pro, and three civilian cars. An event brings one to three rivals or none,
-a skill from 0 to 9 for each, and up to three civilian cars. Skill 0 drives like a
+each in [their own car](rivals.md) with a skill from 0 to 9, and up to three civilian cars. Skill 0 drives like a
 Club rival and 9 like a Pro one, and the others lie in between. That covers their
 top speed, how hard they corner and brake, whether they close the door, how
 exactly they shift in a drag race, and their points in a drift event.
@@ -80,10 +84,11 @@ The rules follow Michael Malura's re-nfsu, `engine/game/career.cpp` and
 
 | re-nfsu | Here |
 | --- | --- |
-| Magazines, visual parts, style points and reputation | Left out. The port has no visual parts yet |
-| Rivals have their own cars and paint | They have their names, but drive the three cars of the quick race |
+| Magazines | Left out |
+| [Style points](style.md) and stars | The same rules on the guest, with [a few limits](style.md#differences-from-re-nfsu) |
+| Visual parts | [Body parts, rims](bodywork.md), paint, window tints, neon lights, [vinyls](vinyls.md) and [decals](decals.md). The prizes among the parts are not there yet |
 | The player starts first | The player starts last, as in the quick race |
 | Up to twelve civilian cars | Up to three, one for each level of traffic |
 | Rivals close gaps along a curve | Each event's factor scales how hard they pursue |
 | Without nitrous parts there is no nitrous | The same, for the player and for drag rivals |
-| The first car stays | Another car costs the difference in price, and the parts move over |
+| The first car stays | Another car costs the difference in price. The performance parts move over, and for each body part the new car gets one of its own of the same level |

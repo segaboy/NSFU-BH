@@ -109,6 +109,15 @@ def audit(bh, board_id):
             f"`0x{abi['pvr2_base']:08x}` window can also start list DMA from VRAM. The renderer writes "
             "a keyed RGB565 layer between the PS1 scene and Saturn sprites.", "",
         ])
+    if "aica_channels" in abi:
+        ports = ", ".join(f"the {name} with registers at `0x{abi['aica_bases'][cpu]['registers']:08x}` and samples at "
+                          f"`0x{abi['aica_bases'][cpu]['memory']:08x}`" for name, cpu in
+                          (("ARM7", "dreamcast.aica_arm7"), ("ARM60", "3do.cpu_arm60"), ("SH-4", "dreamcast.cpu_sh4")))
+        video.extend([
+            f"Three processors reach the {abi['aica_channels']} channels of the Dreamcast sound chip and its 2 MiB of sample memory: "
+            f"{ports}. It mixes in stereo. The ARM60 also reads a gamepad's stick and triggers at "
+            f"`0x{abi['arm60_play_axes']:08x}`.", "",
+        ])
     command = "python -B scripts/board_gaps.py" + (f" --v{abi['version']}" if abi["version"] >= 18 else "")
     lines = [
         "# Full board wiring audit", "",
@@ -138,7 +147,7 @@ def audit(bh, board_id):
         "| --- | --- | --- | --- | ---: |",
     ]
     for route in lock["routes"]:
-        if (route["route_id"].startswith(("route.v20.", "route.v19.", "route.v18.", "route.v17_", "route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
+        if (route["route_id"].startswith(("route.v21.", "route.v20.", "route.v19.", "route.v18.", "route.v17_", "route.v16_", "route.v15_", "route.v14_", "route.v13_", "route.v12_", "route.v11_", "route.v10_")) or
                 route["protocol"] in {"arm60_shared_vram", "st018_vram", "arm60_publish", "mips_cop2"}):
             lines.append(f"| `{route['route_id']}` | `{route['from_id']}` | `{route['to_id']}` | "
                          f"`{route['protocol']}` | {route['width_bits']} |")
@@ -157,9 +166,10 @@ def main():
     versions.add_argument("--v18", action="store_true")
     versions.add_argument("--v19", action="store_true")
     versions.add_argument("--v20", action="store_true")
+    versions.add_argument("--v21", action="store_true")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
-    version = 20 if args.v20 else 19 if args.v19 else 18 if args.v18 else 17
+    version = 21 if args.v21 else 20 if args.v20 else 19 if args.v19 else 18 if args.v18 else 17
     target = ROOT / "docs" / (f"board-v{version}.md" if version >= 18 else "board-gaps.md")
     content = audit(args.boothush, f"idea0002-full-v{version}")
     if args.check:

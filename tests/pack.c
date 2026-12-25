@@ -34,6 +34,10 @@ static Career me;
 #define RUN (&event)
 #define SAVE (&me)
 #include "career_race.h"
+static const CareerStars *career_stars(void) {
+    static const CareerStars none; // No event of this test asks for a good-looking car.
+    return &none;
+}
 
 #define CHECK(condition) do { if(!(condition)) { \
     fprintf(stderr,"line %d: %s\n",__LINE__,#condition); exit(1); \

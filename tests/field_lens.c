@@ -17,14 +17,14 @@ static unsigned vram[0x500000/4],ports[0x2000/4];
 static uintptr_t base_address;
 #define BASE base_address
 #include "board.h"
-static RaceBus race;
+static union { RaceBus bus; char page[0x1000]; } race; // The street program keeps its notes behind the bus.
 #define SATPTR(n) (ports+(n))
 #define SATREG(n) ports[(n)/4]
 #define part(...) ((void)0)
 static unsigned *car_list;
+static int spare;
 #include "chase.h"
 
-typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 typedef struct { int x,y,w,s; } Projected;
 static Ground line[24];
 static int front,center,horizon;
@@ -110,5 +110,8 @@ int main(void) {
     JOB->scene[0].distance+=128;
     vehicle3d(0);
     CHECK(JOB->visible==1);
+    // The results of the menu end at row 286. After the finish a roof 1.45 m high begins below them, even
+    // with the camera pulled back by a metre and the front of the roof half a metre before the middle of the car.
+    CHECK(207+400*(view_of[VIEW_BACK].eye-145)/(view_of[VIEW_BACK].lens+150)>286);
     return 0;
 }

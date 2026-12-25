@@ -499,8 +499,8 @@ def road_geometry(raw, stream, meta, course=1001):
     return road
 
 
-def solid_key(name):
-    value = 0xffffffff
+def solid_key(name, value=0xffffffff):
+    """The key of a name. A name that goes on from another one starts with the key of that one."""
     for byte in name:
         value = (value * 33 + byte) & 0xffffffff
     return value

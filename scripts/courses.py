@@ -2,7 +2,7 @@
 """Add the sprints, the drag strips, the drift tracks and the reversed tracks to a v19 package, for the in-game menu.
 
 The launchers of the v19 package keep their eight circuits, one drift track and
-one strip. scripts/hub.py puts these courses on the disc of its v20 package as
+one strip. scripts/hub.py puts these courses on the disc of its v21 package as
 well. Each one is a manifest with the first car of the garage, so v19 can run
 it on its own. sprint.json is a recorded drive along the shortest sprint,
 lap.json one lap of the shortest circuit in reverse, strip.json a mile between
@@ -24,6 +24,8 @@ from garage import convert, digest, encoded, local, machine, powertrain, require
 import hub
 import instruments
 import line
+import looks
+import style
 import visuals
 
 # The drift track and the strip that the stock car of a v19 package has launchers for.
@@ -131,7 +133,8 @@ def prepare(package, data, boothush, numbers=COURSES, jobs=None):
     write(source.root, {number: (meta["title"], images) for number, (meta, images, _) in made.items()})
     line.keep(source.root, {number: driver for number, (_, _, driver) in made.items()})
     result = dict(courses=len(numbers), folder=str(source.root/hub.COURSES),
-                  career=career.write(source.root, data, source.index["cars"]))
+                  career=career.write(source.root, data, source.index["cars"]), looks=looks.write(source.root, data),
+                  style=style.write(source.root, data))
 
     def obstacles(number):
         return -len(made[number][0]["closures"])

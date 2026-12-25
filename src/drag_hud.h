@@ -49,7 +49,7 @@ static void h_strip(void) {
         if(i>=PACK_TRAFFIC && drag_lane(c->lateral,c->distance)==drag.lane && dz>0 &&
            dz*256<2*(driver.speed-c->speed)) risk=1;
         h_line(x-4,y-5,9,11,0x030912);
-        h_line(x-3,y-4,7,9,i<3?h_paint[i]:0xe1e3e7);
+        h_line(x-3,y-4,7,9,i<3?h_paint(i):0xe1e3e7);
         h_line(x-2,y-2,5,2,0x192936);
     }
     int x=h_drag_at(JOB->lateral,JOB->distance);

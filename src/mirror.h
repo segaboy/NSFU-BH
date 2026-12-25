@@ -59,9 +59,7 @@ static void rear_vehicle(volatile uint16_t *fb, int gap, int off, int lane, unsi
 // The 32X has no depth buffer. Submit the most distant silhouette first
 // and let a nearer car mask it, regardless of race rank or array order.
 static void rear_field(volatile uint16_t *fb,const int *offset) {
-    static const uint16_t paint[6]={DIRECT(0x69aaf9U),DIRECT(0x91dc39U),
-                                    DIRECT(0xff7d26U),DIRECT(0x858897U),
-                                    DIRECT(0x9b4361U),DIRECT(0x43a59eU)};
+    static const unsigned paint[6]={0x69aaf9U,0x91dc39U,0xff7d26U,0x858897U,0x9b4361U,0x43a59eU};
     int distance=JOB->distance;
     int sorted[6],gaps[6],n=0;
     for(int id=0;id<6;id++) {
@@ -83,7 +81,8 @@ static void rear_field(volatile uint16_t *fb,const int *offset) {
         int id=sorted[i],g=gaps[i],j=g>>11;
         int x=offset[j];
         if(j<15) x+=((offset[j+1]-x)*(g&2047))>>11;
-        rear_vehicle(fb,g,x,JOB->scene[id].lateral,paint[id]);
+        unsigned mark=rider_mark(id,paint[id]);
+        rear_vehicle(fb,g,x,JOB->scene[id].lateral,DIRECT(mark));
     }
 }
 #endif

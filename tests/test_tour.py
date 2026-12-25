@@ -63,18 +63,38 @@ class Tours(unittest.TestCase):
         self.assertEqual((none.cash, sum(none.fitted), self.me.cash), (cash, 0, cash))
         self.assertLess(shortest, shorter)
 
+    def test_the_page_of_style_points_takes_its_time(self):
+        self.me.finish(1, 0, True)
+        self.me.cash = 1300
+        _, plain, frames = tour.afterwards(self.me, 60)
+        _, keys, longer = tour.afterwards(self.me, 60, True)
+        self.assertEqual(longer-frames, tour.PAGE+3)
+        self.assertEqual(sum(value == tour.SPACE for _, value in keys), sum(value == tour.SPACE for _, value in plain)+1)
+        _, hurried, shortest = tour.afterwards(self.me, 1, True)
+        self.assertLess(shortest, longer)
+        self.assertEqual([value for _, value in hurried if value][:3], [tour.SPACE]*3)
+
+    def test_a_page_with_much_on_offer_hurries(self):
+        few, many = ([(tour.DOWN, 3), (0, 20)]*times for times in (tour.SHOWN_S, 2*tour.SHOWN_S))
+        self.assertEqual(tour.hurried(few), few)
+        quick = tour.hurried(many)
+        self.assertEqual([keys for keys, _ in quick], [keys for keys, _ in many])
+        self.assertTrue(all(frames == 3 for keys, frames in quick if keys) and all(frames >= 3 for _, frames in quick))
+        self.assertLessEqual(sum(frames for _, frames in quick), 30*tour.SHOWN_S)
+
     def test_a_saved_career(self):
         self.me.finish(1, 0, True)
         self.me.buy(2, 1)
         self.me.used.add(12)
         game = SimpleNamespace(cars=[dict(name="HATCH"), dict(name="COUPE")],
-                               manifest=dict(save=dict(target_id="ram", offset=64, length=1024)))
+                               manifest=dict(save=dict(target_id="ram", offset=64, length=4096)))
         with TemporaryDirectory() as folder:
             path = Path(folder)/"Test.sav"
-            check_hub.save_career(game, path, self.me, level=2, races=5)
+            check_hub.save_career(game, path, self.me, level=2, races=5, score=4321)
             *head, page = path.read_bytes().split(b"\n", 5)
-        self.assertEqual(head, [b"BHBAT01", b"ram", b"64", b"1024", sha256(page).hexdigest().encode()])
-        words = struct.unpack("<256I", page)
+        self.assertEqual(head, [b"BHBAT01", b"ram", b"64", b"4096", sha256(page).hexdigest().encode()])
+        words, more = struct.unpack("<256I", page[:1024]), struct.unpack("<768I", page[1024:])
+        self.assertEqual((page[1024:1028], more[1:101], more[101:]), (b"NHE1", (0,)*100, (4321,)+(0,)*666))
         got = check_hub.car_and_cash(SimpleNamespace(records=words))
         self.assertEqual(got, dict(car=2, level=2, cash=self.me.cash, earned=self.me.earned, bought=1 << 6, fitted=1 << 4,
                                    won=(3, 0, 0, 0), used=1, races=5, wins=5))
@@ -88,7 +108,7 @@ class Tours(unittest.TestCase):
             for number in (1001, 1201):
                 (original/line.DRIVERS/f"{number}.arm").write_bytes(b"%d" % number*1000)
             images = [dict(path="race.arm", sha256="")]
-            for name in (check_hub.machine.CLI, check_hub.machine.MACHINE, check_hub.machine.BOARD20+".lock.json", "race.arm"):
+            for name in (check_hub.machine.CLI, check_hub.machine.MACHINE, check_hub.hub.BOARD+".lock.json", "race.arm"):
                 (root/name).write_bytes(b"old")
             disc = bytearray(8*hub.SECTOR)
             struct.pack_into("<I", disc, 4, 8)

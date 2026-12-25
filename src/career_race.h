@@ -12,6 +12,7 @@
 #define career_live() (career_here() && RUN->live)
 
 static const CareerEvent *career_event(void) { return CAREER->event+RUN->event; }
+static const CareerStars *career_stars(void); /* Of style_menu.h. */
 
 /* In place of the field of a quick race. */
 static void career_lineup(void) {
@@ -67,7 +68,7 @@ static void career_settle(void) {
     career_race(career_event(),RUN,finished);
     if(RUN->state==RUN_NEXT) return;
     won=RUN->state==RUN_WON;
-    open=career_open(CAREER,SAVE,list);
+    open=career_open(CAREER,SAVE,career_stars(),list);
     purse=won?career_purse(CAREER,list,open,RUN->event,(int)SAVE->level):0;
     career_finish(CAREER,SAVE,RUN->event,purse,won);
     RUN->paid=purse;

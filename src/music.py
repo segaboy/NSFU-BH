@@ -75,7 +75,7 @@ def clock_driver(ports):
         branches.append((len(code),target))
         op(0)
 
-    op(0x1239, 0x100704)               # MOVE.B mute,D1
+    op(0x1239, 0x100706)               # MOVE.B mute,D1
     branch(0x6700, "advance")
     op(0x7000)                         # mute sends tick zero
     op(0x1239, 0x100710)

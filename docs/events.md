@@ -27,7 +27,7 @@ the rest of the field. A win counts toward the course challenge.
 ## Sprint
 
 Four cars race from one end of a street to the other. The event is in the
-[menu](menu.md) of board v20, and `scripts/courses.py` adds its courses. They
+[menu](menu.md) of board v21, and `scripts/courses.py` adds its courses. They
 are the tracks 1102 to 1109 of the game, 2.9 to 8.2 km long, in both
 directions. A chequered line crosses the road at the start and at the finish.
 The display shows the metres to the finish instead of the laps, and the best

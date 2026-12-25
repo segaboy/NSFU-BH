@@ -4,6 +4,7 @@
 #pragma once
 #include "career.h"
 #include "options.h"
+#include "bodywork.h"
 #define RECORD_MAGIC 0x0142484eU
 /* The circuits, the same in reverse, the sprints and those in reverse. A
  * course that crosses its line again has a Drift Attack too. */
@@ -29,9 +30,37 @@ typedef struct {
     unsigned mix[24];
     Career career;
     unsigned options, keys; // Of options.h.
+    // The look of every car of the menu, and the one in the career. See looks.h.
+    unsigned look[24];
+    CareerLooks dress;
+    // The parts that every car of the menu wears, and the one in the career. See bodywork.h.
+    uint32_t coat[24][2];
+    CareerCoat shell;
 } Records;
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
+
+/* What follows in the save of board v21, whose drive keeps more than the battery of v19. */
+typedef struct {
+    unsigned magic;
+    unsigned layer[24][4]; // The vinyls on every car of the menu, and on the one in the career. See livery.h.
+    unsigned own[4];
+    unsigned style;        // The player's points of style.h, from all races.
+    unsigned sticker[24][7]; // The stickers on every car, in the same way. See sticker.h.
+    unsigned own_sticker[7];
+    unsigned songs[2];     // What the player has changed in the list of songs, two bits each. See songs.h.
+    unsigned volumes;      // Four bits for each volume of voices.h, as the distance to the usual one.
+    unsigned turns;        // Whose turn it is in that list, eight bits for the menu and eight for the races.
+} Extras;
+#define EXTRAS_MAGIC 0x3145484eU /* NHE1 */
+#define EXTRAS ((volatile Extras *)0x1a0400u)
+_Static_assert(sizeof(Extras)<=3072,"the save is too small");
+static inline void extras_open(volatile Extras *e) {
+    if (e->style>STYLE_RICHEST) e->style=0;
+    if (e->magic==EXTRAS_MAGIC) return;
+    for (unsigned i=0;i<sizeof(Extras)/4;i++) ((volatile unsigned *)e)[i]=0;
+    e->magic=EXTRAS_MAGIC;
+}
 
 /* 1001 to 1008 are circuits and 1102 to 1109 sprints. In reverse they start
  * with a two. */
@@ -94,6 +123,10 @@ static inline void record_open(volatile Records *p) {
         for (int i=0;i<24;i++) p->mix[i]=0;
         for (unsigned i=0;i<sizeof(Career)/4;i++) ((volatile unsigned *)&p->career)[i]=0;
         p->options=p->keys=0;
+        for (int i=0;i<24;i++) p->look[i]=0;
+        for (unsigned i=0;i<sizeof(CareerLooks)/4;i++) ((volatile unsigned *)&p->dress)[i]=0;
+        for (int i=0;i<48;i++) p->coat[i>>1][i&1]=0;
+        for (unsigned i=0;i<sizeof(CareerCoat)/4;i++) ((volatile unsigned *)&p->shell)[i]=0;
         p->magic=RECORD_MAGIC;
     }
     for (int i=0;i<2*RECORD_STRIPS;i++)

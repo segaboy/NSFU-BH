@@ -34,6 +34,9 @@ static int previous, crash;
 // a pause on either frame resumes the same batch. `tapped` holds presses
 // for the next batch, and `batch` is set on the frames that post one.
 static int half, tapped, batch, boost_batch;
+#ifdef NSFU_TA
+static int spare; // The menu has time for one of the jobs that take some milliseconds in this frame.
+#endif
 #ifndef NSFU_PACK
 static int ai_speed,ai_rem,other_rem;
 #endif
@@ -84,10 +87,16 @@ static int section(int distance);
 #endif
 #ifdef NSFU_HUB
 #include "parts.h"
+#include "riders.h"
 #include "career_race.h"
+#include "style_race.h"
+#include "sounds.h"
 #else
 #define career_live() 0
 #define career_lineup()
+#define riders_name()
+#define rider_mark(i,first) (first)
+#define sound_tone(tone)
 #endif
 #include "display.h"
 #ifdef NSFU_DRIFT
@@ -131,6 +140,7 @@ static void restart(void) {
 #endif
 #ifdef NSFU_PACK
     lineup_quick(JOB->pro);
+    riders_name();
     if(career_live()) career_lineup();
 #endif
 #ifdef NSFU_DRIFT
@@ -153,7 +163,10 @@ static void restart(void) {
     JOB->rival_lane=780; JOB->collisions=0;
     JOB->boosting=0; JOB->phase=1;
 #ifdef NSFU_HUB
+    JOB->room=0;
     unsaved=1;
+    style_restart();
+    sounds_restart();
 #endif
 #ifdef NSFU_PACK
     crash=0;
@@ -206,6 +219,18 @@ static void lever(int down) {
     drive_lever(&driver,down&32,down&16);
 #endif
 }
+#ifdef NSFU_HUB
+#define PLAY_AXES 0x0500000cu
+// How far the stick and the triggers of a gamepad go. Everything else goes all the way, also on board v19.
+static void sticks(int turn) {
+    static const uint8_t action[3]={KEY_LEFT,KEY_GAS,KEY_BRAKE};
+    unsigned axes=hub_live()?PORT(PLAY_AXES):0;
+    for(int i=0;i<3;i++) {
+        int far=key_travel(own_keys,action[i]+(!i && turn>0),axes);
+        driver.ease[i]=far?256-far:0;
+    }
+}
+#endif
 // Fifteen exchanges a second with the rest of the board.
 static void worker_batch(int nitro,int gas,int brake,int turn) {
     batch=1;
@@ -301,8 +326,15 @@ static void update(int keys) {
     }
     JOB->keys=keys;
     batch=0;
+#ifdef NSFU_TA
+    spare=1;
+#endif
 #ifdef NSFU_HUB
     if(!JOB->phase) { front_update(down); front_hide(); return; }
+    if(driver.finish) {
+        if(down&(64|512)) sound_tone(TONE_SELECT);
+        down=style_result(down);
+    }
     if(driver.finish && career_live()) { career_result(down); return; }
     if(driver.finish && hub_live() && (down&(64|512))) { front_open(PAGE_RACE,RACE_START); return; }
 #endif
@@ -312,6 +344,7 @@ static void update(int keys) {
 #endif
     if(down&256) { restart(); return; }
     if(down&64) {
+        sound_tone(JOB->phase==3?TONE_BACK:TONE_NOTICE);
         if(JOB->phase==3) JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
         else {
             mute(); JOB->phase=3;
@@ -362,6 +395,9 @@ static void update(int keys) {
         turn=!!(keys&8)-!!(keys&4);
         lever(down);
     }
+#ifdef NSFU_HUB
+    sticks(turn);
+#endif
 #ifdef NSFU_PACK
     if(lineup.dry) nitro=0;
 #endif
@@ -440,6 +476,10 @@ static void update(int keys) {
             driver.distance=-BACKSTOP;
             if(driver.speed<0) driver.speed=0;
         }
+#endif
+#ifdef NSFU_HUB
+        style_step(live,nitro);
+        sounds_step();
 #endif
         if(driver.finish) break;
 #else
@@ -546,6 +586,9 @@ static void render(void) {
 #ifdef NSFU_MIRROR
     rear_view();
 #endif
+#ifdef NSFU_RASTER_BASE
+    if(JOB->phase) shift_lights_ready();
+#endif
     while(JOB->reply!=seq) {
         if(TIME-start>=120000) fault(51);
         IDLE();
@@ -556,16 +599,24 @@ static void render(void) {
 #endif
     JOB->render_us=TIME-start;
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-    finish_draw();
+    if(JOB->room) room_draw();
+    else {
+        finish_draw();
 #ifdef NSFU_DRAG_COURSE
-    barrier_draw();
+        barrier_draw();
 #endif
-    foreground_draw();
+        foreground_draw();
+    }
 #endif
     draw_car();
 #ifdef NSFU_DRIFT
-    spray_draw();
-    boost_fx_draw();
+#ifdef NSFU_PACK
+    if(!JOB->room)
+#endif
+    {
+        spray_draw();
+        boost_fx_draw();
+    }
 #endif
     hud();
 #ifdef NSFU_AUX19
@@ -586,6 +637,9 @@ static void render(void) {
 #endif
 #ifdef NSFU_AUX19
     uint32_t ready=TIME;
+#ifdef NSFU_HUB
+    livery_idle(publish_at);
+#endif
     while((int32_t)(TIME-publish_at)<0) IDLE();
     display_wait=TIME-ready;
     if(seq<=4096) PORT(0x18a000+(seq-1)*4)=TIME;
@@ -689,6 +743,9 @@ void boot(void) {
     front_boot();
     if(hub_live() && HUB->boots) due=TIME+60000; // The other processors are awake.
 #endif
+#ifdef NSFU_TA
+    look_mix(LOOKS,car_style(),look_get(look_worn,LOOK_TINT),car_skin,LOOK_ROWS);
+#endif
     while((int32_t)(TIME-due+50000)<0) IDLE();
 #ifdef NSFU_HUB
     /* Without a race to start, an error on the disc has ended the event of a career. */
@@ -704,6 +761,9 @@ void boot(void) {
     menu_open();
 #endif
     for(;;) {
+#ifdef NSFU_HUB
+        livery_idle(due);
+#endif
         while((int32_t)(TIME-due)<0) IDLE();
         uint32_t start=TIME;
         int keys=PORT(ARM60_PLAY_CONTROLS);
@@ -717,6 +777,10 @@ void boot(void) {
         snapshot();
 #ifdef NSFU_PACK
         camera_step();
+#endif
+#ifdef NSFU_HUB
+        sounds_play();
+        songs_play();
 #endif
 #ifdef NSFU_AUX19
         publish_at=due+30000;

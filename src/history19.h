@@ -17,7 +17,7 @@ static void history19_draw(void) {
     if (!JOB->phase) return;
     if (batch && (JOB->phase==1 || JOB->phase==2)) {
         const int values[] = {
-            (JOB->keys&1)*255, ((JOB->keys>>1)&1)*255, JOB->rpm*4, JOB->gear*42,
+            drive_part(&driver,DRIVE_GAS,JOB->keys&1)-1, drive_part(&driver,DRIVE_STOP,JOB->keys&2)-1, JOB->rpm*4, JOB->gear*42,
             mag(JOB->speed), JOB->boost*4, JOB->boosting*255, JOB->wind*4,
             JOB->wake*4, JOB->heat*4,
             mag(driver.steer)>>5, mag(driver.lateral)>>3, mag(driver.side_speed)>>3,
@@ -27,7 +27,7 @@ static void history19_draw(void) {
             mag(driver.heave)*2
 #else
             mag(course[JOB->segment].slope), mag(course[JOB->segment].bend),
-            mag(driver.prev_turn)*128, JOB->shake*16
+            mag(driver.prev_turn)>>1, JOB->shake*16
 #endif
         };
         // Counts through the first round, then stays within the second.

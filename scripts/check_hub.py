@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Drive the menu of a v20 package and compare what it switches with its disc and the v19 package.
+"""Drive the menu of a v21 package and compare what it switches with its disc and the v19 package.
 
 Each case boots the board, replays keys and stops in the middle of a race or a
 menu page. The board's memories then show whether the claim holds. The player's
@@ -9,6 +9,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from hashlib import sha256
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -18,31 +19,60 @@ import subprocess
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
+import bodywork
+import cast
 import career as story
+import city
 import garage as g
 import hub
 import line
+import looks
 import nsfu_machine as machine
 import parts
+import saves
+import shapes
+import skins
+import songbank
+import soundbank
+import stickers
+import style as points
 from chassis import Levels
 from replay import FIELD_NAMES, FIELDS, METRO_FIELDS, METRO_NAMES, NO_WINDOW, dump, require
+import visuals
 
 GAS, BRAKE, LEFT, RIGHT, SHIFT_UP, PAUSE, NITRO, RESTART, SPACE = 1, 2, 4, 8, 32, 64, 128, 256, 512
 UP, DOWN = GAS, BRAKE
+KEY_BITS = 16
 CIRCUIT, ATTACK, KNOCKOUT, DRIFT, DRAG, SPRINT = range(6)
 STATE = FIELDS+METRO_FIELDS
 SESSION = """magic boots frames late racing course wanted event pro car tune mesh mesh_car kit_car fitted
 error""".split()
+BLOCKS = 3+2*hub.MOST["KINDS"]  # Words behind the parts of the course: which blocks are on display, and all in memory.
+RIDERS = 2*hub.MOST["RIDERS"]+1  # Words behind those: the other cars of the next race, those in memory, and a count.
+SKIN = 4  # Words behind those: where the picture on the paint lies, the blocks that have their places on it, and the windows of two bodies.
+SOUNDS = len(soundbank.GROUPS)  # Words behind those: which groups of sounds are in memory.
+SONG = "song place fed busy shown".split()  # The last words: the song that plays, as in src/songs.h.
 RECORDS = 256
 CAREER = 130  # The first word of the career on the save page. The order is that of Career in src/career.h.
 CAREER_WORDS = 13
 OPTIONS = CAREER+CAREER_WORDS  # What the options page has set, and after it the keys, as in src/options.h.
+LOOK = OPTIONS+2  # The look of every car, as in src/looks.h.
+DRESS = LOOK+24  # The look in the career, and the paints, tints and lights that the player has paid for.
+COAT = DRESS+4  # The parts of the body of every car, as in src/bodywork.h.
+SHELL = COAT+48  # The same for the career, with the level of each part and all that the player owns.
+STYLE = 1+skins.LAYERS*25  # Words behind these records in the save of v21: a mark, the vinyls of 24 cars and of the career, style points,
+STUCK = STYLE+1  # and the stickers of 24 cars and of the career.
+TUNED = STUCK+stickers.WORDS*25  # Then what the player has changed in the list of songs, the volumes, and whose turn it is.
+EXTRAS = TUNED+4
+WINDOWS, NEON = 3, 4  # Groups on the page of looks, behind the finishes of the paint.
 RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
 # wind streaks, whose generator runs freely from power on.
 CLOCKS = {"render_us", "max_us", "sim_us", "wind"}
 # These also hold the last picture of a menu.
 TOTALS = {"four_frames", "intersections", "wet_lights", "sidewalks", "returns", *(f"{name}_frames" for name in METRO_NAMES)}
+# These depend on the other cars. A long one is no longer drawn when it is a little farther from the camera.
+SIGHTS = {"visible", "four_frames", *(f"{name}_{count}" for name in METRO_NAMES for count in ("tri", "frames"))}
 # These count from the start of a program.
 STEPS = {"request", "reply", "frame", "tick"}
 FIRST = 100000  # The first frame of a program that boots the board, in microseconds.
@@ -51,6 +81,10 @@ COUNTDOWN = 81  # Frames from a restart to GO.
 RACING, RESULTS = 2, (4, 5)  # Phases.
 GEARBOX = "nes.mmc5_exram_1k", 0xf0  # The five shift points that front_gears of src/front.h writes.
 DRIVES = hub.COURSES+"/drives.json"  # Which courses the drives of courses.py belong to, and how long they are.
+VIEW, VIEWS = 4096, 128  # After a run BootHush gives at most 128 views of its memory, each of up to 4 KiB.
+# The notes of the street program, and one line of each of the sixteen rows of tiles that they are about.
+WALLS = [(visuals.DEST["pictures.bin"], visuals.OFFSET["pictures.bin"], city.CELL**2),
+         *(("ps1.vram_1m", 2048*(city.CELL*row+9)+2*768, 16*city.CELL) for row in range(16))]
 
 
 def tap(key, times=1):
@@ -62,10 +96,21 @@ def step(count):
     return tap(RIGHT if count > 0 else LEFT, abs(count))
 
 
+def pad(right=0, gas=0, brake=0):
+    """A gamepad: how far its stick leans to the right, up to 127, and how far its triggers are pulled, up to 255.
+    Their keys are down as well. Above the keys lies the word that the board has for the guest."""
+    keys = GAS*(gas > 0) | BRAKE*(brake > 0) | RIGHT*(right > 0) | LEFT*(right < 0)
+    return keys | (right & 255 | brake << 16 | gas << 24) << KEY_BITS
+
+
+ROWS = 0x100000, 0x5a0000  # Of the blocks in the memory of the PowerVR2, as in src/blocks.h.
+SKINS = 0x2de000, 0x77e000  # Of the picture on the paint of a car with vinyls, as in src/livery.h.
+FIELD = [0x380000+i*cast.BYTES for i in range(5)]+[0x480000]  # The other cars in the same memory, as in src/field.h.
 BOOT = [(0, 15)]
 # From below, for the career comes first on a disc that has one.
 OPEN_RACE = tap(UP, 4)+tap(SPACE)
 OPEN_GARAGE = tap(UP, 3)+tap(SPACE)
+OPEN_BODY = OPEN_GARAGE+tap(DOWN, 3)+tap(SPACE)
 LEAVE = tap(PAUSE)+[(0, 4)]+tap(SPACE)+[(0, 4)]  # From a race to its menu page.
 OPEN_EVENTS = tap(SPACE)+[(0, 10)]  # The career, once it has begun.
 BUY_CAR = OPEN_EVENTS+[(0, 30)]+tap(DOWN)+tap(SPACE)+[(0, 10)]  # A new career with the first car on offer.
@@ -79,7 +124,8 @@ def start(events=0, tracks=0, turn=0):
 
 def fit(cars, tunes):
     """From the garage page to the race page with another car, which takes a moment to load."""
-    return step(cars)+[(0, 30)]+tap(DOWN)+step(tunes)+tap(DOWN, 3)+tap(SPACE)
+    # The way there is the last row, right before the first one.
+    return step(cars)+[(0, 30)]+tap(DOWN)+step(tunes)+tap(UP, 2)+tap(SPACE)
 
 
 def assemble(levels):
@@ -87,16 +133,183 @@ def assemble(levels):
     # The smallest bottle of nitrous is always on board.
     counts = levels._replace(nitrous=max(0, levels.nitrous-1))
     return (tap(DOWN, 2)+tap(SPACE)+[press for count in counts for press in tap(RIGHT, count)+tap(DOWN)] +
-            [(0, 10)]+tap(PAUSE)+tap(DOWN, 2)+tap(SPACE))
+            [(0, 10)]+tap(PAUSE)+tap(UP, 3)+tap(SPACE))
+
+
+class Palette:
+    """The page with the paints, tints and neon lights, and where its cursor is."""
+    COLUMNS = 10
+
+    def __init__(self, table):
+        self.counts = looks.HEAD.unpack_from(table)[1:]
+        self.row = self.column = 0
+
+    def cells(self, group):
+        """The paints, or the tints or lights behind the cell that stands for none."""
+        return self.counts[group]+(group >= WINDOWS and self.counts[group] > 0)
+
+    def lines(self, group):
+        return -(-self.cells(group)//self.COLUMNS)
+
+    def number(self, group, cell):
+        """What the save page calls a cell. The paints count through all finishes."""
+        return cell if group >= WINDOWS else sum(self.counts[:group])+cell+1
+
+    def look(self, *picks):
+        """The word for a paint, a tint and a light, each a group and a cell."""
+        return sum(self.number(group, cell) << {WINDOWS: 8, NEON: 13}.get(group, 0) for group, cell in picks)
+
+    def go(self, group, cell, press=tap):
+        """The keys that move the cursor to a cell. First to its row, then along it."""
+        row, column = sum(map(self.lines, range(group)))+cell//self.COLUMNS, cell % self.COLUMNS
+        last = min(self.COLUMNS, self.cells(group)-cell//self.COLUMNS*self.COLUMNS)-1
+        down, right = row-self.row, column-min(self.column, last)
+        self.row, self.column = row, column if right else self.column  # It comes back out of a short row.
+        return press(DOWN if down > 0 else UP, abs(down))+press(RIGHT if right > 0 else LEFT, abs(right))
+
+
+def along(steps, count, press=tap):
+    """The shorter way along a row whose ends meet."""
+    steps %= count
+    return press(RIGHT, steps) if 2*steps <= count else press(LEFT, count-steps)
+
+
+class Sheet:
+    """The page with the vinyls of a car: its layers, and where its cursor is. No layer is locked."""
+    LAYER, KIND, VINYL, INK = range(4)  # Its rows. The last one is the first of the colours.
+    COLUMNS = 16
+
+    def __init__(self, offers):
+        self.offers = offers
+        self.layers = [[None, [1, 0, 2]] for _ in range(skins.LAYERS)]  # A vinyl, and its colours. These are the first ones.
+        self.row, self.layer = self.KIND, 0
+
+    def on_offer(self, group=None):
+        """The page leaves out what another layer has."""
+        taken = [row["number"] for i, (row, _) in enumerate(self.layers) if row and i != self.layer]
+        return [row for row in self.offers if row["number"] not in taken and group in (None, row["group"])]
+
+    def go(self, row, press=tap):
+        keys = press(DOWN if row > self.row else UP, abs(row-self.row))
+        self.row = row
+        return keys
+
+    def turn(self, layer, press=tap):
+        """To another layer."""
+        keys = self.go(self.LAYER, press)+along(layer-self.layer, skins.LAYERS, press)
+        self.layer = layer
+        return keys
+
+    def lower(self, press=tap):
+        """Exchange the layer with the one below. The cursor stays with it."""
+        there = (self.layer+1) % skins.LAYERS
+        self.layers[self.layer], self.layers[there] = self.layers[there], self.layers[self.layer]
+        self.layer = there
+        return self.go(self.LAYER, press)+press(SPACE)
+
+    def pick(self, vinyl, press=tap):
+        """First to its kind, which begins behind the choice of none, and there to the vinyl."""
+        kinds = [None, *dict.fromkeys(row["group"] for row in self.on_offer())]
+        now = self.layers[self.layer][0]
+        steps = kinds.index(vinyl["group"])-kinds.index(now and now["group"])
+        kind = self.on_offer(vinyl["group"])
+        keys = self.go(self.KIND, press)+along(steps, len(kinds), press)
+        if steps:
+            now = kind[0]
+        keys += self.go(self.VINYL, press)+along(kind.index(vinyl)-kind.index(now), len(kind), press)
+        self.layers[self.layer][0] = vinyl
+        return keys
+
+    def dye(self, i, ink, press=tap):
+        """Another colour, in the table that Space opens."""
+        inks = self.layers[self.layer][1]
+        (row, column), (new, there) = divmod(inks[i], self.COLUMNS), divmod(ink, self.COLUMNS)
+        # The last line can be short, so go along the upper one of both.
+        line, inks[i] = min(row, new), ink
+        return (self.go(self.INK+i, press)+press(SPACE)+press(UP, row-line)+press(RIGHT if there > column else LEFT, abs(there-column)) +
+                press(DOWN, new-line)+press(SPACE))
+
+    def words(self):
+        """What the save page has for the layers."""
+        return tuple(row["number"] | inks[0] << 10 | inks[1] << 17 | inks[2] << 24 if row else 0 for row, inks in self.layers)
+
+
+class Labels:
+    """The page with the stickers of a car, and where its cursor is. No zone is locked. offered are the makers of a career."""
+    ZONE, LAYOUT, PLACE, MAKER, COLOUR, ROWS = range(6)
+
+    def __init__(self, game, car, offered=None):
+        windows, _, places = game.places(car)
+        self.offered = range(len(game.makers())) if offered is None else offered
+        # The layouts of each zone that the car has, as the number of places in each. A window has one.
+        self.zones = {zone: [1] for zone, sector in zip(stickers.ZONES, windows) if sector}
+        self.zones.update((zone, [count if any(places[first+i]["pieces"] for i in range(count)) else 0 for count, first in layouts])
+                          for zone, layouts in stickers.LAYOUTS.items())
+        self.zones = {zone: layouts for zone, layouts in self.zones.items() if any(layouts)}
+        self.worn, self.small = {}, set()
+        self.row, self.zone, self.spot, self.black = self.ZONE, next(iter(self.zones)), 0, 0
+
+    def go(self, row, press=tap):
+        steps, self.row = (row-self.row) % self.ROWS, row
+        return press(DOWN, steps) if 2*steps <= self.ROWS else press(UP, self.ROWS-steps)
+
+    def layout(self, zone):
+        """Whether a zone has its smaller places. Some cars lack one or the other."""
+        return (zone in self.small) == bool(self.zones[zone][zone in self.small])
+
+    def look(self, spot):
+        """The page takes the colour of the sticker in a place."""
+        self.spot = spot
+        self.black = self.worn.get((self.zone, spot), self.black) & stickers.BLACK
+
+    def turn(self, zone, press=tap):
+        """To another zone of the car."""
+        zones = list(self.zones)
+        if zone == self.zone:
+            return []
+        keys = self.go(self.ZONE, press)+along(zones.index(zone)-zones.index(self.zone), len(zones), press)
+        self.zone = zone
+        self.look(0)
+        return keys
+
+    def arrange(self, small, press=tap):
+        """To the larger or the smaller places of a zone that has both."""
+        if small == self.layout(self.zone) or not all(self.zones[self.zone]):
+            return []
+        self.small ^= {self.zone}
+        self.look(0)
+        return self.go(self.LAYOUT, press)+press(RIGHT)
+
+    def place(self, spot, press=tap):
+        steps = spot-self.spot
+        self.look(spot)
+        return self.go(self.PLACE, press)+along(steps, self.zones[self.zone][self.layout(self.zone)], press) if steps else []
+
+    def pick(self, maker, black, press=tap):
+        """The sticker of a maker for this place."""
+        rear = [0] if self.zone == "rear window" else []  # What the car comes with. Every other place is empty at first.
+        choices = [stickers.BARE if rear else 0, *rear, *(1+i for i in self.offered)]
+        now = self.worn.get((self.zone, self.spot), 0) & ~stickers.BLACK
+        keys = self.go(self.MAKER, press)+along(choices.index(1+maker)-choices.index(now), len(choices), press)
+        if black != bool(self.black):
+            keys += self.go(self.COLOUR, press)+press(RIGHT)
+        self.black = stickers.BLACK*black
+        self.worn[self.zone, self.spot] = 1+maker | self.black
+        self.small = self.small | {self.zone} if self.layout(self.zone) else self.small-{self.zone}
+        return keys
+
+    def words(self):
+        """What the save page has for them."""
+        return stickers.words(self.worn, self.small)
 
 
 class Game:
-    """A v20 package, its disc catalogue and the v19 package that it came from."""
+    """A v21 package, its disc catalogue and the v19 package that it came from."""
     def __init__(self, package, original=None):
         self.root = Path(package).resolve(strict=True)
         self.manifest = machine.read(self.root/"nsfu.images.json")
-        require(self.manifest["board_id"] == machine.BOARD20, "expected a v20 package")
-        lock = machine.lock_data(self.root/(machine.BOARD20+".lock.json"), machine.BOARD20)
+        require(self.manifest["board_id"] == hub.BOARD, "expected a v21 package")
+        lock = machine.lock_data(self.root/(hub.BOARD+".lock.json"), hub.BOARD)
         self.targets = lock["guest_abi"]["media_targets"]
         self.disc = self.root/self.manifest["media"]["path"]
         self.original = original and Path(original).resolve(strict=True)
@@ -116,8 +329,9 @@ class Game:
             at = 16+hub.MOST["COURSES"]*hub.COURSE.size+i*hub.CAR.size
             name, tunes, *blobs = hub.CAR.unpack_from(raw, at)
             self.cars.append(dict(name=name.rstrip(b"\0").decode(), tunes=tunes,
-                                  **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes"), blobs)}))
-        self.career, self.briefings = loads(raw[hub.INDEX-2*16:hub.INDEX])
+                                  **{key: loads(blob)[0] for key, blob in zip(("mesh", "kit", "mixes", "shapes", "vinyls"), blobs)}))
+        self.career, self.briefings, self.looks, *_, self.cast, self.style, self.brands, self.sounds, self.songs = loads(
+            raw[hub.behind("career"):hub.INDEX])
 
     def read(self, lba, sectors):
         with self.disc.open("rb") as file:
@@ -128,13 +342,146 @@ class Game:
         """Places in memory that hold a loaded image, with the bytes that belong there."""
         raw = self.read(load["lba"], load["sectors"])
         if part == "surface.vram":
-            # The first 640 columns are the picture. The texture pages lie to the right.
-            spans = [(2048*y+1280, 768) for y in range(20, 512, 60)]
+            # The first 640 columns are the picture, with the palettes of the walls below. To the right are the pages
+            # of the road and the lights, and below also the one of the instruments. A race loads the walls between them.
+            spans = [(2048*y+x, 256) for y in range(20, 512, 60) for x in ((1280, 1792) if y >= 256 else (1280,))]
+            # The palettes leave a gap for the mask of the spray.
+            spans += [(2048*(city.TOP+row)+x, size) for row in (0, city.ROWS//2, city.ROWS-1) for x, size in ((0, 1024), (1056, 224))]
         else:
             # A race program changes the variables at its end.
             size = len(raw)*3//4 if part == "race.arm" else len(raw)
-            spans = [(size*i//8 & ~255, 1024) for i in range(8)]
+            # The street program keeps notes in the first cell of the pictures.
+            start = 1024 if part == "pictures.bin" else 0
+            spans = [(max(start, size*i//8 & ~255), 1024) for i in range(8)]
         return [(self.targets[load["target"]], load["offset"]+at, raw[at:at+size]) for at, size in spans]
+
+    def wardrobe(self, car):
+        """The parts of the body that a car can wear: rows of a sector, its number of sectors, a level and a brand for each kind."""
+        load = self.cars[car]["shapes"]
+        raw = self.read(load["lba"], load["sectors"])
+        _, _, *first, _ = bodywork.HEAD.unpack_from(raw)
+        rows = [bodywork.SHAPE.unpack_from(raw, bodywork.HEAD.size+i*bodywork.SHAPE.size) for i in range(first[-1])]
+        return [rows[a:b] for a, b in zip(first, first[1:])]
+
+    def block(self, kind, row, lba, sectors):
+        """Windows like the ones above for a block in one of its two places. The guest writes to its list of triangles."""
+        raw = self.read(lba, sectors)
+        triangles, texture = shapes.HEAD.unpack_from(raw)[6:8]
+        at = ROWS[row]+sum(list(shapes.ROOM.values())[:kind])
+        return [(hub.VIDEO, at+first, raw[first:min(first+512, end)])
+                for first, end in ((0, triangles), (texture, len(raw)), ((texture+len(raw))//2 & ~3, len(raw)))]
+
+    def below(self, car=0):
+        """The rows of the garage and of the shop that follow the one with the body parts."""
+        list_of_car = self.cars[car]["vinyls"]
+        found = ("paint", self.looks["sectors"]), ("vinyls", list_of_car["sectors"]), ("decals", list_of_car["sectors"] and self.brands["sectors"])
+        return [name for name, there in found if there]
+
+    def onward(self, name, car=0):
+        """How far one of these rows is from the last one, which leads to the race."""
+        return len(self.below(car))-self.below(car).index(name)
+
+    def vinyls(self, car):
+        """The vinyls of a car, and the lines of its doors, which are a layer as well."""
+        load = self.cars[car]["vinyls"]
+        raw = self.read(load["lba"], load["sectors"])
+        _, _, lba, sectors, count = skins.LIST.unpack_from(raw)
+        names = "name", "number", "lba", "sectors", "inks", "group", "unlock"
+        rows = [dict(zip(names, skins.VINYL.unpack_from(raw, skins.LIST.size+i*skins.VINYL.size))) for i in range(count)]
+        return rows, dict(lba=lba, sectors=sectors)
+
+    def makers(self):
+        """The makers of the stickers."""
+        return stickers.makers_of(self.read(self.brands["lba"], self.brands["sectors"]))
+
+    def places(self, car):
+        """Where a car has room for stickers. See stickers.places_of()."""
+        load = self.cars[car]["vinyls"]
+        return stickers.places_of(self.read(load["lba"], load["sectors"])[skins.LIST.size+skins.VINYL.size*skins.MOST:])
+
+    def picture(self, car, paint, inks, layers, labels=None):
+        """Windows on the picture on the paint of a car, once for each of its places. They have four lines of each row of tiles.
+        layers are those of Sheet. The first one lies on top, the lines of the doors on all of them, and on those the stickers."""
+        _, lines = self.vinyls(car)
+        layers = [(row, [inks[ink]["color"] for ink in own]) for row, own in layers[::-1] if row]+[(lines, [[0]*3]*3)]
+        files = [(skins.trimmed(self.read(row["lba"], row["sectors"])), own) for row, own in layers]
+        texels = skins.mixed(paint["facing"], files, paint["strength"])
+        if labels:
+            makers, (_, sector, places) = self.makers(), self.places(car)
+            for (zone, spot), value in sorted(labels.worn.items(), key=lambda row: stickers.SLOTS[row[0][0]]+row[0][1]):
+                many, first = stickers.LAYOUTS.get(zone, ((0, 0), (0, 0)))[labels.layout(zone)]
+                if spot >= many:
+                    continue
+                place, black = places[first+spot], value >> 7
+                maker = makers[(value & 127)-1]
+                at, start = divmod(place["at"]+maker["rows"][black]*place["bytes"], hub.SECTOR)
+                raw = self.read(sector+at, -(-(start+place["bytes"])//hub.SECTOR))[start:]
+                texels = stickers.stuck(texels, place["pieces"], raw, maker["colours"][black], paint["strength"])
+        raw, line = texels.astype("<u2").tobytes(), 2*skins.SIDE
+        spans = [line*(skins.TILE*i+4*(i % 4)) for i in range(skins.ROW)]
+        return [[(hub.VIDEO, place+at, raw[at:at+4*line]) for at in spans] for place in SKINS]
+
+    def panes(self, car, labels):
+        """Windows on the stickers of both windows of the car, once for each place of its body. They have some lines of each."""
+        (sectors, _, _), makers, (lba, size, *_) = self.places(car), self.makers(), self.wardrobe(car)[0][0]
+        (texture, surface), found = shapes.HEAD.unpack_from(self.read(lba, size))[7:9], [[], []]
+        width, height = (8 << (surface >> shift & 7) for shift in (3, 0))
+        for window, zone in enumerate(stickers.ZONES[:2]):
+            value = labels.worn.get((zone, 0), 0)
+            if value & 127 in (0, stickers.BARE):
+                continue
+            maker, black = makers[(value & 127)-1], value >> 7
+            at, start = divmod(maker["rows"][black]*stickers.PANE, hub.SECTOR)
+            raw = self.read(sectors[window]+at, stickers.PANE//hub.SECTOR+1)[start:]
+            texels = stickers.pane(raw, maker["colours"][black]).astype("<u2")
+            for row, line in ((row, line) for row in (0, 1) for line in (12, 17)):
+                place = texture+2*((height-stickers.HIGH+line)*width+stickers.WIDE*window)
+                found[row].append((hub.VIDEO, ROWS[row]+place, texels[line].tobytes()))
+        return found
+
+    def offers(self, car):
+        """The level of every part of the body and of every paint, tint and light, for career.Career.groom()."""
+        table = looks.unpack(self.read(self.looks["lba"], self.looks["sectors"])) if self.looks["sectors"] else {}
+        rows = self.wardrobe(car)[1:] if self.cars[car]["shapes"]["sectors"] else []
+        return ([[level for _, _, level, _ in row] for row in rows] or [[0]]*len(story.COATS))+[
+            [0, *(row["level"] for row in table.get(kind+"s", []))] for kind in looks.KINDS]
+
+    def points(self):
+        """What the disc says about style points, see style.unpack(). It is empty without them."""
+        return points.unpack(self.read(self.style["lba"], self.style["sectors"])) if self.style["sectors"] else {}
+
+    def player(self):
+        """A career.Career by the tables of this package. Without style points, no event asks for stars."""
+        table = self.points()
+        return story.Career(machine.read(self.original/story.FILE), *(table[name] for name in ("asked", "worth", "stars") if table))
+
+    def riders(self):
+        """The other cars of the disc: the first sector of each rival, and of each car of the traffic."""
+        raw = self.read(self.cast["lba"], self.cast["sectors"])
+        _, _, rivals, traffic, _ = cast.HEAD.unpack_from(raw)
+        rows = [cast.RIDE.unpack_from(raw, cast.HEAD.size+i*cast.RIDE.size)[0] & 0xffffff for i in range(rivals+traffic)]
+        return rows[:rivals], rows[rivals:]
+
+    def groups(self):
+        """The sounds: where each group goes in their memory, the load of each one of soundbank.BANKS, and the engine of each car."""
+        _, target, *words = soundbank.LISTED.unpack(self.read(self.sounds["lba"], self.sounds["sectors"])[:soundbank.LISTED.size])
+        places, rows = words[:SOUNDS], iter(words[SOUNDS:])
+        return places, {name: dict(lba=next(rows), sectors=next(rows), target=target) for name in soundbank.BANKS}, tuple(rows)[:len(self.cars)]
+
+    def tracks(self):
+        """The songs of the disc in the order of the list."""
+        raw = self.read(self.songs["lba"], self.songs["sectors"])
+        _, _, count, menu = songbank.LISTED.unpack_from(raw)
+        rows = [songbank.SONG.unpack_from(raw, songbank.LISTED.size+i*songbank.SONG.size) for i in range(count)]
+        return [dict(lba=lba, sectors=sectors, level=level, title=title.rstrip(b"\0").decode("ascii"), menu=i >= menu)
+                for i, (lba, sectors, level, title, _) in enumerate(rows)]
+
+    def rider(self, place, lba):
+        """Windows for another car in its place. The guest writes a number and an address to its list, and all corners."""
+        raw = self.read(lba, cast.SECTORS)
+        points, = struct.unpack_from("<I", raw, cast.PAGE_BYTES)
+        spans = (0, 1024), (cast.PAGE_BYTES//2, 1024), (cast.PAGE_BYTES-1024, 1024), (cast.PAGE_BYTES, 12), (cast.PAGE_BYTES+16, 16*points)
+        return [(hub.VIDEO, FIELD[place]+at, raw[at:at+size]) for at, size in spans]
 
     def scenery(self, course):
         return [w for part, load in zip(hub.PARTS, self.courses[course]["parts"]) for w in self.windows(load, part)]
@@ -153,25 +500,45 @@ class Game:
         return name if (self.original/name).is_file() else f"garage/{self.cars[car]['name']}-{row['name']}-{tune}.json"
 
 
+def views(places):
+    """Views of the memory that show all of these places, and for each place its view and where it lies in it."""
+    shown, found = [], {}
+    for i, (bank, at, size) in sorted(enumerate(places), key=lambda row: row[1]):
+        if not shown or shown[-1][0] != bank or at+size > shown[-1][1]+VIEW:
+            shown.append([bank, at, 0])
+        shown[-1][2] = max(shown[-1][2], at+size-shown[-1][1])
+        found[i] = len(shown)-1, at-shown[-1][1]
+    return shown, [found[i] for i in range(len(places))]
+
+
 class Run:
-    """One boot of the board, stopped after its keys. With log, it also reads what the test driver pressed."""
-    def __init__(self, package, manifest, events, until, folder, expected=(), save=None, log=False):
+    """One boot of the board, stopped after its keys. With log, it also reads what the test driver pressed.
+
+    expected has places in memory with the bytes that belong there. The ones in peek are only read. The walls
+    of the street are in every run that has views left for them."""
+    def __init__(self, package, manifest, events, until, folder, expected=(), save=None, log=False, peek=()):
         images = machine.read(package/manifest)
         board_id = images["board_id"]
         keep = ["--save-file"] if "save" in images else ["--battery", f"3do.dram_2m:0x1a0000:{4*RECORDS}", "--battery-file"]
+        # Only board v21 knows how far a stick leans.
+        pins = [("buttons", 0, KEY_BITS), *[("axes", KEY_BITS, 32)]*any(value >> KEY_BITS for _, value in events)]
         dump(folder/"keys.json", dict(schema_version="boothush.input_replay.v1", events=[
-            dict(device_id="board.play_controls", pin="buttons", time_ns=round(1000*us), value=value)
-            for us, value in events]))
+            dict(device_id="board.play_controls", pin=pin, time_ns=round(1000*us), value=value >> shift & (1 << bits)-1)
+            for us, value in events for pin, shift, bits in pins]))
         inspect = [("3do.dram_2m", 0x180000, 4*len(STATE)), ("3do.dram_2m", 0x18a000, 4096),
-                   ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*RECORDS),
-                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS))), ("3do.dram_2m", hub.AT["RUN"], 52),
+                   ("3do.dram_2m", 0x181000, 4096), ("3do.dram_2m", 0x187000, 160), ("3do.dram_2m", 0x1a0000, 4*(RECORDS+EXTRAS)),
+                   ("3do.dram_2m", hub.AT["SESSION"], 4*(len(SESSION)+len(hub.PARTS)+BLOCKS+RIDERS+SKIN+SOUNDS+len(SONG))),
+                   ("3do.dram_2m", hub.AT["RUN"], 52),
                    *((bank, at, len(raw)) for bank, at, raw in expected),
+                   *((bank, at+i, min(4096, size-i)) for bank, at, size in peek for i in range(0, size, 4096)),
                    *(("3do.dram_2m", line.LOG+4096*i, 4096) for i in range(line.FRAMES//2048 if log else 0))]
+        street = WALLS if len(views(inspect+WALLS)[0]) <= VIEWS else []
+        shown, found = views(inspect+street)
         cmd = [package/machine.CLI, "--machine", "custom", "--board", machine.board_file(package, board_id+".lock.json"),
                *machine.strict_args(board_id), "--images", package/manifest, "--input", folder/"keys.json",
                "--ticks", str(round(80*until)+10**7), "--until-us", str(round(until)), "--timeout-ms", "900000",
                "--check-stream", *([*keep, save] if save else [])]
-        for bank, at, size in inspect:
+        for bank, at, size in shown:
             cmd += ["--inspect-bank", f"{bank}:0x{at:x}:{size}"]
         began = perf_counter()
         done = subprocess.run(list(map(str, cmd)), cwd=package, capture_output=True, timeout=930, creationflags=NO_WINDOW)
@@ -179,19 +546,35 @@ class Run:
         require(done.returncode == 0, f"BootHush exit {done.returncode}: {(done.stderr or done.stdout)[:400]}")
         self.report = json.loads(done.stdout)
         require(self.report["status"] == "guest_time_limit", f"unexpected end: {self.report['status']}")
+        seen = [bytes.fromhex(row["bytes"]) for row in self.report["inspections"]]
         state, stamps, costs, event, records, session, career, *found = [
-            bytes.fromhex(row["bytes"]) for row in self.report["inspections"]]
+            seen[view][at:at+size] for (view, at), (_, _, size) in zip(found, inspect+street)]
         self.state = dict(zip(STATE, struct.unpack(f"<{len(STATE)}i", state)))
         self.stamps = [us for us, in struct.iter_unpack("<I", stamps) if us]
         self.costs = [us for us, in struct.iter_unpack("<I", costs) if us]
         self.event = struct.unpack("<40i", event)
-        self.records = struct.unpack(f"<{RECORDS}I", records)
-        words = struct.unpack(f"<{len(SESSION)+len(hub.PARTS)}I", session)
-        self.session = dict(zip(SESSION, words), have=words[len(SESSION):])
+        self.records, extras = (struct.unpack_from(f"<{count}I", records, at) for count, at in ((RECORDS, 0), (EXTRAS, 4*RECORDS)))
+        self.layers = [extras[i:i+skins.LAYERS] for i in range(1, STYLE, skins.LAYERS)]  # Of each car, and last those in the career.
+        self.points = extras[STYLE]
+        self.stickers = [extras[i:i+stickers.WORDS] for i in range(STUCK, TUNED, stickers.WORDS)]  # The same for these.
+        self.tuned = extras[TUNED:]
+        words = iter(struct.unpack(f"<{len(session)//4}I", session))
+        self.session = dict(zip(SESSION, islice(words, len(SESSION))))
+        self.session["have"] = tuple(islice(words, len(hub.PARTS)))
+        worn, self.rows, _, *known = islice(words, BLOCKS)
+        self.next, self.rides = (tuple(islice(words, RIDERS//2)) for _ in range(2))
+        _, self.skin, self.swapped, *panes = islice(words, 1+SKIN)
+        self.sounds, self.song = tuple(islice(words, SOUNDS)), dict(zip(SONG, words))
+        self.panes = panes[self.rows & 1]  # What the windows of the body on display show.
+        # The first sector of each block on display, or zero.
+        self.blocks = [(worn >> kind & 1)*known[(self.rows >> kind & 1)*len(known)//2+kind] for kind in range(len(known)//2)]
         live, number, stage, status, *rows = struct.unpack("<13I", career)
         self.career = dict(live=live, event=number, stage=stage, state=status, places=rows[:4], points=rows[4:8], paid=rows[8])
+        found, self.walls = found[:len(found)-len(street)], found[len(found)-len(street):]
         self.missing = [(bank, hex(at)) for (bank, at, raw), seen in zip(expected, found) if raw != seen]
-        self.pressed = [keys for keys, in struct.iter_unpack("<H", b"".join(found[len(expected):]))][:self.state["frame"]]
+        rest = iter(found[len(expected):])
+        self.peeked = [b"".join(islice(rest, -(-size//4096))) for _, _, size in peek]
+        self.pressed = [keys for keys, in struct.iter_unpack("<H", b"".join(rest))][:self.state["frame"]]
         self.drive = self.report["devices"].get("board.media_drive")
         self.events, self.until = events, until
 
@@ -216,25 +599,39 @@ def busy(run):
     return 0 < run.until-(run.stamps[-1]-LEAD+1e5/3) < max(run.costs)
 
 
-def play(game, steps, folder, expected=(), save=None, package=None):
+def walls(game, run):
+    """The notes of the street program have to be right, or a wall shows the picture of another one."""
+    if not run.walls:
+        return
+    load = game.courses[run.session["course"]]["parts"][hub.PARTS.index("pictures.bin")]
+    store, (notes, *lines) = game.read(load["lba"], load["sectors"]), run.walls
+    require(notes[:4] == store[:4], "the pictures of another course are in memory")
+    size, (plan, _, *have) = city.CELL, city.HEADER.unpack_from(notes)
+    wrong = [spot for spot, cell in enumerate(have) if plan and cell and
+             lines[spot//16][size*(spot % 16):][:size] != store[size**2*cell+9*size:][:size]]
+    require(not wrong, f"{len(wrong)} tiles hold another picture than the street program thinks")
+
+
+def play(game, steps, folder, expected=(), save=None, package=None, peek=()):
     """Replay steps from power on and stop at the end of the last one, when the frame's work is done."""
     events, frame = schedule(steps)
     folder.mkdir()
     kept = save and save.is_file() and save.read_bytes()
-    run = Run(package or game.root, "nsfu.images.json", events, moment(frame)+30000, folder, expected, save)
+    run = Run(package or game.root, "nsfu.images.json", events, moment(frame)+30000, folder, expected, save, peek=peek)
     if run.stamps and busy(run):
         # Behind a load the frames begin at other times. Go on until the next one is on the screen.
         if kept:
             save.write_bytes(kept)
         elif save:
             save.unlink(missing_ok=True)
-        run = Run(package or game.root, "nsfu.images.json", events, run.stamps[-1]+1e5/3+1000, folder, expected, save)
+        run = Run(package or game.root, "nsfu.images.json", events, run.stamps[-1]+1e5/3+1000, folder, expected, save, peek=peek)
     state, session = run.state, run.session
     require(not state["fault"], f"guest fault {state['fault']}")
     if session["magic"]:
         published = session["frames"]+state["frame"]
         require(run.report["video"]["published_frames"] == published, "a picture is missing")
         require(session["late"] == state["late"] == 0, "a frame came late")
+        walls(game, run)
     return run
 
 
@@ -250,15 +647,18 @@ def started(run):
     return before, run.stamps[0]-LEAD+round(before*1e5/3)
 
 
-def twin(game, run, manifest, folder, save=None):
-    """The same drive in a dedicated v19 build must give the same race, to the last bit."""
+def twin(game, run, manifest, folder, save=None, apart=()):
+    """The same drive in a dedicated v19 build must give the same race, to the last bit. Only the values in apart may differ."""
     before, began = started(run)
     held = [value & ~SPACE for us, value in run.events if us <= began]
     events = [(0, held[-1])]+[(us-began+FIRST, value) for us, value in run.events if us > began]
     folder.mkdir()
-    save = save and shutil.copy(save, folder)
+    if save:
+        # The battery of v19 is shorter. It has the records, but not the vinyls.
+        save, page = folder/save.name, save.read_bytes()
+        save.write_bytes(saves.fitted(page, saves.PLACE))
     other = Run(game.original, manifest, events, run.until-began+FIRST, folder, save=save)
-    free = CLOCKS | (TOTALS | STEPS if before else set())
+    free = CLOCKS | set(apart) | (TOTALS | STEPS if before else set()) | (SIGHTS if game.cast["sectors"] else set())
     # A hit shakes the camera up on even frames of the program and down on odd ones.
     if before % 2 and run.state["shake"]:
         free = free | {"horizon", "camera_y"}
@@ -299,7 +699,7 @@ def copy(game, folder, change):
     out = folder/"copy"
     out.mkdir()
     images = [row["path"] for row in game.manifest["images"]]
-    for name in (machine.CLI, machine.MACHINE, machine.BOARD20+".lock.json", *images):
+    for name in (machine.CLI, machine.MACHINE, hub.BOARD+".lock.json", *images):
         try:
             os.link(game.root/name, out/name)
         except OSError:
@@ -311,27 +711,28 @@ def copy(game, folder, change):
     return out
 
 
-def chauffeur(game, folder, number):
-    """A copy of the package in which the test driver of src/line.h races one course. In the menu it leaves the keys alone."""
-    course = [row["name"] for row in game.courses].index(str(number))
-    program = (game.original/line.DRIVERS/f"{number}.arm").read_bytes()
-    if not course:
-        # The first circuit starts with the board. The loader never reads it.
-        out = copy(game, folder, lambda raw: None)
-        manifest = machine.read(out/"nsfu.images.json")
-        row = next(row for row in manifest["images"] if row["path"] == "race.arm")
-        row["path"], row["sha256"] = "driver.arm", sha256(program).hexdigest()
-        (out/"driver.arm").write_bytes(program)
-        dump(out/"nsfu.images.json", manifest)
-        return out
+def chauffeur(game, folder, *numbers):
+    """A copy of the package in which the test driver of src/line.h races these courses. In the menu it leaves the keys alone."""
+    names = [row["name"] for row in game.courses]
+    programs = {names.index(str(number)): (game.original/line.DRIVERS/f"{number}.arm").read_bytes() for number in numbers}
 
     def change(raw):
-        # It is longer than the program in its place, so it goes to the end.
-        struct.pack_into("<2I", raw, 16+course*hub.COURSE.size+44, len(raw)//hub.SECTOR, -(-len(program)//hub.SECTOR))
-        raw += program+bytes(-len(program) % hub.SECTOR)
+        for course, program in programs.items():
+            # It is longer than the program in its place, so it goes to the end.
+            struct.pack_into("<2I", raw, 16+course*hub.COURSE.size+44, len(raw)//hub.SECTOR, -(-len(program)//hub.SECTOR))
+            raw += program+bytes(-len(program) % hub.SECTOR)
         struct.pack_into("<I", raw, 4, len(raw)//hub.SECTOR)
 
-    return copy(game, folder, change)
+    first = programs.pop(0, None)
+    out = copy(game, folder, change)
+    if first:
+        # The first circuit starts with the board. The loader never reads it.
+        manifest = machine.read(out/"nsfu.images.json")
+        row = next(row for row in manifest["images"] if row["path"] == "race.arm")
+        row["path"], row["sha256"] = "driver.arm", sha256(first).hexdigest()
+        (out/"driver.arm").write_bytes(first)
+        dump(out/"nsfu.images.json", manifest)
+    return out
 
 
 # ------------------------------------------------------------------------ cases
@@ -362,8 +763,10 @@ def fitted(game, folder, seconds, car=1, tune=2):
     kit = game.read(entry["kit"]["lba"], entry["kit"]["sectors"])
     parts = kit[:hub.MOST["BODY_BYTES"]], kit[hub.MOST["BODY_BYTES"]+tune*hub.MOST["TUNE_BYTES"]:][:hub.MOST["TUNE_BYTES"]]
     expected = [(g.DRAM, at, raw[:1024]) for at, raw in zip((g.BODY, g.TUNE), parts)]
-    # The new mesh goes behind the colour buffer. The first one stays where it was.
-    expected += game.windows(dict(entry["mesh"], offset=0x5a0000))+game.scenery(0)
+    if entry["mesh"]["sectors"]:
+        # The new mesh goes behind the colour buffer. The first one stays where it was.
+        expected += game.windows(dict(entry["mesh"], offset=ROWS[1]))
+    expected += game.scenery(0)
     gears, = struct.unpack_from("<i", parts[1])
     shifts = struct.unpack_from(f"<{gears-1}i", parts[1], 4*len(g.PARAMS))
     points = *GEARBOX, bytes(1+(kmh*10923 >> 16) for kmh in (*shifts, *[1524]*(6-gears)))
@@ -372,9 +775,154 @@ def fitted(game, folder, seconds, car=1, tune=2):
     require((GEARBOX[0], hex(GEARBOX[1])) not in run.missing, "the gearbox has the shift points of another car")
     result = on_course(game, run, 0, CIRCUIT, car, tune)
     require(run.session["boots"] == 0 and run.state["gear"] >= 2, "the car did not shift up")
+    if entry["shapes"]["sectors"]:
+        require(run.blocks == [row[0][0] for row in game.wardrobe(car)], f"the car consists of other blocks: {run.blocks}")
     if game.original:
         twin(game, run, game.dedicated(0, car, tune), folder/"twin")
     return dict(result, car=entry["name"], gear=run.state["gear"])
+
+
+def sounding(game, folder, seconds, event=ATTACK):
+    """The sounds for a car with another engine and the best parts, at a drift event. The groups in the sound memory are those of
+    the disc, and the chip plays them. One that cannot be read is silent, and the race goes on."""
+    places, groups, engines = game.groups()
+    car = next((i for i, engine in enumerate(engines) if engine != engines[0]), len(engines)-1)
+    tune = game.cars[car]["tunes"]-1
+    wanted = [dict(groups[name], offset=at) for name, at in
+              zip(("common", "rivals", f"engine {engines[car]} {tune}", "drift tyres 2", "nitrous 2"), places)]
+    steps = BOOT+OPEN_GARAGE+fit(car, tune)+start(event)+[(GAS, 30*seconds+120)]
+    run = play(game, steps, folder/"run", [*game.scenery(0), *(window for load in wanted for window in game.windows(load))])
+    result, chip = on_course(game, run, 0, event, car, tune), run.report["devices"][hub.CHIP]
+    require(run.sounds == tuple(load["lba"] for load in wanted), f"other sounds are ready: {run.sounds}")
+    require(chip["key_ons"] > 20 and chip["samples_read"] > 0 and not chip["clipped_samples"], f"the chip has played {chip}")
+
+    def spoil(raw):
+        """The engine of this car lies behind the end of the disc."""
+        at = game.sounds["lba"]*hub.SECTOR+8+4*SOUNDS+8*list(soundbank.BANKS).index(f"engine {engines[car]} {tune}")
+        raw[at:at+4] = struct.pack("<I", game.sectors)
+
+    broken = play(game, steps, folder/"broken", game.scenery(0), package=copy(game, folder, spoil))
+    require(broken.state["phase"] == RACING and not broken.missing, f"no race without an engine: {broken.session}")
+    require(broken.sounds == (*run.sounds[:2], game.sectors | 1 << 31, *run.sounds[3:]) and
+            0 < broken.report["devices"][hub.CHIP]["key_ons"] < chip["key_ons"], f"a group that nobody can read: {broken.sounds}")
+    return dict(result, car=game.cars[car]["name"], sounds=chip["key_ons"], channels=chip["peak_channels"])
+
+
+# What says how the music plays: the words of the desk and of the report for it, its two rings, every fourth pair of the sectors
+# that wait, and the clock of the port's own tune. The board shows at most 4 KB at once, and that 128 times.
+MUSIC = [(hub.AUDIO, soundbank.AT["DESK"]+28, 4), (hub.AUDIO, soundbank.AT["DESK"]+132, 12), (hub.AUDIO, soundbank.AT["REPORT"]+16, 16),
+         *((hub.AUDIO, soundbank.AT[name], 2*songbank.RING*songbank.FRAME) for name in ("LEFT", "RIGHT")),
+         ("genesis.work_ram_64k", 0xa01, 1), *((hub.AUDIO, at, 2*hub.SECTOR) for at in range(soundbank.AT["SONG"], soundbank.AT["FIRST"], 8*hub.SECTOR))]
+
+
+class Music:
+    """The music of a run that has peeked at MUSIC."""
+    def __init__(self, run):
+        volumes, desk, report, left, right, clock, *waiting = run.peeked
+        self.volumes = tuple(volumes)
+        self.started, self.packed, self.level = struct.unpack("<3I", desk)
+        self.song, self.taken, self.empty, self.gaps = struct.unpack("<4I", report)
+        self.sides = [[side[i:i+2*songbank.FRAME] for i in range(0, len(side), 2*songbank.FRAME)] for side in (left, right)]
+        self.tune = clock[0]  # What the 68000 has sent to the players of Grid Lights. Zero is a rest.
+        self.waiting = {8*i+k: pair[k*hub.SECTOR:(k+1)*hub.SECTOR] for i, pair in enumerate(waiting) for k in range(2)}
+
+    def plays(self, game, song):
+        """Compare both rings with the song on the disc. The samples have to be those of songbank.py, to the last bit."""
+        raw, sector = game.read(song["lba"], song["sectors"]), hub.SECTOR
+        require(self.song == self.started and self.taken <= self.packed and not self.gaps, f"{song['title']} has gaps: {vars(self) | dict(sides=0, waiting=0)}")
+        room = (soundbank.AT["FIRST"]-soundbank.AT["SONG"])//sector
+        require(all(self.waiting.get(n % room, part) == part for n in range(self.taken, self.packed) for part in [raw[n*sector:(n+1)*sector]]),
+                f"other sectors of {song['title']} wait")
+        first = max(0, self.taken-songbank.RING//songbank.FRAMES-2)
+        pcm = songbank.unpacked(raw[first*sector:(self.taken+1)*sector]).astype("<i2")
+        frames = [[pcm[i:i+songbank.FRAME, side].tobytes() for i in range(0, len(pcm), songbank.FRAME)] for side in range(2)]
+        ends = range(len(frames[0])-songbank.FRAMES, len(frames[0])+1)  # The ARM7 is somewhere in the last sector.
+        require(ends[0] >= songbank.RING, f"{song['title']} has only just begun")
+
+        def wrong(end, turn):
+            """How many frames of the rings are not the latest ones up to this end."""
+            return max(sum(seen[(i+turn) % songbank.RING] != frame for i, frame in enumerate(side[end-songbank.RING:end]))
+                       for seen, side in zip(self.sides, frames))
+        # The board may have stopped while the ARM7 was writing a frame.
+        require(any(wrong(end, turn) <= 1 for end in ends for turn, frame in enumerate(self.sides[0]) if frame == frames[0][end-songbank.RING]),
+                f"the rings hold something else than {song['title']}")
+
+
+def musical(game, folder, seconds, other=1):
+    """The songs of the disc. One goes on while a course loads, and short ones follow each other. One without sectors is left out."""
+    tracks = game.tracks()
+    races, menus = ([i for i, song in enumerate(tracks) if song["menu"] == menu] for menu in (False, True))
+    run = play(game, BOOT+OPEN_RACE+[(0, 60)]+start(0, other)+[(GAS, 30*seconds+120)], folder/"run", game.scenery(other), peek=MUSIC)
+    result, music, chip = on_course(game, run, other, CIRCUIT), Music(run), run.report["devices"][hub.CHIP]
+    require(run.session["boots"] == 1 and music.started == 2 and (run.song["song"], run.song["place"]) == (1+races[0], 2), f"another song plays: {run.song}")
+    music.plays(game, tracks[races[0]])
+    require(not chip["clipped_samples"] and not music.tune, f"too loud, or the tune goes on: {chip}")
+    if game.original:
+        twin(game, run, game.dedicated(other), folder/"twin")
+
+    def change(raw):
+        """All songs for the menu are short, and nobody can read the first one for the races."""
+        table = game.songs["lba"]*hub.SECTOR+songbank.LISTED.size
+        for i in menus:
+            struct.pack_into("<H", raw, table+i*songbank.SONG.size+4, 24+i)
+        struct.pack_into("<I", raw, table+races[0]*songbank.SONG.size, game.sectors)
+
+    package = copy(game, folder, change)
+    listed = play(game, BOOT+[(0, 270)], folder/"list", package=package, peek=MUSIC)
+    music = Music(listed)
+    playing = menus[(music.started-1) % len(menus)]
+    require(music.started > 2 and not music.gaps and listed.song["song"] == 1+playing, f"the list goes on with {listed.song}")
+    spoilt = play(game, BOOT+OPEN_RACE+[(0, 60)]+start()+[(GAS, 30*seconds+120)], folder/"spoilt", game.scenery(0), package=package, peek=MUSIC)
+    require(spoilt.state["phase"] == RACING and not spoilt.missing and spoilt.song["song"] == 1+races[1 % len(races)] and spoilt.drive["failures"] == 3,
+            f"no other song for a bad one: {spoilt.song}")
+    Music(spoilt).plays(game, tracks[races[1 % len(races)]])
+    return dict(result, songs=len(tracks), menu_songs_heard=music.started)
+
+
+def tuned(game, folder, seconds):
+    """The page for the sound: Grid Lights in place of the songs, no music, the volumes and where a song plays. The save file keeps
+    all of that, and the next boot goes on with the list."""
+    save, tracks = folder/"Test.sav", game.tracks()
+    menu = next(i for i, song in enumerate(tracks) if song["menu"])
+    page = tap(UP)+tap(SPACE)+tap(UP, 2)+tap(SPACE)  # From the first page to the options, and there to the row before the last.
+    volumes = tap(DOWN, 2)+step(-2)+tap(DOWN)+step(1)+tap(DOWN)+step(-9)+tap(UP, 3)
+    run = play(game, BOOT+page+step(1)+volumes+tap(SPACE)+tap(RIGHT)+tap(PAUSE)*3+[(0, 45)], folder/"run", save=save, peek=MUSIC)
+    music, words = Music(run), (1, 0, 1 | 7 << 4 | 14 << 12, 1+menu)  # The first song also plays in the menu now.
+    require(music.tune and not run.song["song"], f"no Grid Lights: {run.song}")
+    require(music.volumes == (183, 0, 165, 129) and run.tuned == words and run.records[OPTIONS] == 64, f"other choices: {music.volumes} {run.tuned}")
+    require(run.drive["save_commits"] and struct.pack("<4I", *words) in save.read_bytes(), "the save file lacks them")
+    again = play(game, BOOT+page+step(1)+[(0, 45)], folder/"again", save=save, peek=MUSIC)
+    music = Music(again)
+    require(not music.tune and not again.song["song"] and again.records[OPTIONS] == 128 and again.tuned == words,
+            f"no silence: {again.song} {again.records[OPTIONS]} {again.tuned}, clock {music.tune}")
+    # Space in the list plays a song at once.
+    last = len(tracks)-1
+    chosen = play(game, BOOT+page+tap(DOWN)+tap(SPACE)+tap(UP)+tap(SPACE)+[(0, 90)]+tap(PAUSE)+[(0, 30)], folder/"chosen", save=save, peek=MUSIC)
+    music = Music(chosen)
+    require(not music.tune and chosen.song["song"] == 1+last and chosen.records[OPTIONS] == 0, f"another song: {chosen.song}")
+    music.plays(game, tracks[last])
+    level = (tracks[last]["level"]*176 >> 8)*129
+    require(music.level == level, f"a volume of {music.level} and not {level}")
+    onward = play(game, BOOT+[(0, 30)], folder/"onward", save=save)
+    require(onward.song["song"] == 1, f"the list goes on with {onward.song}")  # Behind the last one comes the first, for it plays everywhere.
+    return dict(page=words, song=tracks[last]["title"])
+
+
+def leaning(game, folder, seconds):
+    """A gamepad. All the way, its stick and triggers are the keys, to the last bit. A part of the way drives gently.
+    The drive is short, for the walls of the first bend would make both alike."""
+    def drive(right, gas, brake):
+        return [(pad(gas=gas), COUNTDOWN+60), (pad(right, gas), 20), (pad(-right, gas), 20), (pad(gas=gas), 5*seconds), (pad(brake=brake), 10)]
+
+    keys = [(value & (1 << KEY_BITS)-1, frames) for value, frames in drive(127, 255, 255)]
+    runs = {name: play(game, BOOT+OPEN_RACE+start()+steps, folder/name)
+            for name, steps in (("keys", keys), ("full", drive(127, 255, 255)), ("part", drive(48, 160, 128)))}
+    result, held, full, part = on_course(game, runs["part"], 0, CIRCUIT), *(run.state for run in runs.values())
+    wrong = {k: (held[k], full[k]) for k in STATE if k not in CLOCKS and held[k] != full[k]}
+    require(not wrong and runs["keys"].event == runs["full"].event, f"the stick is not the key: {wrong}")
+    require(part["keys"] == held["keys"] == BRAKE, f"other keys: {part['keys']}")
+    require(held["distance"]//4 < part["distance"] < held["distance"]*7//8, f"{part['distance']} of {held['distance']} with less throttle")
+    return dict(result, keys_metres=held["distance"]//256)
 
 
 def own_parts(game, folder, seconds):
@@ -424,7 +972,7 @@ def kept(game, folder, seconds):
 def chosen(game, folder, seconds):
     """Every switch of the options page, SPACE for the throttle and a race with the gear lever. The save file keeps it all."""
     save, words = folder/"Test.sav", (63, 0x76043215)
-    switches = tap(UP)+tap(SPACE)+(tap(SPACE)+tap(DOWN))*6+tap(SPACE)+step(5)+tap(PAUSE)*2
+    switches = tap(UP)+tap(SPACE)+(tap(SPACE)+tap(DOWN))*6+tap(DOWN)+tap(SPACE)+step(5)+tap(PAUSE)*2
     pull = (30*seconds+120)//4
     lever = [(0, 10), (SPACE, pull), *[(SPACE | SHIFT_UP, 2), (SPACE, pull-2)]*3]
     run = play(game, BOOT+switches+tap(UP, 3)+tap(SPACE)+start()+lever, folder/"run", game.scenery(0), save)
@@ -442,6 +990,221 @@ def chosen(game, folder, seconds):
     return dict(result, gear=run.state["gear"], kmh=run.state["speed"], first_gear_kmh=again.state["speed"])
 
 
+def painted(game, folder, seconds):
+    """A metallic paint, a window tint and a neon light. The race stays the same. The save file keeps the look of each car."""
+    save, page = folder/"Test.sav", Palette(game.read(game.looks["lba"], 1))
+    picks = [(group, page.cells(group)//2) for group in (1, WINDOWS, NEON) if page.cells(group)]
+    look = page.look(*picks)
+    away = len(game.below())  # From this row to the one that leads to the race.
+    keys = (tap(UP, 1+away)+tap(SPACE)+[press for pick in picks for press in page.go(*pick)+tap(SPACE)] +
+            tap(PAUSE)+tap(DOWN, away)+tap(SPACE))
+    run = play(game, BOOT+OPEN_GARAGE+keys+start()+[(GAS, 30*seconds+120)], folder/"run",
+               game.scenery(0)+game.windows(game.looks), save)
+    result = on_course(game, run, 0, CIRCUIT)
+    style = 3+(look & 255)  # The first four paints are part of every race program.
+    require(run.records[LOOK] == look and struct.pack(f"<{RECORDS}I", *run.records) in save.read_bytes() and
+            run.state["style"] == style, f"look {run.records[LOOK]:#x} in place of {look:#x}, paint {run.state['style']}")
+    if game.original:
+        twin(game, run, game.dedicated(0), folder/"twin", apart=("style",))
+    again = play(game, BOOT+[(0, 30)], folder/"again", save=save)
+    other = play(game, BOOT+OPEN_GARAGE+tap(RIGHT)+[(0, 30)], folder/"other", save=save)
+    require((again.state["style"], other.state["style"]) == (style, 0), "the look went to another car")
+    return dict(result, look=hex(look))
+
+
+def coat_fields():
+    """Where the save page keeps the number of the part of each kind: one of two words, a shift and a mask."""
+    shift = [0, 0]
+    for most in bodywork.CHOICES[1:]:
+        size = most.bit_length()-1
+        word = int(shift[0]+size > 32 or shift[1] > 0)
+        yield word, shift[word], most-1
+        shift[word] += size
+
+
+def kept_coat(records, at):
+    """The number of the part of each kind that two words of the save page hold."""
+    return [0, *(records[at+word] >> shift & mask for word, shift, mask in coat_fields())]
+
+
+def bodied(game, folder, seconds, car=0):
+    """Another part of every kind on the first car. The race stays the same. The save file keeps what each car wears."""
+    save, rows = folder/"Test.sav", game.wardrobe(car)
+    picks = [(len(row)-1)*(kind % 2) or min(1, len(row)-1) for kind, row in enumerate(rows)]
+    keys = [press for row, pick in list(zip(rows, picks))[1:]
+            for press in step(pick if 2*pick <= len(row) else pick-len(row))+tap(DOWN)]
+    wanted, places = [row[pick] for row, pick in zip(rows, picks)], []
+    for kind, (lba, sectors, *_) in enumerate(wanted):
+        places.append([game.block(kind, row, lba, sectors) if lba else [] for row in (0, 1)])
+    leave = tap(PAUSE)+tap(DOWN, 1+len(game.below(car)))+tap(SPACE)
+    run = play(game, BOOT+OPEN_BODY+keys+[(0, 60)]+leave+start()+[(GAS, 30*seconds+120)], folder/"run",
+               [*game.scenery(0), *(window for pair in places for windows in pair for window in windows)], save)
+    # Each block has two places, and only the one on display counts.
+    spare = {(bank, hex(at)) for kind, pair in enumerate(places) for bank, at, _ in pair[~run.rows >> kind & 1]}
+    run.missing = [gap for gap in run.missing if gap not in spare]
+    result = on_course(game, run, 0, CIRCUIT)
+    require(run.blocks == [lba for lba, *_ in wanted], f"other parts on the car: {run.blocks}")
+    require(kept_coat(run.records, COAT+2*car) == picks and struct.pack(f"<{RECORDS}I", *run.records) in save.read_bytes(),
+            f"not saved: {kept_coat(run.records, COAT+2*car)} in place of {picks}")
+    if game.original:
+        twin(game, run, game.dedicated(0), folder/"twin")
+    again = play(game, BOOT+[(0, 60)], folder/"again", save=save)
+    require(again.blocks == run.blocks, f"the parts did not come back: {again.blocks}")
+    if len(game.cars) > 1:
+        other = play(game, BOOT+OPEN_GARAGE+tap(RIGHT)+[(0, 60)], folder/"other", save=save)
+        require(other.blocks == [row[0][0] for row in game.wardrobe(1)], "another car wears them too")
+    return dict(result, parts=picks[1:])
+
+
+def worn(run, pictures, panes=((), ())):
+    """The picture on the paint lies in one of two places, and the body with the windows in another two. Forget the ones that are not in use."""
+    require(run.skin in SKINS, "the car has no vinyls")
+    spare = {(bank, hex(at)) for bank, at, _ in (*pictures[1-SKINS.index(run.skin)], *panes[~run.rows & 1])}
+    run.missing = [gap for gap in run.missing if gap not in spare]
+    return run
+
+
+def decorated(game, folder, seconds, car=0):
+    """A vinyl in each of the four layers, in other colours and on another paint. The picture on the car is the one that
+    skins.py mixes, and the race stays the same. The save file keeps the layers of each car. A layer that cannot be read is
+    left out, and a car whose list cannot be read has none."""
+    save, table = folder/"Test.sav", game.read(game.looks["lba"], game.looks["sectors"])
+    (offers, _), page, table = game.vinyls(car), Palette(table), looks.unpack(table)
+    pick = 1 if page.cells(1) else 0, 1
+    paint, sheet = table["paints"][page.number(*pick)-1], Sheet(offers)
+    keys = tap(UP, 1+game.onward("paint", car))+tap(SPACE)+page.go(*pick)+tap(SPACE)+tap(PAUSE)+tap(DOWN)+tap(SPACE)+[(0, 20)]
+    for i in range(skins.LAYERS):
+        # The last one of its kind, from kinds all over the list.
+        keys += sheet.turn(i) if i else []
+        kinds = list(dict.fromkeys(row["group"] for row in sheet.on_offer()))
+        vinyl = sheet.on_offer(kinds[(2*i+1)*len(kinds)//(2*skins.LAYERS)])[-1]
+        keys += sheet.pick(vinyl)
+        for k in range(vinyl["inks"]):
+            keys += sheet.dye(k, (sheet.layers[i][1][k]+17+i) % len(table["inks"]))
+    chosen = sheet.layers
+    pictures = game.picture(car, paint, table["inks"], chosen)
+    run = worn(play(game, BOOT+OPEN_GARAGE+keys+tap(PAUSE)+tap(DOWN, game.onward("vinyls", car))+tap(SPACE)+start()+[(GAS, 30*seconds+120)],
+                    folder/"run", [*game.scenery(0), *sum(pictures, [])], save), pictures)
+    result = on_course(game, run, 0, CIRCUIT)
+    wanted = sheet.words()
+    require(run.layers[car] == wanted and not any(map(any, run.layers[:car]+run.layers[car+1:])) and
+            struct.pack("<4I", *wanted) in save.read_bytes(), f"not saved: {run.layers[car]} in place of {wanted}")
+    if game.original:
+        twin(game, run, game.dedicated(0), folder/"twin", apart=("style",))
+    again = worn(play(game, BOOT+[(0, 90)], folder/"again", sum(pictures, []), save), pictures)
+    require(not again.missing, f"the vinyls did not come back: {again.missing[:4]}")
+
+    def spoil(raw):
+        """The third layer, and the list of the next car."""
+        past, row = struct.pack("<I", game.sectors), offers.index(chosen[2][0])
+        for at in (game.cars[car]["vinyls"]["lba"]*hub.SECTOR+skins.LIST.size+row*skins.VINYL.size+16,
+                   16+hub.MOST["COURSES"]*hub.COURSE.size+(car+1)*hub.CAR.size+5*16):
+            raw[at:at+4] = past
+
+    if len(game.cars) > car+1:
+        package, pictures = copy(game, folder, spoil), game.picture(car, paint, table["inks"], chosen[:2]+chosen[3:])
+        broken = worn(play(game, BOOT+[(0, 90)], folder/"broken", sum(pictures, []), save, package), pictures)
+        require(not broken.missing and broken.session["error"] == 2, f"a bad layer spoils the others: {broken.missing[:4]}")
+        # The page of the next car has nothing to offer, and its race goes on without any.
+        away = game.onward("vinyls", car+1)
+        look = tap(RIGHT)+[(0, 45)]+tap(UP, 1+away)+tap(SPACE)+[(0, 20)]+tap(RIGHT, 3)+tap(PAUSE)
+        other = play(game, BOOT+OPEN_GARAGE+look+tap(DOWN, away)+tap(SPACE)+start()+[(GAS, 150)], folder/"other", package=package)
+        require((other.skin, other.swapped, other.session["mesh_car"], other.state["phase"]) == (0, 0, car+1, RACING) and
+                not any(word & skins.NUMBERS for row in other.layers for word in row), f"no race without a list: {other.session}")
+    return dict(result, vinyls=[row["name"] for row, _ in chosen])
+
+
+def labelled(game, folder, seconds, car=0):
+    """Stickers in every zone of a car, on a vinyl and another paint. The pictures on the paint and on the windows are the ones that
+    stickers.py makes, and the race stays the same. The save file keeps them for each car. A hood of another shape has none, and
+    without the pictures of the car it goes with what is on its windows."""
+    save, table = folder/"Test.sav", game.read(game.looks["lba"], game.looks["sectors"])
+    (offers, _), page, table, rows = game.vinyls(car), Palette(table), looks.unpack(table), game.wardrobe(car)
+    pick = 1 if page.cells(1) else 0, 1
+    paint, sheet, labels = table["paints"][page.number(*pick)-1], Sheet(offers), Labels(game, car)
+    keys = tap(UP, 1+game.onward("paint", car))+tap(SPACE)+page.go(*pick)+tap(SPACE)+tap(PAUSE)+tap(DOWN)+tap(SPACE)+[(0, 20)]
+    keys += sheet.pick(offers[len(offers)//2])+tap(PAUSE)+tap(DOWN)+tap(SPACE)+[(0, 20)]
+    count = len(labels.offered)
+    for i, zone in enumerate(labels.zones):
+        # The first and the last place of the smaller ones, from makers all over the list, in white and in black.
+        keys += labels.turn(zone)+labels.arrange(i % 2 == 0 and len(labels.zones[zone]) > 1)
+        last = labels.zones[zone][labels.layout(zone)]-1
+        for spot in sorted({0, last}):
+            keys += labels.place(spot)+labels.pick((5*i+3*spot+1) % count, (i+spot) % 2 == 0)
+    pictures, panes = game.picture(car, paint, table["inks"], sheet.layers, labels), game.panes(car, labels)
+    leave = tap(PAUSE)+tap(DOWN, game.onward("decals", car))+tap(SPACE)
+    run = worn(play(game, BOOT+OPEN_GARAGE+keys+[(0, 60)]+leave+start()+[(GAS, 30*seconds+120)], folder/"run",
+                    [*game.scenery(0), *sum(pictures, []), *sum(panes, [])], save), pictures, panes)
+    result, wanted = on_course(game, run, 0, CIRCUIT), labels.words()
+    require(run.stickers[car] == wanted and not any(map(any, run.stickers[:car]+run.stickers[car+1:])) and
+            struct.pack(f"<{stickers.WORDS}I", *wanted) in save.read_bytes(), f"not saved: {run.stickers[car]} in place of {wanted}")
+    require(run.panes == sum(labels.worn.get((zone, 0), 0) << 8*i for i, zone in enumerate(stickers.ZONES[:2])), f"windows {run.panes:#x}")
+    if game.original:
+        twin(game, run, game.dedicated(0), folder/"twin", apart=("style",))
+    again = worn(play(game, BOOT+[(0, 120)], folder/"again", [*sum(pictures, []), *sum(panes, [])], save), pictures, panes)
+    require(not again.missing, f"the stickers did not come back: {again.missing[:4]}")
+
+    hood = shapes.BLOCKS.index("hood")
+    if "hood" in labels.zones and len(rows[hood]) > 1:
+        kept, plain = save.read_bytes(), Labels(game, car)
+        plain.worn, plain.small = {key: value for key, value in labels.worn.items() if key[0] != "hood"}, labels.small-{"hood"}
+        pictures = game.picture(car, paint, table["inks"], sheet.layers, plain)
+        other = worn(play(game, BOOT+OPEN_BODY+tap(DOWN, hood-1)+step(1)+tap(PAUSE)+[(0, 90)], folder/"hood", sum(pictures, []), save), pictures)
+        require(not other.missing and other.stickers[car] == wanted, f"stickers on another hood: {other.missing[:4]}")
+        save.write_bytes(kept)
+
+    def spoil(raw):
+        """The pictures for the paint of this car, and the ones for all windows."""
+        tail = game.cars[car]["vinyls"]["lba"]*hub.SECTOR+skins.LIST.size+skins.VINYL.size*skins.MOST
+        for at in range(tail, tail+12, 4):
+            if any(raw[at:at+4]):
+                raw[at:at+4] = struct.pack("<I", game.sectors)
+
+    pictures = game.picture(car, paint, table["inks"], sheet.layers)
+    broken = worn(play(game, BOOT+[(0, 150)], folder/"broken", sum(pictures, []), save, copy(game, folder, spoil)), pictures)
+    require(not broken.missing and broken.session["error"] == 2 and broken.stickers[car] == wanted,
+            f"bad stickers spoil the vinyl: {broken.missing[:4]}")
+    return dict(result, stickers=len(labels.worn), makers=len({value & 127 for value in labels.worn.values()}))
+
+
+def company(game, folder, seconds):
+    """Each visit to the page of a race brings other cars to it. A restart keeps them. If one of them cannot be read,
+    the next one in the list takes its place."""
+    rivals, traffic = game.riders()
+    rows, page = rivals+traffic, BOOT+OPEN_RACE+[(0, 30)]
+
+    def cars(run):
+        """The places of the six cars in the list of the disc, once all of them are in memory."""
+        require(run.rides == run.next and len({*run.next}) == 6, f"cars {run.rides} in place of {run.next}")
+        require(all(0 < n <= len(rivals) for n in run.next[:3]) and all(len(rivals) < n <= len(rows) for n in run.next[3:]),
+                f"cars that the disc does not have: {run.next}")
+        return [n-1 for n in run.next]
+
+    def memory(picked):
+        return [window for place, n in enumerate(picked) for window in game.rider(place, rows[n])]
+
+    first = cars(play(game, page, folder/"page"))
+    run = play(game, page+start()+[(GAS, 150)]+tap(RESTART)+[(GAS, 30*seconds+120)], folder/"run", game.scenery(0)+memory(first))
+    result = on_course(game, run, 0, CIRCUIT)
+    require(cars(run) == first, "a restart brings other cars")
+    require(cars(play(game, page+start()+[(GAS, 150)]+LEAVE+[(0, 30)], folder/"again")) != first, "the next race has the same cars")
+
+    def spoil(raw):
+        for n in (first[0], first[3]):
+            at = game.cast["lba"]*hub.SECTOR+cast.HEAD.size+cast.RIDE.size*n
+            raw[at:at+3] = game.sectors.to_bytes(3, "little")
+
+    def behind(n, taken):
+        start, count = (0, len(rivals)) if n < len(rivals) else (len(rivals), len(traffic))
+        return next(m for m in ((n+i-start) % count+start for i in range(1, count)) if m not in taken)
+
+    others = [behind(n, first) if i in (0, 3) else n for i, n in enumerate(first)]
+    run = play(game, page+start()+[(GAS, 150)], folder/"broken", game.scenery(0)+memory(others), package=copy(game, folder, spoil))
+    require(run.missing == [] and cars(run) == others and run.state["phase"] == RACING and run.session["error"] == 2,
+            f"cars {run.next} in place of {others}, error {run.session['error']}: {run.missing[:4]}")
+    return dict(result, cars=first, replaced=[others[0], others[3]])
+
+
 def car_and_cash(run):
     """The career on the save page."""
     return dict(zip("car level cash earned bought fitted".split(), run.records[CAREER:]),
@@ -455,23 +1218,46 @@ def bits(numbers, words=1):
     return tuple(whole >> 32*i & 0xffffffff for i in range(words))
 
 
-def save_career(game, path, me, level=0, races=0):
-    """Write a save file for a career that has come as far as me, a career.Career."""
+def save_career(game, path, me, level=0, races=0, score=0):
+    """Write a save file for a career that has come as far as me, a career.Career. score are the player's style points."""
     page, at = [0]*RECORDS, game.manifest["save"]
     safety = [number for number, event in sorted(me.events.items()) if event["kind"] == story.SAFETY]
-    page[0], page[2] = 0x0142484e, 1
+    page[0], page[2] = int.from_bytes(saves.MAGIC, "little"), 1
     page[CAREER:CAREER+CAREER_WORDS] = (
         1+[car["name"] for car in game.cars].index(me.car), level, me.cash, me.earned,
         *bits(3*part+step-1 for part, step in me.bought), sum(step << 2*part for part, step in enumerate(me.fitted)),
         *bits(me.won, 4), *bits(map(safety.index, me.used)), races, races)
-    raw = struct.pack(f"<{RECORDS}I", *page)
-    path.write_bytes("\n".join(("BHBAT01", at["target_id"], str(at["offset"]), str(at["length"]), sha256(raw).hexdigest(), ""))
-                     .encode("ascii")+raw)
+    page[DRESS:SHELL] = [sum(number << shift for (number, _), shift in zip(me.color, (0, 8, 13))),
+                         *(bits(number for kind, number in me.looks if kind == which and which and number)[0] for which in range(3))]+[0]*48
+    if any(number for number, _ in me.coat):
+        first = [sum(map(len, game.wardrobe(page[CAREER]-1)[:kind+1])) for kind in range(len(me.coat))]
+        for (number, level), (word, shift, _), kind in zip(me.coat, coat_fields(), range(1, 1+len(me.coat))):
+            page[SHELL+word] |= number << shift
+            page[SHELL+2] |= level << 2*kind
+        page[SHELL+3:SHELL+19] = bits((first[kind]+number for kind, number in me.coats if number), 16)
+    more = struct.pack(f"<4s{EXTRAS-1}I", b"NHE1", *[0]*(STYLE-1), score, *[0]*(EXTRAS-STUCK))
+    path.write_bytes(saves.pack(at, (struct.pack(f"<{RECORDS}I", *page)+more).ljust(at["length"], b"\0")))
+
+
+def next_win(me, offers):
+    """Win the next event of a career, with every part and as many stars as it takes. offers are the looks for the car."""
+    for part, step in me.missing():
+        me.buy(part, step)
+    if all(me.lock(number) for number in me.opened()):
+        me.groom(offers, min(me.asked.get(number, 0) for number in me.opened()))
+    me.finish(next(number for number in me.opened() if not me.lock(number)), 0, True)
+
+
+def undress(me):
+    """The car as it came, whatever the player bought for its looks."""
+    me.coat, me.color = [(0, 0)]*len(me.coat), [(0, 0)]*len(me.color)
+    me.coats.clear()
+    me.looks.clear()
 
 
 def debut(game, folder, seconds):
     """A new career: its first car, and the first event on the map."""
-    me = story.Career(machine.read(game.original/story.FILE))
+    me = game.player()
     me.won.add(0)
     names, on_offer = [car["name"] for car in game.cars], me.showroom()
     car = next(i for i, name in enumerate(names) if name in on_offer)
@@ -487,11 +1273,113 @@ def debut(game, folder, seconds):
                                       used=0, races=0, wins=0), f"another career on the save page: {car_and_cash(run)}")
     require((run.career["live"], run.career["event"], run.career["state"]) == (1, number, 0), f"another event: {run.career}")
     require(mode in (DRAG, SPRINT) or run.state["laps"] == laps, f"{run.state['laps']} laps in place of {laps}")
+    if game.cast["sectors"]:
+        # The rivals of the career have cars of their own.
+        keys = [row["key"] for row in cast.load(game.original, sha256((game.original/"nsfu.images.json").read_bytes()).hexdigest())["rivals"]]
+        wanted = [keys.index(rival["car"])+1 if rival["car"] in keys else None for rival in event["rivals"]]
+        require(run.rides == run.next and all(place in (None, ride) for place, ride in zip(wanted, run.rides)),
+                f"rivals in the cars {run.rides} in place of {wanted}")
     return dict(result, event=number, cash=me.cash)
 
 
-def retold(game, folder, mode, stages, purse):
+def light(game, folder, seconds):
+    """The career's shop sells a neon light once, and none that is still locked or costs too much."""
+    me, raw = game.player(), game.read(game.looks["lba"], game.looks["sectors"])
+    page, levels = Palette(raw), [row["level"] for row in looks.unpack(raw)["neons"]]
+    me.won.add(0)
+    car = next(i for i, car in enumerate(game.cars) if car["name"] in me.showroom())
+    me.begin(game.cars[car]["name"], 0)
+
+    def on_sale(level):
+        return me.free(me.by_look[3*looks.KINDS.index("neon")+level-1])
+
+    while not any(map(on_sale, levels)):
+        next_win(me, game.offers(car))
+    undress(me)
+    first = next(i for i, level in enumerate(levels) if on_sale(level))
+    price = me.look_prices[looks.KINDS.index("neon")][levels[first]-1]
+    me.cash = 2*price-1  # Enough for one light, but not for two.
+    others = [i for i, level in enumerate(levels) if i != first and (not on_sale(level) or level >= levels[first])]
+    save_career(game, folder/"Test.sav", me)
+    wanted = [first, *others[:1], *[i for i in others if not on_sale(levels[i])][:1], first]
+    keys = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 1+len(game.below()))+tap(SPACE)
+    run = play(game, BOOT+OPEN_EVENTS+keys+[press for i in wanted for press in page.go(NEON, i+1)+tap(SPACE)]+tap(PAUSE)+[(0, 30)],
+               folder/"run", save=folder/"Test.sav")
+    got = car_and_cash(run)["cash"], run.records[DRESS:DRESS+4]
+    require(got == (price-1, (page.look((NEON, first+1)), 0, 0, 1 << first+1)), f"another purchase: {got}")
+    require(struct.pack(f"<{RECORDS}I", *run.records) in (folder/"Test.sav").read_bytes(), "the save file lacks the light")
+    return dict(light=first+1, price=price, tried=len(wanted))
+
+
+def outfit(game, folder, seconds):
+    """The career's shop sells a part of the body once, and none that is still locked or costs too much. After a trade
+    the other car has a part of the same level, or of the best one below it."""
+    me = game.player()
+    me.won.add(0)
+    names = [car["name"] for car in game.cars]
+    car = next(i for i, name in enumerate(names) if name in me.showroom() and me.worth[name] <= round(me.events[0]["purse"][0]))
+    me.begin(names[car], 0)
+    rows = game.wardrobe(car)
+    offers = [(kind, number, part[2]) for kind, row in enumerate(rows) for number, part in enumerate(row) if number]
+
+    def on_sale(kind, level):
+        return me.free(me.by_coat[3*(kind-1)+level-1])
+
+    # Go on until there is something to buy and another car to have.
+    while me.opened() and not (len(me.showroom()) > 1 and any(on_sale(kind, level) and me.coat_prices[kind-1][level-1]
+                                                              for kind, _, level in offers)):
+        next_win(me, game.offers(car))
+    undress(me)
+    first = next(row for row in offers if on_sale(row[0], row[2]) and me.coat_prices[row[0]-1][row[2]-1])
+    price = me.coat_prices[first[0]-1][first[2]-1]
+    me.cash = 2*price-1  # Enough for this part, but not for another one like it.
+    dear = [row for row in offers if row != first and on_sale(row[0], row[2]) and me.coat_prices[row[0]-1][row[2]-1] >= price]
+    locked = [row for row in offers if not on_sale(row[0], row[2])]
+    save_career(game, folder/"Test.sav", me)
+    # From the row of the first part of the shop to the page. At the end, take the part off again and put it back on.
+    below = len(game.below(car))
+    shop = OPEN_EVENTS+tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 2+below)+tap(SPACE)
+    keys, here, shown, worn = [], 1, 0, [0]*len(rows)
+    for kind, number, _ in [first, *dear[:1], *locked[:1], (first[0], 0, 0), first]:
+        if kind != here:
+            shown = worn[kind]  # The page forgets what was only on show.
+        keys += tap(DOWN, (kind-here) % (len(rows)-1))+step(number-shown)+[(0, 10)]+tap(SPACE)+[(0, 4)]
+        here, shown = kind, number
+        if kind == first[0] and number in (0, first[1]):
+            worn[kind] = number
+    run = play(game, BOOT+shop+keys+tap(PAUSE)+[(0, 45)], folder/"run", save=folder/"Test.sav")
+    place = sum(map(len, rows[:first[0]]))+first[1]
+    owned = [1 << place % 32 if word == place//32 else 0 for word in range(16)]
+    got = car_and_cash(run)["cash"], kept_coat(run.records, SHELL), list(run.records[SHELL+3:SHELL+19])
+    require(got == (price-1, worn, owned), f"another purchase: {got}")
+    require(run.blocks == [row[number][0] for row, number in zip(rows, worn)], f"the car wears {run.blocks}")
+    page = struct.pack(f"<{RECORDS}I", *run.records)
+    require(page in (folder/"Test.sav").read_bytes(), "the save file lacks the part")
+    result = dict(kind=shapes.BLOCKS[first[0]], number=first[1], price=price, tried=3+len(dear[:1]+locked[:1]))
+    others = [name for name in names[car+1:]+names[:car] if name in me.showroom()]
+    if others:
+        there = names.index(others[0])
+        me.cash = price+max(0, me.worth[others[0]]-me.worth[me.car])
+        save_career(game, folder/"Trade.sav", me)
+        buy = tap(DOWN, first[0]-1)+step(first[1])+[(0, 10)]+tap(SPACE)+tap(PAUSE)
+        # The row with the car is the first one, right behind the last one.
+        run = play(game, BOOT+shop+buy+tap(DOWN, 1+below)+tap(RIGHT)+[(0, 45)]+tap(SPACE)+[(0, 60)], folder/"trade",
+                   save=folder/"Trade.sav")
+        rows = game.wardrobe(there)
+        levels = [part[2] for part in rows[first[0]]]
+        best = max(level for level in levels if level <= first[2])
+        worn = [levels.index(best) if kind == first[0] else 0 for kind in range(len(rows))]
+        got = car_and_cash(run)
+        require((got["car"], got["cash"]) == (there+1, 0) and kept_coat(run.records, SHELL) == worn and
+                run.blocks == [row[number][0] for row, number in zip(rows, worn)],
+                f"after the trade {got} with {kept_coat(run.records, SHELL)} in place of {worn}")
+        result.update(traded=names[there], level=best)
+    return result
+
+
+def retold(game, folder, mode, stages, purse, stars=0):
     """A copy of the package whose disc tells a career with one event, and a save file with the first car and all parts.
+    The car has so many stars, or as many as its looks can bring. The third result is the career.Career.
 
     The car is the one of the recorded drives, and the rivals are those of a quick race in Club.
     """
@@ -500,19 +1388,27 @@ def retold(game, folder, mode, stages, purse):
                  stages=stages, rivals=[dict(name=name, skill=[0]*3) for name in ("ONE", "TWO", "THREE")], traffic=3, band=1.,
                  limit=[0.]*3, purse=[purse]*3, factor=[1/256]*3, rewards=[])
     told = dict(events=[dict(event, id=0, kind=0, stages=stages[:1]), event], final=1,
-                cars=dict.fromkeys(cars, 1000), prices=[[100]*3]*9)
+                cars=dict.fromkeys(cars, 1000), prices=[[100]*3]*9, looks=[[0]*3]*3)
     table, briefings = story.pack(told, courses, cars)
 
     def change(raw):
         for load, new in ((game.career, table), (game.briefings, briefings)):
             raw[load["lba"]*hub.SECTOR:load["lba"]*hub.SECTOR+len(new)] = new
 
-    me = story.Career(told)
+    style = game.points()
+    me = story.Career(told, (), *(style[name] for name in ("worth", "stars") if style))
     me.car, me.cash, me.earned, me.won = cars[0], 50, 50, {0}
     me.bought = {(part, step) for part in range(9) for step in (1, 2, 3)}
     me.fitted[Levels._fields.index("nitrous")] = 1
+    if stars:
+        me.groom(game.offers(0), stars)
     save_career(game, folder/"Test.sav", me)
-    return copy(game, folder, change), folder/"Test.sav"
+    return copy(game, folder, change), folder/"Test.sav", me
+
+
+def onward(game):
+    """The keys that leave the results of a race. With style points, the first one shows their page and the second one fills it."""
+    return tap(SPACE, 3 if game.style["sectors"] else 1)
 
 
 def one_record(run, name, save):
@@ -562,9 +1458,9 @@ def replayed(game, folder, package, save, path, seconds, then):
 
 def prize(game, folder, seconds):
     """An event with a certain winner: the recorded slides on the drift track against rivals who score next to nothing."""
-    package, save = retold(game, folder, "drift", [[1302, 1]], 700)
+    package, save, _ = retold(game, folder, "drift", [[1302, 1]], 700)
     run = replayed(game, folder, package, save, game.original/"drift-track.json", line.TRACK_S,
-                   [(GAS, 450), (0, 10), *tap(SPACE), (0, 20)])  # A long lap takes more than the recording.
+                   [(GAS, 450), (0, 10), *onward(game), (0, 20)])  # A long lap takes more than the recording.
     got = car_and_cash(run)
     require((got["cash"], got["earned"], got["won"][0], got["races"], got["wins"]) == (750, 750, 3, 1, 1), f"the win pays {got}")
     require(run.career["state"] == RUN_WON and run.career["paid"] == 700 and run.career["places"][3] == 1, f"no win: {run.career}")
@@ -576,7 +1472,7 @@ def prize(game, folder, seconds):
 def defeat(game, folder, seconds):
     """A blown engine on the strip pays nothing, and the event can be raced again."""
     course = game.forward(DRAG)[0]
-    package, save = retold(game, folder, "drag", [[int(game.courses[course]["name"]), 1]], 700)
+    package, save, _ = retold(game, folder, "drag", [[int(game.courses[course]["name"]), 1]], 700)
     run = play(game, BOOT+OPEN_EVENTS+START_EVENT+[(GAS, 330), (0, 10), *tap(RESTART), *drive(DRAG, seconds)], folder/"run",
                game.scenery(course), package=package, save=save)
     got = car_and_cash(run)
@@ -589,14 +1485,112 @@ def cup(game, folder, seconds):
     """Two circuits: the recorded lap, its points, and the start of the second stage."""
     course, other = driven(game, "lap"), 0
     names = [int(row["name"]) for row in game.courses]
-    package, save = retold(game, folder, "circuit", [[names[course], 1], [names[other], 2]], 700)
+    package, save, _ = retold(game, folder, "circuit", [[names[course], 1], [names[other], 2]], 700)
     run = replayed(game, folder, package, save, game.original/"lap.json", machine.read(game.original/DRIVES)["lap"]["seconds"],
-                   [(0, 10), *tap(SPACE), (GAS, 200)])
+                   [(0, 10), *onward(game), (GAS, 200)])
     result, got = on_course(game, run, other, CIRCUIT, mix=1 << 8), run.career
     require((got["stage"], got["state"], run.state["laps"]) == (1, 0, 2), f"not in the second stage: {got}")
     require(sorted(got["places"]) == [1, 2, 3, 4] and got["points"] == [10-2*place for place in got["places"]],
             f"wrong points: {got}")
     return dict(result, first_place=got["places"][3], points=got["points"][3])
+
+
+def scored(game, folder, seconds):
+    """The recorded sprint pays style points, and with stars it pays as many times more. The save file keeps them.
+    The race is the same for both cars."""
+    stages, runs = [[int(game.courses[driven(game, "sprint")]["name"]), 1]], []
+    for name, wanted in (("plain", 0), ("starry", 5)):
+        place = folder/name
+        place.mkdir()
+        package, save, me = retold(game, place, "sprint", stages, 700, wanted)
+        run = replayed(game, place, package, save, game.original/"sprint.json", machine.read(game.original/DRIVES)["sprint"]["seconds"],
+                       [(0, 10)])
+        kept = play(game, BOOT+[(0, 30)], place/"again", save=save, package=package)
+        require(run.state["phase"] in RESULTS and 0 < run.points == kept.points, f"{run.points} points, and {kept.points} in the save file")
+        runs.append((run, me.stars()[0]))
+    (plain, _), (starry, stars) = runs
+    same = [(run.state[key], run.event[13]) for run in (plain, starry) for key in ("elapsed", "distance", "lateral", "hits", "place")]
+    require(same[:5] == same[5:], f"the stars change the race: {same}")
+    require(stars > 1 and starry.points == stars*plain.points, f"{starry.points} points with {stars} stars in place of {plain.points}")
+    return dict(points=plain.points, stars=stars, worst_us=max(max(plain.costs), max(starry.costs)))
+
+
+def unlocked(game, folder, seconds):
+    """In the career, a vinyl waits for its style points. One point less is not enough."""
+    me = game.player()
+    me.won.add(0)
+    car = next(i for i, car in enumerate(game.cars) if car["name"] in me.showroom())
+    me.begin(game.cars[car]["name"], 0)
+    prizes, (offers, _) = [need for need, _ in game.points()["prizes"]], game.vinyls(car)
+    hidden = [skins.GROUPS.index(name) for name in ("UNIQUE", "MAKERS")]  # The page has these only once they are unlocked.
+    vinyl = next(row for row in offers if 0 < row["unlock"] <= len(prizes) and row["group"] not in hidden)
+    need, tried = prizes[vinyl["unlock"]-1], []
+    for name, score in (("less", need-1), ("enough", need)):
+        save_career(game, folder/f"{name}.sav", me, score=score)
+        sheet = Sheet([row for row in offers if row["group"] not in hidden or not row["unlock"] or
+                       (row["unlock"] <= len(prizes) and prizes[row["unlock"]-1] <= score)])
+        shop = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 1+game.onward("vinyls", car))+tap(SPACE)+[(0, 20)]
+        run = play(game, BOOT+OPEN_EVENTS+shop+sheet.pick(vinyl)+[(0, 10)]+tap(PAUSE)+[(0, 40)], folder/name, save=folder/f"{name}.sav")
+        tried.append(run.layers[-1][0] & skins.NUMBERS)
+        require(run.points == score and not run.session["error"], f"{run.points} points in place of {score}")
+    require(tried == [0, vinyl["number"]], f"the car got the vinyls {tried} in place of none and {vinyl['number']}")
+    return dict(vinyl=vinyl["name"].rstrip(b"\0").decode(), points=need)
+
+
+def sealed(game, folder, seconds):
+    """In the career the windows take stickers from the start. Two events unlock the sides of the car, and its hood. The page
+    leaves out the makers that a career does not have yet."""
+    me = game.player()
+    me.won.add(0)
+    car = next(i for i, car in enumerate(game.cars) if car["name"] in me.showroom())
+    me.begin(game.cars[car]["name"], 0)
+    offered = [i for i, maker in enumerate(game.makers()) if maker["offered"] or maker["cars"] >> car & 1]
+    tried = []
+    for name in ("before", "sides", "hood"):
+        if name != "before":
+            while not me.free(me.by_zone[name == "hood"]):
+                next_win(me, game.offers(car))
+        undress(me)
+        save_career(game, folder/f"{name}.sav", me)
+        labels = Labels(game, car, offered)
+        keys = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 1+game.onward("decals", car))+tap(SPACE)+[(0, 20)]
+        for zone in labels.zones:
+            keys += labels.turn(zone)+labels.pick(offered[-1], True)
+            locked = zone in stickers.LAYOUTS and not me.free(me.by_zone[zone == "hood"])
+            if locked:
+                del labels.worn[zone, 0]
+        run = play(game, BOOT+OPEN_EVENTS+keys+[(0, 10)]+tap(PAUSE)+[(0, 60)], folder/name, save=folder/f"{name}.sav")
+        require(run.stickers[-1] == labels.words() and not any(map(any, run.stickers[:-1])) and not run.session["error"],
+                f"{name}: the car has {run.stickers[-1]} in place of {labels.words()}")
+        tried.append(len(labels.worn))
+    return dict(makers=len(offered), of=len(game.makers()), stickers=tried)
+
+
+def presentable(game, folder, seconds):
+    """An event that asks for stars does not start until the car has them."""
+    me = game.player()
+    me.won.add(0)
+    car = next(i for i, car in enumerate(game.cars) if car["name"] in me.showroom())
+    me.begin(game.cars[car]["name"], 0)
+    while not any(me.lock(number) == "stars" for number in me.opened()):
+        next_win(me, game.offers(car))
+    number = next(number for number in me.opened() if me.lock(number) == "stars")
+    me.cash = 900_000  # Not much less than the save page may hold.
+    for part, step in me.missing():
+        me.buy(part, step)
+    event, mode = me.events[number], story.EVENTS[me.events[number]["mode"]]
+    course = [row["name"] for row in game.courses].index(str(event["stages"][0][0]))
+    keys = BOOT+OPEN_EVENTS+tap(DOWN, me.opened().index(number))+START_EVENT
+    save_career(game, folder/"Test.sav", me)
+    run = play(game, keys+[(0, 60)], folder/"plain", save=folder/"Test.sav")
+    require((run.state["phase"], run.session["boots"], run.career["event"]) == (0, 0, number), f"it started without stars: {run.career}")
+    me.groom(game.offers(car), me.asked[number])
+    require(me.lock(number) is None, f"this car cannot get {me.asked[number]} stars")
+    save_career(game, folder/"Test.sav", me)
+    run = play(game, keys+drive(mode, seconds), folder/"run", game.scenery(course), folder/"Test.sav")
+    result = on_course(game, run, course, mode, car, mix=sum(step << 2*part for part, step in enumerate(me.fitted)),
+                       rivals=len(event["rivals"]))
+    return dict(result, event=number, stars=me.asked[number])
 
 
 def finish(game, folder, seconds):
@@ -614,16 +1608,20 @@ def lap(game, folder, seconds):
     course = driven(game, "lap")
     forward = names.index("1"+names[course][1:])
     run = race(game, folder, "lap", dict(tracks=game.forward(CIRCUIT).index(forward), turn=1), forward,
-               [(0, 4), *tap(SPACE), (0, 10), *start(turn=1), (GAS, 180)])
+               [(0, 4), *onward(game), (0, 10), *start(turn=1), (GAS, 180)])
     return dict(on_course(game, run, forward, CIRCUIT), **one_record(run, names[course], folder/"Test.sav"))
 
 
 def damaged(game, folder, seconds):
-    """A course and a car that cannot be read, and a disc without its catalogue."""
+    """A course, a car, one of its parts, a career, colors and style points that cannot be read, and a disc without its catalogue."""
     past = struct.pack("<I", game.sectors)
     course = 16+hub.COURSE.size+44+16*2                                            # The surface of the second course.
-    car = 16+hub.MOST["COURSES"]*hub.COURSE.size+hub.CAR.size+16                   # The mesh of the second car.
-    events = hub.INDEX-2*16
+    # The mesh of the second car, or its list of blocks. A bumper of the first car is one that it can go without.
+    car, part = 16+hub.MOST["COURSES"]*hub.COURSE.size+hub.CAR.size+16, None
+    if game.cars[1]["shapes"]["sectors"]:
+        car += 3*16
+        part = game.cars[0]["shapes"]["lba"]*hub.SECTOR+bodywork.HEAD.size+2*bodywork.SHAPE.size
+    events, colors, style = map(hub.behind, ("career", "looks", "style"))
 
     def spoil(at, value):
         def change(raw):
@@ -631,23 +1629,35 @@ def damaged(game, folder, seconds):
         return change
 
     results = {}
-    for name, at, value, steps in (("course", course, past, OPEN_RACE+start(tracks=1)+[(0, 45)]),
+    # The way back leads to the walls of a street that the car has driven along.
+    driven = OPEN_RACE+start()+[(GAS, 30*seconds+120)]+LEAVE
+    for name, at, value, steps in (("course", course, past, driven+start(tracks=1)+[(0, 45)]),
                                    ("car", car, past, OPEN_GARAGE+step(1)+[(0, 45)]),
+                                   ("part", part, past, OPEN_BODY+step(1)+[(0, 45)]+tap(PAUSE)+tap(DOWN, 1+len(game.below()))+tap(SPACE) +
+                                    start()+[(GAS, 150)]),
                                    # Without its career, the menu begins with the quick races.
                                    ("career", events, past, tap(SPACE)+start()+[(GAS, 150)]),
+                                   ("colors", colors, past, OPEN_RACE+start()+[(GAS, 150)]),
+                                   ("points", style, past, OPEN_RACE+start()+[(GAS, 150)]),
                                    ("catalogue", 0, bytes(4), [(GAS, 150)])):
-        if name == "career" and not game.career["sectors"]:
+        if not dict(career=game.career["sectors"], colors=game.looks["sectors"], points=game.style["sectors"], part=part).get(name, 1):
             continue
         (folder/name).mkdir()
         package = copy(game, folder/name, spoil(at, value))
-        expected = game.scenery(0)
+        # The garage has a picture of its own in the place of the sky.
+        expected = [window for window in game.scenery(0) if name != "car" or not part or window[0] != hub.VIDEO]
         run = play(game, BOOT+steps, folder/name/"run", expected, package=package)
         require(not run.missing, f"the first circuit is gone: {run.missing[:4]}")
         if name == "catalogue":
             require(run.session["magic"] == 0 and run.state["phase"] == 2 and run.state["late"] == 0,
                     "a disc without a catalogue must leave the race in memory playable")
-        elif name == "career":
-            require(run.state["phase"] == 2 and not run.career["live"], "a bad career must leave the quick races playable")
+        elif name == "part":
+            wanted = [row[0][0] if kind != 1 else 0 for kind, row in enumerate(game.wardrobe(0))]
+            require(run.state["phase"] == 2 and run.state["late"] == 0 and run.blocks == wanted,
+                    f"a car must go without a bad part, and keep the others: {run.blocks}")
+        elif name in ("career", "colors", "points"):
+            require(run.state["phase"] == 2 and run.state["late"] == 0 and not run.career["live"],
+                    f"bad {name} must leave the quick races playable")
         else:
             require(run.session["error"] == 2 and run.state["phase"] == 0 and run.session["course"] == 0 and
                     run.session["car"] == run.session["mesh_car"] == 0, f"no way back from a bad {name}: {run.session}")
@@ -663,6 +1673,21 @@ def cases(game, other=1):
              "save file": kept, "options": chosen, "damaged disc": damaged}
     if game.cars[0]["mixes"]["sectors"]:
         found["own parts"] = own_parts
+    if game.looks["sectors"]:
+        found["paint"] = painted
+    if game.cars[0]["shapes"]["sectors"]:
+        found["body parts"] = bodied
+    if game.cars[0]["vinyls"]["sectors"]:
+        found["vinyls"] = decorated
+        if game.brands["sectors"]:
+            found["decals"] = labelled
+    if game.cast["sectors"]:
+        found["other cars"] = company
+    if game.sounds["sectors"]:
+        found["sounds"] = sounding
+    if game.songs["sectors"]:
+        found["music"], found["sound page"] = partial(musical, other=other), tuned
+    found["stick"] = leaning
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
         if game.forward(mode):
             found[name] = partial(event, mode=mode)
@@ -671,12 +1696,24 @@ def cases(game, other=1):
             found["last "+name] = partial(event, mode=mode, tracks=-1, turn=int(mode == DRAG))
     if game.career["sectors"] and game.original and (game.original/story.FILE).is_file():
         found["first event"] = debut
+        if game.looks["sectors"]:
+            found["neon light"] = light
+        if game.cars[0]["shapes"]["sectors"] and any(map(any, game.player().coat_prices)):
+            found["body shop"] = outfit
+        if "decals" in game.below() and story.NEVER not in game.player().by_zone:
+            found["locked decals"] = sealed
         if (game.original/"drift-track.json").is_file():
             found["prize money"] = prize
         if game.forward(DRAG):
             found["lost event"] = defeat
         if (game.original/DRIVES).is_file() and "lap" in machine.read(game.original/DRIVES):
             found["tournament"] = cup
+        if game.style["sectors"]:
+            found["locked vinyl"] = unlocked
+            if any(game.player().asked.values()):
+                found["stars"] = presentable
+            if (game.original/DRIVES).is_file() and "sprint" in machine.read(game.original/DRIVES):
+                found["style points"] = scored
     if game.forward(SPRINT):
         found["sprint"] = partial(there, other=game.forward(SPRINT)[0], events=-1)
     if game.original and (game.original/DRIVES).is_file():
