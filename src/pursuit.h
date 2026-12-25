@@ -10,7 +10,7 @@ static void vehicle3d(int index) {
 #ifdef NSFU_AUX19
     if(car->speed<0) return;
 #endif
-    int gap=physical_gap(car->distance,JOB->distance);
+    int gap=FACING(physical_gap(car->distance,JOB->distance));
     if(gap>122*256 || JOB->phase>=3) return;
     int base=(int)field_list(index);
     const volatile int *m=(const volatile int *)FLEET_MEM(base);
@@ -23,13 +23,13 @@ static void vehicle3d(int index) {
     int z=view->lens+((gap*100)>>8)+((JOB->camera_z*100)>>10);
     int k=bound((gap+front)>>11,0,15), f=gap+front-k*2048;
     Ground *g=&line[k];
-    int x=g->x+(((g[1].x-g->x)*f)>>11)+((car->lateral*100)>>8);
+    int x=g->x+(((g[1].x-g->x)*f)>>11)+((FACING(car->lateral)*100)>>8);
     int h=g->h+(((g[1].h-g->h)*f)>>11);
     if(mag(x)>z+view->beside) return;
     int dir=g->dir+(((g[1].dir-g->dir)*f)>>11);
     int yaw=bound((car->yaw>>8)+((dir*57)>>10),-40,40);
     const volatile int *rot=(const volatile int *)FLEET_MEM(0x470000)+80+2*yaw;
-    int cs=rot[0],sn=rot[1];
+    int cs=FACING(rot[0]),sn=FACING(rot[1]);
     volatile unsigned *packet=FLEET_MEM(base+8192);
     int count=m[0],triangles=m[1];
     unsigned neon=(unsigned)m[2];
@@ -47,7 +47,7 @@ static void vehicle3d(int index) {
         // Aim a short pool of light down each vehicle's next road segment.
         // Reflection length grows as the rear axle approaches the lens.
         if(z<3800 && w>=6)
-            fx(p.x+((sn*w)>>10),p.y-(w>>1),2*w,(w>>1)+1,
+            fx(p.x+((sn*w)>>10),BACK?p.y+w:p.y-(w>>1),2*w,BACK?w:(w>>1)+1,
                index<3?0x373945:0x413b2e,1,0);
 #ifdef NSFU_AUX19
         // The first position in the fleet mesh is the lower rear bumper.
@@ -55,7 +55,8 @@ static void vehicle3d(int index) {
         // 3-D as for the TA vertices. Both streaks start at road height, so a
         // car passing the camera cannot leave light floating under its centre.
         // The corner of a car of the disc is as wide as the car.
-        int tail=m[0], offset=(m[1]*(serial?3:5))>>2;
+        // From the front it is the other bumper, and the headlights.
+        int tail=FACING(m[0]), offset=(m[1]*(serial?3:5))>>2;
         for(int sign=-1;sign<=1;sign++) {
             // The neon light shows in the wet between them.
             if(!sign && !neon) continue;
@@ -64,7 +65,8 @@ static void vehicle3d(int index) {
             if(lamp.y>=480) continue;
             int size=(lamp.s>>8)+1;
             int trail=size+((size*size)>>7);
-            fx(lamp.x,lamp.y+trail,sign?(size*3)>>2:2*size,trail,sign?index<3?0x710904:0x510503:(neon>>1)&0x7f7f7f,1,1);
+            fx(lamp.x,lamp.y+trail,sign?(size*3)>>2:2*size,trail,
+               !sign?(neon>>1)&0x7f7f7f:BACK?index<3?0x5c6470:0x645c48:index<3?0x710904:0x510503,1,1);
         }
 #else
         int rear_x=p.x-((sn*w)>>11);
@@ -80,6 +82,7 @@ static void vehicle3d(int index) {
     const volatile unsigned *lens=FLEET_MEM(0x440000);
     int cx=center*8, cy=horizon*8;
     int *key=NOTES->seen[index];
+    yaw+=256*BACK; // For the note. The turn is in cs and sn.
     if(key[0]!=x || key[1]!=z || key[2]!=floor || key[3]!=yaw || key[4]!=cx || key[5]!=cy || key[6]!=serial) {
         key[0]=x; key[1]=z; key[2]=floor; key[3]=yaw; key[4]=cx; key[5]=cy; key[6]=serial;
         for(int i=0;i<count;i++) {

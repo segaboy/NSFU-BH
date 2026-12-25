@@ -6,6 +6,8 @@ menu.json         the garage, a race and the drift track. Both drives are the on
                   car takes the same line. The board's own clock says when that is
 options.json      manual gears, mph, the close camera and the keys, then a race with them
 camera.json       a race from the bumper, and after each pause from another camera
+controls.json     the page with the keys, then a race with the last four of them: a look back, the cameras, no instruments
+                  and the hand brake
 paint.json        some paints of each finish, window tints and neon lights, then the race of the v19 package with them
 body.json         a part of each kind for the body of the car, from bumpers to exhausts, then the same race with them
 vinyls.json       vinyls of some kinds, two layers in colours of their own, then the same race with them
@@ -26,9 +28,9 @@ import shutil
 import subprocess
 
 import career as story
-from check_hub import (BOOT, CIRCUIT, COUNTDOWN, DOWN, DRIFT, FIRST, GAS, LEAD, LEFT, LOOK, NEON, OPTIONS, PAUSE, RESULTS, RIGHT, SPACE,
-                       UP, WINDOWS, Game, Labels, Palette, Run, Sheet, car_and_cash, chauffeur, dump, moment, new_career,
-                       quiet, reach, recorded, require, save_career, schedule, started)
+from check_hub import (BEHIND, BOOT, CAMERA, CIRCUIT, COUNTDOWN, DISPLAY, DOWN, DRIFT, FIRST, GAS, HAND, LEAD, LEFT, LOOK, NEON,
+                       OPTIONS, PAUSE, RESULTS, RIGHT, SPACE, UP, WINDOWS, Game, Labels, Palette, Run, Sheet, car_and_cash, chauffeur,
+                       dump, moment, new_career, quiet, reach, recorded, require, save_career, schedule, started)
 import line
 import looks
 import nsfu_machine as machine
@@ -42,6 +44,8 @@ LOAD_S = 2.5              # More than a course takes to load.
 CHOSEN_S = 30             # Countdown and drive of the race with manual gears.
 WATCHED_S = 38            # Countdown and drive of the race with three cameras.
 PAUSES_S = 18, 26         # When it stops for another one.
+KEYED_S = 42              # Countdown and drive of the race with the last four keys.
+BACK_S, EYES_S, BARE_S, SLIDE_S = 8, 14, 22, 28  # When the first three do their work, and from when on the hand brake waits for a bend.
 PAINTED_S = 16            # The same for the race with a new paint, new parts or vinyls.
 RIVALS_S, RIVALS = 10, 4  # Countdown and drive against other cars, and how often.
 HEARD_S = 18              # Countdown and drive of each race for its sounds.
@@ -157,7 +161,7 @@ def choices(game, folder):
     # The first three rows are the gears, the speed and the camera, and the last one has the keys.
     # There the nitrous takes the key of another action and gets its own back.
     steps = (BOOT+[(0, 30)]+press(UP, rest=20)+press(SPACE, rest=35)+press(SPACE, rest=30) +
-             (press(DOWN)+press(SPACE, rest=30))*2+press(DOWN, 6, 6)+press(SPACE, rest=45)+press(DOWN, 4, 6) +
+             (press(DOWN)+press(SPACE, rest=30))*2+press(DOWN, 7, 6)+press(SPACE, rest=45)+press(DOWN, 4, 6) +
              press(RIGHT, rest=35)+press(LEFT, rest=25)+press(PAUSE, rest=20)*2+press(UP, 3, 6)+press(SPACE, rest=30) +
              [(SPACE, 3)])
     keys, began, drive = race(game, folder, steps, int(game.courses[0]["name"]), CHOSEN_S)
@@ -177,6 +181,29 @@ def watching(game, folder):
     film = repeat(game, folder, keys, began+1e6*WATCHED_S, drive)
     require(film.state["view"] == 1, "the race ends with another camera")
     return keep(game, "camera", keys, film.until)
+
+
+def bend(pressed, after):
+    """When the test driver begins to steer for long, in seconds. pressed has the keys of a race, picture by picture."""
+    ways = [bool(keys & LEFT)-bool(keys & RIGHT) for keys in pressed]
+    return next((n/30 for n in range(30*after, len(ways)-30) if abs(sum(ways[n:n+30])) >= 20), after)
+
+
+def pressing(game, folder):
+    """Write controls.json. Returns its length in seconds."""
+    # From below. The controls are the last row of the options, and there the last rows are these four.
+    steps = (BOOT+[(0, 30)]+press(UP, rest=20)+press(SPACE, rest=20)+press(UP, rest=15)+press(SPACE, rest=30)+press(UP, 4, 12) +
+             [(0, 20)]+press(PAUSE, rest=15)*2+press(UP, 3, 6)+press(SPACE, rest=25)+[(SPACE, 3)])
+    number, last = int(game.courses[0]["name"]), KEYED_S-4
+    (folder/"plain").mkdir()
+    *_, plain = race(game, folder/"plain", steps, number, KEYED_S)
+    slide = min(bend(plain.pressed[-30*KEYED_S:], SLIDE_S), last-3)
+    keys, began, drive = race(game, folder, steps, number, KEYED_S, during=[
+        (BACK_S, [(BEHIND, 90), (0, 1)]), (EYES_S, press(CAMERA, 3, 60)), (BARE_S, press(DISPLAY, 2, 90)),
+        (slide, [(HAND, 16), (0, 1)]), (last, [(BEHIND, 60), (0, 1)])])
+    film = repeat(game, folder, keys, began+1e6*KEYED_S, drive)
+    require(film.state["view"] == 0 and film.state["peak_slip"] > plain.state["peak_slip"], "the race has another camera at its end, or no slide")
+    return keep(game, "controls", keys, film.until)
 
 
 def dressing(game, folder):
@@ -441,10 +468,10 @@ def record(package, original, folder):
     drivers = (game.original/line.DRIVERS).is_dir()
     events = drivers and game.career["sectors"]
     jobs = {name: job for name, (job, possible) in zip(TOURS, (
-        (write, True), (choices, drivers), (watching, drivers), (dressing, game.looks["sectors"]), (tailoring, game.cars[0]["shapes"]["sectors"]),
-        (decorating, game.cars[0]["vinyls"]["sectors"]), (labelling, "decals" in game.below()), (visitors, game.cast["sectors"]),
-        (listening, drivers and game.sounds["sectors"]), (playing, drivers and game.songs["sectors"]), (screening, game.movies["sectors"]),
-        (beginning, events), (evening, events)),
+        (write, True), (choices, drivers), (watching, drivers), (pressing, drivers), (dressing, game.looks["sectors"]),
+        (tailoring, game.cars[0]["shapes"]["sectors"]), (decorating, game.cars[0]["vinyls"]["sectors"]), (labelling, "decals" in game.below()),
+        (visitors, game.cast["sectors"]), (listening, drivers and game.sounds["sectors"]), (playing, drivers and game.songs["sectors"]),
+        (screening, game.movies["sectors"]), (beginning, events), (evening, events)),
         strict=True) if possible}
 
     def tour(name):

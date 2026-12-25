@@ -11,7 +11,8 @@ import unittest
 import numpy as np
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
 import city
 
 
@@ -241,8 +242,9 @@ class WindowTests(unittest.TestCase):
         cards = [self.card(1, 1), self.card(3, 1), self.card(1, 2.5, .25), self.card(4, 8)]
         blob = city._pack([cards], {40: (0x7e01001c, 64, 160, 63, 31)})
         found = [city.QUAD.unpack_from(blob, 4 + 36 * i) for i in range(4)]
-        # Behind the ten panels that the street program draws at most, it finds where the picture is.
-        self.assertEqual(struct.unpack_from("<11I", blob, 4 + 360), (*[0x7e01001c] * 4, *[0] * 7))
+        # Behind the ten panels that the street program draws at most, it finds where the picture is. A second time,
+        # because it changes the first of these words while a picture is not in the memory.
+        self.assertEqual(struct.unpack_from("<21I", blob, 4 + 360), ((*[0x7e01001c] * 4, *[0] * 6) * 2 + (0,)))
         with self.assertRaises(ValueError):
             city._pack([cards * 3], {40: (0x7e01001c, 64, 160, 63, 31)})
         once = 0xe2000000
@@ -489,7 +491,7 @@ class WindowTests(unittest.TestCase):
                     continue
                 first, spot, w, h = word & 1023, word >> 10 & 255, word >> 18 & 7, word >> 21
                 look, x, y, right, down = places[i][sector[k][2]]
-                self.assertEqual(struct.unpack_from("<I", blob, 580 * i + city.LOOKS_AT + 4 * k)[0], look)
+                self.assertEqual({struct.unpack_from("<I", blob, 580 * i + at + 4 * k)[0] for at in (city.LOOKS_AT, city.OWN_AT)}, {look})
                 # The cells of a picture lie row by row. The street program puts them into the memory of the GPU.
                 memory = np.zeros((512, 512), np.uint8)
                 memory[spot // 16 * 32:, spot % 16 * 32:][:h * 32, :w * 32] = cells[first:first + w * h].reshape(
@@ -511,6 +513,22 @@ class WindowTests(unittest.TestCase):
         for spot, cell in enumerate(have):
             y, x = spot // 16 * 32, spot % 16 * 32
             self.assertTrue((memory[y:y + 32, x:x + 32] == (cells[cell] if cell else 0)).all())
+
+    def test_boards_across_the_street_are_marked(self):
+        """The view back does not turn their pictures, for they show them to both sides."""
+        walls = [((-900, -400), (-900, 400)), ((-700, 100), (650, -90)), ((880, 400), (900, -400)), ((-300, 0), (300, 0))]
+        sectors = bytearray(3 * city.STRIDE)
+        for i, ends in enumerate(walls):
+            corners = [value for top in (900, 0) for x, z in ends for value in (x, top, z, 0, 0)]
+            city.QUAD.pack_into(sectors, city.STRIDE + 4 + i * city.QUAD.size, 0xe2000000, *corners)
+        looks = [0x7d40008c + i for i in range(4)]
+        city.describe(sectors, city.STRIDE, 4, looks)
+        words = struct.unpack_from("<21I", sectors, city.STRIDE + city.LOOKS_AT)
+        self.assertEqual(words, (*looks, *[0] * 6, *looks, *[0] * 6, 0b1010))
+        self.assertFalse(any(sectors[:city.STRIDE]) or any(sectors[2 * city.STRIDE:]))
+        header = (ROOT / "src/downtown.h").read_text(encoding="utf-8")
+        self.assertIn("unsigned look[10],own[10],boards,unused[33];", header)
+        self.assertEqual(city.BOARDS_AT, city.STRIDE - 34 * 4)
 
     def test_a_new_start_needs_no_more_than_a_frame_can_load(self):
         # Ten signs stand in each of the first sectors. The pages have room for larger ones.

@@ -3,6 +3,9 @@
  * things that the ARM60 paints on the finished street. Units are cm, x from
  * the middle of the picture, h up and z from the lens. Walls at the roadside
  * and the crest of a hill bound what the driver can see of each row.
+ * Each row is where a sector starts, the first one that of the player's car.
+ * While the player looks back, it is that of the sector before, and the rows
+ * go on behind the car.
  */
 #pragma once
 enum { AHEAD=17 };
@@ -19,24 +22,27 @@ static RoadCut road_cut(int x,int z,int h,int width) {
 }
 static void ahead_update(void) {
     int j=JOB->segment, f=JOB->distance&2047;
-    int bend=bound(course[j].bend,-220,220), dir=-((bend*f)>>11);
-    RoadRow row={-((JOB->lateral*100)>>8)-((((2*dir+bend)*400)>>10)*f>>11),
+    if(looks_back) f=2048-f;
+    int bend=facing(bound(course[j].bend,-220,220)), dir=-((bend*f)>>11);
+    RoadRow row={-((facing(JOB->lateral)*100)>>8)-((((2*dir+bend)*400)>>10)*f>>11),
                  VIEW->lens-((f*100)>>8)+((JOB->camera_z*100)>>10),
-                 -((bound(course[j].slope,-55,55)*f)>>11),0,640,480};
+                 -((facing(bound(course[j].slope,-55,55))*f)>>11),0,640,480};
     for(int i=0;i<AHEAD;i++) {
         const struct Road *r=course+j;
         ahead[i]=row;
         if(row.z>=600) {
-            RoadCut side=road_cut(row.x,row.z,row.h,r->width+220);
+            int width=looks_back && j+1<COURSE_COUNT?r[1].width:r->width;
+            RoadCut side=road_cut(row.x,row.z,row.h,width+220);
             row.left=bound(side.mid-side.edge,row.left,640);
             row.right=bound(side.mid+side.edge,0,row.right);
             row.crest=bound(side.y+1,0,row.crest);
         }
-        int next=bound(dir+bound(r->bend,-220,220),-980,980);
+        int next=bound(dir+facing(bound(r->bend,-220,220)),-980,980);
         row.x+=((dir+next)*400)>>10;
         row.z+=800;
-        row.h+=bound(r->slope,-55,55);
+        row.h+=facing(bound(r->slope,-55,55));
         dir=next;
-        if(++j==COURSE_COUNT) j=0;
+        if(!looks_back) { if(++j==COURSE_COUNT) j=0; }
+        else if(--j<0) j=COURSE_COUNT-1;
     }
 }

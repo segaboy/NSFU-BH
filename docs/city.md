@@ -272,6 +272,34 @@ one place. `_places` gives each picture a place for every stretch of the road th
 it, the large ones first. It never moves during one. If one of them finds no place
 that is large enough, `_shapes` has to make do with less on that stretch.
 
+## The look back
+
+While the key for it is down, the camera stands in front of the player's car and looks
+at what comes from behind. The street behind the car is as large a job as the one ahead, so
+the ST018 draws it the same way. But its program fills the 16 KiB of its own memory. So there
+is a second program, made from the same source with `NSFU_BACK`, in which the road runs the
+other way and left and right change places. Both wait in the ARM60's memory at `0x1c7000`,
+with 15,616 bytes for each. The last 32 bytes of the ST018 have the routine that copies one of
+them over the other, [swap.c](../src/swap.c). That takes 0.55 ms, once when the key goes down and
+once when it comes up. The stack lies between the two, 736 bytes for the 632 that it needs.
+
+The second program does more than turn the coordinates:
+
+| Part | Behind the car |
+| --- | --- |
+| Walls | A panel has its ends the other way round. A board across the street does not, or its writing would be mirrored: `city.py` marks it with a bit behind the words of its sector |
+| Return walls, shop windows, barriers, kerbs, crossings | They belong to the same sector as in the view ahead, so nothing moves when the player looks around |
+| Pictures of the walls | They are the ones of the last 16 sectors. The plan has room for what a car sees ahead of it, so two of them may want the same place. The nearer one gets it, and the wall of the other one stays dark, like a house without a lit window. A frame loads up to 40 cells |
+| Skyline | The other half of the same picture |
+| Other cars | They turn their front to the camera, with the [headlights](rivals.md) on |
+
+Afterwards the pictures ahead come back within five frames, the four nearest sectors at once.
+
+The ARM60 draws everything else for the turned camera, the player's car from the front with
+its headlights first of all. The mirror and the arrows for cars beside the player rest
+meanwhile, and so do spray, light trails and flames. A car that is on the left of the picture
+sounds from the left. The race itself never knows where the player looks.
+
 ## Roadside
 
 [roadside.h](../src/roadside.h) adds barriers, posts and cabinets behind the

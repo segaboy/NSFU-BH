@@ -12,11 +12,18 @@
 #include "workers.h"
 #ifdef NSFU_HUB
 #include "hub.h"
+_Static_assert(HUB_STREETS==STREETS && HUB_STREETS_END==STREETS+2*STREETS_BYTES,"the street programs lie elsewhere");
 #define hub_live() (HUB->magic==HUB_MAGIC)
+#define display_off (hub_live() && HUB->bare)
+#define looks_back (JOB->back)
 extern volatile uint32_t bss_start[], bss_end[];
 #else
 #define hub_live() 0
+#define display_off 0
+#define looks_back 0
 #endif
+/* While the player looks back, the road runs the other way, and what is on the right of the car lies on the left. */
+__attribute__((unused)) static inline int facing(int n) { return looks_back?-n:n; }
 
 #include "inverse.h"
 #include "street.h"
@@ -45,10 +52,12 @@ static int ai_speed,ai_rem,other_rem;
 #include "profile.h"
 static int circuit; // The place of this course among the records of its kind.
 #define option(flag) (RECORDS->options&(flag))
-#define own_keys RECORDS->keys
+#define own_keys record_keys(RECORDS,hub_live()?EXTRAS:0)
+#define keys_changed RECORDS->keys // The texts of the race name some of the usual keys.
 #else
 #define option(flag) 0
-#define own_keys 0u
+#define own_keys keys_usual
+#define keys_changed 0
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_GEARS)
 #define has_lever option(OPTION_LEVER)
@@ -90,6 +99,7 @@ static int section(int distance);
 #include "riders.h"
 #include "career_race.h"
 #include "style_race.h"
+#include "shake.h"
 #include "sounds.h"
 #else
 #define career_live() 0
@@ -166,6 +176,7 @@ static void restart(void) {
     JOB->room=0;
     unsaved=1;
     style_restart();
+    shake_restart();
     sounds_restart();
 #endif
 #ifdef NSFU_PACK
@@ -220,6 +231,14 @@ static void lever(int down) {
 #endif
 }
 #ifdef NSFU_HUB
+// The keys for the picture work in the countdown and in the race.
+static void view_keys(int down) {
+    if(down&PRESS_CAMERA) {
+        RECORDS->options=camera_turn(RECORDS->options,1);
+        unsaved=1;
+    }
+    if(down&PRESS_DISPLAY) HUB->bare^=1;
+}
 #define PLAY_AXES 0x0500000cu
 // How far the stick and the triggers of a gamepad go. Everything else goes all the way, also on board v19.
 static void sticks(int turn) {
@@ -392,6 +411,9 @@ static void update(int keys) {
 #endif
         return;
     }
+#ifdef NSFU_HUB
+    if(hub_live()) view_keys(down);
+#endif
     tapped|=down;
     // The arrow keys steer too, unless they shift.
     int turn=!!(keys&40)-!!(keys&20), gas=keys&1, brake=!!(keys&2), nitro=(keys|tapped)&128;
@@ -401,6 +423,7 @@ static void update(int keys) {
     }
 #ifdef NSFU_HUB
     sticks(turn);
+    driver.hand=!!(keys&PRESS_HAND);
 #endif
 #ifdef NSFU_PACK
     if(lineup.dry) nitro=0;
@@ -415,6 +438,7 @@ static void update(int keys) {
 #ifdef NSFU_DRAG_COURSE
     if(mode==DRAG) {
         int before=driver.hits;
+        driver.hand=0; // A strip has no use for it.
         drag_frame(down,gas,brake,turn);
         if(driver.hits!=before) crash=1;
         JOB->phase=driver.finish?3+driver.finish:driver.countdown?1:2;
@@ -604,6 +628,9 @@ static void render(void) {
 #ifdef NSFU_HUB
     if(movie.step>MOVIE_FADES) { publish(seq); return; }
 #endif
+#ifdef NSFU_PACK
+    if(!JOB->room) towers_turn();
+#endif
     FENCE(); JOB->request=seq;
 #ifdef NSFU_TA
     pvr_prepare();
@@ -652,7 +679,7 @@ static void render(void) {
     history19_draw();
 #endif
 #ifdef NSFU_RASTER_BASE
-    if(JOB->phase) shift_lights();
+    if(JOB->phase && !display_off) shift_lights();
 #endif
 #ifdef NSFU_PACK
     proximity_draw();
@@ -717,6 +744,7 @@ void boot(void) {
 #endif
 #ifdef NSFU_RECORDS
     record_open(RECORDS);
+    if(!hub_live()) record_open_keys(RECORDS,0);
 #ifdef NSFU_DRAG_COURSE
     circuit=record_strip(COURSE_NAME);
 #elif defined(NSFU_DRIFT_COURSE)
@@ -797,6 +825,7 @@ void boot(void) {
 #endif
 #ifdef NSFU_HUB
         sounds_play();
+        shake_play();
         if(!movie.step) songs_play(); // A movie has a sound of its own.
 #endif
 #ifdef NSFU_AUX19

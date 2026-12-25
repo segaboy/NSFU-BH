@@ -106,7 +106,7 @@ identical results across profiles and reuse matching original images.
 | `garage/CAR-TRACK-TUNE.json` | BootHush image map for one selection, retaining original standby periods, polling delays and mix bindings |
 | 3DO DRAM below `0x140000` | ARM60 race program and selected circuit, constrained by the linker |
 | 3DO DRAM at `0x140000` | Twelve-byte car name, 32-bit triangle count and 20-byte face records |
-| 3DO DRAM at `0x144000` | Eight 32-bit scalar settings, 72 signed table entries with padding, and thirteen [chassis constants](handling.md) |
+| 3DO DRAM at `0x144000` | Eight 32-bit scalar settings, 72 signed table entries with padding, and fourteen [chassis constants](handling.md) |
 | NES boot ROM | Selected automatic shift thresholds in the same firmware as a direct build |
 
 Guest programs and tables use little-endian data. The two added DRAM

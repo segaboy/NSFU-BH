@@ -18,7 +18,7 @@ else:
 
 SOURCE = Path(__file__).resolve().parents[1]/"src"/"driving.h"
 FIELDS = ("GRIP_FRONT", "GRIP_REAR", "ARM_FRONT", "ARM_REAR", "LEVER", "LEVER_FRONT", "LEVER_REAR",
-          "HOLD_FRONT", "HOLD_REAR", "SHARE_FRONT", "DRIVE_REAR", "BRAKE", "LEAN")
+          "HOLD_FRONT", "HOLD_REAR", "SHARE_FRONT", "DRIVE_REAR", "BRAKE", "LEAN", "SLIDE_REAR")
 GRAVITY = 9.8
 STREET = .85       # Vehicle::control scales every tyre in street races.
 LOCKED = .95       # Part of the sliding grip that a full stop reaches upstream.
@@ -50,26 +50,30 @@ def levels(tune):
     return fitted
 
 
-def constants(front, rear, grip_front, grip_rear, turning, drive, brake, lean=1):
+def constants(front, rear, grip_front, grip_rear, turning, drive, brake, lean=1, slide=None):
     """Fixed-point constants of a car in SI units per unit of mass.
 
     front and rear are the metres from the centre of mass to the axles, the
     grips and the brake are m/s², turning is the yaw inertia in m² and drive
     the part of the engine's force on the rear axle. lean compares the body's
-    roll with that of the car as delivered.
+    roll with that of the car as delivered. slide is what the rear axle still
+    pushes while the hand brake locks its wheels, usually five sixths of its grip.
     """
     base = front+rear
+    if slide is None:
+        slide = grip_rear*5/6
     require(.5 <= front <= 2.2 and .5 <= rear <= 2.2 and 1.8 <= base <= 3.4, "unlikely wheelbase")
     require(3 <= grip_front <= 14 and 3 <= grip_rear <= 14 and 10 <= grip_front+grip_rear <= 24,
             "unlikely tyre grip")
-    require(1 <= turning <= 4.5 and 0 <= drive <= 1 and 6 <= brake <= 22 and .2 <= lean <= 2, "unlikely chassis")
+    require(1 <= turning <= 4.5 and 0 <= drive <= 1 and 6 <= brake <= 22 and .2 <= lean <= 2 and 1 <= slide <= 18,
+            "unlikely chassis")
     # A push in Q12 m/s turns the car by this many Q8 degrees per second, in Q8.
     lever = math.degrees(1)/turning*16
     axles = [round(lever*x) for x in (front, rear)]
     values = (*(round(x/60*4096) for x in (grip_front, grip_rear)),
               *(round(math.radians(1)*16384*x) for x in (front, rear)),
               round(lever), *axles, *(round(65536/x) for x in axles),
-              round(256*rear/base), round(256*drive), round(256*brake), round(256*lean))
+              round(256*rear/base), round(256*drive), round(256*brake), round(256*lean), round(slide/60*4096))
     return dict(zip(FIELDS, values, strict=True))
 
 
@@ -116,7 +120,7 @@ def compile_chassis(record, tune=0):
     shares = rear/(front+rear), front/(front+rear)
 
     stances = [_stance(val, level, mass, shares) for level in (0, fitted.suspension)]
-    grips, slide = [], 0
+    grips, slides = [], []
     tyres = (0x570+fitted.tyres*64, 0x590+fitted.tyres*64) if fitted.tyres else (0xd0, 0xf0)
     for axle, (share, tyre) in enumerate(zip(shares, tyres, strict=True)):
         scale, side, hold, sliding = (val(tyre+4*i) for i in range(1, 5))
@@ -138,7 +142,7 @@ def compile_chassis(record, tune=0):
                           for stance in stances)
             grip *= now/stock
         grips.append(grip)
-        slide += STREET*sliding*GRAVITY*share
+        slides.append(STREET*sliding*GRAVITY*share)
 
     length, width = val(0x114), val(0x118)
     turning = (length*length+width*width)/12*yaw*TURNING
@@ -146,9 +150,9 @@ def compile_chassis(record, tune=0):
     torque = val((fitted.brakes+0x6f)*16 if fitted.brakes else 0x274)
     radius = (val(0x20)+val(0x80))/2
     require(torque > 0 and .1 < radius < 1.5, "invalid brakes")
-    brake = LOCKED*min(slide, 16*torque/(radius*mass))
+    brake = LOCKED*min(sum(slides), 16*torque/(radius*mass))
     lean = stances[1][0]/stances[0][0] if all(stances) else 1
-    return constants(front, rear, *grips, turning, drive, brake, lean)
+    return constants(front, rear, *grips, turning, drive, brake, lean, slides[1])
 
 
 def defines(values):

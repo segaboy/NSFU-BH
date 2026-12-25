@@ -74,11 +74,13 @@ class Blocks(unittest.TestCase):
             src = Path(folder) / "city.c"
             exe = Path(folder) / "city.exe"
             src.write_text(HARNESS,encoding="ascii")
-            subprocess.run([cc,"-std=c11","-I",ROOT/"src",src,"-o",exe],cwd=folder,check=True,timeout=30)
-            subprocess.run([exe],cwd=folder,check=True,input=blob,timeout=10)
+            for back in ([], ["-DNSFU_BACK"]):
+                with self.subTest(back=bool(back)):
+                    subprocess.run([cc,"-std=c11",*back,"-I",ROOT/"src",src,"-o",exe],cwd=folder,check=True,timeout=30)
+                    subprocess.run([exe],cwd=folder,check=True,input=blob,timeout=10)
 
 
-# Exercise the production packet generator on a single two-storey shop.
+# Exercise the production packet generator on a single two-storey shop, once for each of the street programs.
 # Count command types, corner draws and reflection requests independently.
 HARNESS = r"""
 #include <stdint.h>
@@ -90,7 +92,7 @@ HARNESS = r"""
 #endif
 typedef struct { int16_t x,y,z; uint16_t uv; } Vertex;
 typedef struct { unsigned page; Vertex v[4]; } Panel;
-typedef struct { unsigned count; Panel panels[10]; unsigned look[10],unused[44]; } Sector;
+typedef struct { unsigned count; Panel panels[10]; unsigned look[10],own[10],boards,unused[33]; } Sector;
 typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 static int center=320,horizon=190,inv[2048];
 static int quads,faces,lights;
@@ -100,7 +102,13 @@ static struct { unsigned returns; } logbook;
 #define JOB (&logbook)
 #define EYE 260
 static Sector data[2];
-#define SATURN_LOW_BASE data
+#define STREET data
+#ifdef NSFU_BACK
+enum { BACK=1 };
+#else
+enum { BACK=0 };
+#endif
+#define FACING(n) (BACK?-(n):(n))
 static int bound(int x,int l,int r) {return x<l?l:x>r?r:x;}
 static int mag(int x) {return x<0?-x:x;}
 static int scale(int z) {return 400*25600/z;}
@@ -111,7 +119,7 @@ static int row(int cm,int s) {return horizon+px(cm,s);}
 #define textured(color,page,clut,...) (wrong+=command!=0xe2000000||((page)&0xffff)!=0x0d||(clut)!=0x7805,++faces)
 #define quad(...) (++quads)
 static void store_light(int x,int y,int s,int style) {
-    assert(x>320 && x<640 && y>190 && s>0 && style==1);
+    assert((BACK?x>0 && x<320:x>320 && x<640) && y>190 && s>0 && style==1);
     ++lights;
 }
 #include "architecture.h"
@@ -121,6 +129,7 @@ int main(void) {
 #endif
     for(int i=1;i<2048;++i) inv[i]=65536/i;
     assert(fread(data,sizeof(data),1,stdin)==1);
+    // Whoever looks back has the shop on the other side, and its far end comes first.
     Ground g={0,3000,0,800,0,0,0};
     urban_city(&g,10);
     // The front and the glass come in two strips, for their near end is much taller than the other.
@@ -129,7 +138,7 @@ int main(void) {
     g.z=10400;
     urban_city(&g,3);
     assert(lights==1 && logbook.returns==1 && faces==6 && quads==5);
-    g.z=3000; g.x=2600;
+    g.z=3000; g.x=FACING(2600);
     urban_city(&g,10);
     assert(faces==6);
     return 0;

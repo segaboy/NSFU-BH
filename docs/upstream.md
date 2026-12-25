@@ -21,7 +21,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.23.0 status |
+| Feature | 0.24.0 status |
 | --- | --- |
 | Drag | All six strips in both directions for every car, with manual shifts, four lanes of the road network, barriers and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
@@ -39,7 +39,8 @@ of the integration and [the verification log](engineering-log.md) for results.
 | Sounds | The recordings of engines, gears, tyres, wind, nitrous, crashes, other cars and menu tones on the Dreamcast's sound chip, in the menu of board v22. See [the differences](sounds.md#differences-from-the-pc-game) |
 | Songs | All 26 songs with their names, a list with a place for each one, and volumes, in the menu of board v22. See [the differences](songs.md#differences-from-the-pc-game) |
 | Movies | At the start of the game, in the career, and all of them on a page of the options, in the menu of board v22. See [the differences](movies.md#differences-from-the-pc-game) |
-| Cameras | Far, close and at the bumper, in the options and in a pause, in the menu of board v22. The PC game's camera for jumps has no use, because no road here lets a car take off |
+| Cameras | Far, close and at the bumper, in the options, in a pause and on a key, and a [look back](city.md#the-look-back), in the menu of board v22. The PC game's camera for jumps has no use, because no road here lets a car take off |
+| Controls | All twelve actions of a race, each on the key that the player likes, with a [hand brake](handling.md#the-hand-brake) and a key that hides the instruments, a gamepad's stick and triggers in fine steps and its vibration, in the menu of board v22 |
 | Drift Attack | Separate timed event designed for the board. Eight circuits, live rivals, score chains, medals and records |
 | Cartridge | Stock RX7 / 1001 machine and guest verified with the cartridge SDK. Other profiles require the native folder |
 | Port instrumentation | Steering, shift and pedal lights, course cues, 21 histories, start sounds and two-way lamp reflections on board v19 |
@@ -77,7 +78,7 @@ Useful source identifiers at this revision include the following Git blobs.
 | Upstream | Guest counterpart | Scope and differences | Checks |
 | --- | --- | --- | --- |
 | assets/chunk, track_data, game/route | scripts/convert.py and scripts/markers.py | Project aligned 48-byte start and split markers onto the closest XY segment. Preserve the segment's stored route distance. Rotate the closed course to its actual start, scale to 8 m sectors and pass split fractions in Q24. Synthetic circuits without a marker block keep their original origin. | Wraparound and corrupt marker cases, 8 private circuit paths |
-| physics/car_info.cpp | scripts/powertrain.py | CarTypeInfo 0x34600, 16-byte alignment, 0xc90-byte records. Read mass, power curve, turbo, steering, tyres, gearing and drag. Levels 1–3 combine engine, ECU, turbo, transmission, tyre, brake, driveline and mass upgrades. scripts/chassis.py reduces weight distribution, yaw inertia, springs, tyre curves, driveline and brakes to thirteen constants. The quick race always equips at least level 1 nitrous. Junkman bonuses are omitted. | Synthetic two-speed car, invalid floats and truncated records, private 20-car matrix |
+| physics/car_info.cpp | scripts/powertrain.py | CarTypeInfo 0x34600, 16-byte alignment, 0xc90-byte records. Read mass, power curve, turbo, steering, tyres, gearing and drag. Levels 1–3 combine engine, ECU, turbo, transmission, tyre, brake, driveline and mass upgrades. scripts/chassis.py reduces weight distribution, yaw inertia, springs, tyre curves, driveline and brakes to fourteen constants. The quick race always equips at least level 1 nitrous. Junkman bonuses are omitted. | Synthetic two-speed car, invalid floats and truncated records, private 20-car matrix |
 | physics/vehicle.cpp, dynamics_tables.h | scripts/powertrain.py and src/driving.h | Scan adjacent wheel-torque curves every 50 RPM starting halfway between idle and redline. Fall back to redline minus 100 RPM. Bake 9 torque samples per gear using the wheel-force term in compute_performance_class. The guest interpolates by live wheel RPM using the NES gear result, with a 12 m/s² acceleration cap. The NES shifts at 6 km/h bands rounded down. The host harness can use exact rounded thresholds. | Shift threshold, forced gears, nitrous, acceleration and stopping ranges |
 | Vehicle::step, steering, resolve_contact | src/driving.h | Reverse latch, speed-sensitive steering, the gain and the rates for a part of the input, input-edge rate and angle quantization. A key has the 1° dead band, a [stick](handling.md#a-stick-and-two-triggers) has none. Two axles in road coordinates replace the four sprung wheels. The body has its own heading and yaw rate, tyres with a smooth limit, load transfer and a friction circle. See [handling](handling.md). Road limits use the width at this sector. Wall response preserves restitution 0.1 and friction 0.3 at the corner that touches. | Bends, slides, load, contact, recovery, mirrored steps, parts of a stick and triggers, eight made-up chassis |
 | game/race.cpp and race_simulation.cpp | src/race.c and src/driving.h | Fixed 60 Hz updates grouped two per 30 Hz input poll and displayed frame. Countdown digits last 0.9 s. Ordered splits, 25% crossing window, lap-best timing, checkpoint IDs 1, 2, 5, 6, 7, 10, stable grid tie and two-second reset hold. Recovery recentres the car at its current route distance. | Countdown, two laps, missed split, reversing across the line, win and loss freeze |
@@ -91,6 +92,7 @@ Useful source identifiers at this revision include the following Git blobs.
 | audio/sound_bank.cpp, pt_header.cpp, ea_xa.cpp, game_sounds.cpp, race_sounds.cpp | scripts/sounds.py, scripts/soundbank.py, src/sounds.h and src/mixer.c | The banks of the game for the Dreamcast's sound chip, and the rules for tyres, wind, hits, gears and other cars in fixed point. All four loops of an engine play instead of the first one, for which the converter finds their speeds. See [sounds](sounds.md). | Made-up banks in files like the game's, calculated engines, the sound memory against the disc |
 | audio/stream_bank.cpp, scdl.cpp, ea_xa.cpp, playlist.cpp, music_player.cpp, song_titles.cpp, frontend/song_chyron | scripts/songs.py, scripts/songbank.py, src/songs.h, src/songs_menu.h and src/xa.h | The game's songs, packed again in sectors that can be unpacked alone. The list, the places and the names are the same. The menu and the races each have their own turn, and the order is fixed. See [songs](songs.md). | A made-up file like the game's, sample by sample, the sound memory against the disc |
 | media/movie_names.cpp, assets/track_data.cpp, app/post_race.cpp | scripts/movies.py, scripts/moviebank.py, src/movie.py, src/movies.h and src/movies_menu.h | What the names of the movies mean, where the career names them, and when they play. FFmpeg reads the files, and the PlayStation's motion decoder plays them. The garage and the two lessons play too. See [movies](movies.md). | Made-up movies in the PC game's own format, the picture on the screen against an exact decoder, and FFmpeg's decoder for PlayStation pictures |
+| engine/config/bindings.cpp, scene/camera_cubic_mover.cpp, fx/lamp_flares.h | src/options.h, src/motion.h, src/pictures.h and src/blocks.h | The keys for the hand brake, the look back, the camera and the instruments, on other places of the keyboard. While the look back is held, the camera and the point that it looks at are mirrored in the car, without a way in between. The ST018 has a [program of its own](city.md#the-look-back) for it. All cars have lit headlights then. | The view back on a made-up road against the view ahead on the same road the other way, writing on walls and boards, and the race against v19 |
 | gfx, scene, fx, hud, audio | src/streets.c, src/display.h, workers and music | Board-native geometry, HUD and synthesized sound. Missing original shader passes and many frontend details. | Guest image and audio comparisons |
 
 The player starts at the line. Progress uses the unwrapped signed distance,
@@ -133,7 +135,7 @@ rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
 The port has a [mirror](machine.md) of its own, all 26 songs and the [movies](movies.md). It lacks
-the magazines of the career, player profiles with a name, a look back, a paint of
+the magazines of the career, player profiles with a name, the first race of the story, a paint of
 their own for rims and calipers, and compatibility with PC saves.
 
 ## Additions on the board

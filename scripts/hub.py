@@ -42,6 +42,9 @@ VIDEO, AUDIO, FILM = "dreamcast.vram_8m", "dreamcast.audio_ram_2m", "ps1.main_ra
 SAMPLER, TURNS = "dreamcast.aica_arm7", "ps1.cpu_r3000a"
 CHIP, MIX = "dreamcast.aica_dsp", {"dreamcast.aica_dsp": 192, "master": 2048}
 SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=4096)  # The Records of src/profile.h and the Extras behind them.
+# The program of the ST018 for the street ahead, and an image with this one and the one for the look back. src/swap.c exchanges
+# them. It lies here in the memory of the ST018, above the stack.
+STREET, STREETS, SWAP = "streets.arm", "streets.bin", 0x3fe0
 CIRCUIT, DRIFT, DRAG, SPRINT = 0, 3, 4, 5  # The events of src/race.c.
 COURSES = "courses"  # The folder of courses.py.
 SIDES = {1302: "DriftCourse", 1201: "DragCourse"}  # Its two courses with a launcher of their own.
@@ -368,8 +371,16 @@ def fill(disc, package):
 def session(sectors, intro=False):
     """The first HubSession: the first course and car, which the images hold. intro starts the game with its movies."""
     mesh = 0x100000
-    return struct.pack(f"<4s{68+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
-                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5), intro)
+    return struct.pack(f"<4s{69+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5), intro, 0)
+
+
+def views(tmp, flags, ahead):
+    """Both programs of the ST018, in the order of src/board.h, and the routine that exchanges them."""
+    room = (AT["STREETS_END"]-AT["STREETS"])//2
+    back = g.compile_guest(tmp, "streets", [*flags, "-DNSFU_PACK", "-DNSFU_BACK", "-Oz"], room)
+    require(len(ahead) <= room, "the street program does not fit its memory")
+    return b"".join(raw.ljust(room, b"\0") for raw in (ahead, back)), g.compile_guest(tmp, "swap", flags, 0x4000, SWAP)
 
 
 def prepare(package, out, boothush, exe=None, shortcut=None):
@@ -386,6 +397,7 @@ def prepare(package, out, boothush, exe=None, shortcut=None):
     flags = g.board_flags(machine.contract(bh, machine.BOARD19)["guest_abi"], True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         loader = g.compile_guest(Path(tmp), "loader", flags, AT["SESSION"], AT["LOADER"])
+        streets, swap = views(Path(tmp), flags, read(images[STREET]))
     mix = package.manifest["mix_q8"]
     manifest = dict(schema_version="boothush.guest_images.v1", board_id=BOARD, board_lock_sha256=machine.PINS[BOARD],
                     images=[], mix_q8=mix | MIX)
@@ -397,6 +409,9 @@ def prepare(package, out, boothush, exe=None, shortcut=None):
         raw = fresh.get(name) or read(image)
         (out/name).write_bytes(raw)
         manifest["images"].append(dict(image, path=name, sha256=digest(raw)))
+    for name, raw, target, offset in ((STREETS, streets, g.DRAM, AT["STREETS"]), ("swap.arm", swap, images[STREET]["target_id"], SWAP)):
+        (out/name).write_bytes(raw)
+        manifest["images"].append(dict(target_id=target, offset=offset, path=name, sha256=digest(raw)))
     (out/DISC).write_bytes(disc.data)
     manifest.update(media=dict(path=DISC, sha256=digest(disc.data)), save=SAVE)
     start = []

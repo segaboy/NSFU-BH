@@ -104,6 +104,7 @@ static void aux19_draw(void) {
         aux19_stage(sprites,left,right,digit,pulse);
         last=state;
     }
+    if(display_off) return;
     for(unsigned i=0;i<4;i++) {
         const uint32_t *top=sprites[i].top;
         GP0=0xa0000000; GP0=sprites[i].origin; GP0=rawxy(8,8);

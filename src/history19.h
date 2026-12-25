@@ -43,7 +43,7 @@ static void history19_draw(void) {
             level[i]=(value*2+short_lag+long_lag+2)>>2;
         }
     }
-    for(int i=0;i<21;i++) {
+    for(int i=0;i<21 && !display_off;i++) {
         int x=i<10?188+i*6:394+(i-10)*6;
         int h=1+((level[i]*7+128)>>8);
         cart19_rect(x,424,4,8,0x10182a);

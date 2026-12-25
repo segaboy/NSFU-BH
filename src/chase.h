@@ -73,7 +73,11 @@ static void pvr_transform(void) {
     }
 #ifdef NSFU_PACK
     if(block_worn) {
-        Pose pose={cs,sn,cx,cy,camera,eye-bob,tilt,roll,256,shine*4,0};
+        Pose pose={facing(cs),facing(sn),cx,cy,camera,eye-bob,tilt,roll,256,shine*4,SHOW_CHASE};
+        if(looks_back) {
+            pose.phase^=64;        // The light stays where it is.
+            pose.all=SHOW_ROUND;
+        }
         if(JOB->room) room_pose(&pose);
         blocks_turn(&pose);
         return;
@@ -147,7 +151,7 @@ static void pvr_field(void) {
     // strip group below closes the single shared depth pass.
     int mask=JOB->visible;
     for(int i=0;i<6;i++) {
-        if((mask&(1<<i)) && physical_gap(JOB->scene[i].distance,JOB->distance)<5*256) {
+        if((mask&(1<<i)) && facing(physical_gap(JOB->scene[i].distance,JOB->distance))<5*256) {
             PVR(0x1000)=0x470800;
             PVR(0x1004)=32+42*96;
             break;
@@ -161,7 +165,7 @@ static void pvr_field(void) {
         ++JOB->draws[i];
     }
     if(block_worn) {
-        blocks_send(JOB->room!=0);
+        blocks_send(JOB->room || looks_back);
         PVR(0x14)=1;
         return;
     }
@@ -184,6 +188,13 @@ static void draw_car(void) {
     int light=bound(JOB->lights,0,5), lamps=!car_hidden;
 #ifdef NSFU_PACK
     if(JOB->room) lamps=0;
+#endif
+#ifdef NSFU_HUB
+    if(looks_back) {
+        // The headlights. Far away in the picture lies the tail with its lamps and pipes.
+        for(int j=0;j<2 && lamps && block_lamps;j++) part(0x66000,48,24,mount_x[j]-24,mount_y[j]-12,0xa8,24);
+        lamps=0;
+    }
 #endif
     for(int j=0;j<2 && lamps;j++) {
         int x=mount_x[j],y=mount_y[j];

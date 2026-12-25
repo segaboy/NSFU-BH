@@ -112,8 +112,10 @@ class SceneryTests(unittest.TestCase):
             self.assertEqual(struct.unpack_from("<I",new,at)[0],len(pages))
             for i,(window,page) in enumerate(zip(windows,pages)):
                 self.assertEqual(struct.unpack_from("<I32s",new,at+4+36*i),(window,bytes([i+1]*32)))
-                self.assertEqual(struct.unpack_from("<I",new,at+364+4*i)[0],looks[page])
-            self.assertFalse(any(new[at+364+4*len(pages):at+580]))
+            # The street program changes the first ones on the way, and the second ones stay.
+            for place in 364,404:
+                self.assertEqual(struct.unpack_from("<10I",new,at+place),(*(looks[page] for page in pages),*[0]*(10-len(pages))))
+            self.assertFalse(any(new[at+444:at+580]))
         struct.pack_into("<I",old,4,3)
         with self.assertRaises(ValueError):
             converted._looks(bytes(old))

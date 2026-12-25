@@ -43,8 +43,11 @@ typedef struct {
     int tilt, roll;                /* Q14. Only small ones look right, and only in a race. */
     int zoom;                      /* 256 is the lens of the race, which has no other. */
     int phase;                     /* How far the light goes around it, in 128 steps. */
-    int all;                       /* The showroom: everything instead of what a race shows. */
+    int all;                       /* Which of the points, and through which lens. See below. */
 } Pose;
+enum { SHOW_CHASE,                 /* What the camera behind the car sees in a race. */
+       SHOW_ROOM,                  /* Everything, through the lens of the showroom. */
+       SHOW_ROUND };               /* Everything in a race, for the camera in front of the car. */
 
 /* Where a point shows, and its row in the table of the lens. */
 static inline int shape_look(const Pose *p,int x,int y,int z,int *sx,int *sy) {
@@ -109,10 +112,9 @@ static void shape_draw(const Shape *b,uint32_t *list,const Pose *p,const int32_t
     const int32_t *at=(const int32_t *)(b+1)+3*b->spots;
     const int away=p->away-3072+((p->cs*shift[0]+p->sn*shift[1])>>14), aside=(p->sn*shift[0]-p->cs*shift[1])>>12;
     const int eye=p->eye-shift[2]-((p->tilt*shift[0]+p->roll*shift[1])>>14);
-    if(p->all) {
-        at+=3*(points&65535)+(records&65535);
-        shape_place(at,count,places,p,away,aside,eye,1);
-    } else shape_place(at,count,places,p,away,aside,eye,0);
+    if(p->all) at+=3*(points&65535)+(records&65535);
+    if(p->all==SHOW_ROOM) shape_place(at,count,places,p,away,aside,eye,1);
+    else shape_place(at,count,places,p,away,aside,eye,0);
     const uint32_t *place=places, *use=(const uint32_t *)at+3*count;
     /* The number of uses is a constant in each of these, so nothing counts them. */
     use=shape_light(list,turn,&place,use,b->uses[0]<<fold>>16,1);

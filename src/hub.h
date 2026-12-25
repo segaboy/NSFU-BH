@@ -25,6 +25,8 @@
 #define HUB_SOUNDS 0x1c5000u       /* The groups of sounds that the disc has for the cars. */
 #define HUB_SONGS 0x1c5800u        /* The songs. */
 #define HUB_MOVIES 0x1c6000u       /* The movies. */
+#define HUB_STREETS 0x1c7000u      /* Both programs of the ST018, for the street ahead and for the look back. */
+#define HUB_STREETS_END 0x1cea00u
 #define HUB_STATE_END 0x18f000u    /* Race state that a new program expects to be zero. */
 #define HUB_STACK 0x1ffff0u
 #define HUB_MAGIC 0x3142484eu      /* "NHB1" */
@@ -207,6 +209,7 @@ typedef struct {
     unsigned song_fed, song_busy;  /* Its sectors that the drive has read so far, and those on their way. */
     unsigned song_shown;           /* The pictures since it started. */
     unsigned intro;                /* The first program begins with the movies for the start of the game. */
+    unsigned bare;                 /* The player has put the instruments away with the display key. */
 } HubSession;
 
 #define HUB ((volatile HubSession *)HUB_SESSION)

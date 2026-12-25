@@ -75,10 +75,30 @@ would make a hole in the middle at high speed, so every angle counts there. Upst
 ignores the first tenth of a stick. BootHush already leaves out the first quarter, as
 Windows recommends for these sticks, and begins at zero behind it.
 
+## The hand brake
+
+The menu's board has a key for it: **Shift**, or X on a gamepad. As upstream it only
+brakes the rear wheels, and they lock at once. A locked wheel no longer rolls. It pushes
+against the way in which it slides, with the friction of a sliding tyre, so hardly anything
+is left that holds the rear of the car in the bend.
+
+| What | Guest response |
+| --- | --- |
+| Rear axle | Its share of the car's weight times the sliding friction, the fourteenth of the [chassis constants](#weight-tyres-and-brakes-of-each-car). All of it works against the slide, and none of it against the bend |
+| Front axle | It keeps its grip for the wheel, because it carries less of the load than with the pedal |
+| Engine | It only reaches the front wheels. In a drift event the clutch is open |
+| Slip | Up to 18 more degrees, as with the brake in a drift event. After a fifteenth of a second the axle is as loose as it gets, and it stays so until it has caught the car again |
+| Straight on | From 100 km/h the synthetic car stops within 70 m. The pedal takes 31 m |
+
+In a bend of 63 m at 90 km/h, half a second of hand brake and key turns the synthetic car to 22
+degrees of slip and leaves it at 79 km/h. The same time on the pedal takes it to 7 degrees and
+66 km/h. A tap at the entry of a corner, then **W** and the key, is the quickest way into a slide.
+A drag race has no use for the hand brake and ignores it.
+
 ## Weight, tyres and brakes of each car
 
 `scripts/chassis.py` reads a car's weight, centre of mass, yaw inertia,
-springs, tyres, driveline and brakes at each tune level. It reduces them to thirteen
+springs, tyres, driveline and brakes at each tune level. It reduces them to fourteen
 constants in the [tune image](garage.md). Without game data the guest uses the
 synthetic car in `src/driving.h`.
 

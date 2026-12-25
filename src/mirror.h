@@ -5,6 +5,10 @@
 #define VDP_WORD(a) (*(volatile uint16_t *)(SEGA32X_VDP_BASE+(a)))
 #define DIRECT(c) (0x8000u|(((c)>>19)&31)|(((c)>>6)&992)|(((c)<<7)&31744))
 
+/* No mirror before the start signal is gone, below a warning, against the wish of the player, or while they look back. */
+static int mirror_rests(void) {
+    return JOB->phase!=2 || JOB->wrong || driver.missed || JOB->elapsed<=45 || option(OPTION_NO_MIRROR) || display_off || looks_back;
+}
 static void mirror_span(volatile uint16_t *line, int x, int end, unsigned c) {
     if(x<0) x=0;
     if(end>128) end=128;
@@ -90,7 +94,7 @@ static void rear_field(volatile uint16_t *fb,const int *offset) {
 #include "rear.h"
 #else
 static void rear_view(void) {
-    if(JOB->phase!=2 || JOB->wrong || driver.missed || JOB->elapsed<=45 || option(OPTION_NO_MIRROR)) {
+    if(mirror_rests()) {
         VDP_WORD(0)=0;
         return;
     }

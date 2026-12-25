@@ -216,12 +216,12 @@ class Package(unittest.TestCase):
         body = self.block("body")["place"]
         np.testing.assert_allclose((body[:, 0].min(), abs(body[:, 1]).max(), body[:, 2].max()+ground), (car.tail, 1.02*car.b, car.h), atol=.01)
         front, rear = (self.block(kind)["place"][:, 0] for kind in ("front bumper", "rear bumper"))
-        self.assertAlmostEqual(front.max(), car.nose, 2)
+        self.assertAlmostEqual(front.max(), car.nose, delta=.015)  # Its mouth lies a little in front of it.
         self.assertAlmostEqual(rear.min(), 1.02*car.tail, 1)
         rims = self.block("rims")["place"]
         self.assertAlmostEqual(abs(rims[:, 1]).max(), .94*car.b, delta=.015)
 
-    def test_pipes_and_brake_lights_have_their_places(self):
+    def test_pipes_and_lights_have_their_places(self):
         for number, style in enumerate((0, 1, 2)):
             found = np.array(self.block("rear bumper", number)["pipes"])/1024
             places = self.car.pipes(style)
@@ -229,6 +229,7 @@ class Package(unittest.TestCase):
             np.testing.assert_allclose(sorted(found.tolist()), sorted(map(list, places)), atol=.002)
         for number in (0, 1):
             np.testing.assert_allclose(self.block("taillights", number)["mount"], self.car.brakes(), atol=.002)
+            np.testing.assert_allclose(self.block("headlights", number)["mount"], self.car.beams(number), atol=.002)
         self.assertEqual({self.block("exhaust", number)["copies"] for number in range(3)}, {2})
 
     def test_a_plate_is_on_the_bumper(self):

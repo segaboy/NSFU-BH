@@ -16,6 +16,7 @@ static RaceBus bus;
 static unsigned stream[128];
 static int count;
 static int inverse[2048];
+static int looks_back;
 #define JOB (&bus)
 #define GP0 stream[count++]
 #define COURSE_COUNT 32
@@ -68,7 +69,16 @@ int main(void) {
         course[bus.segment].bend=t*10-320;
         draw();
     }
-    bus.boosting=0;
+    // The look back has no trails. They end meanwhile, and the street ahead
+    // shows only what is left of them.
+    bus.boosting=0; looks_back=1;
+    int before=boost_exposure;
+    for(int i=1;i<=3;i++) {
+        assert(!draw() && count==0);
+        assert(boost_exposure==before-14*i);
+    }
+    looks_back=0;
+    assert(draw()>0);
     for(int i=0;i<11;i++) draw();
     assert(count==0 && !boost_exposure);
     bus.boosting=1;

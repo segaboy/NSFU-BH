@@ -44,8 +44,12 @@ TOP, ROWS, COLUMNS = 480, 20, (*range(32), *range(33, 40))
 DRAWN = (10, 5), (6, 9), (3, 15)
 EARLY, LATE = 2, 1
 # Behind that many panels a sector has a word for each of them, with the palette
-# and the texture page of its picture.
+# and the texture page of its picture. The words come twice, for the street program
+# makes the first ones dark while a picture is not in memory. Then follows a word
+# with a bit for each board across the street, which shows its picture to both sides.
 LOOKS_AT = 4 + DRAWN[0][0] * QUAD.size
+OWN_AT = LOOKS_AT + 4 * DRAWN[0][0]
+BOARDS_AT = OWN_AT + 4 * DRAWN[0][0]
 # When a race starts again, the pictures of the first sectors arrive in a single
 # frame. It has time for so many cells.
 CLOSE, BURST = 4, 72
@@ -1174,6 +1178,18 @@ def _atlas(sectors, textures, ta=False):
     return (*_pages(images), locations)
 
 
+def describe(result, at, count, looks):
+    """Write what the street program wants to know about the panels of the sector at this place."""
+    require(count <= DRAWN[0][0], "too many panels")
+    boards = 0
+    for i in range(count):
+        _, *corners = QUAD.unpack_from(result, at + 4 + i * QUAD.size)
+        boards |= (abs(corners[0] - corners[5]) > abs(corners[2] - corners[7])) << i
+    for place in LOOKS_AT, OWN_AT:
+        struct.pack_into(f"<{count}I", result, at + place, *looks)
+    struct.pack_into("<I", result, at + BOARDS_AT, boards)
+
+
 def _pack(sectors, locations):
     """Write the sectors as the street program reads them.
 
@@ -1206,8 +1222,7 @@ def _pack(sectors, locations):
             count += 1
         struct.pack_into("<I", result, STRIDE * i, count)
         if looks:
-            require(count <= DRAWN[0][0], "too many panels")
-            struct.pack_into(f"<{count}I", result, STRIDE * i + LOOKS_AT, *looks)
+            describe(result, STRIDE * i, count, looks)
     return bytes(result)
 
 

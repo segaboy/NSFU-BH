@@ -61,8 +61,9 @@ static void block(const Ground *g,int side,int in,int size,int high,unsigned com
 static void roadside(const Ground *g,int street) {
     if(g->z<300 || street==1) return;
     for(int side=-1;side<=1;side+=2) {
-        unsigned n=((unsigned)g->id*5+(side>0?3:0))&15;
-        if(barrier(g->id,side)) {
+        int hand=FACING(side);
+        unsigned n=((unsigned)g->id*5+(hand>0?3:0))&15;
+        if(barrier(g->id,hand)) {
             if(g->id&3) block(g,side,0,45,85,FLAT(0x74777c));
             block(g,side,-2,9,70,FLAT(0xffa030));
         } else if(n==8) block(g,side,60,70,125,FLAT(0x3f6858));

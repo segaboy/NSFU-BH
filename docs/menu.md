@@ -74,13 +74,14 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with board v22, `03d7f9e` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records thirteen tours and prints how many seconds each one takes.
+`hub.py` also records fourteen tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
 | `menu` | The garage, 13 seconds of a race, the pause menu and 20 seconds of the drift track |
 | `options` | Manual gears, mph, the close camera and the page with the keys, then a race with all that |
 | `camera` | A race from the bumper, with a pause for each of the other two cameras |
+| `controls` | The page with the keys, then a race with the last four: a look back, the three cameras, no instruments, a bend with the hand brake |
 | `paint` | Paints of all three finishes, window tints and neon lights, then the race of the first tour with them |
 | `body` | A part of each kind for the body, the car turned to each of them, then the same race with them |
 | `vinyls` | A vinyl of each kind, other colours, four layers that change places, then the same race with them |
@@ -112,9 +113,10 @@ python -B scripts/replay.py "$local\menu-01" "$local\career-film" --input career
 | Speed | km/h or mph, on the dial, in the garage and after a drag race |
 | Camera | Far, close, which is 1.3 m nearer to the car and 0.5 m lower, or bumper, which looks from the car itself |
 | Map, Places, Mirror | On or off |
+| Vibration | A gamepad with motors shakes with hits, the barrier, slides, the hand brake, nitrous and every gear, or stays still |
 | Sound | Songs, Grid Lights or no music, the list of the songs and five volumes. See [the songs](songs.md#play) |
 | Movies | The list of all movies. Each one plays from here, and can be turned off. See [the movies](movies.md#play) |
-| Controls | A key for each of the eight actions of a race |
+| Controls | A key for each of the twelve actions of a race |
 
 On the controls page an action takes a key from another one, which gets the old
 key in its place. So no action is ever without a key. **E** and **R** always
@@ -122,8 +124,19 @@ pause and start again, and the menus always read the usual keys. The [stick and 
 triggers](handling.md#a-stick-and-two-triggers) of a gamepad belong to the usual keys for
 steering, throttle and brake, so they go with these to another action.
 
+The last four are as in the PC game. Only the board of this package has buttons for them:
+
+| Action | Key | Gamepad | What it does |
+| --- | --- | --- | --- |
+| Hand brake | Shift | X | Locks the rear wheels. See [the handling](handling.md#the-hand-brake) |
+| Look back | B | Y | Turns the camera around while the key is down. See [the city](city.md#the-look-back) |
+| Camera | C | Right stick pressed | The next one of the three cameras, as in the options |
+| Instruments | Q | Left stick pressed | Hides everything that lies over the picture of the race, or shows it again |
+
 The options are kept with the records. The v19 package has no page for them, but
-it follows those in its save file, which is the first KiB of the one here.
+it follows those in its save file, which is the first KiB of the one here. It does not
+have the last four keys. If one of the first eight actions has such a key, it takes
+the usual keys for all of them.
 
 ## How it works
 
@@ -149,6 +162,7 @@ share.
 | `0x1c0000` | Body and tunes of the car being fitted |
 | `0x1c3000` | Two sectors of the car's table of parts |
 | `0x1c5000`, `0x1c5800`, `0x1c6000` | The lists of the [sounds](sounds.md#memory), of the [songs](songs.md#memory) and of the [movies](movies.md#memory) |
+| `0x1c7000` | Both programs of the ST018, for the street ahead and for the [look back](city.md#the-look-back) |
 
 `NSFU-BH.disc` starts with the catalogue. Behind it lie whole sectors of 2 KiB
 for each image. Equal images share their sectors.
@@ -183,10 +197,15 @@ the tune together. With all parts at one level it equals the garage's tune of
 that level, word for word. The smallest bottle of nitrous is always on board, as
 in the PC game's quick race.
 
-**Options.** Two words of the save page hold them, `src/options.h`, and three more those of the sound. The first is a
-set of switches and the second has four bits for each action of a race. Zero means
+**Options.** Three words of the save page hold them, `src/options.h`, and three more those of the sound. The first is a
+set of switches. The others have four bits for each action of a race, one word for the
+first eight and one for the last four, which v19 does not have. Zero means
 the game as it comes, so a save file from before changes nothing. The keys are
 exchanged in one place, before the race reads them.
+
+**Vibration.** `src/shake.h` writes one word for both motors in every picture in which they
+turn: the heavy one for hits and the barrier, the light one for the rest. The board stops them
+a quarter of a second after the last word. When which one turns is this port's choice.
 
 `src/view.h` describes the cameras: height, distance and the few sizes that
 the shadows, the spray and the light in front of the car take from them. The
@@ -250,8 +269,10 @@ the memories with the disc.
 | music, sound page | See [the songs](songs.md#checks) |
 | movies, story movies | See [the movies](movies.md#checks) |
 | stick | A gamepad whose stick and triggers go all the way drives the same race as the keys, value by value. A part of the way takes the car less far |
-| options | All switches and another key for the throttle reach the race, which shifts only when told to. The save file keeps them, and the v19 package drives the same race with that file |
+| options | All switches and other keys for the throttle and the hand brake reach the race, which shifts only when told to, has no mirror and leaves a gamepad still. The save file keeps them, and the v19 package drives the same race with that file |
 | camera | A race from the bumper is the same as one from behind, value by value. A pause changes the camera, and the save file keeps it |
+| hand brake | In a bend it at least doubles the slip of the car, costs speed and shakes a gamepad. The keys for the camera and the instruments do what they say, and the race stays the same |
+| look back | The ST018 has its other program while the key is down, and the first one again behind it. Then no wall ahead is dark, and the race is the one of the v19 package |
 | first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
 | tournament | The points of the first race count, and the second one starts on its own course |

@@ -34,6 +34,7 @@ class Chassis(unittest.TestCase):
         self.assertEqual(values["GRIP_REAR"], round(.85*1.9*9.8*1.1/2.5/60*4096))
         self.assertEqual(values["DRIVE_REAR"], 128)
         self.assertEqual(values["BRAKE"], round(256*.95*.85*1.4*9.8))
+        self.assertEqual(values["SLIDE_REAR"], round(.85*1.4*9.8*1.1/2.5/60*4096))
         for axle in ("FRONT", "REAR"):
             self.assertEqual(values["HOLD_"+axle], round(65536/values["LEVER_"+axle]))
 
@@ -102,7 +103,7 @@ class Chassis(unittest.TestCase):
         car = demo.record("COUPE")
         stock = chassis.compile_chassis(car)
         tyres = {"GRIP_FRONT", "GRIP_REAR"}
-        expected = dict(suspension=tyres|{"LEAN"}, tyres=tyres|{"BRAKE"}, brakes=set(), engine=set(), turbo=set(),
+        expected = dict(suspension=tyres|{"LEAN"}, tyres=tyres|{"BRAKE", "SLIDE_REAR"}, brakes=set(), engine=set(), turbo=set(),
                         nitrous=set(), ecu=set(), gearbox=set())
         for part, changed in expected.items():
             with self.subTest(part=part):

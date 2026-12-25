@@ -153,7 +153,7 @@ def _between(outline, a, b, first, last):
     """The error of all slices between two cuts, whose corners a straight line joins."""
     i = np.arange(a, b+1)
     t = ((outline.x[i]-outline.x[a])/(outline.x[b]-outline.x[a]))[:, None, None]
-    # The tail shows most, and the nose is never near the viewer.
+    # The tail shows most, and the nose only to one who looks back.
     weight = np.interp(outline.x[i], (outline.tail, outline.nose), (1.4, .6))
     return float((outline.error(i, first+t*(last-first))*weight).sum())
 
@@ -204,9 +204,10 @@ def cuts(outline):
 
 # The pictures of a car on its page: x, y, width and height, then the way to the right and the way down in each.
 CHARTS = {"rear": ((1, 1, 156, 99), (0, -1, 0), (0, 0, -1)), "slope": ((1, 102, 156, 68), (0, -1, 0), (-.8, 0, -.6)),
-          "side": ((1, 172, 254, 83), (1, 0, 0), (0, 0, -1)), "top": ((159, 1, 96, 157), (0, -1, 0), (-1, 0, 0))}
-SPOTS = {"dark": (160, 160), "front": (170, 160), "wing": (180, 160)}  # Squares of one colour, nine texels wide.
-DARK, NOSE = (10, 11, 16), (15, 22, 32)
+          "side": ((1, 172, 254, 83), (1, 0, 0), (0, 0, -1)), "top": ((159, 1, 96, 109), (0, -1, 0), (-1, 0, 0)),
+          "front": ((159, 111, 96, 48), (0, 1, 0), (.5, 0, -.866))}
+SPOTS = {"dark": (160, 160), "wing": (180, 160)}  # Squares of one colour, nine texels wide.
+DARK = 10, 11, 16
 POINTS, FACES = 88, 145           # What a car may have at most.
 LIMITS = 4.4, 1.6, 3.6            # And how far it may reach, in metres.
 
@@ -283,11 +284,12 @@ def shell(body, wheels, wing=None):
         rings.append([add(*place) for place in half]+[add(px, -y, z) for px, y, z in half[2::-1]])
     roof = int((found[:, 3, 1] > .95*outline.height).argmax())
     for i, (a, b) in enumerate(zip(rings, rings[1:])):
+        # The headlights of a flat car lie on top of its nose.
+        end = {0: ("rear",), RINGS-2: ("front",)}.get(i, ())
+        above = "slope" if i < roof else "front" if i == RINGS-2 else "top"
         for j in range(6):
             corners = a[j], a[j+1], b[j+1], b[j]
-            above = ("slope",) if i < roof else ("top",)
-            names = (("rear",) if i == 0 else ())+(above if j in (2, 3) else ("side",))
-            quad(*corners, facing(corners, names))
+            quad(*corners, facing(corners, (*end, above if j in (2, 3) else "side")))
         quad(a[0], a[6], b[6], b[0], "dark")
     for ring, name in ((rings[0], "rear"), (rings[-1], "front")):
         a, b, c, d, e, f, g = ring
@@ -397,7 +399,7 @@ def bake(surface, colour, model, wing=(90, 90, 90), wheels=()):
         picture = _picture(surface, colour, name, low, high)
         page[top:top+height, left:left+width] = _spin(picture.copy(), low, high, wheels) if name == "side" else picture
         uv[mine] = (flat-low)/(high-low)*(width-3, height-3)+(left+1.5, top+1.5)
-    for (name, (x, y)), rgb in zip(SPOTS.items(), (DARK, NOSE, wing)):
+    for (name, (x, y)), rgb in zip(SPOTS.items(), (DARK, wing)):
         page[y:y+9, x:x+9] = rgb
         uv[names == name] = x+4.5, y+4.5
     return page, uv/PAGE
@@ -539,6 +541,13 @@ class Street(kits.Shared):
         return looks.colour(part.more), np.ones(3) if of is None else np.clip(of["front"]*self.gain, 0, 1.2)
 
 
+def lit(rgb, mat, points):
+    """Switch the lamps of a car on: its tail lights and its headlights."""
+    tail, front = (mat == art.LAMP) & (points[:, 0] < 0), mat == mesh.HEADLAMP
+    rgb[tail] = rgb[tail]*[1.65, 1.01, .83]+[52, 4, 4]
+    rgb[front] = rgb[front]*1.5+[74, 72, 62]
+
+
 def layered(skin, layers):
     """Put vinyls onto a paint. Each has its picture, its mask and, if it can take any colours, three of them."""
     skin = np.array(skin, float)
@@ -578,8 +587,7 @@ class Coat(kits.Look):
             rgb[paint] = fleet.coat(self.images[art.PAINT], tint, points[paint, 2], normals[paint], uv[paint])
         shine = fleet.panes(normals[glass])
         rgb[glass] = rgb[glass]+shine if self.tint is None else (rgb[glass]*.3+shine*2.2)*self.tint
-        lamp = (mat == art.LAMP) & (points[:, 0] < 0)
-        rgb[lamp] = rgb[lamp]*[1.65, 1.01, .83]+[52, 4, 4]
+        lit(rgb, mat, points)
         for number, image in self.stuck.items():
             use = mat == number
             if use.any():

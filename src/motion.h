@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0
  * 30 Hz camera and field poses, taken directly from the 60 Hz physics.
  * The camera lags the steering wheel and backs off while under boost. The one
- * at the bumper is fixed to the car.
+ * at the bumper is fixed to the car. While the player looks back, each of them
+ * stands on the other side of the car and looks the other way.
  */
 #pragma once
 static int camera_pan,camera_lift,camera_pull;
@@ -15,11 +16,27 @@ static int follow(int x,int goal,int rate) {
     int step=(mag(goal-x)+((1<<rate)-1))>>rate;
     return goal>x?x+step:x-step;
 }
+/* Integrate only the interpolated change of direction, so the skyline goes on across the borders of the sectors. */
+static void towers_turn(void) {
+    static int last,yaw,shown;
+    int here=JOB->segment,front=JOB->distance&2047;
+#ifdef HOLD_VIEW
+    here=0; front=0;
+#endif
+    if(JOB->phase==1) yaw=shown=0;
+    else if(here!=last && (last+1==here || (!here && last==COURSE_COUNT-1))) yaw+=course[last].bend;
+    else if(here!=last && (here+1==last || (!last && here==COURSE_COUNT-1))) yaw-=course[here].bend;
+    last=here;
+    shown+=(yaw+((course[here].bend*front)>>11)-shown)>>2;
+    JOB->towers=shown>>2;
+}
 /* The menu and the results always show the car. */
 static int camera_view(void) {
 #ifdef NSFU_HUB
     if(driver.finish && hub_live()) return VIEW_BACK;
     if(JOB->phase && hub_live() && camera_choice(RECORDS->options)==CAMERA_BUMPER) return VIEW_BUMPER;
+    // The mesh of a car that is not made of blocks has no front. So nobody sees it.
+    if(looks_back && !HUB->worn) return VIEW_BUMPER;
 #endif
     return option(OPTION_CLOSE)?VIEW_CLOSE:VIEW_FAR;
 }
@@ -32,6 +49,10 @@ static void camera_step(void) {
         draw->speed=now->speed;
     }
     if(JOB->view==VIEW_BUMPER) camera_pan=camera_lift=0; // The others begin behind the car.
+#ifdef NSFU_HUB
+    int looked=JOB->back;
+    JOB->back=hub_live() && (JOB->phase==1 || JOB->phase==2) && !!(JOB->keys&PRESS_BACK);
+#endif
     JOB->view=camera_view();
     JOB->drift=driver.drift;
     JOB->roll=driver.roll;
@@ -56,6 +77,22 @@ static void camera_step(void) {
         camera_pull=follow(camera_pull,pull,2);
         camera_lift=follow(camera_lift,(JOB->pitch>>2)-(speed>>1),2);
     }
+    int pan=camera_pan, lift=camera_lift;
+#ifdef NSFU_HUB
+    // Half a circle around the car changes the side of the next bend and the direction in which the nose dives. The
+    // yaw of the car stays the same in the picture. The camera behind the car goes on meanwhile.
+    if(looks_back) {
+        static int behind_pan,behind_lift;
+        if(JOB->view==VIEW_BUMPER) lift=-lift;
+        else {
+            int corner=bound(course[section(JOB->distance-4096)].bend,-100,100), speed=bound(JOB->speed,0,320);
+            int side=bound((yaw>>1)-((corner*bound(speed,0,120))>>4),-4700,4700), down=-(JOB->pitch>>2)-(speed>>1);
+            if(JOB->phase==1) side=down=0;
+            behind_pan=pan=looked?follow(behind_pan,side,2):side;
+            behind_lift=lift=looked?follow(behind_lift,down,2):down;
+        }
+    }
+#endif
     if(JOB->phase==2) {
         if(driver.drift>32) ++JOB->drift_ticks;
 #define PEAK(a,b) do { if(mag(b)>JOB->a) JOB->a=mag(b); } while(0)
@@ -63,7 +100,7 @@ static void camera_step(void) {
         PEAK(peak_pitch,JOB->pitch); PEAK(peak_heave,JOB->heave);
 #undef PEAK
     }
-    JOB->camera_x=320-(camera_pan>>8);
-    JOB->camera_y=207+(camera_lift>>5)+JOB->shake*((JOB->frame&1)?1:-1);
+    JOB->camera_x=320-(pan>>8);
+    JOB->camera_y=207+(lift>>5)+JOB->shake*((JOB->frame&1)?1:-1);
     JOB->camera_z=camera_pull&~31;
 }

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Exercise both production transform loops on the same mock triangle.
  * The host substitutes storage for the device ports. No player data.
+ * With NSFU_BACK this is the street program for the look back.
  */
 #include <stdlib.h>
 #include <math.h>
@@ -23,6 +24,14 @@ static union { RaceBus bus; char page[0x1000]; } race; // The street program kee
 #define part(...) ((void)0)
 static unsigned *car_list;
 static int spare;
+#ifdef NSFU_BACK
+enum { BACK=1 };
+#else
+enum { BACK=0 };
+#endif
+#define FACING(n) (BACK?-(n):(n))
+#define looks_back BACK
+static int facing(int n) { return FACING(n); }
 #include "chase.h"
 
 typedef struct { int x,y,w,s; } Projected;
@@ -48,17 +57,47 @@ static float value(unsigned bits) {
     return f;
 }
 
-// The mock triangle of a car that goes straight ahead, some metres in front of the player's.
+// The mock triangle of a car that goes straight ahead, some metres farther away from the lens than the player's.
 static void check_corners(int i,int metres) {
     static const int corner[3][3]={{-200,75,0},{200,75,0},{0,-75,125}}; // Forward, to the left and up, in cm.
     const unsigned *list=vram+(0x402000+((i<4?i:i+4)<<16))/4;
     for(int j=0;j<3;++j) {
-        float z=view->lens+100*metres+((JOB->camera_z*100)>>10)+corner[j][0];
-        CHECK(fabsf(value(list[j*8+1])-(center-400*corner[j][1]/z))<1.5f);
+        float z=view->lens+100*metres+((JOB->camera_z*100)>>10)+FACING(corner[j][0]);
+        CHECK(fabsf(value(list[j*8+1])-(center-400*FACING(corner[j][1])/z))<1.5f);
         CHECK(fabsf(value(list[j*8+2])-(horizon+400*(view->eye-corner[j][2])/z))<1.5f);
         CHECK(fabsf(value(list[j*8+3])-100/z)<.001f);
     }
 }
+
+#ifdef NSFU_BACK
+// The cars behind the player's show their fronts, and the wet road the light of their headlights. The mock front lies
+// two metres before the middle of a car.
+static void pursuers(void) {
+    JOB->camera_x=center=320;
+    for(JOB->view=0;JOB->view<VIEWS;++JOB->view) for(int pull=0;pull<800;pull+=400) {
+        view=VIEW;
+        JOB->camera_y=horizon=207;
+        JOB->camera_z=pull;
+        for(int metres=5;metres<30;metres+=3) {
+            int z=view->lens+100*metres+((pull*100)>>10)-200;
+            JOB->visible=lights=0;
+            JOB->scene[0].distance=JOB->distance-metres*256;
+            JOB->scene[0].yaw=0;
+            vehicle3d(0);
+            CHECK(JOB->visible==1 && lights==2);
+            // Both lamps are in their places, and what is on the left of the car lies on the right.
+            CHECK(mag(source_y[0]-(horizon+400*view->eye/z))<2 && source_y[1]==source_y[0]);
+            CHECK(source_x[0]<source_x[1] && source_x[0]+source_x[1]==2*center);
+            check_corners(0,metres);
+        }
+        // Nobody sees the cars ahead.
+        JOB->visible=0;
+        JOB->scene[0].distance=JOB->distance+12*256;
+        vehicle3d(0);
+        CHECK(!JOB->visible);
+    }
+}
+#endif
 
 int main(void) {
     base_address=(uintptr_t)&race-STATE;
@@ -69,6 +108,10 @@ int main(void) {
     JOB->count=551;
     JOB->phase=2;
     JOB->distance=551*2048;
+#ifdef NSFU_BACK
+    pursuers();
+    return 0;
+#endif
     // The camera at the bumper does not see the player's car, and has no part in this comparison.
     for(JOB->view=0;JOB->view<VIEW_BUMPER;++JOB->view) for(int degrees=-24;degrees<=24;degrees+=8) {
         view=VIEW;

@@ -35,7 +35,7 @@ static void room_pose(Pose *p) {
     p->x=c->x*16; p->y=c->y*16; p->away=c->away; p->eye=c->eye; p->zoom=c->zoom;
     p->tilt=p->roll=0;
     p->phase=room_angle>>9&127;
-    p->all=1;
+    p->all=SHOW_ROOM;
 }
 /* A place on the plate, as the PS1 GPU takes it: how far to the right of its middle and behind it, in Q10 metres. */
 static unsigned room_spot(const RoomCamera *c,int right,int back) {

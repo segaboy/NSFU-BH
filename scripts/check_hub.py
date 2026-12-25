@@ -45,6 +45,8 @@ from replay import FIELD_NAMES, FIELDS, METRO_FIELDS, METRO_NAMES, NO_WINDOW, du
 import visuals
 
 GAS, BRAKE, LEFT, RIGHT, SHIFT_UP, PAUSE, NITRO, RESTART, SPACE = 1, 2, 4, 8, 32, 64, 128, 256, 512
+HAND, BEHIND, CAMERA, DISPLAY = 1024, 2048, 4096, 8192  # Only the board of the menu has these keys.
+OLD_KEYS = 1023  # And v19 has all others.
 UP, DOWN = GAS, BRAKE
 KEY_BITS = 16
 CIRCUIT, ATTACK, KNOCKOUT, DRIFT, DRAG, SPRINT = range(6)
@@ -59,7 +61,7 @@ SONG = "song place fed busy shown".split()  # And the song that plays, as in src
 RECORDS = 256
 CAREER = 130  # The first word of the career on the save page. The order is that of Career in src/career.h.
 CAREER_WORDS = 13
-OPTIONS = CAREER+CAREER_WORDS  # What the options page has set, and after it the keys, as in src/options.h.
+OPTIONS = CAREER+CAREER_WORDS  # What the options page has set, and after it the first eight keys, as in src/options.h.
 LOOK = OPTIONS+2  # The look of every car, as in src/looks.h.
 DRESS = LOOK+24  # The look in the career, and the paints, tints and lights that the player has paid for.
 COAT = DRESS+4  # The parts of the body of every car, as in src/bodywork.h.
@@ -67,8 +69,8 @@ SHELL = COAT+48  # The same for the career, with the level of each part and all 
 STYLE = 1+skins.LAYERS*25  # Words behind these records in the save of the menu: a mark, the vinyls of 24 cars and of the career, style points,
 STUCK = STYLE+1  # and the stickers of 24 cars and of the career.
 TUNED = STUCK+stickers.WORDS*25  # Then what the player has changed in the list of songs, the volumes, and whose turn it is.
-FILMED = TUNED+4  # And the movies: a bit for each one that is turned off, and for each that the career has shown.
-EXTRAS = FILMED+2
+FILMED = TUNED+4  # And the movies: a bit for each one that is turned off, and for each that the career has shown. Then the last four keys.
+EXTRAS = FILMED+3
 WINDOWS, NEON = 3, 4  # Groups on the page of looks, behind the finishes of the paint.
 RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
@@ -80,13 +82,17 @@ TOTALS = {"four_frames", "intersections", "wet_lights", "sidewalks", "returns", 
 SIGHTS = {"visible", "four_frames", *(f"{name}_{count}" for name in METRO_NAMES for count in ("tri", "frames"))}
 # These depend on the camera.
 EYES = SIGHTS | {"view", "camera_x", "camera_y", "camera_z", "horizon", "intersections", "wet_lights", "sidewalks", "returns"}
-CLOSE, BUMPER = (1, 32), (3, 256)  # The number of a view, and its bit among the options.
+FAR, CLOSE, BUMPER = (0, 0), (1, 32), (3, 256)  # The number of a view, and its bit among the options.
 # These count from the start of a program.
 STEPS = {"request", "reply", "frame", "tick"}
 FIRST = 100000  # The first frame of a program that boots the board, in microseconds.
 LEAD = 30000  # From the start of a program to its first frame.
 COUNTDOWN = 81  # Frames from a restart to GO.
 RACING, RESULTS = 2, (4, 5)  # Phases.
+LOOKING = g.DRAM, 0x180000+4*(len(STATE)+3), 4  # Whether the player looks back, one of the words behind those of STATE.
+BARE = g.DRAM, hub.AT["SESSION"]+len(hub.session([0]*len(hub.PARTS)))-4, 4  # The last word of the session: the race has no instruments.
+MIRROR = [(f"sega32x.fb_dram_{i}_128k", 0, 8192) for i in range(2)]  # The mirror has both pictures of the 32X to itself.
+DARK = 510 << 22 | 18 << 16 | 12  # What a wall shows while its picture is missing, as in src/pictures.h.
 GEARBOX = "nes.mmc5_exram_1k", 0xf0  # The five shift points that front_gears of src/front.h writes.
 DRIVES = hub.COURSES+"/drives.json"  # Which courses the drives of courses.py belong to, and how long they are.
 VIEW, VIEWS = 4096, 128  # After a run BootHush gives at most 128 views of its memory, each of up to 4 KiB.
@@ -575,7 +581,7 @@ class Run:
         self.layers = [extras[i:i+skins.LAYERS] for i in range(1, STYLE, skins.LAYERS)]  # Of each car, and last those in the career.
         self.points = extras[STYLE]
         self.stickers = [extras[i:i+stickers.WORDS] for i in range(STUCK, TUNED, stickers.WORDS)]  # The same for these.
-        self.tuned, self.filmed = extras[TUNED:FILMED], extras[FILMED:]
+        self.tuned, self.filmed, self.more_keys = extras[TUNED:FILMED], extras[FILMED:FILMED+2], extras[FILMED+2]
         words = iter(struct.unpack(f"<{len(session)//4}I", session))
         self.session = dict(zip(SESSION, islice(words, len(SESSION))))
         self.session["have"] = tuple(islice(words, len(hub.PARTS)))
@@ -594,6 +600,7 @@ class Run:
         self.peeked = [b"".join(islice(rest, -(-size//4096))) for _, _, size in peek]
         self.pressed = [keys for keys, in struct.iter_unpack("<H", b"".join(rest))][:self.state["frame"]]
         self.drive = self.report["devices"].get("board.media_drive")
+        self.motors = {name: self.report["input_accounting"].get(name) for name in ("motors", "motor_writes")}
         self.events, self.until = events, until
 
 
@@ -668,8 +675,8 @@ def started(run):
 def twin(game, run, manifest, folder, save=None, apart=()):
     """The same drive in a dedicated v19 build must give the same race, to the last bit. Only the values in apart may differ."""
     before, began = started(run)
-    held = [value & ~SPACE for us, value in run.events if us <= began]
-    events = [(0, held[-1])]+[(us-began+FIRST, value) for us, value in run.events if us > began]
+    held = [value & OLD_KEYS & ~SPACE for us, value in run.events if us <= began]
+    events = [(0, held[-1])]+[(us-began+FIRST, value & OLD_KEYS) for us, value in run.events if us > began]
     folder.mkdir()
     if save:
         # The battery of v19 is shorter. It has the records, but not the vinyls.
@@ -1109,15 +1116,19 @@ def kept(game, folder, seconds):
 
 
 def chosen(game, folder, seconds):
-    """Every switch of the options page, SPACE for the throttle and a race with the gear lever. The save file keeps it all."""
-    save, words = folder/"Test.sav", (63, 0x76043215)
-    switches = tap(UP)+tap(SPACE)+(tap(SPACE)+tap(DOWN))*6+tap(DOWN, 2)+tap(SPACE)+step(5)+tap(PAUSE)*2
+    """Every switch of the options page, SPACE for the throttle, the key of the look back for the hand brake, and a race with
+    the gear lever. The save file keeps it all."""
+    save, words = folder/"Test.sav", (63 | 512, 0x76043215, 0xba89)
+    switches = (tap(UP)+tap(SPACE)+(tap(SPACE)+tap(DOWN))*7+tap(DOWN, 2)+tap(SPACE)+step(5)+tap(UP, 4)+step(1)+tap(PAUSE)*2)
     pull = (30*seconds+120)//4
     lever = [(0, 10), (SPACE, pull), *[(SPACE | SHIFT_UP, 2), (SPACE, pull-2)]*3]
-    run = play(game, BOOT+switches+tap(UP, 3)+tap(SPACE)+start()+lever, folder/"run", game.scenery(0), save)
+    run = play(game, BOOT+switches+tap(UP, 3)+tap(SPACE)+start()+lever, folder/"run", game.scenery(0), save, peek=MIRROR)
     result = on_course(game, run, 0, CIRCUIT)
     page = struct.pack(f"<{RECORDS}I", *run.records)
-    require(run.records[OPTIONS:OPTIONS+2] == words and page in save.read_bytes(), f"not saved: {run.records[OPTIONS:OPTIONS+2]}")
+    kept = *run.records[OPTIONS:OPTIONS+2], run.more_keys
+    require(kept == words and page in save.read_bytes(), f"not saved: {[hex(word) for word in kept]}")
+    require(not any(map(any, run.peeked)), "there is a mirror")
+    require(run.motors["motor_writes"] == 0, f"the gamepad vibrates: {run.motors}")
     require((run.state["gear"], run.state["keys"], run.state["view"]) == (4, GAS, 1),
             f"gear {run.state['gear']}, keys {run.state['keys']}, view {run.state['view']}")
     if game.original:
@@ -1148,6 +1159,66 @@ def seated(game, folder, seconds):
     require(left.state["phase"] == 0 and left.records[OPTIONS] == 0 and page in save.read_bytes(),
             f"options {left.records[OPTIONS]} in the menu, not saved")
     return dict(result, slowest_behind_us=max(again.costs))
+
+
+def handled(game, folder, seconds):
+    """The hand brake in a turn. The car turns farther and loses speed, the gamepad shakes, and the other keys do their work:
+    one hides the instruments, and the other one goes through the cameras. The save file keeps the camera."""
+    # On the first straight. Behind it, a car that only knows the throttle slides anyway.
+    save, way = folder/"Test.sav", BOOT+OPEN_RACE+start()+[(GAS, 270)]
+    runs = [play(game, way+[(GAS | RIGHT | hand, 14)], folder/name) for name, hand in (("run", HAND), ("without", 0))]
+    for run in runs:
+        on_course(game, run, 0, CIRCUIT)
+    (slip, kmh, motors), (little, faster, _) = ((abs(run.state["slip_angle"]), run.state["speed"], run.motors["motors"]) for run in runs)
+    require(slip > 2*little and kmh < faster-4, f"the hand brake does little: slip {slip} and {little}, speed {kmh} and {faster}")
+    require(motors >> 8 >= 80 and runs[0].motors["motor_writes"] >= 12, f"the gamepad does not vibrate: {runs[0].motors}")
+    # The race goes on as if nobody had pressed the other two, which v19 does not have.
+    sight = [(GAS, 30), (GAS | DISPLAY, 2), (GAS, 30), *[(GAS | CAMERA, 2), (GAS, 8)]*2]
+    run = play(game, way+sight, folder/"sight", game.scenery(0), save, peek=[BARE])
+    result = on_course(game, run, 0, CIRCUIT)
+    require((run.state["view"], run.records[OPTIONS], *run.peeked) == (*BUMPER, bytes([1, 0, 0, 0])),
+            f"view {run.state['view']}, options {run.records[OPTIONS]}, instruments {run.peeked}")
+    if game.original:
+        twin(game, run, game.dedicated(0), folder/"twin", apart=EYES | {"alerts"})
+    # The third time leads back to the first camera, and the second time shows the instruments again.
+    again = play(game, way+sight+[(GAS | CAMERA | DISPLAY, 2), (GAS, 8)]+LEAVE+[(0, 30)], folder/"again", save=save, peek=[BARE])
+    require((again.records[OPTIONS], *again.peeked) == (BUMPER[1], bytes(4)) and
+            struct.pack(f"<{RECORDS}I", *again.records) in save.read_bytes(), f"options {again.records[OPTIONS]}, instruments {again.peeked}")
+    return dict(result, slip=slip, without=little, kmh=kmh, faster=faster, motors=hex(motors))
+
+
+def turned(game, folder, seconds):
+    """A look back. The ST018 has the other program then, and its first one again as soon as the key is up. Its stack never comes
+    close to them. The race stays the same, and no wall ahead has lost its picture."""
+    streets, room = (game.root/hub.STREETS).read_bytes(), (hub.AT["STREETS_END"]-hub.AT["STREETS"])//2
+    programs = [streets[at:at+VIEW] for at in (0, room)]
+    load = dict(zip(hub.PARTS, game.courses[0]["parts"]))["city.bin"]
+    city_at = game.targets[load["target"]], load["offset"], city.STRIDE*(game.courses[0]["metres"]//8)
+    peek = [("snes.st018_ram_16k", 0, 4*VIEW), LOOKING, *MIRROR, city_at]
+    way = BOOT+OPEN_RACE+start()+[(GAS, 30*seconds+120)]
+    run = play(game, way+[(GAS | BEHIND, 20)], folder/"run", peek=peek)
+    on_course(game, run, 0, CIRCUIT)
+    memory, looking, *mirror, _ = run.peeked
+    require((memory[:VIEW], looking) == (programs[1], bytes([1, 0, 0, 0])), "the view back is missing")
+    require(any(map(any, mirror)), "there was no mirror before")
+    again = play(game, way+[(GAS | BEHIND, 45), (GAS, 15)], folder/"again", peek=peek)
+    result = on_course(game, again, 0, CIRCUIT)
+    memory, looking, *_, sectors = again.peeked
+    require((memory[:VIEW], looking) == (programs[0], bytes(4)), "the view ahead does not come back")
+    # Nobody has written where the stack has not been.
+    unused = hub.SWAP-room-len(memory[room:hub.SWAP].lstrip(b"\0"))
+    require(unused >= 32, "the stack of the street program is too large")
+    original, here, dark = game.read(load["lba"], load["sectors"]), again.state["segment"], 0
+    for i in range(0, len(sectors), city.STRIDE):
+        ahead = (i//city.STRIDE-here) % (len(sectors)//city.STRIDE)
+        for k in range(city.DRAWN[0][0]):
+            shown, own = (struct.unpack_from("<I", raw, i+at+4*k)[0] for raw, at in ((sectors, city.LOOKS_AT), (original, city.OWN_AT)))
+            far = max(last for panels, last in city.DRAWN if k < panels)  # The street program goes no farther with this panel.
+            require(shown == own or shown == DARK and ahead > far, f"panel {k} of the sector {ahead} ahead shows {shown:#x}")
+            dark += shown != own
+    if game.original:
+        twin(game, again, game.dedicated(0), folder/"twin", apart=EYES | {"alerts"})
+    return dict(result, slowest_behind_us=max(run.costs+again.costs), dark_elsewhere=dark, stack=hub.SWAP-room-unused)
 
 
 def painted(game, folder, seconds):
@@ -1396,7 +1467,7 @@ def save_career(game, path, me, level=0, races=0, score=0, off=0xffffffff):
             page[SHELL+word] |= number << shift
             page[SHELL+2] |= level << 2*kind
         page[SHELL+3:SHELL+19] = bits((first[kind]+number for kind, number in me.coats if number), 16)
-    more = struct.pack(f"<4s{EXTRAS-1}I", b"NHE1", *[0]*(STYLE-1), score, *[0]*(FILMED-STUCK), off, 0)
+    more = struct.pack(f"<4s{EXTRAS-1}I", b"NHE1", *[0]*(STYLE-1), score, *[0]*(FILMED-STUCK), off, 0, 0)
     path.write_bytes(saves.pack(at, (struct.pack(f"<{RECORDS}I", *page)+more).ljust(at["length"], b"\0")))
 
 
@@ -1856,7 +1927,7 @@ def cases(game, other=1):
     and left of Circuit comes the last one."""
     found = {"another circuit": partial(there, other=other, tracks=other), "back again": partial(back, other=other),
              "another car": fitted, "drift attack": partial(event, mode=ATTACK), "knockout": partial(event, mode=KNOCKOUT),
-             "save file": kept, "options": chosen, "camera": seated, "damaged disc": damaged}
+             "save file": kept, "options": chosen, "camera": seated, "hand brake": handled, "look back": turned, "damaged disc": damaged}
     if game.cars[0]["mixes"]["sectors"]:
         found["own parts"] = own_parts
     if game.looks["sectors"]:
