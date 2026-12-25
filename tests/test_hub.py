@@ -537,7 +537,7 @@ class Menu(unittest.TestCase):
                      ["garage.py", "--package", cls.root/"v19", "--demo", *engine[:2]],
                      ["hub.py", "--package", cls.root/"v19", "--out", cls.root/"menu", *engine]):
             done = subprocess.run([sys.executable, "-B", ROOT/"scripts"/args[0], *args[1:]], capture_output=True,
-                                  text=True, timeout=120)
+                                  text=True, timeout=300)  # The garage alone takes two minutes on some PCs.
             if done.returncode:
                 raise RuntimeError(f"{args[0]}: {done.stderr[-800:]}")
         cls.game = check_hub.Game(cls.root/"menu", cls.root/"v19")

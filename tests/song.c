@@ -1,9 +1,17 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Unpacks the sectors of a file as the ARM7 does it, for tests/test_songbank.py. */
 #include <stdio.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include "../src/xa.h"
 
 int main(void) {
+#ifdef _WIN32
+    _setmode(_fileno(stdin),_O_BINARY);
+    _setmode(_fileno(stdout),_O_BINARY);
+#endif
     static _Alignas(4) uint8_t sector[XA_SECTOR];
     while(fread(sector,XA_SECTOR,1,stdin)==1) {
         int past[2][2];
