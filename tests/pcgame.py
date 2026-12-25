@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Write made-up cars into files like those of the PC game, so that the converters can be tested without it."""
+from dataclasses import replace
 from hashlib import sha256
 from itertools import product
 import json
@@ -19,6 +20,7 @@ import demo_vinyls
 import kits
 import looks
 import songs
+import soundbank
 import sounds
 import visuals
 
@@ -513,18 +515,43 @@ def sound_bank(clips, small=()):
     return struct.pack("<4s12xII8xII8x", b"ABKC", 1, 0x30+len(code)+len(raw), 0x30+len(code), len(raw))+code+raw
 
 
+TUNED = 6, 2300                   # Cylinders of the last family, and the speed of its slow loops.
+
+
+def tuned(random, level, exhaust, octaves=(1, 2, 1, 2)):
+    """Four loops as the engines of the game have them: all play one note, some of them an octave higher.
+
+    Somebody recorded them at other speeds and changed their rates. The second and the third are louder than the others.
+    """
+    found, (cylinders, turns) = [], TUNED
+    for octave, other, loud in zip(octaves, (1.3, .8, .85, 1.2), (.7, 1., 1., .7), strict=True):
+        loop = demo_sounds.motor(random, cylinders, .15, octave*turns*other, level, exhaust)
+        rate = round(loop.rate*octave*turns/loop.speed)
+        found.append(replace(loop, pcm=np.rint(loop.pcm*loud), rate=rate, speed=loop.speed*rate/loop.rate))
+    return found
+
+
 def write_sounds(folder):
-    """The banks of the game with the made-up sounds of demo_sounds.py. Returns these, for soundbank.BANKS."""
-    found = demo_sounds.banks()
+    """The banks of the game with the made-up sounds of demo_sounds.py, and one family of engines as the game has them.
+
+    Returns what the converter should make of them, for soundbank.BANKS.
+    """
+    found, random = demo_sounds.banks(), np.random.default_rng(21)
+    engines = {name: [[loops[n] for n in (2, 0, 1, 3)], loops[4:8]]        # They need not be in the order of their speeds.
+               for name, loops in found.items() if name.startswith("engine")}
+    for level in range(4):
+        name = f"engine 3 {level}"
+        engines[name] = [tuned(random, level, exhaust) for exhaust in (False, True)]
+        found[name] = soundbank.engine(*([slow, fast] for _, fast, slow, _ in engines[name]), found[name][8:])
+    found["rivals"] = soundbank.rivals(found)
     common, another = found["common"], found["nitrous"][1]
     files = {"GLOBAL/FE_COMMON": [*common[:6], *[another]*4, common[6], another], "IG_GLOBAL/WIND_00": common[7:8], "IG_GLOBAL/SCRAPE": common[8:9],
              "IG_GLOBAL/IMPACT": [*common[9:], another], **{"SKIDS/"+file: found[name] for name, file in sounds.TYRES.items()},
              **{"NOS/"+file: found[name] for name, file in sounds.NITROUS.items()}}
     for family, level in product(range(4), range(4)):
-        path, loops = f"CAR_{family}/ENG_UG_{level}/", found[f"engine {family} {level}"]
-        # The four loops of a bank need not be in the order of their speeds.
-        files.update({path+f"C{family}U{level}_M0_ENG": [loops[n] for n in (2, 0, 1, 3)], path+f"C{family}U{level}_M0_EXH": loops[4:8],
-                      path+"SHIFTING_"+sounds.SHIFTS[level]: loops[8:]})
+        path, name = f"CAR_{family}/ENG_UG_{level}/", f"engine {family} {level}"
+        files.update({path+f"C{family}U{level}_M0_{side}": loops for side, loops in zip(("ENG", "EXH"), engines[name])})
+        files[path+"SHIFTING_"+sounds.SHIFTS[level]] = found[name][8:]
     for name, clips in files.items():
         path = Path(folder)/sounds.BANK.format(name)
         path.parent.mkdir(parents=True, exist_ok=True)
