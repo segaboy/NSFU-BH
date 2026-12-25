@@ -1,6 +1,6 @@
 # NSFU-BH
 
-Drive an RX7 through circuit 1001 on BootHush's full IDEA-0002 board. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to small guest processors. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
+Race 20 cars on 52 courses, with circuits, sprints, drag, drift and a career, on BootHush's full IDEA-0002 board. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to small guest processors. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
 
 ## Open in BootHush Desktop
 
