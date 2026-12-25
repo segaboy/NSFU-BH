@@ -108,7 +108,7 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with board v22, `03d7f9e` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records sixteen tours and prints how many seconds each one takes.
+`hub.py` also records seventeen tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -119,6 +119,7 @@ A v19 package from before this menu has to be built again first.
 | `quick` | A race with other choices, with a pause whose options bring mph and take the map away. Then a free run on the last sprint and the statistics |
 | `paint` | Paints of all three finishes, window tints and neon lights, then the race of the first tour with them |
 | `body` | A part of each kind for the body, the car turned to each of them, then the same race with them |
+| `details` | Another spoiler, other rims and another exhaust, then a paint of their own for each of them and for the calipers, and a race with all that |
 | `vinyls` | A vinyl of each kind, other colours, four layers that change places, then the same race with them |
 | `decals` | Decals in every zone of the car, then the same race with them |
 | `rivals` | The beginning of a race four times, each time against [other cars](rivals.md) |
@@ -207,9 +208,10 @@ share.
 | ARM60 RAM | Contents |
 | --- | --- |
 | `0x1a0000` | Save page, 4 KiB. The drive writes it to the save file. Its first KiB is the one of v19 |
-| `0x1a1000`, `0x1a2800` | The mixer for the [vinyls](vinyls.md#memory) and the list of those for the car on display |
+| `0x1a1000` | The mixer for the [vinyls](vinyls.md#memory) |
 | `0x1a4800` | The table of the [style points](style.md#data) |
 | `0x1a5800` | The makers of the [decals](decals.md#memory) |
+| `0x1a9000` | The list of the vinyls for the car on display |
 | `0x1b0000` | Loader, `src/loader.c` |
 | `0x1b1000` | Session: the player's choices and what is in memory |
 | `0x1b2000` | Catalogue of the disc |
@@ -220,6 +222,7 @@ share.
 | `0x1c3000` | Two sectors of the car's table of parts |
 | `0x1c5000`, `0x1c5800`, `0x1c6000` | The lists of the [sounds](sounds.md#memory), of the [songs](songs.md#memory) and of the [movies](movies.md#memory) |
 | `0x1c7000` | Both programs of the ST018, for the street ahead and for the [look back](city.md#the-look-back) |
+| `0x1d0000` | The rims of the player's car without their [paint](looks.md#data) |
 
 `NSFU-BH.disc` starts with the catalogue. Behind it lie whole sectors of 2 KiB
 for each image. Equal images share their sectors.
@@ -317,7 +320,7 @@ the memories with the disc.
 | a lap, finish line | A finish changes the best time of its own course only, and the save file has it. These are the recorded drives of `courses.py`, so they need `--original` |
 | own parts | A mix set by hand arrives in the car. All parts at level 2 drive the same race as tune 2 of the v19 package |
 | save file | The next boot brings back the car and its tune |
-| paint, neon light | See [the colours](looks.md#checks) |
+| paint, part paints, locked paint, neon light | See [the colours](looks.md#checks) |
 | body parts, body shop | See [the body parts](bodywork.md#checks) |
 | vinyls | See [the vinyls](vinyls.md#checks) |
 | decals, locked decals | See [the decals](decals.md#checks) |
@@ -351,5 +354,5 @@ because the memory holds parts of two while the board works on one.
 First car, prize money, lost event, tournament and style points put a small career of
 their own on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 26 of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 28 of
 these cases on the [made-up garage](demo.md).

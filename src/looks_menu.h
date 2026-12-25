@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0
- * The page with every paint, window tint and neon light of the disc. The car
- * wears the one under the cursor, and Space keeps it. In the career that may
- * cost money. Part of front.h. */
+ * The page with every paint, window tint and neon light of the disc, and with
+ * the accents, which are the colors of single parts. Its first row picks what
+ * they are for. The car wears the one under the cursor, and Space keeps it.
+ * In the career that may cost money. Part of front.h. */
 #pragma once
 _Static_assert(HUB_CAREER+((sizeof(CareerTable)+2047)&~2047u)<=HUB_LOOKS &&
                HUB_LOOKS+((sizeof(LookTable)+2047)&~2047u)<=HUB_SHAPES,"the tables of the disc share memory");
-enum { LOOK_COLUMNS=10 };
-static int look_column;                  /* The cursor's row is front_row. */
+enum { LOOK_COLUMNS=10, ACCENT_COLUMNS=22, LOOK_ACCENT=LOOK_FIELDS }; /* The last one is the field of an accent. */
+static int look_column;                  /* The cursor's row is front_row. The first one picks look_part. */
 
 static int look_here(void) { return HUB_DISC->looks.sectors && LOOKS->magic==LOOK_MAGIC; }
 static volatile unsigned *look_kept(void) {
@@ -19,21 +20,46 @@ static void look_wear(unsigned look) {
     JOB->style=paint?LOOK_BASIC-1+(int)paint:(int)RECORDS->paint;
 }
 static void look_dress(void) { look_wear(look_here()?look_check(LOOKS,*look_kept()):0); }
+static volatile unsigned *accent_kept(void) { return career_live()?&EXTRAS->own_accent:EXTRAS->accent+HUB->car; }
+/* Whether the car has a part of that kind that takes a paint. As in the original, none does that it came with. */
+static int accent_fits(int part) {
+    static const uint8_t kind[ACCENT_BRAKES]={BLOCK_SPOILER,BLOCK_RIMS,BLOCK_EXHAUST};
+    return part==ACCENT_BRAKES?rims_brakes()!=0:coat_get(coat_view,kind[part])!=0;
+}
+static void accent_wear(unsigned word) {
+    for(int part=0;part<ACCENTS;part++) if(!accent_fits(part)) word=accent_set(word,part,0);
+    accent_worn=word;
+}
+static void accent_dress(void) { accent_wear(look_here()?accent_check(LOOKS,*accent_kept()):0); }
 
 /* ------------------------------------------------------------- the grid -- */
 
-/* Windows can stay clear and the light can stay off. Those groups begin with that. */
-static int look_cells(int group) { return LOOKS->count[group]+(group>=LOOK_WINDOWS && LOOKS->count[group]); }
-static int look_lines(int group) { return (look_cells(group)+LOOK_COLUMNS-1)/LOOK_COLUMNS; }
+/* Windows can stay clear and the light can stay off. Those groups begin with that. A part has one group, which
+ * begins with the part as it is. */
+static int look_cells(int group) {
+    if(look_part) return group?0:1+(int)accent_count(LOOKS,look_part-1);
+    return LOOKS->count[group]+(group>=LOOK_WINDOWS && LOOKS->count[group]);
+}
+static int look_columns(void) { return look_part?ACCENT_COLUMNS:LOOK_COLUMNS; }
+/* The compiler would divide by one or the other number of columns here, which the ARM60 cannot do. */
+static int look_line(int cell) { return cell*(look_part?65536/ACCENT_COLUMNS+1:65536/LOOK_COLUMNS+1)>>16; }
+static int look_lines(int group) { return look_line(look_cells(group)+look_columns()-1); }
 static int look_rows(void) {
-    int rows=0;
+    int rows=1;
     for(int g=0;g<LOOK_GROUPS;g++) rows+=look_lines(g);
     return rows;
 }
 typedef struct { int group, cell, field, number, level; } LookSpot;
+/* What lies there. Row zero is the first one of the colors. */
 static LookSpot look_spot(int row,int column) {
     LookSpot s={0,0,LOOK_PAINT,0,0};
     int before=0;
+    if(look_part) {
+        s.number=s.cell=bound(row*ACCENT_COLUMNS+column,0,look_cells(0)-1);
+        s.field=LOOK_ACCENT;
+        if(s.cell) s.level=look_part-1==ACCENT_SPOILER?LOOKS->paint[s.cell-1].level:LOOKS->accent[look_part-2][s.cell-1].level;
+        return s;
+    }
     while(row>=look_lines(s.group)) {
         row-=look_lines(s.group);
         if(s.group<LOOK_WINDOWS) before+=LOOKS->count[s.group];
@@ -50,23 +76,37 @@ static LookSpot look_spot(int row,int column) {
     }
     return s;
 }
-static LookSpot look_cursor(void) { return look_spot(front_row,look_column); }
+static LookSpot look_cursor(void) { return look_spot(front_row?front_row-1:0,look_column); }
 /* Put the cursor on what the car wears. */
-static void look_open(void) {
-    int paint=(int)look_get(look_check(LOOKS,*look_kept()),LOOK_PAINT)-1, row=0;
-    for(int g=0;g<LOOK_WINDOWS && paint>=LOOKS->count[g];g++) {
-        paint-=LOOKS->count[g];
-        row+=look_lines(g);
+static void look_place(void) {
+    int at;
+    front_row=1;
+    if(look_part) at=(int)accent_get(accent_check(LOOKS,*accent_kept()),look_part-1);
+    else {
+        at=(int)look_get(look_check(LOOKS,*look_kept()),LOOK_PAINT)-1;
+        for(int g=0;g<LOOK_WINDOWS && at>=LOOKS->count[g];g++) {
+            at-=LOOKS->count[g];
+            front_row+=look_lines(g);
+        }
+        if(at<0) at=0;
     }
-    if(paint<0) paint=0;
-    front_page=PAGE_LOOKS;
-    front_row=row;
-    while(paint>=LOOK_COLUMNS) { paint-=LOOK_COLUMNS; ++front_row; }
-    look_column=paint;
+    front_row+=look_line(at);
+    look_column=at-look_line(at)*look_columns();
 }
-static int look_locked(const LookSpot *s) { return career_live() && !career_look_free(CAREER,SAVE,s->field,s->level); }
+static void look_open(void) {
+    front_page=PAGE_LOOKS;
+    look_part=0;
+    look_place();
+}
+/* The accents are free like the paints, and come with them. */
+static int look_locked(const LookSpot *s) {
+    return career_live() && !career_look_free(CAREER,SAVE,s->field==LOOK_ACCENT?LOOK_PAINT:s->field,s->level);
+}
 static unsigned look_price(const LookSpot *s) {
-    return career_live()?career_look_cost(CAREER,&RECORDS->dress,s->field,(unsigned)s->number,s->level):0;
+    return career_live() && s->field!=LOOK_ACCENT?career_look_cost(CAREER,&RECORDS->dress,s->field,(unsigned)s->number,s->level):0;
+}
+static unsigned look_number(const LookSpot *s) { /* What the car has kept of that kind. */
+    return look_part?accent_get(accent_check(LOOKS,*accent_kept()),look_part-1):look_get(look_check(LOOKS,*look_kept()),s->field);
 }
 
 /* A key that is held moves on after a while. */
@@ -78,21 +118,41 @@ static int look_repeat(int down) {
     held-=3;
     return keys;
 }
+/* The place of a cell in its row. */
+static int look_along(const LookSpot *s) { return s->cell-look_line(s->cell)*look_columns(); }
 static void front_looks(int down) {
     int step=front_change(down);
+    look_dress();
+    accent_dress();
+    if(!front_row) {
+        /* Another part that this disc has colors for. */
+        if(step) do look_part=front_wrap(look_part+step,1+ACCENTS); while(look_part && !accent_count(LOOKS,look_part-1));
+        return;
+    }
+    if((down&2) && front_row==1) look_place(); /* Down into the colors. */
+    LookSpot s=look_cursor();
     if(step) {
         /* On along the row, and at its end into the next one. */
-        look_column=look_cursor().cell%LOOK_COLUMNS+step;
-        LookSpot s=look_spot(front_row,LOOK_COLUMNS-1);
+        const LookSpot last=look_spot(front_row-1,look_columns()-1);
+        look_column=look_along(&s)+step;
         if(look_column<0) {
-            front_row=front_wrap(front_row-1,look_rows());
-            look_column=LOOK_COLUMNS-1;
-        } else if(look_column>s.cell%LOOK_COLUMNS) {
-            front_row=front_wrap(front_row+1,look_rows());
+            front_row=1+front_wrap(front_row-2,look_rows()-1);
+            look_column=look_columns()-1;
+        } else if(look_column>look_along(&last)) {
+            front_row=1+front_wrap(front_row,look_rows()-1);
             look_column=0;
         }
+        s=look_cursor();
     }
-    LookSpot s=look_cursor();
+    if(look_part) {
+        unsigned word=accent_set(accent_check(LOOKS,*accent_kept()),look_part-1,(unsigned)s.number);
+        if((down&512) && accent_fits(look_part-1) && !look_locked(&s)) {
+            *accent_kept()=word;
+            unsaved=1;
+        }
+        accent_wear(word);
+        return;
+    }
     unsigned look=look_set(look_check(LOOKS,*look_kept()),s.field,(unsigned)s.number);
     if((down&512) && (!career_live() ||
                       career_look_buy(CAREER,SAVE,&RECORDS->dress,s.field,(unsigned)s.number,s.level)==CAREER_FINE)) {
@@ -106,45 +166,81 @@ static void front_looks(int down) {
 
 static unsigned look_color(const LookSpot *s) {
     const uint8_t *c=s->field==LOOK_PAINT?LOOKS->paint[s->number-1].facing:!s->number?0:
-                     s->field==LOOK_TINT?LOOKS->tint[s->number-1].glass:LOOKS->neon[s->number-1].light;
+                     s->field==LOOK_TINT?LOOKS->tint[s->number-1].glass:s->field==LOOK_NEON?LOOKS->neon[s->number-1].light:
+                     look_part-1==ACCENT_SPOILER?LOOKS->paint[s->number-1].facing:LOOKS->accent[look_part-2][s->number-1].color;
     unsigned rgb=c?(unsigned)c[0]<<16|(unsigned)c[1]<<8|c[2]:0x101c2c;
     return look_locked(s)?rgb>>2&0x3f3f3f:rgb;
 }
-static void front_draw_looks(void) {
-    static const char *const groups[]={"GLOSS","METALLIC","PEARL","WINDOWS","NEON"};
-    unsigned worn=look_check(LOOKS,*look_kept());
-    LookSpot here=look_cursor();
-    int y=90, row=0;
-    for(int g=0;g<LOOK_GROUPS;g++) {
-        if(!look_cells(g)) continue;
-        h_text(36,y,groups[g],g==here.group?H_WHITE:H_COOL);
-        y+=17;
-        for(int i=0;i<look_lines(g);i++,row++,y+=14) {
-            int last=look_spot(row,LOOK_COLUMNS-1).cell%LOOK_COLUMNS;
-            for(int column=0;column<=last;column++) {
-                LookSpot s=look_spot(row,column);
-                int x=36+26*column;
-                if(s.group==here.group && s.cell==here.cell) h_line(x-2,y-2,28,16,0xffffff);
-                h_line(x,y,24,12,look_color(&s));
-                if(!s.number) h_line(x+7,y+5,10,2,0x7f97ad);
-                if((unsigned)s.number==look_get(worn,s.field)) {
-                    h_line(x+9,y+3,6,6,0x02091a);
-                    h_line(x+10,y+4,4,4,0xffffff);
-                }
+/* The cells of a group from its first row on, which begins at x and y. Each takes wide by high pixels, and the gaps two. */
+static void look_draw_cells(int group,int row,int x,int y,int wide,int high) {
+    const LookSpot here=look_cursor();
+    const int columns=look_columns();
+    for(int i=0;i<look_lines(group);i++,row++,y+=high+2) {
+        const LookSpot last=look_spot(row,columns-1);
+        for(int column=0;column<=look_along(&last);column++) {
+            const LookSpot s=look_spot(row,column);
+            const int at=x+(wide+2)*column;
+            if(front_row && s.group==here.group && s.cell==here.cell) h_line(at-2,y-2,wide+4,high+4,0xffffff);
+            h_line(at,y,wide,high,look_color(&s));
+            if(!s.number) h_line(at+wide/2-5,y+high/2-1,10,2,0x7f97ad);
+            if((unsigned)s.number==look_number(&s)) {
+                h_line(at+wide/2-3,y+high/2-3,6,6,0x02091a);
+                h_line(at+wide/2-2,y+high/2-2,4,4,0xffffff);
             }
         }
-        y+=2;
     }
-    unsigned price=look_price(&here);
-    int locked=look_locked(&here), on=(unsigned)here.number==look_get(worn,here.field);
+}
+static const char *const look_group[LOOK_GROUPS]={"GLOSS","METALLIC","PEARL","WINDOWS","NEON"};
+/* What Space does with the cell under the cursor. */
+static void look_draw_answer(int x,int y,const LookSpot *s) {
+    const unsigned price=look_price(s);
+    const int locked=look_locked(s), on=(unsigned)s->number==look_number(s), poor=price>SAVE->cash && price;
+    h_text(x,y,locked?"LOCKED":on?"ON YOUR CAR":poor?"TOO EXPENSIVE":price?"SPACE BUYS":"SPACE KEEPS IT",
+           locked || (poor && !on)?H_HOT:on?H_WHITE:H_GOLD);
+}
+/* The colors of a part lie below the car, as on the page with the parts themselves. */
+static void look_draw_accents(void) {
+    static const char *const name[1+ACCENTS]={"WHOLE CAR","SPOILER","RIMS","EXHAUST","CALIPERS"};
+    static const char *const plain[ACCENTS]={"AS THE CAR","NO PAINT","BARE METAL","IRON"};
+    static const char *const lack[ACCENTS]={"FIT A SPOILER FIRST","FIT OTHER RIMS FIRST","FIT ANOTHER ONE FIRST","FIT BETTER BRAKES FIRST"};
+    const int part=look_part-1;
+    if(look_part) h_shade(20,352,600,74);
+    front_top=look_part?362:94;
+    front_line(0,"PAINT",name[look_part],0);
+    if(!look_part) return;
+    const LookSpot here=look_cursor();
+    int finish=0, number=here.number;
+    if(part==ACCENT_SPOILER) while(finish<LOOK_PEARL && number>LOOKS->count[finish]) number-=LOOKS->count[finish++];
+    look_draw_cells(0,0,308,358,11,9);
+    if(!accent_fits(part)) { h_text(46,403,lack[part],H_HOT); return; }
+    if(!front_row) { h_text(46,403,"S PICKS A COLOR",H_COOL); return; }
+    h_text(46,384,!here.number?plain[part]:part==ACCENT_SPOILER?look_group[finish]:"COLOR",H_WHITE);
+    if(here.number) h_number(280,384,(unsigned)number,number>9?2:1,H_WHITE);
+    look_draw_answer(46,403,&here);
+}
+static void front_draw_looks(void) {
+    look_draw_accents();
+    if(look_part) return;
+    const LookSpot here=look_cursor();
+    const int tight=look_rows()>16; /* The PC game has more colors than the made-up one. */
+    int y=118, row=0;
+    for(int g=0;g<LOOK_GROUPS;g++) {
+        if(!look_cells(g)) continue;
+        h_text(36,y,look_group[g],front_row && g==here.group?H_WHITE:H_COOL);
+        y+=tight?15:17;
+        look_draw_cells(g,row,36,y,24,tight?10:12);
+        row+=look_lines(g);
+        y+=look_lines(g)*(tight?12:14)+(tight?1:2);
+    }
+    if(!front_row) return;
+    const unsigned price=look_price(&here);
     h_shade(392,32,224,career_live()?66:46);
-    h_text(404,36,here.field==LOOK_PAINT?groups[here.group]:here.field==LOOK_TINT?"WINDOW TINT":"NEON LIGHT",H_WHITE);
+    h_text(404,36,here.field==LOOK_PAINT?look_group[here.group]:here.field==LOOK_TINT?"WINDOW TINT":"NEON LIGHT",H_WHITE);
     if(here.number) h_number(606,36,(unsigned)here.cell+(here.field==LOOK_PAINT),here.cell>8?2:1,H_WHITE);
     else h_text(606-front_width("NONE"),36,"NONE",H_WHITE);
-    h_text(404,56,locked?"LOCKED":on?"ON YOUR CAR":price>SAVE->cash && price?"TOO EXPENSIVE":price?"SPACE BUYS":"SPACE KEEPS IT",
-           locked || (price && !on && price>SAVE->cash)?H_HOT:on?H_WHITE:H_GOLD);
+    look_draw_answer(404,56,&here);
     if(career_live()) {
-        if(price && !on) career_money(606,56,price,H_GOLD);
+        if(price && (unsigned)here.number!=look_number(&here)) career_money(606,56,price,H_GOLD);
         h_text(404,76,"CASH",H_COOL);
         career_money(606,76,SAVE->cash,H_WHITE);
     }

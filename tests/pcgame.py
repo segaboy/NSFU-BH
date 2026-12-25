@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Write made-up cars into files like those of the PC game, so that the converters can be tested without it."""
+from dataclasses import replace
 from hashlib import sha256
 from itertools import product
 import json
@@ -19,6 +20,7 @@ import demo_vinyls
 import kits
 import looks
 import songs
+import soundbank
 import sounds
 import visuals
 
@@ -382,7 +384,7 @@ def write(folder):
         part(name, 17, level, i, name+"_A", "WHEELS", brand, OUTER_RADIUS=size, TEXTURE_NAME=key(brand))
     for i, level in enumerate((1, 3)):
         name = f"EXHAUST_STYLE0{i}"
-        shared["EXHAUST"].add(name+"_A", named(pipe(i+1), dark))
+        shared["EXHAUST"].add(name+"_A", named(pipe(i+1), {**dark, art.CHROME: ("EXHAUST_TIP", "CHROME_MAP")}))
         part(name, 15, level, i, name+"_A", "EXHAUST")
     # A rival has paint, stripes in his colours, stickers on his doors and lights of his own.
     for name, rgb in (("RED", (210, 30, 40)), ("LIME", (120, 230, 20)), ("NAVY", (20, 30, 90))):
@@ -412,7 +414,7 @@ def write(folder):
     wide = demo_car.join(*(demo_car.mesh.Surface(s.xyz*np.where(s.xyz[:, 2:] < car.deck-.02, [1, 1.08, 1], 1), s.faces, s.mat, s.uv, s.normals) for s in wide))
     part("WIDE BODY", 6, 4, 1, solid(CAR+"_WIDE1_A", wide, markers=[("REAR_LICENSE_PLATE", marker((tail, 0, .52)))]))
     street, (hull, tyre) = Geometry(), van()
-    street.add("VAN_BASE_A", named(hull, {art.PAINT: ("CARSKIN", "VAN_SKIN1"), art.GLASS: (art.GLASS, "WINDOW_REAR"), art.LAMP: ("BRAKELIGHT", key("VAN_BRAKELIGHT_LEFT"))}))
+    street.add("VAN_BASE_A", named(hull, {art.PAINT: ("TRAFFIC", "VAN_SKIN1"), art.GLASS: ("TRAFFICWINDOWS", "WINDOW_REAR"), art.LAMP: ("BRAKELIGHT", key("VAN_BRAKELIGHT_LEFT"))}))
     street.add("VAN_TIRE_A", named(tyre, {art.TIRE: ("RUBBER", "VAN_TIRE"), art.RIM: ("MAGSILVER", "VAN_TIRE"), art.WHEEL_BACK: ("PLAINNOTHING", "TIREBACK")}))
     part("VAN BODY", 0, model="VAN_BASE_A", owner="VAN")
     part("VAN WHEEL", 17, model="VAN_TIRE_A", owner="VAN")
@@ -450,7 +452,7 @@ def write(folder):
     corners = [((x, side*.7, .36), .36, 0, side*.97, 0) for x, side in ((1.3, 1), (1.3, -1), (-1.6, -1), (-1.6, 1))]
     files = {"Global/GLOBALB.BUN": globalb(parts, [("OTHER", 25, mounts), (CAR, TYRE, mounts), ("VAN", 0, corners, (30., (1, 2, 3))),
                                                    ("BUS", 0, corners, (0., (1,)))],
-                                           [*(material(name) for name in ("CARSKIN", "REGPAINTBLUE", "CHROME", "MAGSILVER", "PIPE_INSIDE", "HEADLIGHTGLASS")),
+                                           [*(material(name) for name in ("CARSKIN", "REGPAINTBLUE", "CHROME", "MAGSILVER", "EXHAUST_TIP", "PIPE_INSIDE", "HEADLIGHTGLASS")),
                                             material("GREENGLASS", high=(.2, .8, .4))], everywhere),
              "FrontEnd/FrontB.lzc": presets(rides), "Cars/VAN/GEOMETRY.BIN": bytes(street.raw), "Cars/VAN/TEXTURES.BIN": textures({"VAN_TIRE": stock[art.TIRE]}),
              f"Cars/{CAR}/VINYLS.BIN": textures(layers, paletted=True), "Cars/TEXTURES.BIN": textures(common), f"Cars/{CAR}/GEOMETRY.BIN": bytes(geometry.raw),
@@ -513,18 +515,43 @@ def sound_bank(clips, small=()):
     return struct.pack("<4s12xII8xII8x", b"ABKC", 1, 0x30+len(code)+len(raw), 0x30+len(code), len(raw))+code+raw
 
 
+TUNED = 6, 2300                   # Cylinders of the last family, and the speed of its slow loops.
+
+
+def tuned(random, level, exhaust, octaves=(1, 2, 1, 2)):
+    """Four loops as the engines of the game have them: all play one note, some of them an octave higher.
+
+    Somebody recorded them at other speeds and changed their rates. The second and the third are louder than the others.
+    """
+    found, (cylinders, turns) = [], TUNED
+    for octave, other, loud in zip(octaves, (1.3, .8, .85, 1.2), (.7, 1., 1., .7), strict=True):
+        loop = demo_sounds.motor(random, cylinders, .15, octave*turns*other, level, exhaust)
+        rate = round(loop.rate*octave*turns/loop.speed)
+        found.append(replace(loop, pcm=np.rint(loop.pcm*loud), rate=rate, speed=loop.speed*rate/loop.rate))
+    return found
+
+
 def write_sounds(folder):
-    """The banks of the game with the made-up sounds of demo_sounds.py. Returns these, for soundbank.BANKS."""
-    found = demo_sounds.banks()
+    """The banks of the game with the made-up sounds of demo_sounds.py, and one family of engines as the game has them.
+
+    Returns what the converter should make of them, for soundbank.BANKS.
+    """
+    found, random = demo_sounds.banks(), np.random.default_rng(21)
+    engines = {name: [[loops[n] for n in (2, 0, 1, 3)], loops[4:8]]        # They need not be in the order of their speeds.
+               for name, loops in found.items() if name.startswith("engine")}
+    for level in range(4):
+        name = f"engine 3 {level}"
+        engines[name] = [tuned(random, level, exhaust) for exhaust in (False, True)]
+        found[name] = soundbank.engine(*([slow, fast] for _, fast, slow, _ in engines[name]), found[name][8:])
+    found["rivals"] = soundbank.rivals(found)
     common, another = found["common"], found["nitrous"][1]
     files = {"GLOBAL/FE_COMMON": [*common[:6], *[another]*4, common[6], another], "IG_GLOBAL/WIND_00": common[7:8], "IG_GLOBAL/SCRAPE": common[8:9],
              "IG_GLOBAL/IMPACT": [*common[9:], another], **{"SKIDS/"+file: found[name] for name, file in sounds.TYRES.items()},
              **{"NOS/"+file: found[name] for name, file in sounds.NITROUS.items()}}
     for family, level in product(range(4), range(4)):
-        path, loops = f"CAR_{family}/ENG_UG_{level}/", found[f"engine {family} {level}"]
-        # The four loops of a bank need not be in the order of their speeds.
-        files.update({path+f"C{family}U{level}_M0_ENG": [loops[n] for n in (2, 0, 1, 3)], path+f"C{family}U{level}_M0_EXH": loops[4:8],
-                      path+"SHIFTING_"+sounds.SHIFTS[level]: loops[8:]})
+        path, name = f"CAR_{family}/ENG_UG_{level}/", f"engine {family} {level}"
+        files.update({path+f"C{family}U{level}_M0_{side}": loops for side, loops in zip(("ENG", "EXH"), engines[name])})
+        files[path+"SHIFTING_"+sounds.SHIFTS[level]] = found[name][8:]
     for name, clips in files.items():
         path = Path(folder)/sounds.BANK.format(name)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -556,7 +583,8 @@ def song(pcm, sizes, whole=()):
         data += bytes(-len(data) % 4)
         blocks += struct.pack("<4sI", b"SCDl", 8+len(data))+data
         start += size
-    head = tags(x80=2, x82=2, x84=songs.RATE, x85=len(pcm))
+    # Half of the songs leave out their rate, which stands for this one.
+    head = tags(x80=2, x82=2, **({} if len(pcm) % 2 else dict(x84=songs.RATE)), x85=len(pcm))
     head += bytes(-len(head) % 4)
     piece = struct.pack("<4sI", b"SCHl", 8+len(head))+head+struct.pack("<4s2I", b"SCCl", 12, len(sizes))+blocks+struct.pack("<4sI", b"SCEl", 8)
     used = (np.arange(28) < np.array(heard[0])[:, None]).reshape(-1)

@@ -1,19 +1,23 @@
 /* SPDX-License-Identifier: Apache-2.0
- * The colors of the player's car: its paint, its windows and a neon light
- * below it. The disc of hub.py brings the ones of the PC game along, see
- * scripts/looks.py. The first four paints are part of every race program.
+ * The colors of the player's car: its paint, its windows, a neon light below
+ * it, and the accents, which are the colors of single parts. The disc of
+ * hub.py brings the ones of the PC game along, see scripts/looks.py. The
+ * first four paints are part of every race program.
  * Nothing in here touches the board, so tests/looks.c runs it on a PC too.
  * That test includes optics.h before, like chase.h. */
 #pragma once
 #include <stdint.h>
 
 #define HUB_LOOKS 0x1bd800u        /* Behind the career, see hub.h. */
-#define LOOK_MAGIC 0x324c484eu     /* NHL2 */
-enum { LOOK_PAINTS=160, LOOK_TINTS=31, LOOK_NEONS=31, LOOK_INKS=128, LOOK_BASIC=4 };
+#define LOOK_MAGIC 0x334c484eu     /* NHL3 */
+enum { LOOK_PAINTS=128, LOOK_TINTS=31, LOOK_NEONS=31, LOOK_INKS=128, LOOK_ACCENTS=64, LOOK_BASIC=4 };
 enum { LOOK_GLOSS, LOOK_METAL, LOOK_PEARL, LOOK_WINDOWS, LOOK_LIGHTS, LOOK_GROUPS };
 /* A look is one word with three numbers that count from one. Zero is the
  * first kind of paint, clear windows and no light. */
 enum { LOOK_PAINT, LOOK_TINT, LOOK_NEON, LOOK_FIELDS };
+/* The accents are another word, with a byte for each of these parts. Zero leaves a spoiler in the paint of the car,
+ * rims and exhausts as they come, and brakes in iron. A spoiler takes the paints, the others have colors of their own. */
+enum { ACCENT_SPOILER, ACCENT_RIMS, ACCENT_PIPES, ACCENT_BRAKES, ACCENTS };
 
 typedef struct {
     uint8_t facing[3], finish;     /* The color of a face that looks at you, */
@@ -23,20 +27,21 @@ typedef struct {
 } LookPaint;
 typedef struct { uint8_t glass[3], level, depth, spare[3]; } LookTint; /* Depth is how much of the glass it covers. */
 typedef struct { uint8_t light[3], level, other[3], spare; } LookNeon; /* The light swings between two colors. */
-typedef struct { uint8_t color[3], level; } LookInk; /* For the vinyls of skin.h. */
+typedef struct { uint8_t color[3], level; } LookInk;
 typedef struct {
     uint32_t magic;
-    uint8_t count[LOOK_GROUPS], inks, spare[2];
+    uint8_t count[LOOK_GROUPS], inks, accents[ACCENTS-1], spare[3];
     LookPaint paint[LOOK_PAINTS];
     LookTint tint[LOOK_TINTS];
     LookNeon neon[LOOK_NEONS];
-    LookInk ink[LOOK_INKS];
+    LookInk ink[LOOK_INKS];        /* For the vinyls of skin.h. */
+    LookInk accent[ACCENTS-1][LOOK_ACCENTS]; /* For the parts behind the spoiler. */
 } LookTable;
-_Static_assert(sizeof(LookTable)==12+16*LOOK_PAINTS+8*(LOOK_TINTS+LOOK_NEONS)+4*LOOK_INKS,"layout of the looks");
+_Static_assert(sizeof(LookTable)==16+16*LOOK_PAINTS+8*(LOOK_TINTS+LOOK_NEONS)+4*(LOOK_INKS+(ACCENTS-1)*LOOK_ACCENTS),"layout of the looks");
 #ifndef LOOKS
 #define LOOKS ((const LookTable *)HUB_LOOKS)
 #endif
-static unsigned look_worn;         /* The look on display. Board v19 has no table, and the look stays zero. */
+static unsigned look_worn, accent_worn; /* The look on display, and its accents. Board v19 has no table, and they stay zero. */
 
 static inline int look_shift(int field) { return field==LOOK_PAINT?0:field==LOOK_TINT?8:13; }
 static inline unsigned look_mask(int field) { return field==LOOK_PAINT?255:31; }
@@ -53,6 +58,13 @@ static inline unsigned look_check(const LookTable *t,unsigned look) {
     if(look_get(look,LOOK_TINT)>t->count[LOOK_WINDOWS]) look=look_set(look,LOOK_TINT,0);
     if(look_get(look,LOOK_NEON)>t->count[LOOK_LIGHTS]) look=look_set(look,LOOK_NEON,0);
     return look&0x3ffff;
+}
+static inline unsigned accent_get(unsigned word,int part) { return word>>8*part&255; }
+static inline unsigned accent_set(unsigned word,int part,unsigned number) { return (word&~(255u<<8*part))|number<<8*part; }
+static inline unsigned accent_count(const LookTable *t,int part) { return part==ACCENT_SPOILER?look_paints(t):t->accents[part-1]; }
+static inline unsigned accent_check(const LookTable *t,unsigned word) {
+    for(int part=0;part<ACCENTS;part++) if(accent_get(word,part)>accent_count(t,part)) word=accent_set(word,part,0);
+    return word;
 }
 
 /* One slope of the table of light in optics.h: a color and a highlight for each of 32 directions, and all of
@@ -79,41 +91,55 @@ static void look_row(unsigned *out,const short *weight,const uint8_t *facing,con
     }
 }
 
-enum { LOOK_ROWS=32 };             /* The slopes of the paint and the ones of the glass behind them. */
-static unsigned look_mixed;        /* What the table shows once it is complete: a paint, a tint, and whether a picture has its color. */
-static int look_next=LOOK_ROWS;    /* It is born with the first paint and clear windows. */
-static unsigned look_changes;      /* Another number for every other state of the table. */
-static inline int look_left(unsigned style,unsigned tint,int skin) {
-    return look_next<LOOK_ROWS || (style|tint<<8|(unsigned)skin<<16)!=look_mixed;
+/* The parts of the table that can change, and the numbers of what they show. The paint of the car, the tint of its windows,
+ * the paint of its spoiler and the color of its exhausts. */
+enum { LIGHT_PAINT, LIGHT_GLASS, LIGHT_SPOILER, LIGHT_PIPES, LIGHTS, LIGHT_SLOPES=16, LIGHT_ROWS=LIGHTS*LIGHT_SLOPES };
+enum { LIGHT_PICTURE=256 };        /* Beside the paint: it is on a picture that has the colors already. */
+static unsigned light_mixed[LIGHTS]; /* What the table shows once it is complete. */
+/* The next slope of each part. The table is born with the first paint, clear windows and bare metal. */
+static int light_next[LIGHTS]={LIGHT_SLOPES,LIGHT_SLOPES,LIGHT_SLOPES,LIGHT_SLOPES};
+static unsigned light_changes;     /* Another number for every other state of the table. */
+static inline int light_left(const unsigned *want) {
+    for(int i=0;i<LIGHTS;i++) if(light_next[i]<LIGHT_SLOPES || light_mixed[i]!=want[i]) return 1;
+    return 0;
 }
-/* Mix some more slopes of a look into the table. The paint counts from the first of the four. With skin, the paint
- * shows a picture that has the colors already. Then the table only has its finish, and the light on it. */
-static void look_mix(const LookTable *t,unsigned style,unsigned tint,int skin,int rows) {
+/* A slope of one of these parts. */
+static void light_row(const LookTable *t,int part,unsigned number,int slope) {
     static const uint8_t none[]={0,0,0}, even[]={128,128,128};
-    unsigned wanted=style|tint<<8|(unsigned)skin<<16;
-    if(wanted!=look_mixed) { look_mixed=wanted; look_next=0; }
-    if(look_next>=LOOK_ROWS) return;
-    ++look_changes;
-    for(;rows && look_next<LOOK_ROWS;rows--,look_next++) {
-        unsigned *out=finish_lut+(16+look_next)*128;
-        const short *weight=look_level[look_next];
-        if(look_next<16 && skin) {
-            /* The second color of a pearl can only come on top. */
-            const LookPaint *p=style<LOOK_BASIC?0:t->paint+style-LOOK_BASIC;
-            const uint8_t grey[]={look_satin[look_next],look_satin[look_next],look_satin[look_next]};
-            uint8_t more[3];
-            for(int c=0;c<3;c++) more[c]=p && p->turned[c]>p->facing[c]?(uint8_t)((p->turned[c]-p->facing[c])*3>>2):0;
-            look_row(out,weight,grey,grey,p?p->shine:even,p?p->sheen:even,more);
-        } else if(look_next<16 && style<LOOK_BASIC) {
-            look_row(out,weight,look_basic[style],look_basic[style],even,even,none);
-        } else if(look_next<16) {
-            const LookPaint *p=t->paint+style-LOOK_BASIC;
-            look_row(out,weight,p->facing,p->turned,p->shine,p->sheen,none);
-        } else {
-            const uint8_t *cover=tint?t->tint[tint-1].glass:none;
-            uint8_t left=(uint8_t)(255-(tint?t->tint[tint-1].depth>>1:0)), glass[]={left,left,left};
-            look_row(out,weight,glass,glass,even,even,cover);
-        }
+    /* Where the parts begin in the table, as in polygons.MATERIALS, and their weights. A spoiler has the ones of the paint. */
+    static const uint8_t first[LIGHTS]={16,32,96,112}, level[LIGHTS]={0,16,0,32};
+    unsigned *out=finish_lut+(first[part]+slope)*128, style=number&255;
+    const short *weight=look_level[level[part]+slope];
+    if(part==LIGHT_GLASS) {
+        const LookTint *tint=number?t->tint+number-1:0;
+        const uint8_t left=(uint8_t)(255-(tint?tint->depth>>1:0)), glass[]={left,left,left};
+        look_row(out,weight,glass,glass,even,even,tint?tint->glass:none);
+    } else if(part==LIGHT_PIPES) {
+        /* Painted metal shines in its color, and in the dark ones there is still a gleam. */
+        static const uint8_t bare[]={255,255,255};
+        const uint8_t *c=number?t->accent[ACCENT_PIPES-1][number-1].color:bare;
+        const uint8_t shine[]={(uint8_t)(32+(c[0]*3+7)/8),(uint8_t)(32+(c[1]*3+7)/8),(uint8_t)(32+(c[2]*3+7)/8)};
+        look_row(out,weight,c,c,shine,even,none);
+    } else if(number&LIGHT_PICTURE) {
+        /* The second color of a pearl can only come on top. */
+        const LookPaint *p=style<LOOK_BASIC?0:t->paint+style-LOOK_BASIC;
+        const uint8_t grey[]={look_satin[slope],look_satin[slope],look_satin[slope]};
+        uint8_t more[3];
+        for(int c=0;c<3;c++) more[c]=p && p->turned[c]>p->facing[c]?(uint8_t)((p->turned[c]-p->facing[c])*3>>2):0;
+        look_row(out,weight,grey,grey,p?p->shine:even,p?p->sheen:even,more);
+    } else if(style<LOOK_BASIC) {
+        look_row(out,weight,look_basic[style],look_basic[style],even,even,none);
+    } else {
+        const LookPaint *p=t->paint+style-LOOK_BASIC;
+        look_row(out,weight,p->facing,p->turned,p->shine,p->sheen,none);
+    }
+}
+/* Mix some more slopes of what the table should show. The paints count from the first of the four. */
+static void light_mix(const LookTable *t,const unsigned *want,int rows) {
+    for(int i=0;i<LIGHTS && rows;i++) {
+        if(want[i]!=light_mixed[i]) { light_mixed[i]=want[i]; light_next[i]=0; }
+        if(light_next[i]<LIGHT_SLOPES) ++light_changes;
+        for(;rows && light_next[i]<LIGHT_SLOPES;rows--) light_row(t,i,want[i],light_next[i]++);
     }
 }
 

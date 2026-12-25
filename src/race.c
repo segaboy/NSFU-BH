@@ -808,7 +808,9 @@ void boot(void) {
     if(hub_live() && HUB->boots) due=TIME+60000; // The other processors are awake.
 #endif
 #ifdef NSFU_TA
-    look_mix(LOOKS,car_style(),look_get(look_worn,LOOK_TINT),car_skin,LOOK_ROWS);
+    unsigned light[LIGHTS];
+    car_light(light);
+    light_mix(LOOKS,light,LIGHT_ROWS);
 #endif
     while((int32_t)(TIME-due+50000)<0) IDLE();
 #ifdef NSFU_HUB

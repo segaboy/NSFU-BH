@@ -7,6 +7,10 @@
  *   prizes                      points on stdin. Prints how many prizes they are good for. */
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <string.h>
 #include "style.h"
 
@@ -34,6 +38,9 @@ static int race(int kind,int laps,int limit,int lost) {
 }
 
 int main(int count,char **args) {
+#ifdef _WIN32
+    _setmode(_fileno(stdin),_O_BINARY);
+#endif
     FILE *file=count>2?fopen(args[1],"rb"):0;
     if(!file || fread(&table,1,sizeof table,file)!=sizeof table || table.magic!=STYLE_MAGIC) return 1;
     if(!strcmp(args[2],"race") && count==7) return race(atoi(args[3]),atoi(args[4]),atoi(args[5]),atoi(args[6]));

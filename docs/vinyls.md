@@ -83,9 +83,9 @@ one goes.
 
 | Where | Contents |
 | --- | --- |
-| Disc | Every layer once, and for each car three sectors with the list of its vinyls |
+| Disc | Every layer once, and for each car eight sectors with the list of its vinyls |
 | `0x1a1000` | The tables of the mixer, and what the picture on display is made of |
-| `0x1a2800` | The list for the car on display: name, number, place, colours and kind of up to 255 vinyls |
+| `0x1a9000` | The list for the car on display: name, number, place, colours and kind of up to 512 vinyls |
 | PowerVR2, `0x2de000` and `0x77e000` | Two pictures of 512 KiB, one on the screen and one in work |
 | PowerVR2, `0x4a6000` and `0x4c8000` | Two desks for the files of the layers. One arrives while the other is mixed |
 | `0x1a0400` | The second part of the save page: four words for each car and four for the career. Behind them are the player's [style points](style.md) and the [decals](decals.md) |

@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 
 import car_art as art
 from convert import require
+import kits
 import mesh
 from presets import named
 import shapes
@@ -373,19 +374,44 @@ def pictures(rim=0, lamp=0, car=None):
     front, pen = blank((64, 32), (30, 34, 42, 255))
     for i in range(2+lamp):
         pen.ellipse((64*(i+.5)/(2+lamp)-9, 7, 64*(i+.5)/(2+lamp)+9, 25), (236, 240, 230, 255), (120, 128, 140, 255))
-    wheel, pen = blank((128, 128), (16, 17, 20, 255))
-    pen.ellipse((2, 2, 125, 125), (18, 19, 22, 255), (190, 196, 206, 255), 5)
-    spokes = (5, 7, 10, 3, 6)[rim % 5]
-    for i in range(spokes):
-        a = 2*np.pi*i/spokes
-        pen.line((64, 64, 64+58*np.cos(a), 64+58*np.sin(a)), (200, 206, 216, 255), (12, 8, 5, 26, 14)[rim % 5])
-    pen.ellipse((52, 52, 76, 76), (120, 126, 136, 255))
+    # Behind the spokes one sees the brake.
+    across = (np.indices((128, 128)).reshape(2, -1)[::-1]-63.5)/61
+    brake, _, there = kits.brakes(*across)
+    behind = np.where((there | (np.hypot(*across) > 1))[:, None], brake, (18, 19, 22)).reshape(128, 128, 3).astype(np.uint8)
+    wheel = Image.fromarray(np.dstack((behind, np.full((128, 128), 255, np.uint8))))
+    spokes(ImageDraw.Draw(wheel), rim, (190, 196, 206, 255), (200, 206, 216, 255), (120, 126, 136, 255))
     plate, pen = blank((64, 16), (232, 226, 200, 255))
     pen.rectangle((8, 4, 55, 11), (40, 50, 90, 255))
     floor, _ = blank((8, 8), (40, 42, 46, 255))
     lines = np.zeros((8, 8, 4), np.uint8) if car is None else car.lines()
     return {art.PAINT: lines, art.TIRE: np.asarray(tyre), art.LAMP: np.asarray(light), mesh.HEADLAMP: np.asarray(front),
             mesh.WHEEL_METAL: np.asarray(wheel), art.PLATE: np.asarray(plate), art.UNDER: np.asarray(floor)}
+
+
+def spokes(pen, rim, edge, arm, cap):
+    """Draw a rim: its edge, its arms and the cap in the middle."""
+    count = (5, 7, 10, 3, 6)[rim % 5]
+    pen.ellipse((2, 2, 125, 125), None, edge, 5)
+    for i in range(count):
+        a = 2*np.pi*i/count
+        pen.line((64, 64, 64+58*np.cos(a), 64+58*np.sin(a)), arm, (12, 8, 5, 26, 14)[rim % 5])
+    pen.ellipse((52, 52, 76, 76), cap)
+
+
+def accents(rim):
+    """What of a rim takes another colour, as shapes.block() wants it: red for the arms, green for the caliper behind them.
+    Nobody can paint the rims that a car comes with."""
+    across = (np.indices((128, 128)).reshape(2, -1)[::-1]-63.5)/61
+    caliper = np.rint(255*kits.brakes(*across)[1]).reshape(128, 128).astype(np.uint8)
+    picture = Image.fromarray(np.dstack((0*caliper, caliper, 0*caliper, 0*caliper+255)))
+    spokes(ImageDraw.Draw(picture), rim, (0, 0, 0, 255), (255 if rim else 0, 0, 0, 255), (0, 0, 0, 255))
+    picture = np.asarray(picture)
+
+    def shown(mat, points, normals, uv):
+        rgb, use = np.zeros((len(mat), 3)), mat == mesh.WHEEL_METAL
+        rgb[use] = art._sample(picture, uv[use])[:, :3]
+        return rgb, np.ones(len(mat), bool)
+    return shown
 
 
 def blocks(name):
@@ -427,8 +453,13 @@ def blocks(name):
         table, surface = pictures(rim=i if kind == "rims" else 0, lamp=i if kind.endswith("lights") else 0, car=car), shapes.only(surface, keep)
         if kind == "body":
             more["panes"] = car.panes(surface, demo_decals.own(name))
-        more.update({"rear bumper": dict(pipes=car.pipes(i)), "taillights": dict(mounts=car.brakes()),
-                     "headlights": dict(mounts=car.beams(i)), "exhaust": dict(copies=2, mounts=[(0, 0, 0)])}.get(kind, {}))
+        role = mesh._roles(surface.mat)
+        if kind == "spoiler":
+            role[role == shapes.PAINT] = kits.SPOILER
+        if kind == "exhaust":
+            role[surface.mat == METAL] = kits.TIP
+        more.update({"rear bumper": dict(pipes=car.pipes(i)), "taillights": dict(mounts=car.brakes()), "rims": dict(accent=accents(i)),
+                     "headlights": dict(mounts=car.beams(i)), "exhaust": dict(copies=2, mounts=[(0, 0, 0)])}.get(kind, {}), role=role)
         return shapes.block(surface, race[kind][i][keep], lambda *rows: mesh._surface_colour(table, *rows),
                             sizes.get(kind, (128, 64)), **more)[0]
 

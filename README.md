@@ -22,7 +22,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.26.0
+## Play 0.27.0
 
 **One menu for the whole garage.** The package for board v22 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -70,7 +70,8 @@ bumper, skirt, hood, roof scoop, spoiler, light, rim and exhaust that the PC gam
 has for it. It keeps them in the race. See [the body parts](docs/bodywork.md).
 
 **Paint your car.** The garage has every paint of the PC game in gloss, metallic and
-pearl, its window tints and its neon lights. The car wears what you point at. See
+pearl, its window tints and its neon lights. The spoiler, the rims, the exhaust and the brake
+calipers can have a colour of their own. The car wears what you point at. See
 [the colours](docs/looks.md).
 
 **Put vinyls on it.** Up to four of the PC game's vinyls lie on top of each other, each in
@@ -86,6 +87,8 @@ for the decals of the PC game's tuning makers, in white or black. See
 | ![The car on the turntable changes its paint, its windows and its neon light](docs/images/paint.gif) | ![The car on the turntable gets a spoiler, other lights and other rims](docs/images/body.gif) |
 | **Vinyls, each in your colours** | **Decals of the makers** |
 | ![The car gets stripes, flames and lightning in several colours](docs/images/vinyls.gif) | ![Names of makers on the door and the panel behind it](docs/images/decals.png) |
+| **A colour for the rims, the spoiler, the exhaust and the calipers** | **All of it in a race** |
+| ![The spoiler, the rims, the exhaust and the calipers change their colours one after the other](docs/images/details.gif) | ![The car with its painted parts on a wet street, seen from behind](docs/images/details.png) |
 
 **Everyone brings their own car.** The rivals drive the cars that they have in the PC
 game, with their body parts, paint, vinyls and neon lights, and its taxis, vans and

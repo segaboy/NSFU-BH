@@ -20,6 +20,9 @@ else:
 LAYERS, DYES = 4, 3               # Of vinyls, and colours of each.
 USUAL = 1, 0, 2                   # The colours of a layer that names none, as on the page of the vinyls.
 SHIFTS = 0, 8, 13                 # Of the paint, the tint and the light in a look, as in src/looks.h.
+# The parts with a paint of their own, in the order of that file: their slots, and the lists of looks.py.
+ACCENTS = dict(spoiler=(presets.SPOILER_PAINT, "paints"), rims=(presets.RIM_PAINT, "rims"), exhaust=(presets.PIPE_PAINT, "pipes"),
+               brakes=(presets.BRAKE_PAINT, "brakes"))
 
 
 def _place(rows, key):
@@ -46,13 +49,15 @@ def worn(given, package):
     for kind, slot in kits.SLOTS.items():
         i = shapes.BLOCKS.index(kind)
         coat[i] = find(kinds[i], slot, kind) or 0
-    # The menu has no wide bodies yet, and paints the whole car at once.
-    lost += [name for slot, name in ((presets.WIDE, "wide body"), (presets.SPOILER_PAINT, "paint of the spoiler"), (presets.RIM_PAINT, "paint of the rims"))
-             if slot in parts]
-    look = 0
+    if presets.WIDE in parts:
+        lost.append("wide body")  # The menu has none yet.
+    look = accent = 0
     for (kind, slot), shift in zip(looks.SLOTS.items(), SHIFTS, strict=True):
         at = find(package.colors.get(kind+"s", []), slot, kind)
         look |= 0 if at is None else at+1 << shift
+    for i, (part, (slot, colours)) in enumerate(ACCENTS.items()):
+        at = find(package.colors.get(colours, []), slot, f"paint of the {part}")
+        accent |= 0 if at is None else at+1 << 8*i
     # The game puts the first vinyl right onto the paint, and the menu counts from the top.
     rows, used, layers = package.vinyls[car]["vinyls"] if package.vinyls else [], [], []
     for i in range(LAYERS):
@@ -64,7 +69,7 @@ def worn(given, package):
         dyes = [_place(package.colors["inks"], parts.get(presets.INKS+LAYERS*i+n)) for n in range(DYES)]
         dyes = [usual if dye is None else dye for dye, usual in zip(dyes, USUAL)]
         layers.insert(0, number | sum(dye << 10+7*n for n, dye in enumerate(dyes)))
-    return dict(car=car, look=look, coat=bodywork.words(coat, [row[at]["level"] for row, at in zip(kinds, coat)]),
+    return dict(car=car, look=look, accent=accent, coat=bodywork.words(coat, [row[at]["level"] for row, at in zip(kinds, coat)]),
                 layers=layers+[0]*(LAYERS-len(layers)), stickers=_stuck(car, parts, package.stickers, lost)), lost
 
 

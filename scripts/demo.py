@@ -561,7 +561,9 @@ def tuned(car):
     shell = {"front bumper": 3, "rear bumper": 3, "skirts": 2, "hood": 2, "roof scoop": 1, "spoiler": 4, "headlights": 1, "taillights": 1,
              "rims": 4, "exhaust": 2}
     parts = {kits.SLOTS[kind]: presets.named(car, kind, number) for kind, number in shell.items()}
-    parts.update({presets.PAINT: presets.named("paints", 31), presets.TINT: presets.named("tints", 4), presets.NEON: presets.named("neons", 4)})
+    parts.update({presets.PAINT: presets.named("paints", 31), presets.TINT: presets.named("tints", 4), presets.NEON: presets.named("neons", 4),
+                  presets.SPOILER_PAINT: presets.named("paints", 3), presets.RIM_PAINT: presets.named("rims", 2),
+                  presets.PIPE_PAINT: presets.named("pipes", 2), presets.BRAKE_PAINT: presets.named("brakes", 0)})
     for i, (vinyl, inks) in enumerate(((("FLAMES", 2), (25, 26, 1)), (("CLAWS", 1), (25,)))):
         parts[presets.VINYLS+i] = presets.named(car, *vinyl)
         parts.update({presets.INKS+4*i+n: presets.named("inks", ink) for n, ink in enumerate(inks)})
@@ -592,7 +594,8 @@ def style():
 
 
 def looks():
-    """Made-up colours: a wheel of gloss, metallic and pearl paints, some tints and lights, and inks for vinyls."""
+    """Made-up colours: a wheel of gloss, metallic and pearl paints, some tints and lights, inks for vinyls, and the ones for
+    rims, exhausts and brakes."""
     def wheel(i, count, strength=1., bright=1.):
         return [round(255*v) for v in hsv_to_rgb(i/count, strength, bright)]
 
@@ -607,7 +610,11 @@ def looks():
                  tints=[dict(level=1+i//3, glass=wheel(i, 7, .8, .9) if i else [40]*3, depth=60+20*i) for i in range(8)],
                  neons=[dict(level=1+i//4, light=wheel(i%6, 6), other=wheel((i+3*(i > 5))%6, 6)) for i in range(12)],
                  inks=[dict(level=1+i//24, color=[(255, 36, 24), (250, 250, 250), (20, 20, 24)][i] if i < 3 else
-                            wheel(i%12, 12, 1-.35*(i//24), 1-.3*(i//12%2))) for i in range(72)])
+                            wheel(i%12, 12, 1-.35*(i//24), 1-.3*(i//12%2))) for i in range(72)],
+                 rims=[dict(level=1+i//10, color=[[28]*3, [110, 114, 122], [236, 176, 60]][i] if i < 3 else wheel(i-3, 23, .9)) for i in range(26)],
+                 pipes=[dict(level=1+i//3, color=[[32]*3, [240, 180, 70], [90, 130, 255], [255, 96, 60], [90, 230, 150], [190, 110, 255]][i]) for i in range(6)],
+                 brakes=[dict(level=1+i//3, color=[[230, 20, 16], [255, 196, 0], [20, 90, 240], [30, 180, 60], [255, 110, 0], [240]*3][i])
+                         for i in range(6)])
     return {kind: [dict(row, key=presets.named(kind, i)) for i, row in enumerate(rows)] for kind, rows in found.items()}
 
 

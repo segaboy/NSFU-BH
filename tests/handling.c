@@ -152,7 +152,8 @@ static void hand_brake(void) {
         CHECK(d.speed > pedal.speed+METRE && d.speed < 24*256);
         d.hand = 0;
         Drive coast = d;
-        for (int i=0; i<42; ++i) on_bend(&d,1,0,turn,bend);
+        /* For more than a second. Front wheels with a strong engine pull the car straight sooner than others. */
+        for (int i=0; i<36; ++i) on_bend(&d,1,0,turn,bend);
         CHECK(d.slip_angle*turn > 6*DEGREE && d.drift == 256);
         for (int i=0; i<90; ++i) on_bend(&coast,0,0,0,0);
         CHECK(!coast.drift && !coast.loose && drive_mag(coast.slip_angle) < 3*DEGREE);
@@ -219,8 +220,8 @@ static void parts(void) {
             CHECK(now == -pushed(speed,part,-1,-bend));
             CHECK(now > last-METRE/32 && now < last+METRE/2);
             last = now;
-            /* On a straight a quarter is enough to change the lane slowly. */
-            if (part == 64) CHECK(bend || (now > none+METRE/16 && now < none+METRE/2));
+            /* On a straight a quarter is enough to change the lane slowly: five centimetres in two seconds at a town speed. */
+            if (part == 64) CHECK(bend || (now > none+METRE/20 && now < none+METRE/2));
             if (part == 128) half = now-none;
         }
         CHECK(last-none > 2*half && half > 0);

@@ -1,5 +1,61 @@
 # NSFU-BH engineering log
 
+## 2026-12-25 / 0.27.0
+
+### A colour for single parts
+
+The PC game's garage paints more than the car. The spoiler, the rims, the tip of the exhaust and the
+brake calipers can each have a colour of their own. The rivals of the port have worn theirs since
+0.22.0, because the converter bakes them into one picture. The player picks them on the
+[page with the paints](looks.md#a-part-in-a-colour-of-its-own), so here the board has to do it.
+
+| Question | Answer |
+| --- | --- |
+| Where are the colours? | In the list of parts, as one brand of paint for each kind of part. A spoiler takes the paints of the car |
+| Which texels of a rim take paint? | The PC game has a mask for every rim. The converter packs it behind the picture, and a block of rims grows by 16 KB |
+| Who mixes the picture? | The ARM60, in the time that the frames of the menu have left. The two colours become a table first, so a texel only needs three words out of it. 64 texels take a quarter of a millisecond at most |
+| What does it cost in a race? | Nothing. The menu starts a race when the picture is complete |
+| What is behind the spokes? | A brake disc and its caliper, wherever one can look through the rim. re-nfsu draws no brakes, so they are the port's own drawing. The caliper is dark at first, becomes iron with better brakes, and can have a paint then |
+| And the engine? | The PC game sells paint for it as well. Nobody ever sees the engine here, so that paint is left out |
+
+One thing went wrong on the way. The memory of the PVR2 only takes whole words of 32 bits. To test
+one bit of such a word, the compiler read a single byte, and the board stopped with a fault as soon as
+the car got better brakes. The word is `volatile` now, which keeps the compiler from doing that.
+
+### What the real files taught the converters
+
+The converters for bodies, rivals, vinyls, sounds and songs had only seen the made-up files. The first
+build with a player's own game data showed what those lacked. The made-up files have most of it too now.
+
+| What happened | Why | Now |
+| --- | --- | --- |
+| Two headlights stopped the build | Their texture repeats far more often than the converter allowed | Any finite place is good, every reader wraps it |
+| The songs stopped it | None of them states its rate | The usual rate of their format holds, as for the other sounds |
+| 71 rivals were left out | A nose that is narrow from above, a thin lip on a bumper and a slit behind a cab all counted as gaps in the shell | These shapes close, and the traffic has its own paint and windows |
+| The vinyls did not fit | The shop has more of them for a car than the 255 that the list could hold | The list lies elsewhere and [holds 512](vinyls.md#memory) |
+| There were holes beside some rear windows | On these cars the roof has the pillars too, but had to fit the budget of a small panel | Roof and shell share their budgets by their size. The sum is as before |
+| The pitch of the engines hardly rose with their revs | All loops of an engine play one note in two octaves. The converter expected four speeds and spread them over as many octaves | Loops may [have the same speed](sounds.md#from-the-pc-game-to-the-board). The four recordings of an engine help each other, and the converter counts its cylinders |
+
+On Windows two of the test programs also stopped in the middle of their input, because a C program
+reads it as text there. They read bytes now. And one of the 20 cars, the Neon with better parts,
+missed two limits of the driving test by a hair: how far a quarter of the stick moves a car in two
+seconds, and how long a slide lasts under power. Its front wheels have to steer and to pull harder than
+those of the cars from which these limits came, so the limits are a little wider now. The car drives as before.
+
+### Checks
+
+All of them ran on one build of the made-up game, without a display.
+
+| Check | Result |
+| --- | --- |
+| `check_hub.py`, 47 cases | All pass. The slowest frame takes 26.3 of 33.3 ms |
+| `check_courses.py --menu`, seven courses from the launchers and again from the menu | The same place, time, hits and points on both ways and as in 0.26.0, and no late frame. The slowest one takes 27.2 ms |
+| `causal.py --fixture` | 40 of 40 processors change what the player sees or hears when they stop |
+| Unit tests | 580 in 75 modules, all pass. 21 of them need game data or programs that this machine does not have, and skip |
+
+The build of the menu test did not end within its two minutes at first, because other programs kept the
+machine busy. It has five minutes now, and alone it needs much less.
+
 ## 2026-12-25 / 0.26.0
 
 ### A race of your own

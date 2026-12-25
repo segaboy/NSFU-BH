@@ -12,6 +12,7 @@ quick.json        a circuit with fewer rivals and more laps, its pause with the 
                   statistics of a player who has raced before
 paint.json        some paints of each finish, window tints and neon lights, then the race of the v19 package with them
 body.json         a part of each kind for the body of the car, from bumpers to exhausts, then the same race with them
+details.json      better brakes, a spoiler, other rims and an exhaust, colours for each of them, then a race with these
 vinyls.json       vinyls of some kinds, two layers in colours of their own, then the same race with them
 decals.json       stickers of some makers in every zone of the car, then the same race with them
 rivals.json       the beginning of the same race four times, each time against other cars
@@ -34,12 +35,13 @@ import subprocess
 
 import career as story
 from check_hub import (BEHIND, BOOT, CAMERA, CIRCUIT, COUNTDOWN, DISPLAY, DOWN, DRIFT, FIRST, GAS, HAND, LEAD, LEFT, LOOK, NEON,
-                       OPTIONS, PAUSE, RESULTS, RIGHT, RUN_WON, SPACE, SPRINT, UP, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner,
+                       OPTIONS, PAUSE, RESULTS, RIGHT, RIM, RUN_WON, SPACE, SPRINT, UP, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner,
                        car_and_cash, chauffeur, dump, moment, new_career, quiet, reach, recorded, require, save_career, schedule, started)
 import line
 import looks
 import nsfu_machine as machine
 from replay import TOURS
+import shapes
 import skins
 import songbank
 
@@ -285,6 +287,29 @@ def tailoring(game, folder):
     film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
     require(film.blocks == [row[pick][0] for row, pick in zip(rows, picks)], "the car has other parts")
     return keep(game, "body", keys, film.until)
+
+
+def detailing(game, folder):
+    """Write details.json. Returns its length in seconds."""
+    page, rows, steps, here = Palette(game.read(game.looks["lba"], 1)), game.wardrobe(0), [], 1
+    for kind, most in (("spoiler", 3), ("rims", 1), ("exhaust", 1)):
+        row = shapes.BLOCKS.index(kind)
+        steps += press(DOWN, row-here, 5)+press(RIGHT, min(most, len(rows[row])-1), 20)
+        here = row
+    steps += press(PAUSE, rest=20)+press(DOWN, rest=8)+press(SPACE, rest=20)
+    page.open()
+    # Some colours of each part, as shares of what there is. It keeps the last one.
+    for part, stops in enumerate(((.15, .1), (.3, .1), (.4, .2), (.2, 0)), 1):
+        for stop in stops:
+            steps += page.dye(part, 1+int(stop*page.colours(part)), lambda key, times=1: press(key, times, 3)) if page.colours(part) else []
+            steps += [(0, 24)]
+    steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, rest=8)+press(RIGHT, min(1, game.cars[0]["tunes"]-1), 25) +
+             press(DOWN, 2, 6)+press(SPACE, rest=20)+hurried(steps)+[(0, 30)]+press(PAUSE, rest=20)+press(DOWN, len(game.below()), 6) +
+             press(SPACE, rest=20)+[(SPACE, 3)])
+    keys, began, drive = race(game, folder, steps, int(game.courses[0]["name"]), PAINTED_S)
+    film = repeat(game, folder, keys, began+1e6*PAINTED_S, drive)
+    require(film.accents[0] == page.word() and film.blocks[RIM] == rows[RIM][min(1, len(rows[RIM])-1)][0], "the car has other details")
+    return keep(game, "details", keys, film.until)
 
 
 def decorating(game, folder):
@@ -546,7 +571,8 @@ def record(package, original, folder):
     events = drivers and game.career["sectors"]
     jobs = {name: job for name, (job, possible) in zip(TOURS, (
         (write, True), (choices, drivers), (watching, drivers), (pressing, drivers), (choosing, drivers), (dressing, game.looks["sectors"]),
-        (tailoring, game.cars[0]["shapes"]["sectors"]), (decorating, game.cars[0]["vinyls"]["sectors"]), (labelling, "decals" in game.below()),
+        (tailoring, game.cars[0]["shapes"]["sectors"]), (detailing, drivers and game.looks["sectors"] and game.cars[0]["shapes"]["sectors"]),
+        (decorating, game.cars[0]["vinyls"]["sectors"]), (labelling, "decals" in game.below()),
         (visitors, game.cast["sectors"]), (listening, drivers and game.sounds["sectors"]), (playing, drivers and game.songs["sectors"]),
         (screening, game.movies["sectors"]), (prologue, events), (beginning, events), (evening, events)),
         strict=True) if possible}

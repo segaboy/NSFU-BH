@@ -166,6 +166,23 @@ class Converter(unittest.TestCase):
         self.assertEqual((one["panes"], one["points"]), ([False, True], plain["points"]+more))
         self.assertFalse(one["page"][-32:, :256].any())
 
+    def test_shares_of_a_texture_lie_behind_it(self):
+        """Two colours of their own, each for some of the surface, as on a rim with a caliper behind it."""
+        def accent(mat, points, normals, uv):
+            high = np.clip(points[:, 2]-.8, -.5, .5)
+            return 255*np.column_stack((np.maximum(2*high, 0), np.maximum(-2*high, 0), 0*high)), np.ones(len(points))
+        surface = ball()
+        near = np.ones(len(surface.faces), bool)
+        raw, _ = shapes.block(surface, near, grey, (128, 128), accent=accent)
+        plain, found = shapes.unpack(shapes.block(surface, near, grey, (128, 128))[0]), shapes.unpack(raw)
+        self.assertEqual((plain["accents"], plain["shares"], found["accents"], len(raw)), (0, None, 1, plain["texture"]+3*128*128))
+        for name in ("uv", "page", "place", "light"):
+            np.testing.assert_array_equal(found[name], plain[name])
+        x, y = np.floor(found["uv"]*128).astype(int).T
+        share, high = found["shares"][y, x], 30*(found["place"][:, 2]-.8)
+        np.testing.assert_allclose((share & 15).astype(int)-(share >> 4), high, atol=2.5)
+        self.assertTrue(((share[abs(high) > 4] & 15 > 0) != (share[abs(high) > 4] >> 4 > 0)).all())
+
     def test_a_block_refuses_what_the_board_cannot_draw(self):
         surface = ball()
         everything = np.ones(len(surface.faces), bool)
@@ -176,6 +193,9 @@ class Converter(unittest.TestCase):
             shapes.block(surface, everything, grey, (8, 8))
         with self.assertRaisesRegex(ValueError, "unsupported block"):
             shapes.block(surface, everything, grey, (256, 128), panes=[None, None])
+        with self.assertRaisesRegex(ValueError, "another texture"):
+            shapes.pack(surface, everything, np.zeros(len(surface.faces), int), np.zeros((len(surface.faces), 3, 2)), np.zeros((64, 64), np.uint16),
+                        accents=np.zeros((64, 32), np.uint8))
 
 
 @unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")
@@ -211,11 +231,13 @@ class Guest(unittest.TestCase):
         surface = ball()
         middle = surface.xyz[surface.faces].mean(1)
         near = middle[:, 0] < .1
-        # One kind of material for each of the six ways to take the light.
-        kinds = np.array([car_art.PLATE, car_art.PAINT, car_art.GLASS, car_art.CHROME, car_art.LAMP, car_art.TIRE])
-        surface.mat[:] = kinds[(np.arctan2(middle[:, 1], middle[:, 0])/np.pi*3+3).astype(int) % 6]
-        raw, _ = shapes.block(surface, near, grey, (256, 128), mounts=[(-.5, .25, .75), (.5, 0, .9)])
-        self.assertEqual(set(shapes.unpack(raw)["light"][:, 0]//16), set(range(6)))
+        # One kind of material for each of the ways to take the light.
+        kinds = np.array([car_art.PLATE, car_art.PAINT, car_art.GLASS, car_art.CHROME, car_art.LAMP, car_art.TIRE, car_art.UNDER, car_art.WHEEL_BACK])
+        ways = len(polygons.MATERIALS)
+        role = (np.arctan2(middle[:, 1], middle[:, 0])/np.pi*ways/2+ways/2).astype(int) % ways
+        surface.mat[:] = kinds[role]
+        raw, _ = shapes.block(surface, near, grey, (256, 128), mounts=[(-.5, .25, .75), (.5, 0, .9)], role=role)
+        self.assertEqual(set(shapes.unpack(raw)["light"][:, 0]//16), set(range(ways)))
         for case in (dict(turn=0, away=7.8, eye=2.8), dict(turn=.2, away=7.4, eye=2.6, tilt=.02, roll=-.03, phase=5),
                      dict(turn=np.pi+.2, away=7.4, eye=2.6, tilt=-.02, roll=.03, phase=69, everything=2),  # The look back.
                      dict(turn=2.5, away=6.6, eye=1.55, phase=101, everything=1, x=450),

@@ -54,6 +54,7 @@ OTHER = -100                      # Materials of a single part count down from h
 # records in a race, and 1,400 and 3,400 in the showroom. See docs/bodywork.md for what they cost.
 BUDGET = {"body": (510, 860), "front bumper": (125, 210), "rear bumper": (125, 210), "skirts": (56, 84), "hood": (64, 96),
           "roof scoop": (40, 60), "spoiler": (72, 114), "headlights": (30, 38), "taillights": (30, 38), "exhaust": (26, 44)}
+ROOF = .15                        # The most of the budget of body and roof that the roof gets.
 ABOVE = tuple((angle, 2.7, 7.2) for angle in range(0, 360, 40))  # The hood and the roof in the showroom.
 SEAM = .015                       # Parts meet where their borders are this close, in metres.
 LEAST = 5                         # A face in fewer of nine samples of a pixel does not show in a race.
@@ -65,6 +66,8 @@ WINDOWS = 20, 21                  # The slots of the places for a decal on the w
 SHAPE, FORMS = key("SHAPE"), {key(name): name for name in stickers.FORMS}
 RINGS = 14                        # Corners of a wheel.
 WIDTH = .184                      # The width in metres that the models of all wheels have.
+SPOILER, TIP = (shapes.polygons.MATERIALS.index(name) for name in ("spoiler", "pipe"))
+DISC = .075                       # How far behind the outer side of a wheel its brake disc stands, in metres.
 
 
 @dataclass(frozen=True)
@@ -155,13 +158,15 @@ class Look:
     """
     def __init__(self, shared, textures, images, lights=None):
         self.shared, self.textures, self.images = shared, textures, dict(images)
-        self.lights, self.covers, self.lit, self.stuff, self.ids = {}, set(), {}, {}, {}
+        self.lights, self.covers, self.lit, self.plain, self.stuff, self.ids = {}, set(), {}, {}, {}, {}
+        self.masks, self.shares, self.tips = {}, {}, set()
         for kind, base in (lights or {}).items():
             on = key_from("_ON", base)
             self.lights.update({key_from(side, base): on for side in ("_LEFT", "_RIGHT")})
             self.lights[key_from("_CENTRE", base)] = key_from("_OFF", base)
             self.covers |= {key_from("_GLASS"+side, base) for side in ("_LEFT", "_RIGHT", "_CENTRE")}
             self.lit[on] = kind
+            self.plain[key_from("_OFF", base)] = kind
             image = textures.get(on)
             if image is not None:
                 self.images[kind] = np.asarray(image)
@@ -174,6 +179,11 @@ class Look:
         return self.ids[pair]
 
     def _new(self, material, texture, cover):
+        # Most lights name a side, and the game fills in the picture. A light that names the dark one itself has no other.
+        kind, image = self.plain.get(texture), self.textures.get(texture)
+        if kind is not None and image is not None and kind not in self.ids.values():
+            self.images[kind] = np.asarray(image)
+            self.lit[texture] = kind
         texture = self.lights.get(texture, texture)
         name = self.shared.materials.get(material, {}).get("name", "")
         if texture in self.covers or texture in DUMMIES or "LIGHTGLASS" in name:
@@ -189,6 +199,10 @@ class Look:
         number, facts = OTHER-len(self.stuff), self.shared.materials.get(material)
         tint = np.full(3, .5) if facts is None else np.clip((facts["side"]+facts["front"])/2*self.shared.gain, .04, 1.2)
         self.stuff[number] = self.picture(texture), tint, any(word in name for word in METALS)
+        if texture in self.masks:
+            self.shares[number] = self.picture(self.masks[texture])
+        if "EXHAUST_TIP" in name:
+            self.tips.add(number)
         return number
 
     def picture(self, texture):
@@ -211,12 +225,21 @@ class Look:
             rgb[use] = 10+own*tint*(.72+.3*up if metal else .38+.2*np.maximum(up, 0))
         return np.clip(rgb, 0, 255), opaque
 
+    def share(self, mat, uv):
+        """How much of samples on a rim takes the paint for rims. The game has it in the upper four bits of a mask."""
+        found = np.zeros(len(mat))
+        for number, image in self.shares.items():
+            use = mat == number
+            if image is not None and use.any():
+                found[use] = (art._sample(image, uv[use])[:, 2].astype(int) >> 4)/15
+        return found
+
     def roles(self, mat):
-        """How each face takes the light."""
+        """How each face takes the light. The tip of an exhaust can have a paint of its own."""
         found = mesh._roles(mat)
         for number, (_, _, metal) in self.stuff.items():
             if metal:
-                found[mat == number] = 3
+                found[mat == number] = TIP if number in self.tips else 3
         return found
 
 
@@ -260,12 +283,27 @@ def marked(solids, names):
 
 # ----------------------------------------------------------------- wheels
 
-def rim(solid, look):
-    """A wheel as rings around its axle and a page with the picture of its rim.
+def brakes(x, y):
+    """The brake disc and its caliper, seen from the side. x and y begin at the axle, and one is the edge of the rim.
+
+    Returns their colours, how much of each sample is the paint of the caliper, and where there is one of the two.
+    """
+    away, angle = np.hypot(x, y), np.degrees(np.arctan2(y, x))
+    grey = 64+20*np.cos(np.radians(2*angle+50))
+    inside = np.minimum(np.minimum(away-.5, .86-away)/.06, (34-abs(angle))/6)
+    caliper = inside > 0
+    return (np.where(caliper, 34, grey)[:, None]*[1, 1.01, 1.05], np.where(caliper, .72+.28*np.clip(inside, 0, 1), 0),
+            caliper | ((away > .26) & (away < .8)))
+
+
+def rim(solid, look, base=None):
+    """A wheel as rings around its axle and a page with the picture of its rim. base is the name of its textures, if one can paint it.
 
     Returns the distances from the axle of the tyre, of the edge of the rim and of its middle, how deep each of
-    them and the back of the tyre lie behind the outer side, and the page.
+    them and the back of the tyre lie behind the outer side, the page, and the shapes.shares() of it.
     """
+    if base is not None:
+        look.masks = {key_from("_WHEEL", base): key_from("_WHEEL_INNER_MASK", base)}
     points, mat = corners(solid, look)
     require(len(mat), "a wheel without faces")
     middle = (points["p"].reshape(-1, 3).max(0)+points["p"].reshape(-1, 3).min(0))/2
@@ -302,18 +340,35 @@ def rim(solid, look):
     back = points["p"][:, :, 1][np.hypot(across[:, :, 0], across[:, :, 2]) > .8*radius]
     rings = [(radius, float(back.max()-points["p"][:, :, 1].min())), (radius, depth(.95, .995, rubber | ~rubber)),
              (edge*radius, depth(.9*edge, edge, ~rubber)), (.55*edge*radius, depth(.35*edge, .7*edge, spokes if spokes.any() else ~rubber))]
-    return rings, _page(x/edge, y/edge, away, edge, rgb)
+    # Where one can look through the rim, the brake shows.
+    wide = art.WIDTH*art.SAMPLES
+    nearest_at = np.full(wide*art.HEIGHT*art.SAMPLES, np.inf)
+    nearest_at[pixel[first]] = deep
+    every = np.arange(len(nearest_at))
+    across = [((at+.5)/art.SAMPLES-size/2)/(art.HEIGHT/2-1)/edge for at, size in ((every % wide, art.WIDTH), (every//wide, art.HEIGHT))]
+    behind, whole = brakes(*across), deep <= DISC
+    use = behind[2] & (nearest_at > DISC)
+    whole |= ~behind[2][pixel[first]]
+    return (rings, *_page(*(np.r_[at[whole]/edge, more[use]] for at, more in zip((x, y), across)), edge,
+                          np.concatenate((rgb[whole], behind[0][use])),
+                          np.r_[look.share(mat[face[first]], blend("uv")[first])[whole], np.zeros(use.sum())],
+                          np.r_[np.zeros(whole.sum()), behind[1][use]]))
 
 
 PAGE = shapes.PAGES["rims"][0]
 CORNER = 16                       # Texels of the squares in the corners of the page, which no rim covers.
 
 
-def _page(x, y, away, edge, rgb):
-    """The picture of a rim. The corners have the tread and the side of the tyre, and the rim while it turns."""
+def _page(x, y, edge, rgb, share, paint):
+    """The picture of a rim, and the shapes.shares() of it for its own paint and the one of the caliper behind it.
+
+    The corners have the tread and the side of the tyre, and the rim while it turns.
+    """
+    away, values = np.hypot(x, y)*edge, np.column_stack((rgb, share, paint))
+
     def spread(at, count, values):
         """The mean of all samples at each place. An empty one takes its neighbour's."""
-        total, number = np.zeros((count, 3)), np.zeros(count)
+        total, number = np.zeros((count, values.shape[1])), np.zeros(count)
         np.add.at(total, at, values)
         np.add.at(number, at, 1)
         known = np.flatnonzero(number)
@@ -324,27 +379,30 @@ def _page(x, y, away, edge, rgb):
     half = PAGE/2
     at = np.floor(np.column_stack((x, y))*(half-2)+half).astype(int)
     inside = ((at >= 0) & (at < PAGE)).all(1)
-    page = spread(at[inside] @ [1, PAGE], PAGE*PAGE, rgb[inside]).reshape(PAGE, PAGE, 3)
+    page = spread(at[inside] @ [1, PAGE], PAGE*PAGE, values[inside]).reshape(PAGE, PAGE, 5)
 
     def around(low, high):
-        """What passes at each distance from the axle when the wheel turns, from low to high."""
-        use = (away >= low) & (away < high)
+        """What passes at each distance from the axle when the wheel turns, from low to high. The caliper stands still."""
+        use = (away >= low) & (away < high) & (paint == 0)
         steps = np.clip(((away[use]-low)/(high-low)*(CORNER-3)).astype(int), 0, CORNER-4)
-        return np.pad(spread(steps, CORNER-3, rgb[use]), ((1, 2), (0, 0)), "edge")
+        return np.pad(spread(steps, CORNER-3, values[use]), ((1, 2), (0, 0)), "edge")
 
     tread = np.full((CORNER, CORNER, 3), 23.)
     tread[:, 3:13:3] = 9
     tread[4:6, 1:15] = tread[11:13, 1:15] = 13
-    page[:CORNER, :CORNER] = tread
+    page[:CORNER, :CORNER] = np.dstack((tread, np.zeros((CORNER, CORNER, 2))))
     page[:CORNER, -CORNER:] = around(edge, .995)[:, None]
     page[-CORNER:, :CORNER] = around(0, edge)[:, None]
-    return mesh._encode(np.clip(page, 0, 255).reshape(-1, 3), np.ones(PAGE*PAGE, bool)).reshape(PAGE, PAGE)
+    return (mesh._encode(np.clip(page[:, :, :3], 0, 255).reshape(-1, 3), np.ones(PAGE*PAGE, bool)).reshape(PAGE, PAGE),
+            shapes.shares(page[:, :, 3], page[:, :, 4]))
 
 
 def wheels(rings, mounts):
     """All four wheels of a car. Returns the surface, which faces a race shows, their charts and their places on the page.
 
-    In a race the rim is a blur. The sharp one lies on it for the showroom, where the wheels stand.
+    In a race the rim is a blur. The sharp one lies on it for the showroom, where the wheels stand. The calipers are to
+    the right in its picture. On half of the wheels it stands on its head, so they are behind the front axle and before
+    the rear one on both sides.
     """
     turn = 2*np.pi*(np.arange(RINGS)+.5)/RINGS
     onward = np.roll(np.arange(RINGS), -1)
@@ -365,7 +423,8 @@ def wheels(rings, mounts):
         out = np.array([0, side, 0])
         # The places of the corners on the page: the tread runs to and fro, so that it closes.
         wave = np.where(np.arange(RINGS) % 2, first, last)
-        flat = np.stack([PAGE/2+(PAGE/2-2)*r/edge*np.column_stack((-side*np.cos(turn), -np.sin(turn))) for r, _ in rings])
+        over = 1 if (side > 0) == (hub[0] > 0) else -1
+        flat = np.stack([PAGE/2+over*(PAGE/2-2)*r/edge*np.column_stack((-side*np.cos(turn), -np.sin(turn))) for r, _ in rings])
         blur = np.stack([np.tile((8., PAGE-CORNER+last+(first-last)*min(1, r/edge)), (RINGS, 1)) for r, _ in rings])
         rubber = np.stack([np.tile((PAGE-8., y), (RINGS, 1)) for y in (first, first, last, last)])
         tread = np.stack([np.column_stack((np.full(RINGS, x), wave)) for x in (last, first, last, last)])
@@ -450,7 +509,21 @@ class Seams:
         self.after[kind] = surface.xyz[borders(surface)[0]]
 
 
-def reduced(whole, near, kind, seams=None):
+def budgets(first):
+    """The budget of each kind of part. The roof of some cars has their pillars too, which the body of others has.
+
+    So both share theirs by their faces, and all blocks together stay as large as they were.
+    """
+    found = dict(BUDGET)
+    if "body" in first and "roof scoop" in first:
+        body, roof = (len(first[kind].faces) for kind in ("body", "roof scoop"))
+        both = np.add(BUDGET["body"], BUDGET["roof scoop"])
+        more = np.maximum(BUDGET["roof scoop"], np.rint(both*min(ROOF, roof/(body+roof))).astype(int))
+        found.update({"roof scoop": tuple(more.tolist()), "body": tuple((both-more).tolist())})
+    return found
+
+
+def reduced(whole, near, kind, seams=None, budget=BUDGET):
     """The surface with as few points and faces as its kind may have. What a race shows keeps more of its shape."""
     cost = np.full(len(whole.mat), .3)
     for materials, value in (((art.PAINT, art.CHROME, art.MIRROR), 1), ((art.GLASS, art.DECAL, art.BORDER), .8), ((art.UNDER, art.TIRE), .1),
@@ -459,7 +532,7 @@ def reduced(whole, near, kind, seams=None):
     cost *= np.where(near, 1, .5)
     copy = mesh.Surface(*(getattr(whole, name).copy() for name in ("xyz", "faces", "mat", "uv", "normals")))
     rims = 3. if seams is None else np.where(seams.join(kind, copy), 40., 3.)
-    points, faces = BUDGET[kind]
+    points, faces = budget[kind]
     if kind == "body":            # Some of them are for the stickers on both windows.
         points, faces = points-4*shapes.COLUMNS, faces-4*(shapes.COLUMNS-1)
     return mesh._reduce(copy, mesh._quadrics(copy, cost, rims), points, faces)
@@ -603,10 +676,10 @@ def trim(pieces, turning):
     left, first = [(kind, piece) for kind, piece in rows if piece.surface is not None], {}
     for kind, piece in left:
         first.setdefault(kind, piece.surface)
-    seams = Seams(first)
+    seams, budget = Seams(first), budgets(first)
     for kind, piece in left:
         whole = piece.surface.xyz
-        piece.surface = reduced(piece.surface, piece.near, kind, seams)
+        piece.surface = reduced(piece.surface, piece.near, kind, seams, budget)
         piece.off = np.percentile(distance(whole, piece.surface), 98)
         if kind not in seams.after:
             seams.set(kind, piece.surface)
@@ -623,7 +696,7 @@ def convert_car(shared, car, rims, pipes):
     it = Car(shared, car)
     pieces, standard = it.pieces(), it.offers["rims"][0]
     require(standard is not None, f"{car} has no wheels")
-    rims = {**rims, standard.model: rim(it.model(standard), it.look())}
+    rims = {**rims, standard.model: rim(it.model(standard), it.look())}  # The game only paints rims from the shop.
     trim(pieces, wheels(rims[standard.model][0], it.mounts)[0])
     makers = {part.key: re.sub("[^A-Z0-9 ./-]", "", part.name.upper())[:11].strip() for part in shared.parts if part.slot == RIM_BRANDS}
     kinds, facts = {kind: [] for kind in shapes.BLOCKS}, {}
@@ -640,17 +713,20 @@ def convert_car(shared, car, rims, pipes):
         for piece in row:
             block = None, {}
             if piece.surface is not None:
+                role = piece.look.roles(piece.surface.mat)
                 if kind == "body":
                     piece.more["panes"] = it.panes(piece.surface)
-                block = shapes.block(piece.surface, piece.near, piece.look.colour, shapes.PAGES[kind], ground=it.ground,
-                                     role=piece.look.roles(piece.surface.mat), **piece.more)
+                if kind == "spoiler":
+                    role[role == shapes.PAINT] = SPOILER
+                block = shapes.block(piece.surface, piece.near, piece.look.colour, shapes.PAGES[kind], ground=it.ground, role=role, **piece.more)
                 block[1]["off"] = round(1000*float(piece.off), 1)
             add(kind, piece.part, block)
     for part in it.offers["rims"]:
         if part.model in rims:
-            rings, page = rims[part.model]
+            rings, page, accents = rims[part.model]
             whole, near, label, spots = wheels(rings, it.mounts)
-            add("rims", part, shapes.pack(whole, near, label, spots, page, ground=it.ground), makers.get(part.brand, "") if part.level else "")
+            add("rims", part, shapes.pack(whole, near, label, spots, page, ground=it.ground, accents=accents),
+                makers.get(part.brand, "") if part.level else "")
     for part in it.offers["exhaust"]:
         if part is not None and part.model in pipes:
             add("exhaust", part, pipes[part.model])
@@ -675,7 +751,8 @@ def shared_wheels(data, tyre):
     models, textures = Models(data, "Cars/WHEELS/GEOMETRY.BIN"), _textures(data, "WHEELS")
     parts = [part for part in shared.parts if part.slot == SLOTS["rims"] and part.car == key("WHEELS") and
              1 <= part.level <= BEST and part.more.get(TYRE) == tyre]
-    return {part.model: rim(models.of(part), Look(shared, textures, _rubber(textures))) for part in parts if models.of(part)}
+    return {part.model: rim(models.of(part), Look(shared, textures, _rubber(textures)), part.more.get(TEXTURE))
+            for part in parts if models.of(part)}
 
 
 def shared_pipes(data):
@@ -723,9 +800,10 @@ def _rims(library, tyre):
     """The rings and the page of every rim for one size of tyres, by the keys of their parts."""
     def make():
         found = shared_wheels(library.root, tyre)
-        return [[part, rings] for part, (rings, _) in found.items()], [page.tobytes() for _, page in found.values()]
+        return [[part, rings] for part, (rings, *_) in found.items()], [page.tobytes()+accents.tobytes() for _, page, accents in found.values()]
     rows, pages = _kept(library, f"rims-{tyre}", ["WHEELS"], make)
-    return {part: (rings, np.frombuffer(page, "<u2").reshape(PAGE, PAGE)) for (part, rings), page in zip(rows, pages, strict=True)}
+    return {part: (rings, np.frombuffer(raw, "<u2", PAGE*PAGE).reshape(PAGE, PAGE), np.frombuffer(raw, np.uint8, offset=2*PAGE*PAGE).reshape(PAGE, PAGE))
+            for (part, rings), raw in zip(rows, pages, strict=True)}
 
 
 def _pipes(library):

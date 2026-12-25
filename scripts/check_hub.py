@@ -33,6 +33,7 @@ import movie
 import moviebank
 import nsfu_machine as machine
 import parts
+import polygons
 import saves
 import shapes
 import skins
@@ -73,7 +74,8 @@ TUNED = STUCK+stickers.WORDS*25  # Then what the player has changed in the list 
 FILMED = TUNED+4  # And the movies: a bit for each one that is turned off, and for each that the career has shown. Then the last four keys.
 RULES = FILMED+3  # What the player has changed about each kind of quick race, as in src/quick.h.
 TOLD = RULES+FREE+1  # And the statistics of src/stats.h: starts, wins and style points of four kinds of races, then two sums.
-EXTRAS = TOLD+14
+ACCENTS = TOLD+14  # Behind them, the colours of single parts of the 24 cars and of the one in the career, as in src/looks.h.
+EXTRAS = ACCENTS+25
 WINDOWS, NEON = 3, 4  # Groups on the page of looks, behind the finishes of the paint.
 RUN_NEXT, RUN_WON, RUN_LOST = 1, 2, 3  # States of the event that is on its way.
 # What a dedicated build may show otherwise: times in microseconds, and the
@@ -100,7 +102,9 @@ LEAD = 30000  # From the start of a program to its first frame.
 COUNTDOWN = 81  # Frames from a restart to GO.
 RACING, PAUSED, RESULTS = 2, 3, (4, 5)  # Phases.
 LOOKING = g.DRAM, 0x180000+4*(len(STATE)+3), 4  # Whether the player looks back, one of the words behind those of STATE.
-BARE = g.DRAM, hub.AT["SESSION"]+len(hub.session([0]*len(hub.PARTS)))-4, 4  # The last word of the session: the race has no instruments.
+BARE = g.DRAM, hub.AT["SESSION"]+len(hub.session([0]*len(hub.PARTS)))-12, 4  # Near the end of the session: the race has no instruments.
+RIMS = g.DRAM, BARE[1]+4, 8  # Its last words: what paint the rims in both rows of blocks have, as in src/rims.h.
+IRON = 118, 122, 130  # The colour of better brakes without a paint, from that file.
 MIRROR = [(f"sega32x.fb_dram_{i}_128k", 0, 8192) for i in range(2)]  # The mirror has both pictures of the 32X to itself.
 DARK = 510 << 22 | 18 << 16 | 12  # What a wall shows while its picture is missing, as in src/pictures.h.
 GEARBOX = "nes.mmc5_exram_1k", 0xf0  # The five shift points that front_gears of src/front.h writes.
@@ -128,6 +132,7 @@ def pad(right=0, gas=0, brake=0):
 
 
 ROWS = 0x100000, 0x5a0000  # Of the blocks in the memory of the PowerVR2, as in src/blocks.h.
+RIM = shapes.BLOCKS.index("rims")
 SKINS = 0x2de000, 0x77e000  # Of the picture on the paint of a car with vinyls, as in src/livery.h.
 FIELD = [0x380000+i*cast.BYTES for i in range(5)]+[0x480000]  # The other cars in the same memory, as in src/field.h.
 BOOT = [(0, 15)]
@@ -172,12 +177,14 @@ def assemble(levels):
 
 
 class Palette:
-    """The page with the paints, tints and neon lights, and where its cursor is."""
+    """The page with the paints, tints and neon lights, and where its cursor is. Above them one can pick a single part."""
     COLUMNS = 10
+    PARTS, WIDE = ("spoiler", "rims", "exhaust", "brakes"), 22  # The colours of a part are in longer rows.
 
     def __init__(self, table):
         self.counts = looks.HEAD.unpack_from(table)[1:]
-        self.row = self.column = 0
+        self.row = self.column = self.part = 0
+        self.kept = [0]*(1+len(self.PARTS))  # What each part has. The first one is the whole car.
 
     def cells(self, group):
         """The paints, or the tints or lights behind the cell that stands for none."""
@@ -196,11 +203,39 @@ class Palette:
 
     def go(self, group, cell, press=tap):
         """The keys that move the cursor to a cell. First to its row, then along it."""
-        row, column = sum(map(self.lines, range(group)))+cell//self.COLUMNS, cell % self.COLUMNS
-        last = min(self.COLUMNS, self.cells(group)-cell//self.COLUMNS*self.COLUMNS)-1
+        line, column = divmod(cell, self.COLUMNS)
+        return self.move(sum(map(self.lines, range(group)))+line, column, min(self.COLUMNS, self.cells(group)-line*self.COLUMNS)-1, press)
+
+    def move(self, row, column, last, press):
+        """To a cell of a row that ends with the cell last."""
         down, right = row-self.row, column-min(self.column, last)
         self.row, self.column = row, column if right else self.column  # It comes back out of a short row.
         return press(DOWN if down > 0 else UP, abs(down))+press(RIGHT if right > 0 else LEFT, abs(right))
+
+    def open(self):
+        """The page begins with the colours of the whole car. Its paint is still the first one."""
+        self.row = self.column = self.part = 0
+        return tap(SPACE)
+
+    def colours(self, part):
+        """How many there are for one of PARTS, counted from one. A spoiler takes the paints."""
+        return sum(self.counts[:WINDOWS]) if part == 1 else self.counts[4+part]
+
+    def dye(self, part, number, press=tap):
+        """The keys that give a part a colour. Zero is the way it comes. On the way to another part the cursor leaves the colours, and
+        behind it, it lies on the one that this part has."""
+        keys = []
+        if part != self.part:
+            on_offer = [0, *(i for i in range(1, 1+len(self.PARTS)) if self.colours(i))]
+            keys = press(UP, self.row+1)+along(on_offer.index(part)-on_offer.index(self.part), len(on_offer), press)+press(DOWN)
+            self.part, (self.row, self.column) = part, divmod(self.kept[part], self.WIDE)
+        row, column = divmod(number, self.WIDE)
+        self.kept[part] = number
+        return keys+self.move(row, column, min(self.WIDE, 1+self.colours(part)-row*self.WIDE)-1, press)+press(SPACE)
+
+    def word(self):
+        """What the save page has for the parts."""
+        return sum(number << 8*i for i, number in enumerate(self.kept[1:]))
 
 
 def along(steps, count, press=tap):
@@ -406,6 +441,25 @@ class Game:
         return [(hub.VIDEO, at+first, raw[first:min(first+512, end)])
                 for first, end in ((0, triangles), (texture, len(raw)), ((texture+len(raw))//2 & ~3, len(raw)))]
 
+    def rims(self, car, number, colour=None, calipers=None):
+        """Windows on the whole picture of some rims, once for each of its places. colour and calipers are what the player painted
+        them and the brakes behind them with. None is as the disc has them."""
+        lba, sectors, *_ = self.wardrobe(car)[RIM][number]
+        raw = self.read(lba, sectors)
+        texture, surface = shapes.HEAD.unpack_from(raw)[7:9]
+        size = 8 << (surface & 7), 8 << (surface >> 3 & 7)
+        texels = np.frombuffer(raw, "<u2", size[0]*size[1], texture).reshape(size)
+        shares = np.frombuffer(raw, np.uint8, texels.size, texture+texels.nbytes).reshape(size)
+        raw, at = shapes.tinted(texels, shares, colour, calipers).astype("<u2").tobytes(), sum(list(shapes.ROOM.values())[:RIM])+texture
+        return [[(hub.VIDEO, row+at+i, raw[i:i+VIEW]) for i in range(0, len(raw), VIEW)] for row in ROWS]
+
+    def light(self, course):
+        """Where the race program of a course has its table of light. It is born with the first paint."""
+        load = dict(zip(hub.PARTS, self.courses[course]["parts"]))["race.arm"]
+        at = self.read(load["lba"], load["sectors"]).find(np.array(list(polygons.colours())).astype("<u4").tobytes())
+        require(at >= 0, "the race program has no table of light")
+        return load["offset"]+at
+
     def below(self, car=0):
         """The rows of the garage and of the shop that follow the one with the body parts."""
         list_of_car = self.cars[car]["vinyls"]
@@ -603,7 +657,7 @@ class Run:
         self.points = extras[STYLE]
         self.stickers = [extras[i:i+stickers.WORDS] for i in range(STUCK, TUNED, stickers.WORDS)]  # The same for these.
         self.tuned, self.filmed, self.more_keys = extras[TUNED:FILMED], extras[FILMED:FILMED+2], extras[FILMED+2]
-        self.rules, told = extras[RULES:TOLD], extras[TOLD:]
+        self.rules, told, self.accents = extras[RULES:TOLD], extras[TOLD:ACCENTS], extras[ACCENTS:]  # The last accent is that of the career.
         # Starts, wins and style points of circuits, sprints, drag and drift races, then blown engines and metres.
         self.told = *(told[i:i+3] for i in range(0, 12, 3)), *told[12:]
         words = iter(struct.unpack(f"<{len(session)//4}I", session))
@@ -1377,6 +1431,66 @@ def painted(game, folder, seconds):
     return dict(result, look=hex(look))
 
 
+def vivid(rows, name="color"):
+    """The number of the most colourful one, counted from one."""
+    return 1+max(range(len(rows)), key=lambda i: (len(set(rows[i][name])), max(rows[i][name])-min(rows[i][name])))
+
+
+def lit(raw, colour):
+    """Whether every colour that faces show in a part of the table of light is a brighter or a darker one of this colour."""
+    base = np.frombuffer(raw, "<u4")[::2]
+    rgb, colour = np.stack([base >> shift & 255 for shift in (16, 8, 0)], -1).astype(float), np.array(colour, float)
+    weak = int(np.argmin(np.where(colour > 0, colour, 999)))  # The others can be too bright for the board.
+    return bool((abs(np.minimum(rgb[:, [weak]]/colour[weak]*colour, 255)-rgb) <= 1+255/colour[weak]).all())
+
+
+def accented(game, folder, seconds, car=0, tune=1):
+    """Colours of their own for a spoiler, rims, an exhaust and the calipers behind the rims. The board has the rims that shapes.py
+    mixes, and the table of light shows the other two. The race stays the same. The save file keeps the colours of each car, and a
+    part that the car came with takes none."""
+    save, table = folder/"Test.sav", game.read(game.looks["lba"], game.looks["sectors"])
+    colours, rows, page = looks.unpack(table), game.wardrobe(car), Palette(table)
+    below, parts, lights = len(game.below(car)), len(Palette.PARTS), game.light(0)
+    picks = [min(1, len(row)-1) if kind in (shapes.BLOCKS.index("spoiler"), RIM, shapes.BLOCKS.index("exhaust")) else 0 for kind, row in enumerate(rows)]
+    numbers = [vivid([row for row in colours["paints"] if row["finish"] == 0], "facing"), *(vivid(colours[name]) for name in ("rims", "pipes", "brakes"))]
+    paint, rim, pipe, brake = (rows[number-1] for rows, number in zip((colours["paints"], colours["rims"], colours["pipes"], colours["brakes"]), numbers))
+    # As it comes, the car takes no colour. Its brakes are of iron once they are better ones.
+    stock = game.rims(car, 0, None, IRON)
+    keys = [press for i in range(parts) for press in page.open()+page.dye(i+1, 1)+tap(PAUSE)]
+    run = play(game, BOOT+OPEN_GARAGE+tap(UP, 1+below)+keys+tap(UP, 3)+step(tune)+[(0, 30)], folder/"stock", stock[0]+stock[1], save)
+    worn(run, rims=stock)
+    require(not (run.missing or any(run.accents)), f"a stock car has colours of its own: {run.accents[:2]}, {len(run.missing)} other rims")
+
+    page = Palette(table)
+    fit = tap(DOWN)+step(tune)+tap(DOWN, 2)+tap(SPACE)+[press for pick in picks[1:] for press in step(pick)+tap(DOWN)]+tap(PAUSE)+tap(DOWN)
+    dye = page.open()+[press for i, number in enumerate(numbers) for press in page.dye(i+1, number)]
+    painted = game.rims(car, picks[RIM], rim["color"], brake["color"])
+    peek = [(g.DRAM, lights+8192*polygons.MATERIALS.index(name), 8192) for name in ("paint", "spoiler", "pipe")]
+    run = play(game, BOOT+OPEN_GARAGE+fit+dye+tap(PAUSE)+tap(DOWN, below)+tap(SPACE)+start()+[(GAS, 30*seconds+120)], folder/"run",
+               [*game.scenery(0), *painted[0], *painted[1]], save, peek=peek)
+    worn(run, rims=painted)
+    result = on_course(game, run, 0, CIRCUIT, car, tune)
+    require(run.blocks == [row[pick][0] for row, pick in zip(rows, picks)], f"other parts on the car: {run.blocks}")
+    require(run.accents[car] == page.word() and struct.pack("<I", page.word()) in save.read_bytes(), f"the save has {run.accents[car]:#x}")
+    shown = [lit(raw, colour) for raw, colour in zip(run.peeked, (polygons.PAINTS[0], paint["facing"], pipe["color"]))]
+    require(all(shown), f"other colours on the car, its spoiler and its exhaust: {shown}")
+    if game.original:
+        twin(game, run, game.dedicated(0, car, tune), folder/"twin")
+    again = worn(play(game, BOOT+[(0, 60)], folder/"again", painted[0]+painted[1], save), rims=painted)
+    require(not again.missing and again.accents == run.accents, f"the colours did not come back: {len(again.missing)}, {again.accents[car]:#x}")
+    # Without the better brakes the calipers are those of the car again, and the player can wash the rims.
+    washed = game.rims(car, picks[RIM])
+    bare = worn(play(game, BOOT+OPEN_GARAGE+tap(DOWN)+step(-tune)+tap(DOWN, 3)+page.open()+page.dye(2, 0)+[(0, 45)], folder/"washed",
+                     washed[0]+washed[1], save), rims=washed)
+    require(not bare.missing and bare.accents[car] == page.word(), f"the rims keep their colour: {len(bare.missing)}, {bare.accents[car]:#x}")
+    result.update(numbers=numbers, slowest_menu_us=max(max(run.costs), max(bare.costs)))
+    if len(game.cars) > 1:
+        other = play(game, BOOT+OPEN_GARAGE+tap(RIGHT)+[(0, 60)], folder/"other", save=save, peek=[RIMS])
+        require(not any(other.accents[1:]) and other.session["car"] == 1 and struct.unpack("<2I", *other.peeked)[other.rows >> RIM & 1] == 0,
+                "another car has the colours too")
+    return result
+
+
 def kept_coat(records, at):
     """The number of the part of each kind that two words of the save page hold."""
     return [0, *(records[at+word] >> shift & mask for word, shift, mask in bodywork.fields())]
@@ -1411,10 +1525,11 @@ def bodied(game, folder, seconds, car=0):
     return dict(result, parts=picks[1:])
 
 
-def worn(run, pictures, panes=((), ())):
-    """The picture on the paint lies in one of two places, and the body with the windows in another two. Forget the ones that are not in use."""
-    require(run.skin in SKINS, "the car has no vinyls")
-    spare = {(bank, hex(at)) for bank, at, _ in (*pictures[1-SKINS.index(run.skin)], *panes[~run.rows & 1])}
+def worn(run, pictures=(), panes=((), ()), rims=((), ())):
+    """The picture on the paint lies in one of two places, and so do the body with the windows and the rims. Forget the places that
+    are not in use."""
+    require(not pictures or run.skin in SKINS, "the car has no vinyls")
+    spare = {(bank, hex(at)) for bank, at, _ in (*(pictures and pictures[1-SKINS.index(run.skin)]), *panes[~run.rows & 1], *rims[~run.rows >> RIM & 1])}
     run.missing = [gap for gap in run.missing if gap not in spare]
     return run
 
@@ -1698,6 +1813,25 @@ def light(game, folder, seconds):
     return dict(light=first+1, price=price, tried=len(wanted))
 
 
+def reserved(game, folder, seconds):
+    """The career's shop paints single parts for nothing, but only in colours of a level that its paints have as well."""
+    me, table = new_career(game), looks.unpack(game.read(game.looks["lba"], game.looks["sectors"]))
+    car, page = [car["name"] for car in game.cars].index(me.car), Palette(game.read(game.looks["lba"], 1))
+    number, level = next((i, part[2]) for i, part in enumerate(game.wardrobe(car)[RIM]) if i)
+    me.coat[RIM-1] = number, level
+    me.coats.add((RIM-1, number))
+    free = {level for level in (1, 2, 3) if level == 1 or me.free(me.by_look[level-1]) or (level == 2 and me.free(me.by_look[2]))}
+    first, *locked = [next((i+1 for i, row in enumerate(table["rims"]) if (row["level"] in free) == wanted), 0) for wanted in (True, False)]
+    save_career(game, folder/"Test.sav", me)
+    shown = game.rims(car, number, table["rims"][first-1]["color"])
+    keys = tap(DOWN, len(me.opened()))+tap(SPACE)+tap(UP, 1+len(game.below(car)))+page.open()+page.dye(2, first)
+    run = worn(play(game, BOOT+OPEN_EVENTS+keys+[press for i in locked if i for press in page.dye(2, i)]+tap(PAUSE)+[(0, 45)], folder/"run",
+                    shown[0]+shown[1], folder/"Test.sav"), rims=shown)
+    got = car_and_cash(run)["cash"], run.records[DRESS:DRESS+4], run.accents
+    require(got == (me.cash, (0,)*4, (*[0]*24, first << 8)) and not run.missing, f"another colour: {got}, {len(run.missing)}")
+    return dict(rims=number, colour=first, locked=locked)
+
+
 def outfit(game, folder, seconds):
     """The career's shop sells a part of the body once, and none that is still locked or costs too much. After a trade
     the other car has a part of the same level, or of the best one below it."""
@@ -1860,13 +1994,21 @@ class Loan:
     """The car on loan for the first event, in the words that the disc has for it. They are those of a save."""
     def __init__(self, game):
         raw = game.read(game.career["lba"], game.career["sectors"])
-        car, self.look, *words = story.LOAN.unpack_from(raw, story.HEAD.size+story.SLOTS*story.EVENT.size)
+        car, self.look, *words, self.accent = story.LOAN.unpack_from(raw, story.HEAD.size+story.SLOTS*story.EVENT.size)
         self.car, self.coat, self.layers, self.stickers = car-1, tuple(words[:3]), tuple(words[3:7]), tuple(words[7:])
 
     def blocks(self, game):
         """The first sector of each part of its body."""
         shown = game.cars[self.car]["shapes"]["sectors"]
         return [row[number][0] for row, number in zip(game.wardrobe(self.car), kept_coat(self.coat, 0))] if shown else [0]*len(shapes.BLOCKS)
+
+    def rims(self, game):
+        """The picture of its rims as Game.rims() has it. Its brakes are the ones that the car was built with."""
+        number, colour = kept_coat(self.coat, 0)[RIM], self.accent >> 8 & 255
+        if not game.cars[self.car]["shapes"]["sectors"]:
+            return (), ()
+        table = looks.unpack(game.read(game.looks["lba"], game.looks["sectors"])) if game.looks["sectors"] else {}
+        return game.rims(self.car, number, table["rims"][colour-1]["color"] if number and colour else None)
 
     def pictures(self, game):
         """Its paint with the vinyls and the stickers on it, and its windows, as Game.picture() and Game.panes() have them."""
@@ -1886,8 +2028,8 @@ class Loan:
 
     def worn(self, game, run):
         """The player's car of this run is the one on loan."""
-        own = run.records[DRESS], run.layers[-1], run.stickers[-1], kept_coat(run.records, SHELL)
-        require(own == (self.look, self.layers, self.stickers, kept_coat(self.coat, 0)), f"the car on loan has other looks: {own}")
+        own = run.records[DRESS], run.accents[-1], run.layers[-1], run.stickers[-1], kept_coat(run.records, SHELL)
+        require(own == (self.look, self.accent, self.layers, self.stickers, kept_coat(self.coat, 0)), f"the car on loan has other looks: {own}")
         require((run.session["car"], run.session["mesh_car"]) == (self.car, self.car) and run.blocks == self.blocks(game),
                 f"another car than the one on loan: {run.session}, {run.blocks}")
 
@@ -1903,12 +2045,11 @@ def lent(game, folder, seconds):
     mode, (track, laps), rivals = story.EVENTS[event["mode"]], event["stages"][0], len(event["rivals"])
     course = [row["name"] for row in game.courses].index(str(track))
     other = next(i for i in (*range(1, len(game.cars)), 0) if i != loan.car)
-    pictures, panes = loan.pictures(game) or (((), ()), ((), ()))
+    (pictures, panes), rims = loan.pictures(game) or ((), ((), ())), loan.rims(game)  # More than one run has views for.
     quiet(game, save)
     run = play(game, BOOT+OPEN_GARAGE+step(other)+tap(PAUSE)+tap(UP, 2)+START_FIRST+drive(mode, seconds), folder/"run",
                [*game.scenery(course), *(window for row in (*pictures, *panes) for window in row)], save)
-    if any(pictures):
-        worn(run, pictures, panes)
+    worn(run, pictures, panes)
     result = on_course(game, run, course, mode, loan.car, mix=0, rivals=rivals)
     loan.worn(game, run)
     require(car_and_cash(run) == dict(NOTHING, level=1), f"another career on the save page: {car_and_cash(run)}")
@@ -1923,7 +2064,8 @@ def lent(game, folder, seconds):
         require(car_and_cash(run) == dict(NOTHING, level=level), f"no new career: {car_and_cash(run)}")
 
     give_up = START_FIRST+[(0, 110)]+QUIT+[(0, 30)]
-    run = play(game, BOOT+give_up+tap(SPACE)+[(0, 10)]+drive(mode, seconds), folder/"again", save=save)
+    run = play(game, BOOT+give_up+tap(SPACE)+[(0, 10)]+drive(mode, seconds), folder/"again", [*rims[0], *rims[1]], save)
+    worn(run, rims=rims)
     on_course(game, run, course, mode, loan.car, mix=0, rivals=rivals)
     loan.worn(game, run)
     back(play(game, BOOT+give_up+tap(PAUSE)+[(0, 60)], folder/"back", save=save), 1)
@@ -1953,8 +2095,8 @@ def paid(game, folder, seconds):
     again = play(game, BOOT+OPEN_EVENTS+[(0, 30)]+tap(RIGHT)+tap(DOWN)+tap(SPACE)+[(0, 45)], folder/"again", save=save, package=package)
     require(car_and_cash(again) == dict(won, car=1, cash=FIRST_PURSE-FIRST_PRICE), f"the first car: {car_and_cash(again)}")
     for name, state in (("the choice", run), ("the career", again)):
-        own = state.records[DRESS], state.layers[-1], state.stickers[-1], kept_coat(state.records, SHELL)
-        require(not any(own[0:1]+own[1]+own[2]+tuple(own[3])), f"{name} begins with the looks of the car on loan: {own}")
+        own = state.records[DRESS], state.accents[-1], *state.layers[-1], *state.stickers[-1], *kept_coat(state.records, SHELL)
+        require(not any(own), f"{name} begins with the looks of the car on loan: {own}")
     require(again.session["mesh_car"] == 0 and
             again.blocks == ([row[0][0] for row in game.wardrobe(0)] if game.cars[0]["shapes"]["sectors"] else [0]*len(shapes.BLOCKS)),
             f"another car: {again.session}, {again.blocks}")
@@ -2177,6 +2319,8 @@ def cases(game, other=1):
         found["paint"] = painted
     if game.cars[0]["shapes"]["sectors"]:
         found["body parts"] = bodied
+        if game.looks["sectors"]:
+            found["part paints"] = accented
     if game.cars[0]["vinyls"]["sectors"]:
         found["vinyls"] = decorated
         if game.brands["sectors"]:
@@ -2202,6 +2346,8 @@ def cases(game, other=1):
         found["car on loan"], found["first event"] = lent, debut
         if game.looks["sectors"]:
             found["neon light"] = light
+            if game.cars[0]["shapes"]["sectors"]:
+                found["locked paint"] = reserved
         if game.cars[0]["shapes"]["sectors"] and any(map(any, game.player().coat_prices)):
             found["body shop"] = outfit
         if "decals" in game.below() and story.NEVER not in game.player().by_zone:

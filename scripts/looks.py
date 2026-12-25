@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The colours of the player's car: paints in three finishes, window tints, neon lights and the inks of its vinyls.
+"""The colours of the player's car: paints in three finishes, window tints, neon lights, the inks of its vinyls, and
+the accents, which are the colours of its rims, exhausts and brakes.
 
 They come from the list of parts and the materials in the player's own game data. How both are stored
 follows Michael Malura's re-nfsu, engine/assets/car_parts.cpp, and what a material does to the light its
@@ -23,16 +24,18 @@ else:
 FILE = "looks.json"
 FINISHES = "GLOSS", "METAL", "PEARL"
 KINDS = "paint", "tint", "neon"          # In the order of the career's prices.
-MOST = dict(paint=160, tint=31, neon=31, ink=128)
+ACCENTS = dict(rim="RIM", pipe="MUFFLER", brake="CALIPER")  # The brands of paint for single parts.
+MOST = dict(paint=128, tint=31, neon=31, ink=128, rim=64, pipe=64, brake=64)
 SLOTS = dict(paint=30, tint=115, neon=116)
 MATERIAL = 0x6ba02c05                    # The key of a part's material.
 PART = struct.Struct("<8x2I2B2xI4xH18x")  # Its key, brand, slot, level, first attribute and their number.
-HEAD = struct.Struct("<4s6B2x")
+HEAD = struct.Struct("<4s9B3x")
 PAINT = struct.Struct("<3BB3BB3BB3Bx")
 TINT = struct.Struct("<3BBB3x")
 NEON = struct.Struct("<3BB3Bx")
 INK = struct.Struct("<3BB")
-BYTES = HEAD.size+PAINT.size*MOST["paint"]+TINT.size*MOST["tint"]+NEON.size*MOST["neon"]+INK.size*MOST["ink"]
+BYTES = HEAD.size+PAINT.size*MOST["paint"]+TINT.size*MOST["tint"]+NEON.size*MOST["neon"]+INK.size*sum(
+    MOST[kind] for kind in ("ink", *ACCENTS))
 
 
 def boxes(raw):
@@ -101,8 +104,15 @@ def inks(parts):
     return [dict(level=level, color=whole(rgb), key=part) for level, _, _, rgb, part in sorted(found, key=lambda row: row[:3])]
 
 
+def accents(parts, brand):
+    """The colours for one kind of part, in the order of their levels."""
+    found = [(level, i, colour(more), part) for i, (kind, own, level, more, part) in enumerate(parts)
+             if kind == "paint" and own == convert.solid_key(brand.encode())]
+    return [dict(level=level, color=whole(rgb), key=part) for level, _, rgb, part in sorted(found, key=lambda row: row[:2])]
+
+
 def convert_looks(raw):
-    """Every paint, tint, neon light and ink in an unpacked GLOBALB.BUN, each with the key by which the game knows it."""
+    """Every paint, tint, neon light, ink and accent in an unpacked GLOBALB.BUN, each with the key by which the game knows it."""
     parts, stuff = database(raw), materials(raw)
     brands = {convert.solid_key(name.encode()): i for i, name in enumerate(FINISHES)}
 
@@ -132,6 +142,7 @@ def convert_looks(raw):
     looks["neons"] = [dict(level=level, key=part, light=whole(255*light/max(brightest, 1)), other=whole(255*other/max(brightest, 1)))
                       for level, part, light, other in lights]
     looks["inks"] = inks(parts)
+    looks.update({kind+"s": accents(parts, brand) for kind, brand in ACCENTS.items()})
     check(looks)
     return looks
 
@@ -141,35 +152,36 @@ def check(looks):
     def valid(row, *names):
         return row["level"] in (1, 2, 3) and all(len(row[name]) == 3 and all(0 <= v <= 255 for v in row[name]) for name in names)
 
-    paints = looks["paints"]
-    require(all(len(looks[kind+"s"]) <= most for kind, most in MOST.items()) and paints, "too many colours for the menu")
+    paints, plain = looks["paints"], [row for kind in ("ink", *ACCENTS) for row in looks.get(kind+"s", [])]
+    require(all(len(looks.get(kind+"s", [])) <= most for kind, most in MOST.items()) and paints, "too many colours for the menu")
     require([row["finish"] for row in paints] == sorted(row["finish"] for row in paints) and
             all(0 <= row["finish"] < len(FINISHES) for row in paints), "the paints need the order of their finishes")
     require(all(valid(row, "facing", "turned", "shine", "sheen") and 0 < row["strength"] <= 255 for row in paints) and
             all(valid(row, "glass") and 0 <= row["depth"] <= 255 for row in looks["tints"]) and
-            all(valid(row, "light", "other") for row in looks["neons"]) and all(valid(row, "color") for row in looks["inks"]),
+            all(valid(row, "light", "other") for row in looks["neons"]) and all(valid(row, "color") for row in plain),
             "invalid colour")
 
 
 def pack(looks):
-    """The table of src/looks.h."""
+    """The table of src/looks.h. A package from before the accents has none."""
     check(looks)
-    paints, tints, neons, inks = (looks[kind+"s"] for kind in MOST)
+    paints, tints, neons, *plain = (looks.get(kind+"s", []) for kind in MOST)
     counts = [sum(row["finish"] == i for row in paints) for i in range(len(FINISHES))]
     return b"".join([
-        HEAD.pack(b"NHL2", *counts, len(tints), len(neons), len(inks)),
+        HEAD.pack(b"NHL3", *counts, len(tints), len(neons), *map(len, plain)),
         *(PAINT.pack(*row["facing"], row["finish"], *row["turned"], row["level"], *row["shine"], row["strength"], *row["sheen"])
           for row in paints), bytes(PAINT.size*(MOST["paint"]-len(paints))),
         *(TINT.pack(*row["glass"], row["level"], row["depth"]) for row in tints), bytes(TINT.size*(MOST["tint"]-len(tints))),
         *(NEON.pack(*row["light"], row["level"], *row["other"]) for row in neons), bytes(NEON.size*(MOST["neon"]-len(neons))),
-        *(INK.pack(*row["color"], row["level"]) for row in inks), bytes(INK.size*(MOST["ink"]-len(inks)))])
+        *(b"".join(INK.pack(*row["color"], row["level"]) for row in rows).ljust(INK.size*MOST[kind], b"\0")
+          for kind, rows in zip(("ink", *ACCENTS), plain))])
 
 
 def unpack(raw):
     """The rows of such a table."""
     counts = HEAD.unpack_from(raw)[1:]
     kinds = ((PAINT, dict(facing=3, finish=1, turned=3, level=1, shine=3, strength=1, sheen=3)), (TINT, dict(glass=3, level=1, depth=1)),
-             (NEON, dict(light=3, level=1, other=3)), (INK, dict(color=3, level=1)))
+             (NEON, dict(light=3, level=1, other=3)), *[(INK, dict(color=3, level=1))]*(1+len(ACCENTS)))
     at, looks = HEAD.size, {}
     for (kind, most), (row, names), count in zip(MOST.items(), kinds, (sum(counts[:3]), *counts[3:])):
         looks[kind+"s"] = found = []

@@ -37,7 +37,8 @@ static void career_enter(void), career_update(int down), career_moved(void), car
 static void career_shop(int row);
 static int career_rows(void), career_refused(void);
 static int career_sure; /* The next Space throws something away. */
-static void look_dress(void), look_open(void), front_looks(int down), front_draw_looks(void);
+static int look_part;            /* What the page with the colors is about: the whole car, or an accent of looks.h, counted from one. */
+static void look_dress(void), accent_dress(void), look_open(void), front_looks(int down), front_draw_looks(void);
 static int look_here(void), look_rows(void), look_repeat(int down);
 static void coat_dress(void), coat_open(void), front_coats(int down), front_draw_coats(void);
 static int coat_here(void);
@@ -47,7 +48,7 @@ static void decal_dress(void), decal_open(void), front_draw_decals(void);
 static int decal_here(void), decal_camera(void), decal_side(void), front_decals(int down);
 static void front_sound(int down), front_songs(int down), front_draw_sound(void), front_draw_songs(void);
 static void front_movies(int down), front_draw_movies(void);
-static int pane_waits(void), pane_work(int left);
+static int pane_waits(void), pane_work(int left), rims_work(int left);
 #include "songs.h"
 #include "movies.h"
 #include "livery.h"
@@ -148,6 +149,7 @@ static unsigned front_block(int kind) {
     return lba==front_broken?0:lba;
 }
 #include "panes.h"
+#include "rims.h"
 /* Start to read what the car on display still lacks, into the row that is not on the screen. */
 static int front_shapes_lack(const HubCar *entry) {
     if(HUB->shapes_car!=HUB->car) {
@@ -163,6 +165,7 @@ static int front_shapes_lack(const HubCar *entry) {
         HUB->block[row][kind]=0;
         HUB->swapped&=~(1u<<(row*BLOCKS+(unsigned)kind));
         if(kind==BLOCK_BODY) HUB->pane[row]=PANE_PACKED;
+        if(kind==BLOCK_RIMS) HUB->rims[row]=0;
         front_coming.slot=row<<8|(unsigned)kind;
         front_coming.lba=wanted;
         front_reading=READ_BLOCK;
@@ -180,7 +183,7 @@ static int front_wear(void) {
         worn|=1u<<kind;
         if(HUB->block[second>>kind&1][kind]!=wanted) second^=1u<<kind;
     }
-    if((livery.step && livery.step!=MIX_WEAR) || pane_next()>=0 || !livery_fits(worn,second)) return 0;
+    if((livery.step && livery.step!=MIX_WEAR) || pane_next()>=0 || rims_next()>=0 || !livery_fits(worn,second)) return 0;
     livery_wear();
     HUB->mesh_car=HUB->car;
     if(worn==block_worn && second==block_second) return 1;
@@ -194,6 +197,8 @@ static int front_wear(void) {
 static const struct { uint16_t side, camera; } coat_shot[COAT_KINDS-1]={
     {39100,ROOM_CLOSE},{6400,ROOM_CLOSE},{13700,ROOM_CLOSE},{37300,ROOM_ABOVE},{36400,ROOM_ABOVE},
     {5900,ROOM_CLOSE},{38200,ROOM_CLOSE},{5500,ROOM_CLOSE},{12700,ROOM_CLOSE},{5000,ROOM_CLOSE}};
+/* The same for the paint of a single part, always with the close camera. */
+static const uint16_t accent_side[ACCENTS]={5900,12700,5000,12700};
 /* The pages with the car beside them. */
 static int front_aside(void) {
     int page=front_page;
@@ -204,6 +209,7 @@ static int front_aside(void) {
 static int front_room(void) {
     if(!HUB_DISC->room[0].sectors) return 0;
     if(front_page==PAGE_COAT) return 1+coat_shot[front_row].camera;
+    if(front_page==PAGE_LOOKS && look_part) return 1+ROOM_CLOSE;
     if(front_page==PAGE_DECALS) return 1+decal_camera();
     return front_aside()?1+ROOM_ASIDE:0;
 }
@@ -258,9 +264,11 @@ static int front_sounds_lack(int groups) {
 
 static int front_complete;       /* The car wears what it should. */
 static int front_ready(void) {
+    unsigned light[LIGHTS];
+    car_light(light);
     return !front_reading && front_complete && !front_dark() && HUB->mesh_car==HUB->car && HUB->fitted==front_choice() && riders_lack()<0 &&
            sounds_lack(SOUND_GROUPS)<0 &&
-           !look_left(car_style(),look_get(look_worn,LOOK_TINT),car_skin);
+           !light_left(light) && rims_next()<0;
 }
 /* Keeps the drive busy with whatever the car on display still lacks. */
 static void front_fetch(void) {
@@ -434,6 +442,7 @@ static void front_boot(void) {
         if(disc->songs.sectors) hub_read(&disc->songs);
         if(disc->movies.sectors) hub_read(&disc->movies);
         LIVERY->held[0][0]=LIVERY->held[1][0]=0;
+        RIMS->block=0;
     }
     JOB->riders=HUB_DISC->cast.sectors && CAST->magic==CAST_MAGIC;
     sounds_open();
@@ -441,6 +450,7 @@ static void front_boot(void) {
     if(career_live()) career_mix=SAVE->fitted;
     look_dress();
     coat_dress();
+    accent_dress();
     livery_dress();
     /* The player comes back here if another course could not be read. */
     if(!front_carries((int)HUB->course,HUB->event)) HUB->event=HUB_DISC->course[HUB->course].event;
@@ -738,6 +748,7 @@ static void front_update(int down) {
     if(page>=PAGE_LOOKS && page<PAGE_CAREER) down=look_repeat(down);
     if(page!=PAGE_LOOKS) look_dress();
     if(page!=PAGE_COAT) coat_dress();
+    if(page!=PAGE_LOOKS) accent_dress();
     livery_dress();
     /* To start is enough work for one frame, so the street behind the menu stands still in it. */
     if(front_launch==LAUNCH_FITTING && front_ready()) {
@@ -753,7 +764,8 @@ static void front_update(int down) {
     front_fetch();
     if(!JOB->room) room_enter();
     JOB->room=front_room();
-    room_turn(page==PAGE_COAT?coat_shot[front_row].side:page==PAGE_VINYLS?vinyl_side():page==PAGE_DECALS?decal_side():-1);
+    room_turn(page==PAGE_COAT?coat_shot[front_row].side:page==PAGE_VINYLS?vinyl_side():page==PAGE_DECALS?decal_side():
+              page==PAGE_LOOKS && look_part?accent_side[look_part-1]:-1);
     if(front_launch) return;
     front_keys(down);
     front_tones(down,page);
@@ -1106,7 +1118,7 @@ static void front_draw(void) {
         "VINYLS","DECALS","SONGS","MOVIES","","CAREER","","SHOP","CAREER"};
     static const short high[]={200,274,266,0,260,284,274,260,260,344,0,300,0,0,0,0,0,0,314,184};
     const HubCar *car=HUB_DISC->car+HUB->car;
-    int coat=front_page==PAGE_COAT, below=coat || front_page==PAGE_DECALS, wide=!high[front_page] && !below;
+    int coat=front_page==PAGE_COAT, below=coat || front_page==PAGE_DECALS || (front_page==PAGE_LOOKS && look_part), wide=!high[front_page] && !below;
     front_turns=0;
     if(front_dark() || movie.step) h_line(0,0,640,480,0x080808);
     if(movie.step) return;
