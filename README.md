@@ -2,6 +2,11 @@
 
 Race 20 cars on 52 courses, with circuits, sprints, drag and drift, one race at a time or through a career of 116 events, on BootHush's full IDEA-0002 board. The 40 processors on it come from old consoles and run the whole game, from the physics and the rivals to the picture and the sound. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to them. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
 
+![A race from the last place to the front, on a wet street at night, beside BootHush's live monitor of processors and memories](docs/images/race.gif)
+
+The pictures on this page show the port with its [made-up city](docs/demo.md) and invented
+cars, parts and songs. With your own PC game data you get those of the game.
+
 ## Open in BootHush Desktop
 
 Desktop identifies this checkout by [game.json](game.json). The [project
@@ -33,13 +38,13 @@ each with its own records, and every car and tune can race on each of them.
 tournaments and time trials, and the parts and cars that a win puts in the shop.
 See [the career](docs/career.md).
 
+| Pick a track, an event and a car | Win a career race for its purse and new parts |
+| --- | --- |
+| ![The page of the race with a map of the course](docs/images/menu.png) | ![The result of a won career race with its purse and what it unlocks](docs/images/career.png) |
+
 **Change the body.** The garage is a showroom now. The car turns in it and wears every
 bumper, skirt, hood, roof scoop, spoiler, light, rim and exhaust that the PC game's shop
 has for it. It keeps them in the race. See [the body parts](docs/bodywork.md).
-
-**Everyone brings their own car.** The rivals drive the cars that they have in the PC
-game, with their body parts, paint, vinyls and neon lights, and its taxis, vans and
-pickups share the road. Every race has others. See [rivals and traffic](docs/rivals.md).
 
 **Paint your car.** The garage has every paint of the PC game in gloss, metallic and
 pearl, its window tints and its neon lights. The car wears what you point at. See
@@ -53,6 +58,16 @@ the colours that you pick, and the car wears them in the race. See
 for the decals of the PC game's tuning makers, in white or black. See
 [the decals](docs/decals.md).
 
+| Paint, windows and neon lights | Bumpers, spoilers, lights and rims |
+| --- | --- |
+| ![The car on the turntable changes its paint, its windows and its neon light](docs/images/paint.gif) | ![The car on the turntable gets a spoiler, other lights and other rims](docs/images/body.gif) |
+| **Vinyls, each in your colours** | **Decals of the makers** |
+| ![The car gets stripes, flames and lightning in several colours](docs/images/vinyls.gif) | ![Names of makers on the door and the panel behind it](docs/images/decals.png) |
+
+**Everyone brings their own car.** The rivals drive the cars that they have in the PC
+game, with their body parts, paint, vinyls and neon lights, and its taxis, vans and
+pickups share the road. Every race has others. See [rivals and traffic](docs/rivals.md).
+
 **Hear the engine.** The Dreamcast's sound chip plays the recordings of the PC game: every
 car has its engine, which changes with its parts, and tyres, wind, nitrous, crashes and the
 cars beside you sound from their side. See [the sounds](docs/sounds.md).
@@ -60,6 +75,10 @@ cars beside you sound from their side. See [the sounds](docs/sounds.md).
 **Play the songs.** All 26 songs of the PC game come from the disc, some in the menu and some
 in the races, and each one shows its name. A page of the options says where each song plays
 and how loud everything is, or brings back Grid Lights. See [the songs](docs/songs.md).
+
+| Rivals in cars of their own | The list of songs |
+| --- | --- |
+| ![Three rivals with other bodies, paint and vinyls just after the start](docs/images/rivals.png) | ![Each song plays in the menu, in the races, everywhere or never](docs/images/songs.png) |
 
 **Steer with a stick.** In a race from the menu a gamepad steers, accelerates and brakes in
 fine steps. See [the handling](docs/handling.md#a-stick-and-two-triggers).
@@ -124,7 +143,11 @@ Nitrous now stretches streetlights and their wet reflections in the
 forward view. The ARM60 projects each source using the road camera and
 the PS1 GPU blends the trails underneath the PowerVR2 cars.
 
+![A perfect shift on the drag strip, with the shift band at the top and the lanes at the lower left](docs/images/drag.png)
+
 ### Drift and Knockout
+
+![A slide through a corner of the drift yard](docs/images/drift.gif)
 
 Open **Drift-Track-NSFU-BH.cmd** to race the stock RX7 on Drift Track 2.
 Hold **W** to build speed. Above 80 km/h, hold **S** with **A** or **D** for
@@ -146,6 +169,8 @@ See the [event notes](docs/events.md) for scoring and differences from the
 PC game. The training fixture runs Circuit only.
 
 ### Circuit and instruments
+
+![The race with BootHush's monitor of processors and memories on the right](docs/images/dashboard.png)
 
 Start with **Play-NSFU-BH.cmd** or choose a car, track and tune in **Garage-NSFU-BH.cmd**. The steering strip shows the recent peak and changes color as the car slides. Two small graphs beside it follow driver inputs and chassis loads. Watch the brake and throttle lamps at the ends of the RPM strip and the bend arrows under the course name. Four short tones mark the start.
 

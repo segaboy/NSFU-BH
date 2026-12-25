@@ -25,6 +25,17 @@ python -B scripts/garage.py --package $pkg --demo --boothush $bh
 python -B scripts/hub.py --package $pkg --out "$local\demo-menu" --boothush $bh --exe $exe
 ```
 
+The pictures of the [README](../README.md) in `docs/images` are cut from films of such a
+package. Pictures with the art of the PC game stay out of the repository. FFmpeg makes a
+GIF from the [tours](menu.md#checks) of the menu, here with the beginning of a race:
+
+```powershell
+python -B scripts/replay.py "$local\demo-menu" "$local\paint-film" --input paint --film --seconds 43 --fps 10
+ffmpeg -ss 35.8 -t 6.2 -i "$local\paint-film\NSFU-BH.mp4" -filter_complex "scale=853:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer" race.gif
+```
+
+`.gitignore` names every picture. Look at a new one before adding its line there.
+
 | Converted from the game | Stand-in |
 | --- | --- |
 | Texture packs | `Materials` paints each material by its name |

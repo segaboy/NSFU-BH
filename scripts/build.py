@@ -354,6 +354,9 @@ def documents(bh, out):
     (out/"docs").mkdir(exist_ok=True)
     for document in (ROOT/"docs").glob("*.md"):
         shutil.copyfile(document,out/"docs"/document.name)
+    (out/"docs"/"images").mkdir(exist_ok=True)
+    for picture in (ROOT/"docs"/"images").iterdir():
+        shutil.copyfile(picture,out/"docs"/"images"/picture.name)
     example = out/"examples"/"embedded"
     example.mkdir(parents=True, exist_ok=True)
     for name in ("README.md", "CMakeLists.txt", "main.c", "verify.py"):
