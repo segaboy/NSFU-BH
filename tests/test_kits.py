@@ -72,6 +72,32 @@ class Rows(unittest.TestCase):
         np.testing.assert_array_equal(look.images[mesh.HEADLAMP], demo_car.pictures(lamp=1)[mesh.HEADLAMP])
         np.testing.assert_array_equal(car.look().images[mesh.HEADLAMP], demo_car.pictures()[mesh.HEADLAMP])
 
+    def test_a_lamp_that_names_its_dark_picture_shines_with_it(self):
+        car = kits.Car(self.shared, CAR)
+        light = car.offers["headlights"][1]
+        dark, left = (kits.key_from(end, light.more[kits.TEXTURE]) for end in ("_OFF", "_LEFT"))
+        plain, found, picture = art.key("HEADLIGHT"), car.textures.get, np.full((8, 8, 4), 77, np.uint8)
+        car.textures.get = lambda name: picture if name == dark else found(name)
+        look = car.look("headlights", light)
+        self.assertEqual(look.of(plain, dark), mesh.HEADLAMP)
+        np.testing.assert_array_equal(look.images[mesh.HEADLAMP], picture)
+        # Beside a light that names its side it is one more texture.
+        look = car.look("headlights", light)
+        self.assertEqual(look.of(plain, left), mesh.HEADLAMP)
+        self.assertNotEqual(look.of(plain, dark), mesh.HEADLAMP)
+        np.testing.assert_array_equal(look.images[mesh.HEADLAMP], demo_car.pictures(lamp=1)[mesh.HEADLAMP])
+
+    def test_a_roof_with_its_pillars_gets_more_of_the_budget(self):
+        def of(count):
+            return mesh.Surface(np.zeros((3, 3)), np.zeros((count, 3), int), np.zeros(count), np.zeros((count, 3, 2)), np.zeros((count, 3, 3)))
+        both = np.add(kits.BUDGET["body"], kits.BUDGET["roof scoop"]).tolist()
+        for roof, least, most in (10, 60, 60), (100, 90, 94), (900, 138, 138):
+            found = kits.budgets({"body": of(900), "roof scoop": of(roof)})
+            self.assertTrue(least <= found["roof scoop"][1] <= most, found["roof scoop"])
+            self.assertEqual(np.add(found["body"], found["roof scoop"]).tolist(), both)
+            self.assertEqual(found["hood"], kits.BUDGET["hood"])
+        self.assertEqual(kits.budgets({"body": of(900)}), kits.BUDGET)
+
     def test_other_materials_show_their_own_texture(self):
         look = kits.Car(self.shared, CAR).look()
         silver, unknown = look.of(art.key("MAGSILVER"), art.key("NOVA_WHEEL")), look.of(art.key("GRILLE"), 0)
@@ -128,7 +154,7 @@ class Shapes(unittest.TestCase):
         names = {art.TIRE: (art.TIRE, 1), art.RIM: (art.RIM, 2), art.WHEEL_BACK: (art.WHEEL_BACK, 3)}
         solid.add("WHEEL", pcgame.named(pcgame.wheel(5, .32), names))
         whole = art._solids(bytes(solid.raw), {"WHEEL": "WHEEL"})["WHEEL"]
-        rings, page = kits.rim(whole, look)
+        rings, page, shares = kits.rim(whole, look)
         radius, deep = zip(*rings)
         self.assertEqual(radius[0], radius[1])
         self.assertAlmostEqual(radius[0], .32, 3)
@@ -141,19 +167,39 @@ class Shapes(unittest.TestCase):
         bright = (page[y, x] & 31) > 12
         self.assertEqual(np.count_nonzero(bright & ~np.roll(bright, 1)), 5)
         self.assertTrue((page >= 0x8000).all())
+        # The paint for the rim is on the spokes, and between them one sees the brake disc. It is brighter than what the wheel has there.
+        spoke, caliper = shares[y, x] & 15, shares >> 4
+        self.assertTrue((spoke[bright] > 7).mean() > .9 and (spoke[~bright] < 8).mean() > .9)
+        self.assertFalse(caliper[:, :80].any())
+        away = np.hypot(*(np.indices(page.shape)-63.5))
+        self.assertTrue((away[caliper > 0] > 24).all() and np.count_nonzero(caliper > 10) > 100)
+        self.assertTrue(((shares & 15)+caliper <= 15).all())
+        # The tread has neither. The rim that turns has the paint of its spokes and no caliper.
+        self.assertFalse(shares[:kits.CORNER, :kits.CORNER].any())
+        turning = shares[-kits.CORNER:, :kits.CORNER]
+        self.assertTrue(0 < turning[4:10].max() < 8 and turning.max() == 15)
 
         mounts = np.array([(axle, side*.7, .32, 0, .32, .2, 0, side*.9, 0, 0, 0, 0) for axle in car.axles for side in (1, -1)])
         surface, near, label, spots = kits.wheels(rings, mounts)
         self.assertEqual((len(surface.xyz), len(set(label))), (4*4*kits.RINGS, 20))
         self.assertTrue((abs(surface.xyz[:, 1]) <= .9+1e-9).all() and (abs(surface.xyz[:, 1]) > .69).all())
         self.assertAlmostEqual(surface.xyz[:, 2].min(), 0, 3)
-        raw, facts = shapes.pack(surface, near, label, spots, page)
+        raw, facts = shapes.pack(surface, near, label, spots, page, accents=shares)
         self.assertLess(facts["near_records"], facts["records"])
         found = shapes.unpack(raw)
+        np.testing.assert_array_equal(found["shares"], shares)
         # Both sides of the car show the rim to the outside, so none of them is mirrored.
         flat = surface.normals[:, 0, 1]*surface.xyz[surface.faces][:, :, 1].mean(1) > 0
         self.assertTrue(flat[label % 5 == 3].all() and not flat[label % 5 == 4].any())
         self.assertEqual(found["width"], 128)
+        # On both sides, the calipers are behind the front axle and before the rear one.
+        still = np.arange(len(found["place"])) >= found["near_records"]
+        place, (u, v) = found["place"][still], 128*found["uv"][still].T
+        where, at = np.floor(np.column_stack((v, u))).astype(int).T, place[:, 0]
+        for axle in car.axles:
+            wheel = abs(at-axle) < .33
+            right = u[wheel] > 90  # There the picture has its caliper.
+            self.assertTrue(right.any() and (np.sign(at[wheel][right]-axle) == -np.sign(axle)).all())
 
     def test_rooms_follow_each_other(self):
         import re
@@ -175,6 +221,10 @@ class Plain:
     @staticmethod
     def roles(mat):
         return np.where(mat == art.RIM, 3, 0)
+
+    @staticmethod
+    def share(mat, uv):
+        return np.where(mat == art.RIM, 1., 0.)
 
 
 class Package(unittest.TestCase):
@@ -203,7 +253,8 @@ class Package(unittest.TestCase):
         self.assertEqual(self.brands, ["", "KITE", "NOVA"])
 
     def test_no_part_is_larger_than_the_board_can_draw_in_time(self):
-        for kind, (points, faces) in kits.BUDGET.items():
+        roof = np.floor(np.add(kits.BUDGET["body"], kits.BUDGET["roof scoop"])*kits.ROOF+.5)  # It may take some from the body.
+        for kind, (points, faces) in {**kits.BUDGET, "roof scoop": roof}.items():
             with self.subTest(kind=kind):
                 self.assertLessEqual(self.facts[kind]["points"], points)
                 self.assertLessEqual(self.facts[kind]["faces"], faces)
@@ -231,6 +282,19 @@ class Package(unittest.TestCase):
             np.testing.assert_allclose(self.block("taillights", number)["mount"], self.car.brakes(), atol=.002)
             np.testing.assert_allclose(self.block("headlights", number)["mount"], self.car.beams(number), atol=.002)
         self.assertEqual({self.block("exhaust", number)["copies"] for number in range(3)}, {2})
+
+    def test_single_parts_take_a_paint(self):
+        """The game has a picture for the rims of one maker that says where. The ones of the other maker and those that the car comes with
+        stay as they are, but every caliper can have a color. Spoilers and the tips of exhausts have a part of the table of light."""
+        for number, share in enumerate((0, 0, 13, 13)):
+            found = self.block("rims", number)["shares"]
+            self.assertEqual((found & 15).max(), share)
+            self.assertGreater(np.count_nonzero(found >> 4 == 15), 100)
+        ways = {kind: {shapes.polygons.MATERIALS[way] for number in range(1, 3) for way in set(self.block(kind, number)["light"][:, 0] // 16)}
+                for kind in ("spoiler", "exhaust", "hood")}
+        self.assertTrue("spoiler" in ways["spoiler"] and "paint" not in ways["spoiler"])
+        self.assertTrue("pipe" in ways["exhaust"] and "metal" not in ways["exhaust"])
+        self.assertTrue("paint" in ways["hood"] and not ways["hood"] & {"spoiler", "pipe"})
 
     def test_a_plate_is_on_the_bumper(self):
         """Paint is grey before it gets its colour, and a plate is a little yellow."""

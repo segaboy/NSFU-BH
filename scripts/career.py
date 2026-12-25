@@ -46,7 +46,7 @@ COLUMN = 384                  # Pixels for a title in the list of events.
 FIRST = "THE FIRST RACE", "This car is only on loan. Win the race, and its purse pays for one of your own."  # If the game says nothing.
 EVENT = struct.Struct("<48s36s4B6B2B4B4B12B8B3I3I3II")
 HEAD = struct.Struct("<4s2I27I9I24I30I27B24B9B30B2B")
-LOAN = struct.Struct("<16I")
+LOAN = struct.Struct("<17I")
 SECTOR = 2048
 
 
@@ -237,8 +237,8 @@ def pack(career, courses, cars, rides=(), lent=None):
         text = "\n".join(wrap(event["text"])).encode("ascii")
         briefings[TEXT*event["id"]:TEXT*event["id"]+len(text)] = text
         require(len(text) < TEXT, "a briefing is too long")
-    lent = lent or dict(car=cars[0], look=0, coat=[0]*3, layers=[0]*4, stickers=[0]*7)
-    loan = LOAN.pack(1+cars.index(lent["car"]), lent["look"], *lent["coat"], *lent["layers"], *lent["stickers"])
+    lent = lent or dict(car=cars[0], look=0, coat=[0]*3, layers=[0]*4, stickers=[0]*7, accent=0)
+    loan = LOAN.pack(1+cars.index(lent["car"]), lent["look"], *lent["coat"], *lent["layers"], *lent["stickers"], lent["accent"])
     return head+b"".join(slots)+loan, bytes(briefings)
 
 

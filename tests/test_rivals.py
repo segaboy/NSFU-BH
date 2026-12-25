@@ -96,6 +96,21 @@ class Shells(unittest.TestCase):
         np.testing.assert_allclose((blade[:, 0].min(), blade[:, 0].max(), abs(blade[:, 1]).max(), blade[:, 2].max()), (car.tail, car.tail+.3, .7, high), atol=1e-6)
         self.assertLess(blade[:, 2].min(), heights(plain.xyz, plain.faces, [(car.tail+.15, 0)])[0])
 
+    def test_ends_and_slits_are_no_gaps(self):
+        """A nose that is round from above, the thin lip of a bumper before it, and the slit behind the cab of a pickup."""
+        def box(*corners):
+            return demo_car.box(*corners, art.PAINT)
+        cabin, places = box((-2.2, -.9, .3), (2., .9, 1.3)), wheels((-1.4, 1.4), .85, .3)
+        plain = rivals.shell(cabin, places)
+        for name, body, nose in (("round", demo_car.join(cabin, box((2., -.45, .3), (2.13, .45, 1.))), 2.13),
+                                 ("lip", demo_car.join(cabin, box((2., -.8, .3), (2.1, .8, .36))), 2.1),
+                                 ("slit", demo_car.join(box((-2.2, -.9, .3), (.2, .9, 1.3)), box((.27, -.9, .3), (2., .9, 1.3))), 2.)):
+            with self.subTest(name):
+                model = rivals.shell(body, places)
+                self.verify(model)
+                self.assertAlmostEqual(model.xyz[:, 0].max(), nose, delta=.06)
+                np.testing.assert_allclose(abs(model.xyz).max(0)[1:], abs(plain.xyz).max(0)[1:], atol=.03)
+
     def test_what_is_no_car_is_refused(self):
         half = demo_car.box((-2.2, -.9, .3), (-.8, .9, 1.2), art.PAINT)
         apart = demo_car.join(half, mesh.Surface(half.xyz+[3, 0, 0], half.faces, half.mat, half.uv, half.normals))

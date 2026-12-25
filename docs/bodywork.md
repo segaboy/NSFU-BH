@@ -48,7 +48,7 @@ small block.
 | Visible | A camera looks at the car from all sides, with every choice of the other parts. A face that never shows is left out. What the chase camera of a race can see is marked |
 | Simplify | Edges collapse until the part is within its budget. The line along which two parts meet stays where it is, or one could look through the car there |
 | Texture | The faces are laid out on one small page. Materials, badges, grilles and lamps are painted on it, and paint stays white. The colour comes from the [table of light](looks.md#data). Paint has a second set of places, on the skin of the original car, for [vinyls](vinyls.md#paint-with-a-picture) |
-| Rims | The spokes of a rim would take thousands of triangles. A rim becomes a picture on four rings of 14 corners. In a race it is a blur, and the sharp one lies on it in the showroom |
+| Rims | The spokes of a rim would take thousands of triangles. A rim becomes a picture on four rings of 14 corners. In a race it is a blur, and the sharp one lies on it in the showroom. The original's mask for the paint comes along behind the picture, see [the colours](looks.md#how-it-works) |
 | Strips | Triangles become strips, because a corner that two of them share costs its time only once |
 
 | Block | Points | Faces | Texture |
@@ -60,8 +60,12 @@ small block.
 | Roof scoop | 40 | 60 | 128 × 128 |
 | Spoiler | 72 | 114 | 128 × 128 |
 | Headlights or taillights | 30 | 38 | 256 × 64 |
-| Four rims with their tyres | 224 | 592 | 128 × 128 |
+| Four rims with their tyres | 224 | 592 | 128 × 128, and as many shares for paint |
 | Exhaust | 26 | 44 | 64 × 64 |
+
+The roof of some cars has its pillars too, which belong to the shell on others. So the
+shell gives the roof a part of its points and faces, by the size of both. Together they
+never have more than in the table.
 
 `scripts/shapes.py` packs a block and `src/shape.h` draws it. Behind its head a block has
 two lists of points, one for the race and one with every detail for the showroom. Each
@@ -126,5 +130,5 @@ of the garage takes 23.4 ms with a converted car, and the slowest one of a race 
 | --- | --- |
 | The car rolls through a tunnel | It turns in a hall |
 | Wide bodies and unique parts are prizes of the career | Not there yet |
-| Paint for rims, calipers and engine | Not there yet |
-| Wheels turn, and calipers show through the spokes | A blur in the race, and no calipers |
+| Paint for the engine | Left out, because nobody ever sees the engine here |
+| Wheels turn, and calipers show through the spokes | A blur in the race. The converter draws the disc and the caliper behind the spokes |

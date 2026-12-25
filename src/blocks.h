@@ -32,10 +32,10 @@ static void blocks_turn(const Pose *pose) {
     static unsigned last_look,last_car;
     if(car_hidden) return;
     const int *now=&pose->cs;
-    int *old=&last.cs, other=last_look!=look_changes || last_car!=block_changes;
+    int *old=&last.cs, other=last_look!=light_changes || last_car!=block_changes;
     for(unsigned i=0;i<sizeof(Pose)/sizeof(int);i++) if(old[i]!=now[i]) { old[i]=now[i]; other=1; }
     if(!other) return;
-    last_look=look_changes; last_car=block_changes;
+    last_look=light_changes; last_car=block_changes;
     const Shape *rear=block_at(BLOCK_REAR);
     const int lamps=pose->all==SHOW_ROUND?BLOCK_HEADLIGHTS:BLOCK_TAILLIGHTS;
     pipes=block_lamps=0;

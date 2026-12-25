@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """What the car on loan wears on the menu's disc, with made-up lists of parts."""
 from pathlib import Path
+import re
 import sys
 from types import SimpleNamespace
 import unittest
@@ -28,7 +29,7 @@ def package(**more):
     layouts = {zone: [[named(zone, size), size == "large"] for size, _ in zip(("large", "small"), stickers.LAYOUTS.get(zone, " "))] for zone in stickers.ZONES}
     return SimpleNamespace(**dict(dict(
         blocks={"COUPE": ([[dict(level=level, key=named(kind, level)) for level in (0, 1, 3)] for kind in shapes.BLOCKS],)},
-        colors=dict(inks=INKS, **{kind+"s": [dict(level=1, key=named(kind, i)) for i in range(5)] for kind in looks.KINDS}),
+        colors=dict(inks=INKS, **{kind+"s": [dict(level=1, key=named(kind, i)) for i in range(5)] for kind in (*looks.KINDS, *looks.ACCENTS)}),
         vinyls={"COUPE": dict(vinyls=vinyls)},
         stickers=dict(makers=[dict(name=name, keys=[named(name, "white"), named(name, "black")]) for name in ("NOVA", "OAK")],
                       cars={"COUPE": dict(layouts=layouts)})), **more))
@@ -52,7 +53,17 @@ class LoanTests(unittest.TestCase):
 
     def test_colors(self):
         got, lost = lend((presets.PAINT, ("paint", 4)), (presets.TINT, ("tint", 0)), (presets.NEON, ("neon", 2)))
-        self.assertEqual((got["look"], lost), (5 | 1 << 8 | 3 << 13, []))
+        self.assertEqual((got["look"], got["accent"], lost), (5 | 1 << 8 | 3 << 13, 0, []))
+
+    def test_colors_of_single_parts(self):
+        """A byte for each, in the order of src/looks.h. A spoiler takes the paints of the car, and the others have their own."""
+        source = (Path(loan.__file__).parents[1]/"src/looks.h").read_text("utf-8")
+        self.assertEqual([name.lower() for name in re.search(r"enum \{ ACCENT_SPOILER, .*ACCENTS \}", source)[0][7:-2].replace("ACCENT_", "").split(", ")],
+                         ["spoiler", "rims", "pipes", "brakes", "accents"])
+        self.assertEqual(list(loan.ACCENTS), ["spoiler", "rims", "exhaust", "brakes"])
+        got, lost = lend((presets.SPOILER_PAINT, ("paint", 3)), (presets.RIM_PAINT, ("rim", 0)), (presets.PIPE_PAINT, ("pipe", 4)),
+                         (presets.BRAKE_PAINT, ("brake", 1)))
+        self.assertEqual((got["look"], got["accent"], lost), (0, 4 | 1 << 8 | 5 << 16 | 2 << 24, []))
 
     def test_vinyls(self):
         """The first one of the game lies right on the paint, and the first one of the menu on top. A vinyl that comes twice counts once,
@@ -79,18 +90,18 @@ class LoanTests(unittest.TestCase):
         got, lost = lend((kits.SLOTS["hood"], "UNKNOWN"), (presets.WIDE, "BODY"), (presets.RIM_PAINT, "RED"), (presets.PAINT, "UNKNOWN"),
                          (presets.VINYLS, "UNKNOWN"), (presets.VINYLS+1, ("vinyl", "TEAR")), (decals.SLOTS["left door"], "UNKNOWN"),
                          (place("windshield", 0), "UNKNOWN"))
-        self.assertEqual(lost, ["hood", "wide body", "paint of the rims", "paint", "vinyl 1", "decal on the windshield", "decals on the left door"])
-        self.assertEqual((got["coat"], got["look"], [word & skins.NUMBERS for word in got["layers"]]),
-                         ([0]*3, 0, [skins.numbered(package().vinyls)[0, "TEAR"], 0, 0, 0]))
+        self.assertEqual(lost, ["hood", "wide body", "paint", "paint of the rims", "vinyl 1", "decal on the windshield", "decals on the left door"])
+        self.assertEqual((got["coat"], got["look"], got["accent"], [word & skins.NUMBERS for word in got["layers"]]),
+                         ([0]*3, 0, 0, [skins.numbered(package().vinyls)[0, "TEAR"], 0, 0, 0]))
         self.assertEqual(got["stickers"], stickers.words({("rear window", 0): stickers.BARE}))
 
     def test_as_it_was_built(self):
         """Without any parts, and on a disc without lists."""
-        plain = dict(car="COUPE", look=0, coat=[0]*3, layers=[0]*4, stickers=(0,)*stickers.WORDS)
+        plain = dict(car="COUPE", look=0, accent=0, coat=[0]*3, layers=[0]*4, stickers=(0,)*stickers.WORDS)
         for more in ({}, dict(blocks={}, colors={}, vinyls={}, stickers=None)):
             got, lost = lend(**more)
             self.assertEqual((dict(got, coat=list(got["coat"])), lost), (plain, []))
-            words = got["look"], *got["coat"], *got["layers"], *got["stickers"]
+            words = got["look"], *got["coat"], *got["layers"], *got["stickers"], got["accent"]
             self.assertEqual(career.LOAN.unpack(career.LOAN.pack(1, *words)), (1, *words))
 
 

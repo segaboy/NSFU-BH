@@ -384,7 +384,7 @@ def write(folder):
         part(name, 17, level, i, name+"_A", "WHEELS", brand, OUTER_RADIUS=size, TEXTURE_NAME=key(brand))
     for i, level in enumerate((1, 3)):
         name = f"EXHAUST_STYLE0{i}"
-        shared["EXHAUST"].add(name+"_A", named(pipe(i+1), dark))
+        shared["EXHAUST"].add(name+"_A", named(pipe(i+1), {**dark, art.CHROME: ("EXHAUST_TIP", "CHROME_MAP")}))
         part(name, 15, level, i, name+"_A", "EXHAUST")
     # A rival has paint, stripes in his colours, stickers on his doors and lights of his own.
     for name, rgb in (("RED", (210, 30, 40)), ("LIME", (120, 230, 20)), ("NAVY", (20, 30, 90))):
@@ -414,7 +414,7 @@ def write(folder):
     wide = demo_car.join(*(demo_car.mesh.Surface(s.xyz*np.where(s.xyz[:, 2:] < car.deck-.02, [1, 1.08, 1], 1), s.faces, s.mat, s.uv, s.normals) for s in wide))
     part("WIDE BODY", 6, 4, 1, solid(CAR+"_WIDE1_A", wide, markers=[("REAR_LICENSE_PLATE", marker((tail, 0, .52)))]))
     street, (hull, tyre) = Geometry(), van()
-    street.add("VAN_BASE_A", named(hull, {art.PAINT: ("CARSKIN", "VAN_SKIN1"), art.GLASS: (art.GLASS, "WINDOW_REAR"), art.LAMP: ("BRAKELIGHT", key("VAN_BRAKELIGHT_LEFT"))}))
+    street.add("VAN_BASE_A", named(hull, {art.PAINT: ("TRAFFIC", "VAN_SKIN1"), art.GLASS: ("TRAFFICWINDOWS", "WINDOW_REAR"), art.LAMP: ("BRAKELIGHT", key("VAN_BRAKELIGHT_LEFT"))}))
     street.add("VAN_TIRE_A", named(tyre, {art.TIRE: ("RUBBER", "VAN_TIRE"), art.RIM: ("MAGSILVER", "VAN_TIRE"), art.WHEEL_BACK: ("PLAINNOTHING", "TIREBACK")}))
     part("VAN BODY", 0, model="VAN_BASE_A", owner="VAN")
     part("VAN WHEEL", 17, model="VAN_TIRE_A", owner="VAN")
@@ -452,7 +452,7 @@ def write(folder):
     corners = [((x, side*.7, .36), .36, 0, side*.97, 0) for x, side in ((1.3, 1), (1.3, -1), (-1.6, -1), (-1.6, 1))]
     files = {"Global/GLOBALB.BUN": globalb(parts, [("OTHER", 25, mounts), (CAR, TYRE, mounts), ("VAN", 0, corners, (30., (1, 2, 3))),
                                                    ("BUS", 0, corners, (0., (1,)))],
-                                           [*(material(name) for name in ("CARSKIN", "REGPAINTBLUE", "CHROME", "MAGSILVER", "PIPE_INSIDE", "HEADLIGHTGLASS")),
+                                           [*(material(name) for name in ("CARSKIN", "REGPAINTBLUE", "CHROME", "MAGSILVER", "EXHAUST_TIP", "PIPE_INSIDE", "HEADLIGHTGLASS")),
                                             material("GREENGLASS", high=(.2, .8, .4))], everywhere),
              "FrontEnd/FrontB.lzc": presets(rides), "Cars/VAN/GEOMETRY.BIN": bytes(street.raw), "Cars/VAN/TEXTURES.BIN": textures({"VAN_TIRE": stock[art.TIRE]}),
              f"Cars/{CAR}/VINYLS.BIN": textures(layers, paletted=True), "Cars/TEXTURES.BIN": textures(common), f"Cars/{CAR}/GEOMETRY.BIN": bytes(geometry.raw),
@@ -583,7 +583,8 @@ def song(pcm, sizes, whole=()):
         data += bytes(-len(data) % 4)
         blocks += struct.pack("<4sI", b"SCDl", 8+len(data))+data
         start += size
-    head = tags(x80=2, x82=2, x84=songs.RATE, x85=len(pcm))
+    # Half of the songs leave out their rate, which stands for this one.
+    head = tags(x80=2, x82=2, **({} if len(pcm) % 2 else dict(x84=songs.RATE)), x85=len(pcm))
     head += bytes(-len(head) % 4)
     piece = struct.pack("<4sI", b"SCHl", 8+len(head))+head+struct.pack("<4s2I", b"SCCl", 12, len(sizes))+blocks+struct.pack("<4sI", b"SCEl", 8)
     used = (np.arange(28) < np.array(heard[0])[:, None]).reshape(-1)

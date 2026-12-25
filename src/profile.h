@@ -57,6 +57,8 @@ typedef struct {
     unsigned keys;         // Of the actions that only the menu's board has, in options.h.
     unsigned quick[QUICK_KINDS]; // What the player has changed about the quick races. See quick.h.
     Stats stats;           // All races so far.
+    unsigned accent[24];   // The paint of single parts on every car of the menu, and on the one in the career. See looks.h.
+    unsigned own_accent;
 } Extras;
 #define EXTRAS_MAGIC 0x3145484eU /* NHE1 */
 #define EXTRAS ((volatile Extras *)0x1a0400u)

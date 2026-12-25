@@ -59,7 +59,7 @@ for. The car wears the stock part there.
 | Where | Contents |
 | --- | --- |
 | Disc | The table of events, 11 sectors, and the briefings, 32 sectors |
-| `0x1b8000` | The table. It stays in memory. Its last 16 words are the car on loan and what it wears |
+| `0x1b8000` | The table. It stays in memory. Its last 17 words are the car on loan and what it wears |
 | `0x1c4000` | The sector with the briefing on display |
 | `0x1b1100` | The event on its way: stage, places and points. It outlives the race programs of its stages |
 | `0x1a0000` | The end of the save page: cash, car, parts, colours, and the events that are won |
@@ -99,10 +99,10 @@ These points differ.
 | re-nfsu | Here |
 | --- | --- |
 | Who loses the first race sees the main menu, and next time the welcome page again | Its briefing opens again right away. It takes the place of the welcome page too |
-| The car on loan can have a wide body, and rims and a spoiler in a colour of their own | The menu has neither yet, so it wears the bumpers, rims and spoiler in their usual form |
+| The car on loan can have a wide body | The menu has none yet, so it wears the usual bumpers |
 | Magazines | Left out |
 | [Style points](style.md) and stars | The same rules on the guest, with [a few limits](style.md#differences-from-re-nfsu) |
-| Visual parts | [Body parts, rims](bodywork.md), paint, window tints, neon lights, [vinyls](vinyls.md) and [decals](decals.md). The prizes among the parts are not there yet |
+| Visual parts | [Body parts, rims](bodywork.md), paint for the car and for [single parts](looks.md#a-part-in-a-colour-of-its-own), window tints, neon lights, [vinyls](vinyls.md) and [decals](decals.md). The prizes among the parts are not there yet |
 | The player starts first | The player starts last, as in the quick race |
 | Up to twelve civilian cars | Up to three, one for each level of traffic |
 | Rivals close gaps along a curve | Each event's factor scales how hard they pursue |

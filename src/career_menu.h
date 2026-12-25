@@ -45,6 +45,7 @@ static void career_dress(const CareerLoan *l) {
     for(int i=0;i<SKIN_LAYERS;i++) EXTRAS->own[i]=l?l->layer[i]:0;
     for(int i=0;i<STICKER_WORDS;i++) EXTRAS->own_sticker[i]=l?l->sticker[i]:0;
     RECORDS->dress.worn=l?l->look:0;
+    EXTRAS->own_accent=l?l->accent:0;
     for(int i=0;i<CAREER_LOOKS;i++) RECORDS->dress.owned[i]=0;
 }
 /* Where the career goes on. That is the first event in the car on loan, then the choice of a car, and behind that the map. */

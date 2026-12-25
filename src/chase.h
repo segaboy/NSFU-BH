@@ -21,12 +21,28 @@ static int car_hidden; /* front.h drives without the car for a while, and the ca
 #include "blocks.h"
 #include "room.h"
 #define car_skin (block_skin!=0)
-/* The paint in the table of light. A picture with vinyls has one of its own. */
-static unsigned car_style(void) { return car_skin?block_style:(unsigned)JOB->style; }
 #else
 #define car_skin 0
-#define car_style() ((unsigned)JOB->style)
 #endif
+/* What the car on display wants in each part of the table of light. */
+static void car_light(unsigned *want) {
+    unsigned style=(unsigned)JOB->style;
+#ifdef NSFU_PACK
+    if(car_skin) style=block_style; /* The paint in the picture with the vinyls. */
+#endif
+    want[LIGHT_PAINT]=car_skin?style|LIGHT_PICTURE:style;
+    want[LIGHT_GLASS]=look_get(look_worn,LOOK_TINT);
+    /* A car without blocks has neither of the others. */
+    want[LIGHT_SPOILER]=light_mixed[LIGHT_SPOILER];
+    want[LIGHT_PIPES]=light_mixed[LIGHT_PIPES];
+#ifdef NSFU_PACK
+    if(block_worn) {
+        const unsigned own=accent_get(accent_worn,ACCENT_SPOILER);
+        want[LIGHT_SPOILER]=own?LOOK_BASIC-1+own:style;
+        want[LIGHT_PIPES]=accent_get(accent_worn,ACCENT_PIPES);
+    }
+#endif
+}
 // Reuse the transformed list when the driver and illumination hold still.
 // The TA still receives and renders a full list into its target every frame.
 static void pvr_transform(void) {
@@ -63,12 +79,13 @@ static void pvr_transform(void) {
 #endif
     int phase=car_hidden?0:((JOB->distance>>8)&31)-16;
     int shine=(32+(yaw>>3)+((16-mag(phase))>>2))&31;
-    // The paint first, then the glass. The menu takes a few more frames for that. But when a picture on the
+    // The paint first, then the rest. The menu takes a few more frames for that. But when a picture on the
     // paint has come or gone, its color must change with it.
-    const unsigned style=car_style(), tinted=look_get(look_worn,LOOK_TINT);
-    const int at_once=JOB->phase || (int)(look_mixed>>16)!=car_skin;
-    if(look_left(style,tinted,car_skin) && (at_once || spare)) {
-        look_mix(LOOKS,style,tinted,car_skin,at_once?16:11);
+    unsigned want[LIGHTS];
+    car_light(want);
+    const int at_once=JOB->phase || ((light_mixed[LIGHT_PAINT]^want[LIGHT_PAINT])&LIGHT_PICTURE);
+    if(light_left(want) && (at_once || spare)) {
+        light_mix(LOOKS,want,at_once?16:11);
         spare=0;
     }
 #ifdef NSFU_PACK
@@ -89,7 +106,7 @@ static void pvr_transform(void) {
     model+=4;
     const unsigned *light=finish_lut+shine*2;
     if(cx==last_cx && cy==last_cy && camera==last_camera && yaw==last_yaw && light==last_light
-       && last_mesh==pvr_mesh && last_look==look_changes
+       && last_mesh==pvr_mesh && last_look==light_changes
 #ifdef NSFU_PACK
        && last_pitch==tilt && last_roll==roll && last_bob==bob && last_eye==eye
 #endif
@@ -98,7 +115,7 @@ static void pvr_transform(void) {
     last_pitch=tilt; last_roll=roll; last_bob=bob; last_eye=eye;
 #endif
     last_cx=cx; last_cy=cy; last_camera=camera; last_yaw=yaw; last_light=light;
-    last_mesh=pvr_mesh; last_look=look_changes;
+    last_mesh=pvr_mesh; last_look=light_changes;
     // The converter links a position to all its UV seams / hard edges.
     // Share a single transform, scatter to packed 32-byte vertex records.
     for(int i=0;i<vertices;++i) {

@@ -373,8 +373,8 @@ def fill(disc, package):
 def session(sectors, intro=False):
     """The first HubSession: the first course and car, which the images hold. intro starts the game with its movies."""
     mesh = 0x100000
-    return struct.pack(f"<4s{69+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
-                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5), intro, 0)
+    return struct.pack(f"<4s{71+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5), intro, *[0]*3)
 
 
 def views(tmp, flags, ahead):

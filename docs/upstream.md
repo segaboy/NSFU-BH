@@ -21,7 +21,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.26.0 status |
+| Feature | 0.27.0 status |
 | --- | --- |
 | Drag | All six strips in both directions for every car, with manual shifts, four lanes of the road network, barriers and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
@@ -37,7 +37,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 | Vinyls | All vinyls of the shop on the player's car, in four layers with their colours. See [the differences](vinyls.md#differences-from-the-pc-game) |
 | Decals | The decals of all makers on the player's car, in every zone and layout. See [the differences](decals.md#differences-from-the-pc-game) |
 | Style points | What a race pays for how it was driven, the vinyls that the points unlock in the career, and the stars for a car's looks, which some tournaments ask for. See [the differences](style.md#differences-from-re-nfsu) |
-| Colours | All paints, window tints and neon lights for the player's car, in the garage and in the career's shop. See [their limits](looks.md#not-there-yet) |
+| Colours | All paints, window tints and neon lights for the player's car, and paints of their own for its spoiler, rims, exhaust and brake calipers, in the garage and in the career's shop. See [their limits](looks.md#not-there-yet) |
 | Sounds | The recordings of engines, gears, tyres, wind, nitrous, crashes, other cars and menu tones on the Dreamcast's sound chip, in the menu of board v22. See [the differences](sounds.md#differences-from-the-pc-game) |
 | Songs | All 26 songs with their names, a list with a place for each one, and volumes, in the menu of board v22. See [the differences](songs.md#differences-from-the-pc-game) |
 | Pause and statistics | A [pause](menu.md#the-pause) with all options inside, and a page of the records that counts races, wins, style points and the distance, in the menu of board v22 |
@@ -88,6 +88,7 @@ Useful source identifiers at this revision include the following Git blobs.
 | game/ai_driver.cpp | src/rival.h | One opponent evaluates corner speed with 6.75 m/s² lateral acceleration instead of the upstream 9, 10 m/s² braking, 30 m horizon margin and a 220 m cap. Use 8 m samples, 41 m/s top target, Q4 squared speeds and an integer square root. Rival and caution replies adjust the target. Keep the 0.5 throttle and 0.3 brake gains. | Straight, curvature sign, wrap, future braking, worker corrections |
 | game/rubber_band, traffic, collision | src/workers.py and src/race.c | A bounded pursuit correction and a recycling obstacle. The full RacerAITuning curves, road graph, per-wheel slip and multi-vehicle impulses are outstanding. | Guest replay and worker holds |
 | assets/car_parts.cpp, game/parts_shop.cpp, scene/car_model.cpp | scripts/kits.py | The shop's parts of every car, each reduced to a small block with its own page of pictures. See [body parts](bodywork.md). | Made-up car files, limits, seams and mounts |
+| scene/car_model.cpp, game/parts_shop.cpp, frontend/garage_livery_screens.cpp | scripts/looks.py, scripts/kits.py, src/looks.h, src/shares.h and src/rims.h | The paints of the shop and which parts take one. The mask of a rim says how much paint each texel takes, as in the original, and the guest mixes the picture. Exhausts shine in their colour. The brakes behind the spokes are the port's own drawing. See [the colours](looks.md#how-it-works). | A made-up list of parts, rims with masks, the guest's picture against the converter's to the last bit |
 | assets/car_presets.cpp, assets/car_livery.cpp, gfx/car_skin.cpp | scripts/presets.py, scripts/rivals.py and src/riders.h | What a rival has chosen, with paint, vinyls and decals baked onto one page of 256 texels. A program traces the shape. The quick race draws different models, as `pick_opponents` does, and the traffic comes by its weights. See [rivals](rivals.md). | Made-up presets, vinyls with masks and colours, shells within 3 cm, six cars in memory |
 | assets/car_livery.cpp, gfx/car_skin.cpp, game/livery_shop.cpp | scripts/vinyls.py, scripts/skins.py and src/skin.h | The shop's vinyls of every car, each packed to 16 entries. The guest mixes paint, four layers and the lines of the doors into one texture, once for each change. See [vinyls](vinyls.md). | Made-up vinyls with masks and colours, the guest's picture against the converter's to the last bit |
 | assets/car_livery.cpp, scene/car_model.cpp, game/livery_shop.cpp | scripts/decals.py, scripts/stickers.py, src/sticker.h and src/panes.h | The decal models of every zone become places on the car's skin. The decals on the paint go into the vinyls' texture, and those on the windows into the texture of the body. See [decals](decals.md). | Made-up decal models and makers, the guest's picture against the converter's to the last bit |
@@ -140,8 +141,8 @@ rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
 The port has a [mirror](machine.md) of its own, all 26 songs, the [movies](movies.md), the options of the
-quick race and Free Run. It lacks the magazines and rankings of the career, player profiles with a name, a paint of their own for rims and
-calipers, and compatibility with PC saves.
+quick race and Free Run. It lacks the magazines and rankings of the career, player profiles with a name, paint for the engine,
+which nobody sees here, and compatibility with PC saves.
 
 ## Additions on the board
 

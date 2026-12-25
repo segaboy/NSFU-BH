@@ -52,7 +52,7 @@ def streams(raw):
                     places = [at+20+place for place in struct.unpack_from("<2I", raw, at+12)]
                     blocks.append((places, at+size, number & 0x7fffffff))
                 at += size
-            require(about.get(0x82) == 2 and about.get(0x84) == RATE and 0xa0 not in about, "a song of a kind that this cannot read")
+            require(about.get(0x82) == 2 and about.get(0x84, RATE) == RATE and 0xa0 not in about, "a song of a kind that this cannot read")
             require(says in (None, len(blocks)) and sum(count for *_, count in blocks) == about.get(0x85), "a song has lost some blocks")
             found.append(blocks)
     except (IndexError, struct.error) as error:

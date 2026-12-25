@@ -17,7 +17,7 @@ else:
 PRESET, PAIRS = 0x408, 0x48       # Bytes of such a car, and where its choices begin.
 HOOD_DECAL, WIDE = 19, 6          # The game never puts the first on, and a wide body replaces four parts.
 PAINT, VINYLS, INKS, BRANDS = 30, 31, 42, 59  # Slots of the paint, four vinyls, four colours for each, and the decals.
-SPOILER_PAINT, RIM_PAINT, TINT, NEON = 38, 41, 115, 116
+SPOILER_PAINT, BRAKE_PAINT, PIPE_PAINT, RIM_PAINT, TINT, NEON = 38, 39, 40, 41, 115, 116
 PLACES = 8                        # Slots for the decals of each zone, from the hood on.
 
 

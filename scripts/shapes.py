@@ -209,8 +209,8 @@ def _inside(corners, rim=.02):
     return x[keep], y[keep], np.maximum(weights[keep], 0)
 
 
-def paint(surface, places, colour, width, height):
-    """Draw the texture. places has the corners of every face on the page, in texels."""
+def _drawn(surface, places, colour, width, height):
+    """The page in red, green and blue, and where it is opaque. places has the corners of every face on it, in texels."""
     fine = np.zeros((height*FINE, width*FINE, 4))
     found = [_inside(corners) for corners in places*FINE-.5]
     owner = np.repeat(np.arange(len(found)), [len(x) for x, _, _ in found])
@@ -243,7 +243,31 @@ def paint(surface, places, colour, width, height):
         rgb[grow] = sum(k[:, :, None]*c for k, _, c in near)[grow]/total[grow][:, None]
         alpha[grow] = (sum(k*a for k, a, _ in near)[grow]/total[grow]) >= .5
         known = known | grow
-    return mesh._encode(np.clip(rgb, 0, 255).reshape(-1, 3), alpha.ravel()).reshape(height, width)
+    return np.clip(rgb, 0, 255), alpha
+
+
+def paint(surface, places, colour, width, height):
+    """Draw the texture, as the board has it."""
+    rgb, alpha = _drawn(surface, places, colour, width, height)
+    return mesh._encode(rgb.reshape(-1, 3), alpha.ravel()).reshape(height, width)
+
+
+def shares(rims, brakes):
+    """How much of each texel takes the colour of the rims and how much the colour of the brakes, from 0 to 1. Four bits for each."""
+    rims, brakes = (np.rint(15*np.clip(of, 0, 1)).astype(np.uint8) for of in (rims, brakes))
+    return rims | np.minimum(brakes, 15-rims) << 4
+
+
+def tinted(texels, shares, rims=None, brakes=None):
+    """What src/shares.h makes of a texture with these shares(): one colour is mixed into what is there, and the other one covers
+    it. None leaves the texels as they are. The whole numbers are the guest's."""
+    rgb = np.stack([texels >> shift & 31 for shift in (10, 5, 0)], -1).astype(int)
+    for paint, share, cover in ((rims, shares & 15, False), (brakes, shares >> 4, True)):
+        if paint is not None:
+            paint, share = np.array(paint), ((share.astype(int)*273+8) >> 4)[..., None]
+            keep = 256-share+(0 if cover else (share*(paint+(paint >> 7))+128) >> 8)
+            rgb = (rgb*keep+128+((share*paint*31+128) >> 8 if cover else 0)) >> 8
+    return np.where(shares > 0, 0x8000 | rgb @ [1024, 32, 1], texels).astype(np.uint16)
 
 
 def strips(faces):
@@ -353,12 +377,13 @@ def glazed(part, number, texels):
     return dict(part, page=page)
 
 
-def block(surface, near, colour, size, panes=None, role=None, **more):
+def block(surface, near, colour, size, panes=None, role=None, accent=None, **more):
     """Cut one part into charts, draw its texture with the colours of its materials, and pack it.
 
     Returns its bytes and what they hold. near marks the faces that a race shows. panes has a place for a sticker on the
-    windshield and on the rear window, each as its points and its texels, or None for one that the car lacks. The rest
-    goes to pack().
+    windshield and on the rear window, each as its points and its texels, or None for one that the car lacks. accent works
+    like colour and says how much of rims takes a colour of its own: red for the rims, green for the brakes. The rest goes
+    to pack().
     """
     width, height = size
     require(len(near) == len(surface.faces) > 0 and (not panes or (len(panes) == 2 and width >= 2*stickers.WIDE)), "unsupported block")
@@ -374,6 +399,8 @@ def block(surface, near, colour, size, panes=None, role=None, **more):
     places, density = layout(extents, detail, width, height-(stickers.HIGH if panes else 0))
     spots = (places[owner]+GUARD+.5+spot*density[owner][:, None])[index]
     texture, role = paint(surface, spots, colour, width, height), mesh._roles(surface.mat) if role is None else role
+    if accent:
+        more["accents"] = shares(*np.moveaxis(_drawn(surface, spots, accent, width, height)[0][:, :, :2]/255, 2, 0))
     if panes:
         texture[-stickers.HIGH:] = 0
         for i, pane in enumerate(panes):
@@ -385,7 +412,7 @@ def block(surface, near, colour, size, panes=None, role=None, **more):
     return raw, dict(facts, charts=int(count), density=round(float(density.min())))
 
 
-def pack(surface, near, label, spots, texture, mounts=(), copies=1, pipes=(), ground=0., role=None, panes=(False, False)):
+def pack(surface, near, label, spots, texture, mounts=(), copies=1, pipes=(), ground=0., role=None, panes=(False, False), accents=None):
     """Pack one part whose texture is ready. Returns its bytes and what they hold.
 
     label has the chart of every face, and spots the place of its corners on the texture, in texels. mounts
@@ -393,6 +420,7 @@ def pack(surface, near, label, spots, texture, mounts=(), copies=1, pipes=(), gr
     list for each pipe, and pipes says where a rear bumper has them. role says how each face takes the light,
     if its material does not. The paint of a part with one copy can wear the picture of the whole car, where
     the surface itself says its places. panes says which windows have a place for a sticker, at the end of the texture.
+    accents are the shares() of its texels, for rims.
     """
     height, width = texture.shape
     require(len(near) == len(label) == len(surface.faces) > 0 and len(mounts) <= 2 and len(pipes) <= 2 and copies in (1, 2),
@@ -443,9 +471,10 @@ def pack(surface, near, label, spots, texture, mounts=(), copies=1, pipes=(), gr
     sizes = int(log2(width))-3 << 3 | int(log2(height))-3
     head = HEAD.pack(MAGIC, *points, *seen, len(mounts), first, first+copies*len(listed), SURFACE | sizes, len(listed),
                      *(v for p in [*pipes, *[(0, 0, ground)]*(2-len(pipes))] for v in _place(p, ground)), len(pipes),
-                     copies | panes[0] << 16 | panes[1] << 17,
+                     copies | panes[0] << 16 | panes[1] << 17 | (accents is not None) << 18,
                      *(n for pair in zip(*uses) for n in pair), *painted, before)
-    raw = head+model+copies*listed+texture.astype("<u2").tobytes()
+    require(accents is None or accents.shape == texture.shape, "the shares of another texture")
+    raw = head+model+copies*listed+texture.astype("<u2").tobytes()+(b"" if accents is None else accents.tobytes())
     return raw, dict(near_points=points[0], points=points[1], near_faces=int(near.sum()),
                      faces=len(surface.faces), near_records=seen[0], records=seen[1], painted=painted[0], bytes=len(raw))
 
@@ -461,14 +490,14 @@ def about(raw):
     """What a block says about itself. Used by the tests and by hub.py."""
     names = "magic near_points points near_records records mounts list texture surface stride".split()
     head = HEAD.unpack_from(raw)
-    found = dict(zip(names, head), copies=head[17] & 65535, panes=[bool(head[17] >> bit & 1) for bit in (16, 17)],
+    found = dict(zip(names, head), copies=head[17] & 65535, panes=[bool(head[17] >> bit & 1) for bit in (16, 17)], accents=head[17] >> 18 & 1,
                  pipes=[head[10+3*i:13+3*i] for i in range(head[16])],
                  near_uses=head[18:34:2], uses=head[19:34:2], painted=head[34:36], skin=head[36])
     width, height = (8 << (found["surface"] >> shift & 7) for shift in (3, 0))
     require(found["magic"] == MAGIC and found["near_points"] <= found["points"] and found["near_records"] <= found["records"] and
             found["list"] % 32 == found["texture"] % 32 == 0 and found["stride"] == 32*found["records"] and
             found["texture"] == found["list"]+found["copies"]*found["stride"] and
-            len(raw) == found["texture"]+2*width*height and
+            len(raw) == found["texture"]+(2+found["accents"])*width*height and
             found["painted"][0] <= found["near_records"] and found["painted"][1] <= found["records"]-found["near_records"] and
             HEAD.size <= found["skin"] <= found["list"]-8*sum(found["painted"]) and (found["copies"] == 1 or not any(found["painted"])) and
             (sum(found["uses"]), sum(found["near_uses"])) == (found["points"], found["near_points"]), "not a block of a car")
@@ -477,7 +506,8 @@ def about(raw):
 
 def unpack(raw):
     """The triangles of a block as the guest draws them: places, texture coordinates, and rows and directions of the table of light.
-    skin has the coordinates on the picture of the whole car, for the corners that paint names."""
+    skin has the coordinates on the picture of the whole car, for the corners that paint names. shares are None without colours
+    for single parts."""
     head = about(raw)
     records = np.frombuffer(raw, "<u4", 8*head["records"], head["list"]).reshape(-1, 8)
     uv = np.frombuffer(raw, "<f4", 8*head["records"], head["list"]).reshape(-1, 8)[:, 4:6]
@@ -489,11 +519,13 @@ def unpack(raw):
     light[words >> 20] = np.column_stack((words >> 8 & 127, words & 127))
     ends = np.flatnonzero(records[:, 0] == 0xf0000000)
     faces = np.concatenate([np.arange(a, b-1)[:, None]+[0, 1, 2] for a, b in zip([0, *ends[:-1]+1], ends)])
-    page = np.frombuffer(raw, "<u2", head["width"]*head["height"], head["texture"]).reshape(head["height"], head["width"])
+    size = head["height"], head["width"]
+    page = np.frombuffer(raw, "<u2", size[0]*size[1], head["texture"]).reshape(size)
+    accents = np.frombuffer(raw, np.uint8, offset=head["texture"]+page.nbytes).reshape(size) if head["accents"] else None
     paint, skin = np.zeros(len(records), bool), np.zeros((len(records), 2))
     paint[:head["painted"][0]] = paint[len(records)-head["painted"][1]:] = True
     skin[paint] = np.frombuffer(raw, "<f4", 2*paint.sum(), head["skin"]).reshape(-1, 2)
-    return dict(head, place=place, light=light, uv=uv, faces=faces, page=page, paint=paint, skin=skin,
+    return dict(head, place=place, light=light, uv=uv, faces=faces, page=page, shares=accents, paint=paint, skin=skin,
                 mount=[np.array(struct.unpack_from("<3i", raw, HEAD.size+12*i))/1024 for i in range(head["mounts"])])
 
 

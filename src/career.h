@@ -30,7 +30,7 @@ typedef struct {
 typedef struct {
     uint32_t car;                                   /* Counts from one. */
     uint32_t look, coat[2], levels;                 /* As in CareerLooks and CareerCoat. */
-    uint32_t layer[CAREER_LAYERS], sticker[CAREER_STICKERS]; /* As in Extras of profile.h. */
+    uint32_t layer[CAREER_LAYERS], sticker[CAREER_STICKERS], accent; /* As in Extras of profile.h. */
 } CareerLoan;
 /* The place of an event is its number. An empty place has the kind CAREER_NEVER. */
 typedef struct {
@@ -43,7 +43,7 @@ typedef struct {
     CareerLoan loan;
 } CareerTable;
 #define CAREER_MAGIC 0x3143484eu /* NHC1 */
-_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerLoan)==64 && sizeof(CareerTable)==464+CAREER_SLOTS*164+64,"layout of the career");
+_Static_assert(sizeof(CareerEvent)==164 && sizeof(CareerLoan)==68 && sizeof(CareerTable)==464+CAREER_SLOTS*164+68,"layout of the career");
 _Static_assert(STYLE_EVENTS==CAREER_SLOTS && STYLE_LOOKS==CAREER_COATS+CAREER_LOOKS,"the stars belong to another career");
 
 /* What the save page keeps. */

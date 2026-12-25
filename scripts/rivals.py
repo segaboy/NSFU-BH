@@ -78,13 +78,36 @@ class Outline:
                 if len(found):
                     lanes = np.arange(found[0] if bottom is None else bottom, found[-1])
                     row[lanes] = np.interp(lanes, found, row[found])
-        solid = self.wide > .6*self.half
-        solid[[0, -1]] = np.isfinite(self.wide[[0, -1]])
+        solid = self._mended()
         require(solid.any(1).all(), "a car with a gap in its side")
         bottom = self.z[solid.argmax(1)]
         self.bottom = np.array([np.median(bottom[max(0, i-3):i+4]) for i in range(COLUMNS)])
         self.top = self.high[:, :3].max(1)
         require(np.isfinite(self.top).all() and (self.top > self.bottom+.1).all(), "a car with a gap in its roof")
+
+    def _mended(self):
+        """Where each slice is as wide as a car. A slice that is not one of its own gets the shape of the next one."""
+        solid = self.wide > .6*self.half
+        solid[[0, -1]] = np.isfinite(self.wide[[0, -1]])
+        # Many cars have a round nose. Close to an end, a slice only has to be wide for its place.
+        ends = round(.3/(self.x[1]-self.x[0]))
+        for i in (*range(1, ends), *range(COLUMNS-ends, COLUMNS-1)):
+            most = np.where(np.isfinite(self.wide[i]), self.wide[i], 0).max()
+            if not solid[i].any() and most > .3*self.half:
+                solid[i] = self.wide[i] > .6*most
+        top = self.high[:, :3].max(1)
+        whole = solid.any(1) & (top > self.z[solid.argmax(1)]+.1)
+
+        def take(i, other):
+            self.wide[i], self.high[i], solid[i], whole[i] = self.wide[other], self.high[other], solid[other], True
+        # The lip of a bumper reaches out in front of the car, and a pickup has a slit behind its cab.
+        for i, inside in (*((i, i+1) for i in range(ends-1, -1, -1)), *((i, i-1) for i in range(COLUMNS-ends, COLUMNS))):
+            if not whole[i] and whole[inside]:
+                take(i, inside)
+        for i in range(ends, COLUMNS-ends):
+            if not whole[i] and whole[i-1] and whole[i+1:i+3].any():
+                take(i, i-1)
+        return solid
 
     def _arches(self, axles):
         """Close the body over the wheels, as if there were none."""
@@ -472,6 +495,7 @@ ROOF, SPOILER = 7, 11
 BODY = 0, 1, 2, 5, 6, 7, 8, 9, 10, 13, 14, *range(19, 30)  # Slots with a solid that belongs to the shape.
 NAME, SHAPE, REMAP, VINYL = key("NAME"), key("SHAPE"), key("REMAP"), key("TEXTURE")
 FORMS = {key(name): "_"+name for name in ("SQUARE", "RECT", "WIDE")}
+TRAFFIC = {key("TRAFFIC"): art.PAINT, key("TRAFFICWINDOWS"): art.GLASS}
 USAGE, WEIGHT, SKINS, SKIN = 0xc54, 0xc60, 0xd9, 0xc80  # In the row of a car of the traffic.
 
 
@@ -542,6 +566,8 @@ class Coat(kits.Look):
         self.stuck = {}
 
     def _new(self, material, texture, cover):
+        # The traffic has materials of its own for its paint and its windows.
+        material = TRAFFIC.get(material, material)
         if texture not in self.stickers:
             return super()._new(art.GLASS if material == art.DECAL else material, texture, cover)
         number = kits.OTHER-1000-len(self.stuck)

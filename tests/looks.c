@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Runs src/looks.h on the PC for tests/test_looks.py. The first argument is
  * the table of the disc, and the second one receives the table of light after
- * every row "style tint skin rows" of the input. */
+ * every row "paint tint spoiler pipes rows" of the input. */
 #include <stdio.h>
 #include "optics.h"
 static unsigned char table[4096]; /* More than there is, so that another layout shows. */
@@ -14,11 +14,14 @@ int main(int argc,char **argv) {
     if(f) fclose(f);
     f=size==sizeof(LookTable)?fopen(argv[2],"wb"):0;
     if(!f) return 1;
-    unsigned style,tint;
-    int skin,rows;
-    while(scanf("%u %u %d %d",&style,&tint,&skin,&rows)==4) {
-        look_mix(LOOKS,style,tint,skin,rows);
-        printf("%u %d\n",look_changes,look_next);
+    unsigned want[LIGHTS];
+    int rows;
+    while(scanf("%u %u %u %u %d",want,want+1,want+2,want+3,&rows)==5) {
+        const int left=light_left(want);
+        light_mix(LOOKS,want,rows);
+        printf("%u %d%d",light_changes,left,light_left(want));
+        for(int i=0;i<LIGHTS;i++) printf(" %d",light_next[i]);
+        printf("\n");
         fwrite(finish_lut,1,sizeof(finish_lut),f);
     }
     fclose(f);
@@ -27,5 +30,9 @@ int main(int argc,char **argv) {
     int beat=0;
     printf("%x %x\n",look,look_check(LOOKS,look));
     for(int i=0;i<40;i++) printf("%06x\n",look_glow(LOOKS->neon,&beat));
+    /* The word with the accents. */
+    unsigned word=accent_worn;
+    for(int part=0;part<ACCENTS;part++) word=accent_set(word,part,accent_count(LOOKS,part)+(part&1));
+    printf("%x %x %u\n",word,accent_check(LOOKS,word),accent_get(word,ACCENT_PIPES));
     return 0;
 }

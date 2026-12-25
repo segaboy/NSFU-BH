@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import car_art as art
 
 
-def triangle(index=2, material=0, vertex=0., marker_bytes=80):
+def triangle(index=2, material=0, vertex=0., marker_bytes=80, uv=0.):
     """A single aligned indexed triangle plus one local attachment."""
     sub, raw = {}, bytearray()
 
@@ -28,6 +28,7 @@ def triangle(index=2, material=0, vertex=0., marker_bytes=80):
     add(0x134013, struct.pack("<II", art.PAINT, 0))
     verts = np.zeros(3, art.VERTEX)
     verts["p"] = [(vertex, 0, 0), (1, 0, 0), (0, 1, 0)]
+    verts["uv"][1] = uv, -uv
     verts["n"][:, 2] = 1
     add(0x134b01, verts.tobytes(), 128)
     add(0x134b02, struct.pack("<12xI16xI24x", 3, material), 16)
@@ -42,10 +43,12 @@ class CarArt(unittest.TestCase):
         self.assertEqual(mesh.faces.tolist(), [[0, 1, 2, art.PAINT, 7]])
         np.testing.assert_array_equal(mesh.markers[13][0], np.eye(4))
         self.assertEqual(len(mesh.vertices), 3)
+        # A texture that repeats very often is fine.
+        self.assertEqual(art._read_solid(*triangle(uv=1000.)).vertices["uv"][1].tolist(), [1000, -1000])
 
     def test_reject_bad_resources(self):
         for fixture in (triangle(index=3), triangle(material=1), triangle(vertex=float("nan")),
-                        triangle(marker_bytes=79)):
+                        triangle(marker_bytes=79), triangle(uv=float("nan")), triangle(uv=1e6)):
             with self.assertRaises(ValueError):
                 art._read_solid(*fixture)
         with self.assertRaises(ValueError):

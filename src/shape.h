@@ -27,8 +27,9 @@ typedef struct {
     uint32_t surface;              /* The TSP word, with the size of the texture. */
     uint32_t stride;               /* From one copy of the list to the next. */
     int32_t pipe[2][3];            /* Where a rear bumper has its exhausts. */
-    uint32_t pipes, copies;        /* How many of them, and how many lists an exhaust has. Two bits above bit 16 say which
-                                    * windows have a sticker at the end of the texture, see sticker.h. */
+    uint32_t pipes;                /* How many of them. */
+    volatile uint32_t copies;      /* How many lists an exhaust has. Bits 16 and 17 say which windows have a sticker at the end
+                                    * of the texture, see sticker.h, and bit 18 that the shares of shares.h follow it. */
     volatile uint32_t uses[SHAPE_USES]; /* Points with one use, then the ones with two and so on. */
     volatile uint32_t painted;     /* Records of the paint for the race, and above bit 16 the others. */
     uint32_t skin;                 /* Where the paint has its places on the picture for the whole car. */

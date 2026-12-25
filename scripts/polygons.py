@@ -5,7 +5,7 @@ import numpy as np
 from convert import require
 
 MODEL, STREAM = 0x200000, 0x240000  # relative to the 1 MiB texture base
-MATERIALS = ("other", "paint", "glass", "metal", "lamp", "tire")
+MATERIALS = ("other", "paint", "glass", "metal", "lamp", "tire", "spoiler", "pipe")  # The last two can have a paint of their own.
 PAINTS = (25,110,255), (255,48,20), (12,222,170), (255,177,39)  # Without the ones of the PC game.
 
 
@@ -73,13 +73,13 @@ def surface(material):
     rim = np.exp(-((z-.4)/.16)**2)
     none = np.zeros(16)
     own, glow, shine, sheen = none+1, none, none, np.zeros((16,3))
-    if material == "paint":
+    if material in ("paint", "spoiler"):
         own, glow = .54+.36*sky+.22*rim+.34*np.minimum(0,z), none+.18
         shine = .16+.41*sky+.47*rim
         sheen = rim[:,None]*[26,49,67]+sky[:,None]*[8,19,27]
     elif material == "glass":
         shine, sheen = .06+.19*sky+.15*rim, sky[:,None]*[1,5,11]
-    elif material == "metal":
+    elif material in ("metal", "pipe"):
         own, shine = .67+.25*sky, .75+.26*sky
     elif material == "lamp":
         sheen = sheen+[14,1,0]
@@ -103,18 +103,18 @@ def colours(paint=PAINTS[0], skin=False):
         return (a<<24)|(r<<16)|(g<<8)|b
     bright, light = lamps()
     for material in MATERIALS:
-        rows = zip(*surface(material))
+        rows, painted = zip(*surface(material)), material == "spoiler" or (material == "paint" and not skin)
         for share, (own,glow,shine,sheen) in zip(satin() if skin and material == "paint" else np.ones(16), rows):
-            base = np.multiply.outer(own+glow*bright, paint if material == "paint" and not skin else (255*share,)*3)
+            base = np.multiply.outer(own+glow*bright, paint if painted else (255*share,)*3)
             yield from [*zip(argb(255,base),argb(0,light*shine+sheen))]*2
 
 
 def looks():
-    """The same weights as whole numbers, 256 for one, so that the guest can mix paint and glass of other
-    colours. See src/looks.h. The last weight is how far a paint turns into its second colour, or how
+    """The same weights as whole numbers, 256 for one, so that the guest can mix paint, glass and pipes of
+    other colours. See src/looks.h. The last weight is how far a paint turns into its second colour, or how
     much of a tint the glass shows."""
     z = (np.arange(16)-5)/10
-    more = dict(paint=np.clip((z+.2)/.6,0,1), glass=.14+.2*np.maximum(0,z)+.12*np.exp(-((z-.4)/.16)**2))
+    more = dict(paint=np.clip((z+.2)/.6,0,1), glass=.14+.2*np.maximum(0,z)+.12*np.exp(-((z-.4)/.16)**2), pipe=0*z)
     levels = []
     for material, share in more.items():
         own, glow, shine, sheen = surface(material)
