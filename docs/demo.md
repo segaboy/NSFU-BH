@@ -25,6 +25,9 @@ python -B scripts/garage.py --package $pkg --demo --boothush $bh
 python -B scripts/hub.py --package $pkg --out "$local\demo-menu" --boothush $bh --exe $exe
 ```
 
+The pictures of the [README](../README.md) in `docs/images` are cut from replays of such a
+package and its menu. Pictures with the art of the PC game stay out of the repository.
+
 | Converted from the game | Stand-in |
 | --- | --- |
 | Texture packs | `Materials` paints each material by its name |

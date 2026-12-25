@@ -25,6 +25,14 @@
 !boards/nsfu-v20.bhm
 !boards/nsfu-v21.bhm
 !examples/embedded/CMakeLists.txt
+!/docs/images/body.png
+!/docs/images/dashboard.png
+!/docs/images/drag.png
+!/docs/images/drift.gif
+!/docs/images/garage.gif
+!/docs/images/race.gif
+!/docs/images/rivals.png
+!/docs/images/vinyls.png
 /out/
 /cache/
 /private/

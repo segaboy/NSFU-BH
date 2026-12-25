@@ -2,6 +2,11 @@
 
 Race 20 cars on 52 courses, with circuits, sprints, drag and drift, one race at a time or through a career of 116 events, on BootHush's full IDEA-0002 board. The 40 processors on it come from old consoles and run the whole game, from the physics and the rivals to the picture and the sound. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to them. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
 
+![A lap in traffic on a wet street at night](docs/images/race.gif)
+
+The pictures on this page show the port with its [made-up city](docs/demo.md) and invented
+cars. With your own PC game data you get the streets, cars and signs of the game.
+
 ## Open in BootHush Desktop
 
 Desktop identifies this checkout by [game.json](game.json). The [project
@@ -37,9 +42,15 @@ See [the career](docs/career.md).
 bumper, skirt, hood, roof scoop, spoiler, light, rim and exhaust that the PC game's shop
 has for it. It keeps them in the race. See [the body parts](docs/bodywork.md).
 
+| Paint, window tint and neon | Body parts | Vinyls |
+| --- | --- | --- |
+| ![The car on the turntable changes its paint](docs/images/garage.gif) | ![Choosing side skirts](docs/images/body.png) | ![A second layer of stripes on the car](docs/images/vinyls.png) |
+
 **Everyone brings their own car.** The rivals drive the cars that they have in the PC
 game, with their body parts, paint, vinyls and neon lights, and its taxis, vans and
 pickups share the road. Every race has others. See [rivals and traffic](docs/rivals.md).
+
+![Three rivals with other bodies and paint just after the start](docs/images/rivals.png)
 
 **Paint your car.** The garage has every paint of the PC game in gloss, metallic and
 pearl, its window tints and its neon lights. The car wears what you point at. See
@@ -124,7 +135,11 @@ Nitrous now stretches streetlights and their wet reflections in the
 forward view. The ARM60 projects each source using the road camera and
 the PS1 GPU blends the trails underneath the PowerVR2 cars.
 
+![A drag race with the shift band at the top and the lanes at the lower left](docs/images/drag.png)
+
 ### Drift and Knockout
+
+![A slide through a corner of the drift yard](docs/images/drift.gif)
 
 Open **Drift-Track-NSFU-BH.cmd** to race the stock RX7 on Drift Track 2.
 Hold **W** to build speed. Above 80 km/h, hold **S** with **A** or **D** for
@@ -146,6 +161,8 @@ See the [event notes](docs/events.md) for scoring and differences from the
 PC game. The training fixture runs Circuit only.
 
 ### Circuit and instruments
+
+![The race with BootHush's monitor of processors and memories on the right](docs/images/dashboard.png)
 
 Start with **Play-NSFU-BH.cmd** or choose a car, track and tune in **Garage-NSFU-BH.cmd**. The steering strip shows the recent peak and changes color as the car slides. Two small graphs beside it follow driver inputs and chassis loads. Watch the brake and throttle lamps at the ends of the RPM strip and the bend arrows under the course name. Four short tones mark the start.
 
