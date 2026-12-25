@@ -97,10 +97,11 @@ static void spray_patch(int x,int y,int w,int h,int dx,unsigned rgb,unsigned fli
 
 static void spray_draw(void) {
     if(JOB->phase!=2) return;
+    if(car_hidden) { spray_reset(); return; }
     // Use ST018's own axle and contact shadow projection in native pixels.
     int steer=JOB->body_yaw>>8;
     int rear=JOB->camera_x-((steer*7)>>2);
-    const View *v=VIEW;
+    const Frame *v=FRAME;
     int floor=AXLE_ROW(v)+ZOOM(v,3);
     int slip=JOB->slip_angle;
     // Cornering without a slide takes up to 4 degrees and leaves no haze.

@@ -15,7 +15,7 @@ static void bridge19_draw(void) {
     // Use the city's indexed road-reflection texture, additive blend mode.
     // Follow each rear lamp as the car yaws. Stop above the lower instruments.
     // The showroom has a dry floor.
-    const View *v=VIEW;
+    const Frame *v=FRAME;
     int y=bound(AXLE_ROW(v)+1,364,205+v->axle), w=ZOOM(v,15), low=ZOOM(v,21), h=ZOOM(v,20);
     int middle=(mount_x[0]+mount_x[1])>>1;
     for(int j=0;j<2 && !car_hidden && !JOB->room;j++) {

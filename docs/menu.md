@@ -1,7 +1,7 @@
 # In-game menu
 
 The v19 game picks its car, circuit and event with a launcher, before the
-board boots. On board v21 one boot holds the whole garage. The menu changes
+board boots. On board v22 one boot holds the whole garage. The menu changes
 the track, the event, the car, its tune and its paint while the game runs.
 The v19 package and its launchers stay as they are.
 
@@ -21,11 +21,11 @@ in memory behind it.
 | Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
 | [Style points](style.md) | What a race paid for how it was driven. This page comes behind the results |
 | Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks |
-| Options | Manual gears, mph, a closer camera, and the map, the places and the mirror on or off. The [songs](songs.md) and the volumes. See [below](#options) |
+| Options | Manual gears, mph, three cameras, and the map, the places and the mirror on or off. The [songs](songs.md), the volumes and the [movies](movies.md). See [below](#options) |
 
 **W** and **S** pick a row, **A** and **D** change it, **Space** confirms and
 **E** goes back. In a race **E** pauses. From there the race can go on, start
-again or return to the menu. Every car and tune races on every track. The drift
+again or return to the menu, and **W** and **S** change the camera. Every car and tune races on every track. The drift
 tracks have no other direction, because the game has no start line for it.
 
 Records, looks, laps, the last car and all parts of each car are kept in **Circuit.sav** beside the
@@ -48,7 +48,8 @@ and `style.json` the tables of the [style points](style.md).
 `kits.py` then converts the [body parts and rims](bodywork.md) of all cars, `rivals.py`
 the [cars of the rivals and the traffic](rivals.md), `vinyls.py` and `decals.py` the
 [vinyls](vinyls.md) and the [decals](decals.md) for the player's car, `sounds.py` the
-[recordings](sounds.md) for the sound chip, and `songs.py` the [songs](songs.md).
+[recordings](sounds.md) for the sound chip, `songs.py` the [songs](songs.md), and
+`movies.py` the [movies](movies.md).
 
 It also records four drives of the test driver in `src/line.h`: `sprint.json` along
 the shortest sprint, `lap.json`, a lap of the shortest circuit in reverse,
@@ -65,19 +66,21 @@ python -B scripts/vinyls.py --package $pkg --data $data
 python -B scripts/decals.py --package $pkg --data $data
 python -B scripts/sounds.py --package $pkg --data $data
 python -B scripts/songs.py --package $pkg --data $data
+python -B scripts/movies.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```
 
-`$bh` must be a BootHush revision with board v21, `f5fad4d` or newer.
+`$bh` must be a BootHush revision with board v22, `03d7f9e` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records eleven tours and prints how many seconds each one takes.
+`hub.py` also records thirteen tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
 | `menu` | The garage, 13 seconds of a race, the pause menu and 20 seconds of the drift track |
 | `options` | Manual gears, mph, the close camera and the page with the keys, then a race with all that |
+| `camera` | A race from the bumper, with a pause for each of the other two cameras |
 | `paint` | Paints of all three finishes, window tints and neon lights, then the race of the first tour with them |
 | `body` | A part of each kind for the body, the car turned to each of them, then the same race with them |
 | `vinyls` | A vinyl of each kind, other colours, four layers that change places, then the same race with them |
@@ -85,7 +88,8 @@ A v19 package from before this menu has to be built again first.
 | `rivals` | The beginning of a race four times, each time against [other cars](rivals.md) |
 | `sounds` | The same race in two cars with different [engines](sounds.md) |
 | `music` | The page for the sound, the list of the [songs](songs.md), and a race on another course with one of them |
-| `new-career` | The first car, the first event on the map and the beginning of its race |
+| `movies` | The page of the [movies](movies.md) with one from its list, then those of a new career and of its shop |
+| `new-career` | The first car, the first event on the map and the beginning of its race. `new-career.sav`, the saved game that it begins with, turns the movies off |
 | `career-race` | A drag race of a career that is under way, its purse, its style points and new parts from the shop. `career-race.sav` is the saved game that it begins with |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
@@ -106,9 +110,10 @@ python -B scripts/replay.py "$local\menu-01" "$local\career-film" --input career
 | --- | --- |
 | Gears | The car shifts, or you do with the right and left arrow keys (the shoulder buttons of a pad). The arrow keys then no longer steer. A lower gear waits until the engine can take it |
 | Speed | km/h or mph, on the dial, in the garage and after a drag race |
-| Camera | Far, or close: 1.3 m nearer to the car and 0.5 m lower |
+| Camera | Far, close, which is 1.3 m nearer to the car and 0.5 m lower, or bumper, which looks from the car itself |
 | Map, Places, Mirror | On or off |
-| Sound | Songs, Grid Lights or no music, the list of the songs and four volumes. See [the songs](songs.md#play) |
+| Sound | Songs, Grid Lights or no music, the list of the songs and five volumes. See [the songs](songs.md#play) |
+| Movies | The list of all movies. Each one plays from here, and can be turned off. See [the movies](movies.md#play) |
 | Controls | A key for each of the eight actions of a race |
 
 On the controls page an action takes a key from another one, which gets the old
@@ -143,7 +148,7 @@ share.
 | `0x1bf800` | The list of the [rivals and the traffic](rivals.md#memory) |
 | `0x1c0000` | Body and tunes of the car being fitted |
 | `0x1c3000` | Two sectors of the car's table of parts |
-| `0x1c5000`, `0x1c5800` | The lists of the [sounds](sounds.md#memory) and of the [songs](songs.md#memory) |
+| `0x1c5000`, `0x1c5800`, `0x1c6000` | The lists of the [sounds](sounds.md#memory), of the [songs](songs.md#memory) and of the [movies](movies.md#memory) |
 
 `NSFU-BH.disc` starts with the catalogue. Behind it lie whole sectors of 2 KiB
 for each image. Equal images share their sectors.
@@ -188,6 +193,15 @@ the shadows, the spray and the light in front of the car take from them. The
 choice travels with each frame, so the ST018, which draws the street and the other
 cars, and the ARM60 always use the same one. The close camera is lower by the same
 ratio as it is nearer. The wheels of the player's car then stay on their row.
+
+The camera at the bumper is 1 m above the road and 0.6 m ahead of the middle of the
+car, so the car in front is still 1.6 m away when the two touch. It turns with the car,
+by seven pixels for each degree, while the others keep looking along the road. The
+player's car, its shadow and its spray are not drawn, but its headlights are. As the
+road begins much nearer to this lens, its strips are a metre long there, and half its width takes eight
+tiles. The lamps fade within their last eight metres, because the GPU takes no corner
+far outside the picture. The menu, the showroom and the results always show the car. The
+v19 package does not have this camera. It takes the far or close one, whichever its save file names.
 
 After the finish the camera falls back to 9.5 m behind the car and 3.7 m above the
 road. The PowerVR2 draws the cars above every letter, and from there even a tall
@@ -234,8 +248,10 @@ the memories with the disc.
 | other cars | See [the rivals and the traffic](rivals.md#checks) |
 | sounds | See [the sounds](sounds.md#checks) |
 | music, sound page | See [the songs](songs.md#checks) |
+| movies, story movies | See [the movies](movies.md#checks) |
 | stick | A gamepad whose stick and triggers go all the way drives the same race as the keys, value by value. A part of the way takes the car less far |
 | options | All switches and another key for the throttle reach the race, which shifts only when told to. The save file keeps them, and the v19 package drives the same race with that file |
+| camera | A race from the bumper is the same as one from behind, value by value. A pause changes the camera, and the save file keeps it |
 | first event | A new career pays for its first car, and its first race has the course, laps, rivals and parts of the event |
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
 | tournament | The points of the first race count, and the second one starts on its own course |
@@ -251,5 +267,5 @@ because the memory holds parts of two while the board works on one.
 The cases of the career, but for the first event, put a small career of their own
 on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs seventeen of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs twenty of
 these cases on the [made-up garage](demo.md).

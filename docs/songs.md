@@ -1,6 +1,6 @@
 # Songs of the PC game
 
-The menu of [board v21](menu.md) plays the 26 songs of the PC game and shows the name of
+The menu of [board v22](menu.md) plays the 26 songs of the PC game and shows the name of
 each one. The disc drive brings them in small pieces, the Dreamcast's ARM7 unpacks them, and
 its sound chip plays them in stereo beside the [engine and the tyres](sounds.md).
 
@@ -18,7 +18,7 @@ OPTIONS has a page for the sound:
 | --- | --- |
 | Music | From the disc, [Grid Lights](music.md) or off |
 | Song list | Opens the list. **A** and **D** say where a song plays: off, menu, races or everywhere. **Space** plays it at once, and the list goes on behind it |
-| Songs, Effects, Engine, Tires | A volume from 0 to 10. The game comes with 9, as the PC game does |
+| Songs, Effects, Engine, Tires, Movies | A volume from 0 to 10. The game comes with 9, as the PC game does. The last one is for the sound of the [movies](movies.md) |
 
 All of that is kept in `Circuit.sav`.
 
@@ -75,7 +75,7 @@ read, it stays quiet until the place changes.
 While a song plays, or without music, all voices of Grid Lights rest. The Mega Drive's 68000
 sends them the clock position zero, and their processors still answer to that. The
 dashboard shows no new work of them then: a film of the made-up game with songs has a measured
-signal from 217 of the board's 255 parts. The v19 package always plays Grid Lights, and in the
+signal from 217 of the board's 257 parts. The v19 package always plays Grid Lights, and in the
 menu it is one of the choices.
 
 ## Memory
@@ -83,7 +83,7 @@ menu it is one of the choices.
 | Where | Contents |
 | --- | --- |
 | Sound memory `0x010000`, `0x017000` | The rings of samples for the left and the right side |
-| Sound memory `0x020000` | The ring of sectors, up to the [groups of the sounds](sounds.md#memory) |
+| Sound memory `0x020000` | The ring of sectors, up to the [groups of the sounds](sounds.md#memory). The sound of a [movie](movies.md) takes it too |
 | The desk at `0x008000`, last words | The number of songs that were started, the sectors that have arrived, and how loud it is |
 | The report at `0x008400`, last words | The song that the ARM7 plays, the sectors that it has unpacked, and the frames of silence that had to follow |
 | ARM60 `0x1c5800` | The list of all songs: sectors, level, title and artist |

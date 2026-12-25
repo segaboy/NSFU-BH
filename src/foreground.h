@@ -24,7 +24,7 @@ static void near_patch(int x,int drift,int y,int w,int h,unsigned color,int kind
 }
 #ifdef NSFU_HUB
 /* The neon light lies along the edges of the car on the road, and shows in the wet behind it. */
-static void near_glow(const View *v,int rear,int steer,int floor) {
+static void near_glow(const Frame *v,int rear,int steer,int floor) {
     static const int8_t spot[][4]={{-64,-8,70,26},{64,-8,70,26},{-52,11,80,28},{52,11,80,28},{0,16,90,26}};
     static int beat;
     unsigned light=look_get(look_worn,LOOK_NEON);
@@ -38,12 +38,24 @@ static void near_glow(const View *v,int rear,int steer,int floor) {
         near_patch(rear+sign*ZOOM(v,40),-steer*2,floor+ZOOM(v,46),ZOOM(v,34),ZOOM(v,52),(rgb>>1)&0x7f7f7f,2);
 }
 #endif
+// The light of the headlights on the road, and the water that a nearby car throws up.
+static void near_beam(int sign,int steer) {
+    const Frame *v=FRAME;
+    near_patch(JOB->camera_x+sign*v->beam[1]+steer*4,-steer*3,JOB->horizon+v->beam[0],v->beam[2],v->beam[3],
+               0x353337+JOB->beam*0x030306,1);
+}
+static void near_wake(int sign) {
+    for(int i=0;i<JOB->wake;i++) {
+        int shift=(JOB->frame*13+i*37)&127;
+        int x=320+sign*(210+shift),y=JOB->horizon+shift;
+        tri(near_pt(x,y),near_pt(x+sign*54,y+24),near_pt(x+sign*54,y+25),0x8195a2);
+    }
+}
 static void near_car(void) {
-    int center=JOB->camera_x, horizon=JOB->horizon, steer=JOB->body_yaw>>8;
+    int center=JOB->camera_x, steer=JOB->body_yaw>>8;
     int rear=center-((steer*7)>>2);
-    const View *v=VIEW;
+    const Frame *v=FRAME;
     int floor=AXLE_ROW(v);
-    int brightness=0x353337+JOB->beam*0x030306;
     near_patch(rear+steer,-steer,floor,ZOOM(v,81),ZOOM(v,23),0x464344,0);
 #ifdef NSFU_HUB
     near_glow(v,rear,steer,floor);
@@ -51,15 +63,11 @@ static void near_car(void) {
     for(int sign=-1;sign<=1;sign+=2) {
         int wheel=rear+sign*ZOOM(v,48), tilt=(sign*steer)>>2;
         near_patch(wheel,0,floor+ZOOM(v,3)+tilt,ZOOM(v,27),ZOOM(v,13),0x2a2728,0);
-        near_patch(center+sign*v->beam[1]+steer*4,-steer*3,horizon+v->beam[0],v->beam[2],v->beam[3],brightness,1);
+        near_beam(sign,steer);
         near_patch(wheel,-steer*2,floor+ZOOM(v,43)+tilt,ZOOM(v,28),ZOOM(v,54),
                    0x320306+bound(JOB->lights,0,5)*0x100101,2);
         if(JOB->skid) near_patch(wheel,-steer*2,floor+ZOOM(v,65)+tilt,ZOOM(v,16),ZOOM(v,72),0x171717,3);
-        for(int i=0;i<JOB->wake;i++) {
-            int shift=(JOB->frame*13+i*37)&127;
-            int x=320+sign*(210+shift),y=horizon+shift;
-            tri(near_pt(x,y),near_pt(x+sign*54,y+24),near_pt(x+sign*54,y+25),0x8195a2);
-        }
+        near_wake(sign);
     }
     // The nitrous flame lights the road below it and shows in the wet.
     if(JOB->flame) for(int j=2;j<2+pipes;j++) {
@@ -71,6 +79,8 @@ static void near_car(void) {
 static void foreground_draw(void) {
     GP0=0xe1000200; // Dither these like the rest of the street.
     if(!car_hidden) near_car();
+    // The headlights turn with the camera at the bumper.
+    if(JOB->view==VIEW_BUMPER) for(int sign=-1;sign<=1;sign+=2) { near_beam(sign,0); near_wake(sign); }
     if(JOB->wind) {
         int dx=JOB->wind-4;
         for(int k=0;k<21;k++) {

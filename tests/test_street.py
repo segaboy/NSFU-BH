@@ -244,9 +244,9 @@ class Street(unittest.TestCase):
                 and p[4] >> 16 == ROAD and p[0] & 0xffffff not in (BARRIER, SIDE_STREET)}
 
     def test_road_reaches_the_lower_edge(self):
-        for view in (0, 1):
+        for view in (0, 1, 3):
             for steep in (-55, 0, 55):
-                for back in (0, 1100):
+                for back in (0, 1100)[:1 if view == 3 else 2]:  # The camera at the bumper never moves back.
                     for step in range(0, 2048, 97):
                         rows = self.rows(10*2048+step, VIEW=view, STEEP=steep, BACK=back)
                         self.assertEqual(max(rows), 480, (view, steep, back, step))
@@ -261,6 +261,38 @@ class Street(unittest.TestCase):
             for z in far:
                 self.assertLess(min(abs(z-130-other) for other in close), .02*z)
         self.assertEqual(260*400//670, 210*400//540)
+
+    def test_road_is_exact_right_in_front_of_the_bumper(self):
+        """There a strip is a metre long, and half the road takes eight tiles, or the road's middle would bend."""
+        for step in range(0, 2048, 97):
+            tiles = [p for p in self.scene(5*2048+step, 0, VIEW=3, STEEP=0) if p[0] >> 24 == 0x2c and p[4] >> 16 == ROAD
+                     and p[0] & 0xffffff not in (BARRIER, SIDE_STREET)]
+            rows = sorted({xy(p[k])[1] for p in tiles for k in (1, 3)})
+            depth = [100*400/(row-190) for row in rows if row > 230]
+            self.assertGreater(len(depth), 6)
+            for far, near in zip(depth, depth[1:]):
+                if far < 600:  # One row more or less is this much of the road.
+                    self.assertLess(far-near, 100+far*far/30000)
+            for p in tiles:
+                # The nearest strip ends at the lower edge. Tiles at the sides of the picture lose their outer corner.
+                if xy(p[1])[1] == 480 and -185 < min(xy(p[1])[0], xy(p[5])[0]) and max(xy(p[1])[0], xy(p[5])[0]) < 830:
+                    self.assertLessEqual(abs(xy(p[1])[0]-xy(p[5])[0]), 480)
+
+    def test_lamps_fade_beside_the_bumper(self):
+        """The GPU takes no corner far outside the picture. Drawn like the others, a lamp that goes by lit up all of the road."""
+        pools = {}
+        for view in (1, 3):
+            pools[view] = [p for step in range(0, 6*2048, 171) for p in self.scene(step, 700, VIEW=view)
+                           if p[0] >> 24 == 0x2e and p[4] >> 16 == 0xba and p[2] & 0xff == 0
+                           and 207 <= sum(xy(p[k])[1] for k in (1, 5))/2 < 480+12]
+        self.assertGreater(len(pools[3]), 100)
+        bright = [max((p[0] & 0xffffff).to_bytes(3, "little")) for p in pools[3]]
+        for p, light in zip(pools[3], bright):
+            wide = xy(p[3])[0]-xy(p[1])[0]
+            self.assertGreaterEqual(xy(p[1])[1], 190)  # No light above the horizon.
+            if wide > 900:
+                self.assertLess(light, 100)
+        self.assertGreater(max(bright), 120)
 
     def wall(self, z, flags, base):
         out = subprocess.run([self.exe, *map(str, (z, flags, base))], check=True, capture_output=True,

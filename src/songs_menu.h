@@ -5,7 +5,7 @@
 
 enum { SONG_LINES=13, SONG_LINE=22 };    /* What the list shows at once, and how far its lines are apart. */
 static const char *const volume_name[11]={"0","1","2","3","4","5","6","7","8","9","10"};
-static const uint8_t volume_row[]={VOLUME_MUSIC,VOLUME_EFFECTS,VOLUME_ENGINE,VOLUME_TYRES};
+static const uint8_t volume_row[SOUND_ROWS-SOUND_VOLUMES]={VOLUME_MUSIC,VOLUME_EFFECTS,VOLUME_ENGINE,VOLUME_TYRES,VOLUME_MOVIES};
 
 /* The rows of the page behind the music and its list are the volumes. */
 static void front_sound(int down) {
@@ -45,11 +45,11 @@ static void front_songs(int down) {
 static void front_draw_sound(void) {
     static const char *const from[]={"FROM THE DISC","GRID LIGHTS","OFF"};
     static const char *const hint[]={"SONGS IN MENU AND RACES","THE TUNE OF THIS GAME","NO MUSIC"};
-    static const char *const label[]={"SONGS","EFFECTS","ENGINE","TIRES"};
+    static const char *const label[]={"SONGS","EFFECTS","ENGINE","TIRES","MOVIES"};
     int music=music_from();
     front_line(SOUND_MUSIC,"MUSIC",from[music],0);
     front_line(SOUND_SONGS,"SONG LIST",songs_here()?0:"NOT ON THIS DISC",1);
-    for(int i=0;i<4;i++) {
+    for(int i=0;i<SOUND_ROWS-SOUND_VOLUMES;i++) {
         int row=SOUND_VOLUMES+i, volume=volume_get(volume_row[i]), y=front_top+front_pitch*row;
         front_line(row,label[i],volume_name[volume],0);
         for(int k=0;k<10;k++) h_line(150+9*k,y+12-k,6,k+3,k<volume?0x55eafa:0x24384f);

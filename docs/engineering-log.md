@@ -1,5 +1,61 @@
 # NSFU-BH engineering log
 
+## 2026-12-25 / 0.23.0
+
+### A camera at the bumper
+
+The PC game has three cameras, and the port had two of them. The third one looks from the
+car itself. It is a choice on the options page, and in a pause **W** and **S** now go through
+all three.
+
+| Question | Answer |
+| --- | --- |
+| What does the street need for it? | The two others look over the car, so nothing on the road was ever nearer than three metres. This lens sees the road from 1.5 m on. The strips of road are a metre long there, and half the width of the road takes eight tiles instead of four, or the line in its middle would bend |
+| What went wrong at first? | A black strip at the lower edge, because the program made the first strips short by their sector, and this lens has the car's own sector behind it. And a white flash for each lamp that went by: the GPU takes no corner far outside the picture, so the middle of the light moved to the middle of the road. Now a lamp fades within its last eight metres |
+| How does it move? | With the car. The others look along the road, and one sees the car turn. From the bumper one sees the road turn, by seven pixels for each degree, and the nose dive when the car brakes |
+| Is the car still there? | Its body, shadow and spray are not drawn. Its headlights still are, and other cars throw their shadows and lights on the road as before. The results show the car again |
+| What does it cost? | Nothing. The ARM60 saves the 8.7 ms that it needs to turn the car, and the ST018 draws a little more road. Over 23 seconds of the same race a frame takes 17.1 ms on average instead of 19.3 |
+| Did the other cameras change? | No. Recorded drives with both of them show the same 476 pictures as before, dot by dot |
+
+A new menu check drives a race from the bumper and compares it with the v19 package, value by
+value. `camera` films one with all three cameras.
+
+### The movies of the PC game
+
+The menu package now plays the [movies](movies.md) of the PC game: when it starts, in the
+career, and from a list in the options.
+
+| Question | Answer |
+| --- | --- |
+| Which part of the board plays them? | The PlayStation's motion decoder, which played the movies of its own games. BootHush had none until board v22, nor the direct memory access that feeds it and the video mode with 16.7 million colours |
+| How large can a picture be? | Sony's manual gives the decoder 9,000 squares of 16 by 16 pixels in a second. That is 320 by 240 pixels at 30 pictures, with no time to spare. The movies have black bars above and below, so 224 lines are enough. Such a picture takes 31.1 of its 33.3 ms |
+| Who unpacks them? | The R3000A, as in the PlayStation's games. The bits on the disc are codes of two to 22 bits, and the decoder wants whole words. One look into a table gives one or two codes. A made-up movie of noise has 22,000 codes in a picture, the most that the packer allows. Each one takes the R3000A 17 ms, and none is late |
+| What did the R3000A do until now? | It plans the corners of the rivals in every second picture, and still has the same program for that. Only its wait for the next order now looks for a movie too, and races have the same results as before |
+| Where is there room? | The R3000A used 256 bytes of its 2 MB. Now 1 MB is a ring for the drive, which holds two seconds of film. The two pages for the screen take the place of the street, so the menu draws its whole picture anew behind a movie |
+| And the sound? | It goes the way of a [song](songs.md), through the drive, the ARM7 and the sound chip. It begins with the first picture, and both run at the same speed from there |
+| What went wrong at first? | The first movie never began. The ARM60 waited until two pictures were ready, and the player keeps the second one until the first is on the screen |
+
+Two new menu checks compare the pictures on the screen with an exact decoder, and the sound with
+the disc. `movies` films the page and the beginning of a career.
+
+The converter has seen made-up movies in the PC game's own file format, but not yet those of the
+game.
+
+### Checks
+
+All of them ran on one build of the made-up game, without a display.
+
+| Check | Result |
+| --- | --- |
+| `check_hub.py`, 37 cases | All pass. The slowest frame of a race takes 25.6 of 33.3 ms |
+| `check_courses.py --menu`, seven courses from the launchers and again from the menu | The same place, time, hits and points on both ways, and no late frame. The slowest one takes 27.0 ms |
+| `causal.py --fixture` | 40 of 40 processors change what the player sees or hears when they stop |
+| Unit tests | All pass. 21 of them need game data or programs that this machine does not have, and skip |
+
+One fault came up while the next version was written: MIRROR OFF on the options page never hid
+the mirror, neither in this version nor in 0.17.0 and 0.22.0. The race program for a street
+with its walls did not ask for the choice. The next version does.
+
 ## 2026-12-24 / 0.22.0
 
 ### The recordings of the PC game

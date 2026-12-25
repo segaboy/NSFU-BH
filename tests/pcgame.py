@@ -580,6 +580,81 @@ def write_songs(folder):
     return found
 
 
+# ------------------------------------------------------------------ movies
+
+def movie(pictures, pcm, rate, after=0):
+    """A MAD file. Each picture consists of flat blocks: it has the brightness of every block of eight pixels, and both colors of every
+    square of sixteen, all of them between -128 and 127. The sound has plain samples and a column for each side. So many pictures come
+    behind its end."""
+    raw, ends = b"", np.linspace(0, len(pcm), len(pictures)-after+1).astype(int)
+
+    def part(tag, data):
+        data += bytes(-len(data) % 4)
+        return struct.pack("<4sI", tag, 8+len(data))+data
+    for i, (bright, blue, red) in enumerate(pictures):
+        rows, columns = blue.shape
+        four = bright.reshape(rows, 2, columns, 2).transpose(0, 2, 1, 3).reshape(rows, columns, 4)
+        means = np.concatenate((four, blue[:, :, None], red[:, :, None]), 2).reshape(-1).astype(int) & 255
+        # A block has eight bits for its mean, and two that end its waves.
+        bits = means[:, None] >> np.arange(7, -3, -1).clip(0) & 1
+        bits[:, 8:] = 1, 0
+        stream = np.packbits(np.pad(bits.reshape(-1), (0, -bits.size % 16)).astype(np.uint8)).view(">u2").astype("<u2").tobytes()
+        raw += part(b"MADk", struct.pack("<6x3HxB2x", 33, 16*columns, 16*rows, 1)+stream)
+        if i == 0:
+            # FFmpeg reads the tags behind the one that starts a list.
+            raw += part(b"SCHl", tags(x82=2, x83=0, x84=rate, x85=len(pcm)).replace(b"PT\0\0", b"PT\0\0\xfd"))
+        if i < len(ends)-1:
+            raw += part(b"SCDl", np.rint(pcm[ends[i]:ends[i+1]]).astype("<i2").tobytes())
+        if i == len(ends)-2:
+            raw += part(b"SCEl", b"")
+    return raw
+
+
+def film(count, seed, rows=16, bars=0, black=0):
+    """Pictures for movie(), 512 pixels wide. A bright stripe goes to the right by a block in each one. Bars are blocks at the top and at
+    the bottom, and the first pictures are black."""
+    random, found = np.random.default_rng(seed), []
+    for i in range(count):
+        bright, blue, red = np.full((2*rows, 64), -112), np.zeros((rows, 32), int), np.zeros((rows, 32), int)
+        if i >= black:
+            inside = slice(bars, 2*rows-bars)
+            bright[inside] = -60+random.integers(0, 50)
+            bright[inside, (4+i) % 64] = 100
+            blue[bars//2:rows-bars//2, :16], red[bars//2:rows-bars//2, 16:] = 60, 45
+        found.append((bright, blue, red))
+    return found
+
+
+STORY = {0: ("01_DAY", "02_FAN", "02_FAN"), 7: ("05_ENG", "", "06_SAM"), 9: ("", "07_GOD", "06_SAM")}  # Before a race, after a win and a loss.
+
+
+def write_movies(data, root):
+    """The movies of the game in another language, all of them short, and a career that names most of them. Returns their pictures."""
+    films, events = {}, b""
+    for i, (name, count, more) in enumerate((
+            ("logo_ger", 12, {}), ("THX_logo", 8, {}), ("e3_title", 21, dict(black=3)), ("GR01_DAY", 14, dict(bars=4)), ("GR02FANs", 7, {}),
+            ("GR02FANe", 6, {}), ("GR04GUMs", 6, dict(rows=32, bars=8)), ("GR05_ENG", 6, {}), ("GR06_SAM", 5, {}), ("GR07_GOD", 9, {}),
+            ("ger_drag", 5, {}), ("GR_DRIFT", 5, {}))):
+        rate = 48000 if "ger" in name and i == 0 else 44100
+        t = np.arange(round(count*1001/30000*rate)+rate*(name == "THX_logo"))/rate
+        pcm = np.stack([8000*np.sin(2*np.pi*(400+40*i+300*side)*t) for side in (0, 1)], 1)
+        films[name] = film(count, i, **more)
+        path = data/"Movies"/f"{name}.mad"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(movie(films[name], pcm, rate, 2*(name == "GR07_GOD")))
+    for number, (before, won, lost) in STORY.items():
+        raw = bytearray(0x14c)
+        struct.pack_into("<I", raw, 0, number)
+        for at, name in ((0xac, before), (0xc4, won), (0xb8, lost)):
+            struct.pack_into("<12s", raw, at, name.encode())
+        events += raw
+    front = data/"FrontEnd/FrontB.lzc"
+    front.write_bytes(front.read_bytes()+chunk(0x80034a00, chunk(0x34a02, events)))
+    titles = {0: "THE FIRST ONE", 7: "", 9: "NOODLES & NEON"}
+    (root/"career.json").write_text(json.dumps(dict(events=[dict(id=number, title=title) for number, title in titles.items()])))
+    return films
+
+
 def package(folder):
     """The same files in folder/data, and in folder/package what the converters need of a v19 package with this car."""
     data, root = Path(folder)/"data", Path(folder)/"package"

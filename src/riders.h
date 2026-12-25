@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Who drives in the next race, on board v21: three rivals and three cars of
+ * Who drives in the next race, on board v22: three rivals and three cars of
  * the traffic out of the list of the disc. The menu loads them while the
  * player looks at the page of the race. See field.h for their places. */
 #pragma once

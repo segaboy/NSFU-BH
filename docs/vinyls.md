@@ -1,6 +1,6 @@
 # Vinyls
 
-The menu of [board v21](menu.md) puts the vinyls of the PC game on the player's car: up to
+The menu of [board v22](menu.md) puts the vinyls of the PC game on the player's car: up to
 four on top of each other, each in up to three colours. The car wears them in the
 showroom, in the garage and in the race.
 

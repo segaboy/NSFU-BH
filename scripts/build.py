@@ -44,7 +44,11 @@ def launcher(out, shortcut, manifest, records=False):
     lock = manifest["board_id"] + ".lock.json"
     strict = " --strict-full" if machine.strict_args(manifest["board_id"]) else ""
     board = machine.board_file(out, lock).name
-    check = ["boothush.exe", lock, *([board] if board != lock else []), "nsfu.images.json", "dashboard.json", "processors.json",
+    images = "nsfu.images.json"
+    if (out/"play.images.json").is_file():  # The menu package has another one for the player, see hub.py.
+        images = "play.images.json"
+        manifest = json.loads((out/images).read_bytes())
+    check = ["boothush.exe", lock, *([board] if board != lock else []), images, "dashboard.json", "processors.json",
              *([manifest["media"]["path"]] if "media" in manifest else []), *[i["path"] for i in manifest["images"]]]
     cmd = ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
            'pushd "%~dp0" || exit /b 2']
@@ -53,7 +57,7 @@ def launcher(out, shortcut, manifest, records=False):
             'if /i "%~1"=="--check" set "mode=--ticks 16000000 --until-us 300000 --timeout-ms 15000 --check-stream"',
             'echo NSFU-BH   W/S drive   A/D steer   F nitrous   Space recover   E pause   R restart',
             'echo See processors.md for the complete board inventory. F2 monitor   F11 size   PgUp/PgDn pages',
-            f'".\\boothush.exe" --machine custom --board {board}{strict} --images nsfu.images.json %mode%',
+            f'".\\boothush.exe" --machine custom --board {board}{strict} --images {images} %mode%',
             'set "rc=%errorlevel%"', "popd", "exit /b %rc%", ":error",
             "echo Missing NSFU-BH data. Keep the whole package together.", "popd", "exit /b 2"]
     if records:

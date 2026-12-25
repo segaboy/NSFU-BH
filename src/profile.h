@@ -40,7 +40,7 @@ typedef struct {
 _Static_assert(sizeof(Records)<=1024,"record page too small");
 #define RECORDS ((volatile Records *)0x1a0000u)
 
-/* What follows in the save of board v21, whose drive keeps more than the battery of v19. */
+/* What follows in the save of hub.py's game, whose drive keeps more than the battery of v19. */
 typedef struct {
     unsigned magic;
     unsigned layer[24][4]; // The vinyls on every car of the menu, and on the one in the career. See livery.h.
@@ -51,6 +51,7 @@ typedef struct {
     unsigned songs[2];     // What the player has changed in the list of songs, two bits each. See songs.h.
     unsigned volumes;      // Four bits for each volume of voices.h, as the distance to the usual one.
     unsigned turns;        // Whose turn it is in that list, eight bits for the menu and eight for the races.
+    unsigned movies, seen; // A bit for each movie that the player has turned off, and for each that the career has shown. See movies.h.
 } Extras;
 #define EXTRAS_MAGIC 0x3145484eU /* NHE1 */
 #define EXTRAS ((volatile Extras *)0x1a0400u)

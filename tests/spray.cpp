@@ -24,6 +24,7 @@ static struct Port {
 #define JOB (&bus)
 #define NSFU_DRIFT
 static int inverse[2048];
+static int car_hidden;
 #include "spray.h"
 
 int main() {
@@ -81,5 +82,26 @@ int main() {
             if(frame<13) CHECK(changed>120);
             if(frame==18) CHECK(changed==0);
         }
+    }
+    // From the bumper there is nothing to see behind the car. Old spray
+    // does not hang in the air when another camera shows the car again.
+    for(int run=0;run<2;run++) {
+        spray_reset();
+        bus.view=0;
+        int left=0;
+        for(int frame=0;frame<12;frame++) {
+            std::copy(clean.begin(),clean.end(),ram.begin());
+            bus.frame=frame;
+            bus.distance=frame*200;
+            bus.drift=frame<10?256:0;
+            bus.slip_angle=frame<10?3584:0;
+            car_hidden=run && frame==9;
+            const auto before=gpu.gp0_words;
+            spray_draw();
+            CHECK(!gpu.pending());
+            if(car_hidden) CHECK(gpu.gp0_words==before);
+            left=ram!=clean;
+        }
+        CHECK(left==!run);
     }
 }

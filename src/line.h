@@ -155,8 +155,8 @@ static int line_keys(int pressed) {
 #endif
     }
 #endif
-    // Somebody else has to find the way through the menu.
-    keys=JOB->phase?keys|(pressed&~1):pressed;
+    // Somebody else has to find the way through the menu, and to choose a camera in a pause.
+    keys=JOB->phase && JOB->phase!=3?keys|(pressed&~1):pressed;
     if((unsigned)JOB->frame<LINE_FRAMES) LINE_LOG[JOB->frame]=keys;
     return keys;
 }
