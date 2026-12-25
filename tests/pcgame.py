@@ -358,8 +358,8 @@ def write(folder):
                     dressed[10+number] = (word+"GLASS", key(f"{name}_GLASS_{side}"))
                 whole = demo_car.join(*pieces)
                 more["TEXTURE_NAME"] = key(name)
-                if kind == "taillights":
-                    markers = [(side+"_BRAKELIGHT", marker(place)) for side, place in zip(("LEFT", "RIGHT"), car.brakes())]
+                lit = car.brakes() if kind == "taillights" else car.beams(style)
+                markers = [(f"{side}_{word}", marker(place)) for side, place in zip(("LEFT", "RIGHT"), lit)]
                 assert light
             solid(name+"_A", whole, 1, dressed, markers)
             part(name, kits.SLOTS[kind], level, i, name+"_A", brand="NOHATCHBACK" if kind == "spoiler" and i == 3 else "", **more)

@@ -34,7 +34,7 @@ static void boost_fx_draw(void) {
     if(JOB->phase!=2) return;
     int target=JOB->boosting ? bound(JOB->speed-22,0,144) : 0;
     boost_exposure+=bound(target-boost_exposure,-14,24);
-    if(boost_exposure<8) return;
+    if(boost_exposure<8 || looks_back) return; // Those behind the car have no trails.
     int cx=JOB->camera_x, cy=JOB->camera_y;
     int j=JOB->segment, f=JOB->distance&2047;
     int z=VIEW->lens-((f*100)>>8)+((JOB->camera_z*100)>>10);

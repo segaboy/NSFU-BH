@@ -61,7 +61,7 @@ static void planes19_draw(void) {
     static const uint8_t throttle_core[4]={0x82,0x96,0x98,0x9a};
     static int shown;
     if(!JOB->frame) planes19_init();
-    if(shown!=!!JOB->phase) {
+    if(shown!=(JOB->phase && !display_off)) {
         // The board shows both insets while their mark is in place.
         shown=!shown;
         PEDAL_CTRL=0x7fe00003;
@@ -70,7 +70,7 @@ static void planes19_draw(void) {
     if(!shown) return;
     unsigned pins=PEDAL_RIOT[0]; // SWCHA, active-low up and down.
     // The switches know the usual keys only.
-    unsigned pressed=JOB->phase!=1 && JOB->phase!=2 ? 0 : own_keys ? (unsigned)(JOB->keys&3)<<4 : ~pins;
+    unsigned pressed=JOB->phase!=1 && JOB->phase!=2 ? 0 : keys_changed ? (unsigned)(JOB->keys&3)<<4 : ~pins;
     unsigned brake=planes19_level(0,pressed&0x20,DRIVE_STOP);
     unsigned gas=planes19_level(1,pressed&0x10,DRIVE_GAS);
 

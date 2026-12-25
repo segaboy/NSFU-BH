@@ -6,11 +6,16 @@ typedef struct { int16_t x,y,z; uint16_t uv; } Vertex;
 typedef struct { unsigned page; Vertex v[4]; } Panel;
 #ifdef NSFU_PACK
 // For each panel the palette and the texture page of its picture, as the GPU takes them.
-typedef struct { unsigned count; Panel panels[10]; unsigned look[10],unused[44]; } Sector;
+// While the picture is missing, look has dark colours and own the real ones. See pictures.h.
+// A panel with a bit in boards stands across the street.
+typedef struct { unsigned count; Panel panels[10]; unsigned look[10],own[10],boards,unused[33]; } Sector;
 #else
 typedef struct { unsigned count; Panel panels[16]; } Sector;
 #endif
 _Static_assert(sizeof(Sector)==580,"city layout");
+#ifdef NSFU_PACK
+#define STREET ((Sector *)SATURN_LOW_BASE)
+#endif
 typedef struct { int x,y,w,s; } Projected;
 // NEAREST is for things beside the road, in steps of 12.5 cm. The road itself
 // goes on to CLOSEST cm. Its last strip begins at least UNDER cm from the lens.
@@ -38,6 +43,15 @@ static Ground line[24];
 #endif
 static int center,horizon,front;
 static const int *inv;
+
+// While the player looks back, another program draws the street. It is this source with NSFU_BACK. The road runs
+// the other way there, and what is on the right of a car lies on the left of the picture.
+#ifdef NSFU_BACK
+enum { BACK=1 };
+#else
+enum { BACK=0 };
+#endif
+#define FACING(n) (BACK?-(n):(n))
 
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
 // The GPU adds its offset to every corner. With this one the leftmost column and the highest row
@@ -343,7 +357,7 @@ static void lamp(Projected a,int side,int flags,int id) {
     int s=a.s>>8,x=a.x+side*a.w,y=a.y;
     if(s<2 || x < -s*5 || x>640+s*5) return;
     int h=y-7*s,tip=x-side*2*s,thick=1+(s>>3);
-    int active=(flags>>(side>0))&1;
+    int active=(flags>>(FACING(side)>0))&1;
     if(!active && (id&3)!=1) return;
     unsigned warm=(id&4)?0xffb864:0xb4d6ff;
     quad(pt(x,y),pt(x+thick,y),pt(x,h),pt(x+thick,h),0x404447);
@@ -408,7 +422,7 @@ static void project(void) {
 #endif
     inv=(const int *)(BASE+JOB->inverse);
 #ifdef NSFU_PACK
-    if(JOB->room) {
+    if(!BACK && JOB->room) {
         // The picture of the showroom lies in the place of the sky, 640 pixels wide instead of 1024. The ARM60
         // draws on it.
         PORT(PVR2_BASE+0x50)=0;
@@ -422,7 +436,7 @@ static void project(void) {
     }
     PORT(PVR2_BASE+0x5c)=(193u<<20)|(479u<<10)|319;
 #endif
-    int start=JOB->segment,n=JOB->count,relative=JOB->lateral;
+    int start=JOB->segment,n=JOB->count,relative=FACING(JOB->lateral);
     int steer=bound(JOB->steer>>8,-17,17);
     front=JOB->distance&2047;
 #ifdef HOLD_VIEW
@@ -440,18 +454,8 @@ static void project(void) {
     PORT(PVR2_BASE+0x50)=(unsigned)bound(96+steer+((relative*3)>>8),0,192)*4;
 #ifdef SATURN_VDP2_BASE
     volatile uint16_t *sky=(volatile uint16_t *)SATURN_VDP2_BASE;
-    // Pan the tower plane faster than the sky. Integrate only the interpolated
-    // change of direction, preserving continuity across sector boundaries.
-    static int last_id,old_yaw,yaw;
-    if(JOB->phase==1) yaw=old_yaw=0;
-    else if(start!=last_id && (last_id+1==start || (start==0 && last_id==n-1)))
-        yaw+=path[last_id].bend;
-    else if(start!=last_id && (start+1==last_id || (last_id==0 && start==n-1)))
-        yaw-=path[start].bend;
-    last_id=start;
-    int heading=yaw+((path[start].bend*front)>>11);
-    old_yaw+=(heading-old_yaw)>>2;
-    sky[1]=(192+(old_yaw>>2)+steer*3+((relative*7)>>8))&1023;
+    // Pan the tower plane faster than the sky. The view back shows the other half of it.
+    sky[1]=(192+JOB->towers+steer*3+((relative*7)>>8)+512*BACK)&1023;
     sky[2]=bound(207-horizon,-8,8)&255;
     sky[0]=1;
 #endif
@@ -463,6 +467,8 @@ static void project(void) {
 #ifdef OFFSET
     GP0=OFFSET;
 #endif
+    // Behind the car the first sample is the end of its own sector.
+    if(BACK) front=2048-front;
     int x=-((relative*100)>>8),z=LENS_Z-((front*100)>>8);
 #ifdef NSFU_PACK
     z+=(JOB->camera_z*100)>>10;
@@ -472,22 +478,36 @@ static void project(void) {
     streaks=0;
     // Camera follows the same fraction of a bend and grade as the car.
     // At a sector change the former second sample becomes the first.
-    int bend=bound(path[j].bend,-220,220);
+    int bend=FACING(bound(path[j].bend,-220,220));
     dir=-((bend*front)>>11);
     x-=((((2*dir+bend)*400)>>10)*front)>>11;
-    h=-((bound(path[j].slope,-55,55)*front)>>11);
-    const struct Route *last=&path[j?j-1:n-1];
-    int pd=dir-bound(last->bend,-220,220);
-    // Barriers and kerbs read the sector number, so it needs its own.
-    Ground prior={x-(((pd+dir)*400)>>10),z-800,h-bound(last->slope,-55,55),last->width,pd,j?j-1:n-1,0};
+    h=-((FACING(bound(path[j].slope,-55,55))*front)>>11);
+#ifdef NSFU_BACK
+    if(++j==n) j=0;
+    const struct Route *last=&path[j];
+    int before=j+1==n?0:j+1,wide=path[before].width;
+#else
+    int before=j?j-1:n-1;
+    const struct Route *last=&path[before];
+    int wide=last->width;
 #endif
+    int pd=dir-FACING(bound(last->bend,-220,220));
+    // Barriers and kerbs read the sector number, so it needs its own.
+    Ground prior={x-(((pd+dir)*400)>>10),z-800,h-FACING(bound(last->slope,-55,55)),wide,pd,before,0};
+#endif
+    // Every sample is the start of the sector with its number.
     for(int i=0;i<17;i++) {
         struct Route r=path[j];
         line[i]=(Ground){x,z,h,r.width,dir,j,r.scenery};
-        int next=bound(dir+bound(r.bend,-220,220),-980,980);
-        x+=((dir+next)*400)>>10;
-        dir=next; z+=800; h+=bound(r.slope,-55,55);
+#ifdef NSFU_BACK
+        if(--j<0) j=n-1;
+        r=path[j];
+#else
         if(++j==n) j=0;
+#endif
+        int next=bound(dir+FACING(bound(r.bend,-220,220)),-980,980);
+        x+=((dir+next)*400)>>10;
+        dir=next; z+=800; h+=FACING(bound(r.slope,-55,55));
     }
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
     ground_pass(&prior);
@@ -496,16 +516,17 @@ static void project(void) {
     Projected b=point(line[16].x,line[16].z,line[16].h,line[16].w);
 #ifdef NSFU_TA
 #ifdef NSFU_PACK
-    int ahead=street_at(path,line[16].id),here=street_at(path,line[15].id);
+    int ahead=street_at(path,line[16].id-BACK),here=street_at(path,line[15+BACK].id);
 #endif
     for(int i=15;i>=-1;i--) {
         const Ground *g=i<0?&prior:line+i;
         const Ground *next=line+(i+1);
+        const Ground *own=BACK?next:g; // Where the sector between them starts.
         int street=0;
 #ifdef NSFU_PACK
-        if(i>=0 && i<=15-(JOB->skyline_cut>>1)) city(g,i<6?10:i<10?6:3);
+        if(i>=0 && i<=15-(JOB->skyline_cut>>1)) city(own,i<6?10:i<10?6:3);
         // Lower the rail to the pavement where it starts and ends.
-        int to=ahead,from=street_at(path,g->id-1);
+        int to=ahead,from=street_at(path,g->id-!BACK);
         street=ahead=here; here=from;
         int full=(from==2?1:0)|(to==2?2:0);
         if(street!=2) full=0;
@@ -523,6 +544,7 @@ static void project(void) {
                 g->h+(((next->h-g->h)*f)>>3),g->w+(((next->w-g->w)*f)>>3));
             if(a.y>b.y) {
                 int v=255-((255*f)>>3),u=255-((255*(f+step))>>3);
+                if(BACK) { v=255-v; u=255-u; }
                 if(a.y>480) {
                     // Clip position and texture phase together at the lower edge.
                     int mix=lower_edge(&a,&b);
@@ -557,16 +579,22 @@ static void project(void) {
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
                 for(int side=-1;side<=1;side+=2) {
-                    int wall=street==1?0:barrier_height(g->id,side,f)|barrier_height(g->id,side,f+step)<<4;
+                    int wall=street==1?0:barrier_height(own->id,FACING(side),BACK?8-f:f)|
+                        barrier_height(own->id,FACING(side),BACK?8-f-step:f+step)<<4;
                     road(a,b,v,u,side,tint,street|wall<<12);
                 }
 #else
                 road(a,b,v,u,-1,tint,street); road(a,b,v,u,1,tint,street);
 #endif
 #ifdef NSFU_PACK
-                if((street&3)==1 && !(g->id&1) && i<6 && f==0) {
+                if((street&3)==1 && !(own->id&1) && i<6 && f==0) {
+                    // Two metres from the start of the sector.
+#ifdef NSFU_BACK
+                    crossing(point(own->x+((g->x-own->x)>>2),own->z-200,own->h,own->w),point(own->x,own->z,own->h,own->w));
+#else
                     Projected back=point(g->x+((next->x-g->x)>>2),g->z+200,g->h,g->w);
                     crossing(a,back);
+#endif
                 }
 #endif
             }
@@ -576,7 +604,7 @@ static void project(void) {
         if(i<0 || b.y>=480) break;
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-        roadside(g,street);
+        roadside(g,BACK?from:street);
 #endif
         lamp(b,-1,g->flags,g->id); lamp(b,1,g->flags,g->id);
     }

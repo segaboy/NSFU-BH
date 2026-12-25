@@ -24,7 +24,7 @@ static struct Port {
 #define JOB (&bus)
 #define NSFU_DRIFT
 static int inverse[2048];
-static int car_hidden;
+static int car_hidden, looks_back;
 #include "spray.h"
 
 int main() {
@@ -36,13 +36,15 @@ int main() {
     GP0=0xe3000000;
     GP0=0xe4000000|(479<<10)|639;
     spray_open();
-    CHECK(!gpu.pending() && gpu.gp0_words==280 && gpu.uploads==2);
+    CHECK(!gpu.pending() && gpu.gp0_words==291 && gpu.uploads==3);
     spray_reset();
-    CHECK(gpu.gp0_words==280); // The start of a race leaves the mask alone.
+    CHECK(gpu.gp0_words==291); // The start of a race leaves the mask alone.
     for(unsigned i=0;i<1024*512;i++) {
         unsigned x=i%1024,y=i/1024;
         if(x>=512 && x<528 && y>=480) continue;
         if(x>=256 && x<288 && y==510) continue;
+        // The colors of a wall whose picture is missing. They are opaque and almost black.
+        if(x>=288 && x<304 && y==510) { CHECK(ram[2*i]==0x42 && ram[2*i+1]==0x08); continue; }
         CHECK(ram[2*i]==0x20 && ram[2*i+1]==0x20);
     }
     const auto clean=ram;
@@ -83,9 +85,9 @@ int main() {
             if(frame==18) CHECK(changed==0);
         }
     }
-    // From the bumper there is nothing to see behind the car. Old spray
-    // does not hang in the air when another camera shows the car again.
-    for(int run=0;run<2;run++) {
+    // From the bumper and in front of the car there is no spray to see. Old
+    // spray does not hang in the air when the camera is behind the car again.
+    for(int run=0;run<3;run++) {
         spray_reset();
         bus.view=0;
         int left=0;
@@ -95,11 +97,12 @@ int main() {
             bus.distance=frame*200;
             bus.drift=frame<10?256:0;
             bus.slip_angle=frame<10?3584:0;
-            car_hidden=run && frame==9;
+            car_hidden=run==1 && frame==9;
+            looks_back=run==2 && frame==9;
             const auto before=gpu.gp0_words;
             spray_draw();
             CHECK(!gpu.pending());
-            if(car_hidden) CHECK(gpu.gp0_words==before);
+            if(car_hidden || looks_back) CHECK(gpu.gp0_words==before);
             left=ram!=clean;
         }
         CHECK(left==!run);

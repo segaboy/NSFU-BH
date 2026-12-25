@@ -210,6 +210,14 @@ void boot(void) {
         int seq=JOB->request;
         if(seq==JOB->reply) { IDLE(); continue; }
         FENCE();
+#ifdef NSFU_PACK
+        // The other direction needs the other program. swap.c starts it, and it finds the same request.
+        if(JOB->back!=BACK) {
+            register unsigned from __asm__("r0")=BASE+STREETS+(BACK?0:STREETS_BYTES);
+            __asm__ volatile("mov r1,#0x4000\n\tsub pc,r1,%0"::"i"(0x4000-STREETS_SWAP),"r"(from):"r1");
+            __builtin_unreachable();
+        }
+#endif
         project();
 #ifdef NSFU_AUX19
         // Return the incident light plus a contribution from the highlights

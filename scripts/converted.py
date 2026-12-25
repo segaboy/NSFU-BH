@@ -23,6 +23,7 @@ def _looks(old):
         end=at+4+count*city.QUAD.size
         result[end:at+city.STRIDE]=bytes(at+city.STRIDE-end)
         struct.pack_into("<I",result,at,count)
+        looks=[]
         for i in range(count):
             word,=struct.unpack_from("<I",old,at+4+i*city.QUAD.size)
             window=word>>24==0xe2
@@ -30,7 +31,8 @@ def _looks(old):
             require(page<3,"unknown texture page")
             x,y,row=visuals.PAGES[1+page]
             struct.pack_into("<I",result,at+4+i*city.QUAD.size,word if window else 0xe2000000)
-            struct.pack_into("<I",result,at+city.LOOKS_AT+4*i,row<<22|0x80|y//256<<4|x//64)
+            looks.append(row<<22|0x80|y//256<<4|x//64)
+        city.describe(result,at,count,looks)
     return bytes(result)
 
 

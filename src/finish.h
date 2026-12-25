@@ -36,10 +36,13 @@ static void finish_draw(void) {
 #ifdef COURSE_FINISH
     if(j && j<=COURSE_FINISH) n=COURSE_FINISH-j;
 #endif
+    // The line is the start of a sector and lies on its first metres. Behind the car these are on this side of it.
+    int line=j+n, step=looks_back?-1:1;
+    if(looks_back) { n=j+1; line=0; }
     if(n>15) return;
     ahead_update();
-    const RoadRow *r=ahead+n;
-    int width=course[j+n<COURSE_COUNT?j+n:0].width;
+    const RoadRow *r=ahead+n, *next=r+step;
+    int width=course[line<COURSE_COUNT?line:0].width;
     if(r->z<300) return;
     // The grid stands below the gate. It would only cover the start lights.
     if(j || JOB->distance>=2048 || !JOB->phase) finish_gate(r,width);
@@ -47,8 +50,10 @@ static void finish_draw(void) {
     if(a.y>r->crest) return;
     int level=bound(216-(r->z>>6),90,200);
     for(int row=1;row<5;row++) {
-        RoadCut b=road_cut(r->x+(r[1].x-r->x)*row/10,r->z+80*row,r->h+(r[1].h-r->h)*row/10,width);
-        if(b.y<a.y) for(int i=-8;i<8;i++) {
+        int z=r->z+step*80*row;
+        if(z<300) break;
+        RoadCut b=road_cut(r->x+(next->x-r->x)*row/10,z,r->h+(next->h-r->h)*row/10,width);
+        if((a.y-b.y)*step>0) for(int i=-8;i<8;i++) {
             int p=a.mid+((a.edge*i)>>3), q=a.mid+((a.edge*(i+1))>>3);
             if(q<r->left || p>r->right) continue;
             quad(rawxy(b.mid+((b.edge*i)>>3),b.y),rawxy(b.mid+((b.edge*(i+1))>>3),b.y),

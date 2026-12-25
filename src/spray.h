@@ -64,6 +64,9 @@ static void spray_open(void) {
         unsigned a=i?0x8000+i*1057:0;
         GP0=a|((0x8000+(i+1)*1057)<<16);
     }
+    // Behind it the one of a wall without light. See pictures.h.
+    GP0=0xa0000000; GP0=rawxy(288,510); GP0=rawxy(16,1);
+    for(int i=0;i<8;i++) GP0=0x08420842;
     GP0=0xa0000000; GP0=rawxy(512,480); GP0=rawxy(16,32);
     unsigned seed=0xc13579ab,packed=0;
     for(int y=-15;y<=16;y++) {
@@ -97,7 +100,7 @@ static void spray_patch(int x,int y,int w,int h,int dx,unsigned rgb,unsigned fli
 
 static void spray_draw(void) {
     if(JOB->phase!=2) return;
-    if(car_hidden) { spray_reset(); return; }
+    if(car_hidden || looks_back) { spray_reset(); return; }
     // Use ST018's own axle and contact shadow projection in native pixels.
     int steer=JOB->body_yaw>>8;
     int rear=JOB->camera_x-((steer*7)>>2);

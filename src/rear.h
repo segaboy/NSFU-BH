@@ -43,7 +43,7 @@ static void rear_frame(volatile uint16_t *image) {
 }
 
 static void rear_view(void) {
-    if(JOB->phase!=2 || JOB->wrong || driver.missed || JOB->elapsed<=45) {
+    if(mirror_rests()) {
         VDP_WORD(0)=0;
         return;
     }

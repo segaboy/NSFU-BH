@@ -49,6 +49,10 @@ int main(int argc,char **argv) {
             for(int k=0;k<4;k++) p->v[k].z=k&1?400:-400;
             if(*argv[4]=='t') for(int k=0;k<4;k++) p->v[k].uv=UV(k<2?0:63,k&1?63:0);
         }
+        if(argc>4 && *argv[4]=='b') {  // a board across the street
+            for(int k=0;k<4;k++) { p->v[k].x=k&1?600:-600; p->v[k].z=0; }
+            ((Sector *)sectors)->boards=1;
+        }
         p->page=argc>5?strtoul(argv[5],0,16):0xe2000000;
         ((Sector *)sectors)->look[0]=0x7d400000|0x8c;
         GP0=OFFSET;
@@ -63,6 +67,12 @@ int main(int argc,char **argv) {
     // A bend, a crest and a street that narrows by a third in one sector. Or steep hills.
     const char *steep=getenv("STEEP");
     for(int i=0;i<64;i++) path[i]=(struct Route){i>20&&i<34?90:0,steep?atoi(steep):i>40?30:-10,i%9<5?1000:660,3};
+    if(getenv("TURNED")) {
+        // The same road the other way.
+        struct Route old[64];
+        for(int i=0;i<64;i++) old[i]=path[i];
+        for(int i=0;i<64;i++) path[i]=(struct Route){-old[63-i].bend,-old[63-i].slope,old[(64-i)&63].width,3};
+    }
     JOB->road=0x1000; JOB->inverse=0x2000; JOB->count=64; JOB->phase=2;
     JOB->distance=atoi(argv[1]); JOB->segment=(JOB->distance>>11)&63;
     JOB->lateral=atoi(argv[2]); JOB->camera_x=320; JOB->camera_y=steep?190:207;
@@ -108,19 +118,21 @@ class Street(unittest.TestCase):
         cls.addClassCleanup(cls.folder.cleanup)
         source, cls.exe = (Path(cls.folder.name)/n for n in ("street.c", "street.exe"))
         source.write_text(HARNESS, encoding="ascii")
-        subprocess.run([cc, "-std=gnu11", "-O1", "-DNSFU_PACK", "-DNSFU_AUX19", "-DNSFU_TA", "-DNSFU_CITY",
-                        "-DNATIVE_480", "-I", ROOT/"src", source, "-o", cls.exe], check=True, timeout=60)
+        cls.back = cls.exe.with_name("back.exe")  # The program for the look back.
+        for exe, option in ((cls.exe, "-UNSFU_BACK"), (cls.back, "-DNSFU_BACK")):
+            subprocess.run([cc, "-std=gnu11", "-O1", "-DNSFU_PACK", "-DNSFU_AUX19", "-DNSFU_TA", "-DNSFU_CITY",
+                            "-DNATIVE_480", option, "-I", ROOT/"src", source, "-o", exe], check=True, timeout=60)
         cls.scenes = [cls.scene(step*2048+step*331, (step % 5-2)*400) for step in range(48)]
 
     @classmethod
-    def words(cls, distance, lateral, **setting):
-        out = subprocess.run([cls.exe, str(distance), str(lateral)], check=True, capture_output=True, text=True, timeout=10,
-                             env={**os.environ, **{name: str(value) for name, value in setting.items()}}).stdout
+    def words(cls, distance, lateral, program=None, **setting):
+        out = subprocess.run([program or cls.exe, str(distance), str(lateral)], check=True, capture_output=True, text=True,
+                             timeout=10, env={**os.environ, **{name: str(value) for name, value in setting.items()}}).stdout
         return [int(word, 16) for word in out.split()]
 
     @classmethod
-    def scene(cls, distance, lateral, **setting):
-        return list(packets(cls.words(distance, lateral, **setting)))
+    def scene(cls, distance, lateral, program=None, **setting):
+        return list(packets(cls.words(distance, lateral, program, **setting)))
 
     def test_no_corner_needs_a_sign(self):
         """The offset of the GPU makes the clamps short. The ARM60 draws its instruments without it."""
@@ -329,8 +341,8 @@ class Street(unittest.TestCase):
             # The upper and the lower edge show the same part of the picture.
             self.assertEqual([sides[0][k] & 255 for k in (2, 4)], [sides[0][k] & 255 for k in (6, 8)])
 
-    def one_wall(self, z, window, place="right"):
-        out = subprocess.run([self.exe, str(z), "0", "0", place, f"{window:x}"], check=True, capture_output=True,
+    def one_wall(self, z, window, place="right", program=None):
+        out = subprocess.run([program or self.exe, str(z), "0", "0", place, f"{window:x}"], check=True, capture_output=True,
                              text=True, timeout=10).stdout
         return list(packets([int(w, 16) for w in out.split()]))
 
@@ -377,6 +389,75 @@ class Street(unittest.TestCase):
                     for a, b in zip(half, half[1:]):  # no gap in place or texture
                         self.assertEqual((a[5], a[7], a[6] & 0xffff, a[8] & 0xffff),
                                          (b[1], b[3], b[2] & 0xffff, b[4] & 0xffff))
+
+    def test_the_view_back_shows_the_same_road(self):
+        """Behind a car the road looks like the one ahead of a car that goes the other way."""
+        def edges(scene):
+            """For every row where a strip begins, the outer corners of the road's left and right half."""
+            found = {}
+            for p in scene:
+                if p[0] >> 24 == 0x2c and p[4] >> 16 == ROAD and p[0] & 0xffffff not in (BARRIER, SIDE_STREET):
+                    for inner, outer in ((1, 5), (3, 7)):
+                        (x, y), (end, _) = xy(p[inner]), xy(p[outer])
+                        if y < 480 and x != end:
+                            sides = found.setdefault(y, {})
+                            sides[end > x] = (min, max)[end > x](end, sides.get(end > x, end))
+            return found
+        checked = 0
+        for step in range(40):
+            distance, lateral = step*3271+77, (step % 5-2)*300
+            back = edges(self.scene(distance, lateral, self.back))
+            turned = edges(self.scene(64*2048-distance, -lateral, TURNED=1))
+            self.assertGreater(len(back), 10)
+            for y, sides in back.items():
+                near = [row for row in turned if abs(row-y) <= 1]
+                self.assertTrue(near, (step, y))
+                for right, x in sides.items():
+                    if -185 < x < 830:
+                        self.assertLessEqual(min(abs(turned[row].get(right, 9999)-x) for row in near), 12 if y > 300 else 6,
+                                             (step, y))
+                        checked += 1
+        self.assertGreater(checked, 800)
+
+    def test_barriers_stand_where_they_stood(self):
+        """Seen from the front and from behind, a barrier is the same one."""
+        def places(scene, sign, distance):
+            """Side and sector of all barriers up to 30 m away."""
+            found = set()
+            for i, p in enumerate(scene):
+                if p[0] & 0xffffff != BARRIER:
+                    continue
+                kerb = next(q for q in reversed(scene[:i]) if q[0] & 0xffffff == KERB)
+                side = 1 if xy(kerb[5])[0] > xy(kerb[1])[0] else -1
+                rows = [xy(p[k])[1] for k in (5, 7)]
+                if min(rows) > 222 and max(rows) < 470:
+                    # The lens is 2.6 m above the road and the kerb 16 cm. The lens stands 6.7 m behind the car.
+                    ahead = sum((260-16)*400/(row-190) for row in rows)/2-670
+                    found.add((sign*side, int(distance/2048+sign*ahead/800)))
+            return found
+        front, behind = set(), set()
+        for sector in range(12, 40):
+            front |= places(self.scene(sector*2048+700, 0, STEEP=0), 1, sector*2048+700)
+            behind |= places(self.scene(sector*2048+700, 0, self.back, STEEP=0), -1, sector*2048+700)
+        both = {(side, at) for side in (-1, 1) for at in range(16, 36)}
+        self.assertGreater(len(front & both), 5)
+        self.assertEqual(front & both, behind & both)
+
+    def test_pictures_read_the_same_from_behind(self):
+        def rightward(scene):
+            faces = [p for p in scene if p[0] >> 24 == 0x2c and p[4] >> 16 == 0x8c and xy(p[1])[0] != xy(p[3])[0]]
+            self.assertTrue(faces)
+            return {(xy(p[1])[0] < xy(p[3])[0]) == (p[2] & 255 < p[4] & 255) for p in faces}
+        for place in ("right", "left", "shop", "plain", "board"):
+            for z in (3400, 5000):
+                ahead, back = (rightward(self.one_wall(z, 0xe2000000, place, program)) for program in (self.exe, self.back))
+                self.assertEqual(ahead, {place in ("left", "board")}, place)
+                self.assertEqual(back, ahead, place)
+        # What is on the right lies on the left then.
+        for place, side in (("left", 1), ("right", -1)):
+            for p in self.one_wall(5000, 0xe2000000, place, self.back):
+                if p[0] >> 24 == 0x2c:
+                    self.assertGreater(side*(xy(p[1])[0]-320), 0)
 
     def lights(self, scene):
         """Added light: streak or pool, colour, then the middle, top and half width."""

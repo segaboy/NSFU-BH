@@ -29,7 +29,7 @@ typedef struct {
     // The player's own mix of parts for every car of the menu, two bits for each part.
     unsigned mix[24];
     Career career;
-    unsigned options, keys; // Of options.h.
+    unsigned options, keys; // Of options.h. The keys are those of the first eight actions.
     // The look of every car of the menu, and the one in the career. See looks.h.
     unsigned look[24];
     CareerLooks dress;
@@ -52,6 +52,7 @@ typedef struct {
     unsigned volumes;      // Four bits for each volume of voices.h, as the distance to the usual one.
     unsigned turns;        // Whose turn it is in that list, eight bits for the menu and eight for the races.
     unsigned movies, seen; // A bit for each movie that the player has turned off, and for each that the career has shown. See movies.h.
+    unsigned keys;         // Of the actions that only the menu's board has, in options.h.
 } Extras;
 #define EXTRAS_MAGIC 0x3145484eU /* NHE1 */
 #define EXTRAS ((volatile Extras *)0x1a0400u)
@@ -61,6 +62,17 @@ static inline void extras_open(volatile Extras *e) {
     if (e->magic==EXTRAS_MAGIC) return;
     for (unsigned i=0;i<sizeof(Extras)/4;i++) ((volatile unsigned *)e)[i]=0;
     e->magic=EXTRAS_MAGIC;
+}
+/* The keys that the player chose. The extras are only there on the menu's board. */
+static inline KeyMap record_keys(const volatile Records *p,const volatile Extras *e) {
+    KeyMap map={{p->keys,e?e->keys:0}};
+    return map;
+}
+/* Whoever has no valid map gets the usual keys. Without the extras that is also one with a key of their actions. */
+static inline void record_open_keys(volatile Records *p,volatile Extras *e) {
+    if (keys_valid(record_keys(p,e))) return;
+    p->keys=0;
+    if (e) e->keys=0;
 }
 
 /* 1001 to 1008 are circuits and 1102 to 1109 sprints. In reverse they start
@@ -140,7 +152,6 @@ static inline void record_open(volatile Records *p) {
     for (int i=0;i<24;i++) p->mix[i] &= 0x3ffff;
     p->menu_pro &= 1;
     p->options &= OPTION_ALL;
-    if (!keys_valid(p->keys)) p->keys=0;
     if (!p->laps || p->laps>3) p->laps=1;
     if (p->paint>=paint_count(p->beaten)) p->paint=0;
     for (int i=0;i<RECORD_COURSES;i++) {

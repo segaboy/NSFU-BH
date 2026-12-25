@@ -81,11 +81,11 @@ int main(void) {
            HUB_MOVIES_MOST, HUB_SCENES, HUB_FIRSTS);
     printf("\"desk\":[%zu,%zu,%zu,%zu,%zu,%d,%d],", offsetof(MovieDesk, fed), offsetof(MovieDesk, works), offsetof(MovieDesk, late), sizeof(MovieDesk),
            sizeof(MoviePicture), MOVIE_RING_BYTES, MOVIE_RUNS_BYTES);
-    printf("\"session\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
+    printf("\"session\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubSession), offsetof(HubSession, mesh),
            offsetof(HubSession, kit_car), offsetof(HubSession, error), offsetof(HubSession, have),
            offsetof(HubSession, shapes_car), offsetof(HubSession, block), offsetof(HubSession, next), offsetof(HubSession, ride),
            offsetof(HubSession, skin), offsetof(HubSession, pane), offsetof(HubSession, sound), offsetof(HubSession, song),
-           offsetof(HubSession, intro));
+           offsetof(HubSession, intro), offsetof(HubSession, bare));
     printf("\"program\":[%zu,%zu]}", sizeof(HubProgram), offsetof(HubProgram, event));
 }
 '''
@@ -181,10 +181,10 @@ class Layout(unittest.TestCase):
             desk=[desk["fed"], desk["works"], desk["late"], 4*len(desk), 12, moviebank.RING, 1 << 16],
             cast=[cast.HEAD.size+cast.MOST*cast.RIDE.size, 4, 8, 12, cast.HEAD.size, cast.RIDE.size],
             shapes=[4096, 8, 8+2*(most["KINDS"]+1), bodywork.HEAD.size],
-            session=[intro+4, at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12, riders, riders+4*most["RIDERS"], skin, skin+8,
-                     sound, song, intro],
+            session=[intro+8, at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12, riders, riders+4*most["RIDERS"], skin, skin+8,
+                     sound, song, intro, intro+4],
             program=[28, 16]))
-        self.assertEqual([hub.session(range(len(hub.PARTS)), wanted)[intro:] for wanted in (False, True)], [bytes(4), b"\1\0\0\0"])
+        self.assertEqual([hub.session(range(len(hub.PARTS)), wanted)[intro:] for wanted in (False, True)], [bytes(8), b"\1"+bytes(7)])
         self.assertEqual((cast.MOST, cast.SECTORS), (most["RIDES"], most["RIDE_SECTORS"]))
         self.assertEqual(end, hub.behind("career"))
 
@@ -554,7 +554,7 @@ class Menu(unittest.TestCase):
 
     def test_menu(self):
         names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "save file", "options",
-                 "damaged disc", "camera", "other cars", "first event", "lost event", "locked vinyl", "sounds", "stick", "music",
+                 "damaged disc", "camera", "hand brake", "look back", "other cars", "first event", "lost event", "locked vinyl", "sounds", "stick", "music",
                  "sound page", "movies", "story movies"]
         folder = self.root/"runs"
         folder.mkdir()

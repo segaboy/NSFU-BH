@@ -217,6 +217,7 @@ class Guest(unittest.TestCase):
         raw, _ = shapes.block(surface, near, grey, (256, 128), mounts=[(-.5, .25, .75), (.5, 0, .9)])
         self.assertEqual(set(shapes.unpack(raw)["light"][:, 0]//16), set(range(6)))
         for case in (dict(turn=0, away=7.8, eye=2.8), dict(turn=.2, away=7.4, eye=2.6, tilt=.02, roll=-.03, phase=5),
+                     dict(turn=np.pi+.2, away=7.4, eye=2.6, tilt=-.02, roll=.03, phase=69, everything=2),  # The look back.
                      dict(turn=2.5, away=6.6, eye=1.55, phase=101, everything=1, x=450),
                      dict(turn=-1.2, away=6.6, eye=1.55, phase=127, everything=1, shift=(-1, .5, -.6)),
                      dict(turn=.7, away=7.5, eye=1.25, phase=14, everything=1, shift=(-1, .5, -.6), y=160, zoom=2.125)):
@@ -273,7 +274,7 @@ class DemoCar(unittest.TestCase):
                 facts = shapes.about(raw)
                 self.assertLessEqual(len(raw), shapes.ROOM[kind], kind)
                 self.assertEqual(facts["copies"], 2 if kind == "exhaust" else 1)
-                self.assertEqual(facts["mounts"], 2 if kind == "taillights" else 1 if kind == "exhaust" else 0)
+                self.assertEqual(facts["mounts"], 2 if kind.endswith("lights") else 1 if kind == "exhaust" else 0)
                 self.assertEqual(bool(facts["pipes"]), kind == "rear bumper")
         race = sum(shapes.about(raws[-1])["near_records"] for raws in found.values())
         self.assertLess(race, 2200)

@@ -6,6 +6,7 @@
 #pragma once
 typedef struct { int x,s; } CityRay;
 static inline CityRay city_ray(const Ground *g,int x,int z) {
+    x=FACING(x); z=FACING(z);
     int depth=g->z+z-((x*g->dir)>>10);
     int s=scale(depth);
     return (CityRay){center+px(g->x+x+((z*g->dir)>>10),s),s};
@@ -83,20 +84,24 @@ static void wall(const WallEdge *a,const WallEdge *b,unsigned look,int lamp) {
         b=c;
     }
 }
+// The four corners of a panel. The even ones are on the end that a car comes to first, and the camera too.
+#define CORNER(k) v[(k)^BACK]
 static void urban_city(const Ground *g,int budget) {
-    const Sector *sector=((const Sector *)SATURN_LOW_BASE)+g->id;
+    const Sector *sector=STREET+g->id;
     int count=bound((int)sector->count,0,budget);
     for(int i=count-1;i>=0;--i) {
         const Panel *p=&sector->panels[i];
         const Vertex *v=p->v;
-        if(g->z+v[0].z-((v[0].x*g->dir)>>10)<240 &&
-           g->z+v[1].z-((v[1].x*g->dir)>>10)<240) continue;
-        CityRay a=city_ray(g,v[0].x,v[0].z), b=city_ray(g,v[1].x,v[1].z);
+        if(g->z+FACING(v[0].z)-((FACING(v[0].x)*g->dir)>>10)<240 &&
+           g->z+FACING(v[1].z)-((FACING(v[1].x)*g->dir)>>10)<240) continue;
+        // The back of a board across the street has the same picture, not a mirrored one.
+        int first=BACK && !(sector->boards>>i&1);
+        CityRay a=city_ray(g,v[first].x,v[first].z), b=city_ray(g,v[first^1].x,v[first^1].z);
         if(outside(a.x,b.x)) continue;
         int above=EYE-g->h;
-        int floor0=row(above-v[2].y,a.s),floor1=row(above-v[3].y,b.s);
+        int floor0=row(above-CORNER(2).y,a.s),floor1=row(above-CORNER(3).y,b.s);
         if(floor0<0 && floor1<0) continue;
-        int t=row(above-v[0].y,a.s),r=row(above-v[1].y,b.s);
+        int t=row(above-CORNER(0).y,a.s),r=row(above-CORNER(1).y,b.s);
         unsigned look=sector->look[i];
         int lamp=g->z<4700?LIT(0x908d92):g->z<8400?LIT(0x81848f):LIT(0x71788a);
         GP0=p->page;  // The texture window of this picture.
@@ -108,34 +113,34 @@ static void urban_city(const Ground *g,int budget) {
         int side=v[0].x>0?1:-1;
         if(old) { block=1; style=(v[0].uv>>4)&7; }
         int shop=block && (old?v[2].y<=0:v[0].x!=v[2].x) && g->z<5800;
-        unsigned l=v[2].uv,u=v[3].uv;
+        unsigned l=CORNER(2).uv,u=CORNER(3).uv;
         int base0=floor0,base1=floor1;
         if(shop) {
-            int height=v[0].y-v[2].y;
-            l=fascia_uv(v[0].uv,l,height);
-            u=fascia_uv(v[1].uv,u,height);
+            int height=CORNER(0).y-CORNER(2).y;
+            l=fascia_uv(CORNER(0).uv,l,height);
+            u=fascia_uv(CORNER(1).uv,u,height);
             base0=row(above-360,a.s);
             base1=row(above-360,b.s);
         }
 #ifdef NSFU_AUX19
         // Signs whose texture is turned on its side keep the single quad.
-        if(block && g->z<8400 && (v[0].uv&255)==(l&255) && (v[1].uv&255)==(u&255))
+        if(block && g->z<8400 && (CORNER(0).uv&255)==(l&255) && (CORNER(1).uv&255)==(u&255))
             lamp=v[2].y>300?-1:(g->flags>>(side>0))&1?4:0;
 #endif
-        WallEdge near={a.x,a.s,{t,base0},{v[0].uv,l}},far={b.x,b.s,{r,base1},{v[1].uv,u}};
+        WallEdge near={a.x,a.s,{t,base0},{CORNER(0).uv,l}},far={b.x,b.s,{r,base1},{CORNER(1).uv,u}};
         wall(&near,&far,look,lamp);
         if(!block) continue;
         int back=old?v[0].x+side*480:v[3].z;
         if(back!=v[0].x && g->z<9800) {
-            CityRay end=city_ray(g,back,v[0].z);
-            int top=row(above-v[0].y,end.s);
-            int base=row(above-v[2].y,end.s);
+            CityRay end=city_ray(g,back,CORNER(0).z);
+            int top=row(above-CORNER(0).y,end.s);
+            int base=row(above-CORNER(2).y,end.s);
             // Only the approaching corner faces the camera. Its picture ends where
             // the one of the street wall begins, so writing reads the same way on both.
-            if((v[0].x>0?end.x>a.x:end.x<a.x) && a.x>=0 && a.x<640) {
+            if((FACING(v[0].x)>0?end.x>a.x:end.x<a.x) && a.x>=0 && a.x<640) {
                 ++JOB->returns;
-                near=(WallEdge){a.x,a.s,{t,floor0},{v[1].uv,v[3].uv}};
-                far=(WallEdge){end.x,end.s,{top,base},{v[0].uv,v[2].uv}};
+                near=(WallEdge){a.x,a.s,{t,floor0},{CORNER(1).uv,CORNER(3).uv}};
+                far=(WallEdge){end.x,end.s,{top,base},{CORNER(0).uv,CORNER(2).uv}};
                 wall(&near,&far,look,0x2c60483e);
             }
         }
@@ -145,13 +150,13 @@ static void urban_city(const Ground *g,int budget) {
         }
         if(!shop || mag(b.x-a.x)<4) continue;
         int offset=old?side*95:0;
-        CityRay c=city_ray(g,v[2].x+offset,v[0].z),d=city_ray(g,v[3].x+offset,v[1].z);
+        CityRay c=city_ray(g,CORNER(2).x+offset,CORNER(0).z),d=city_ray(g,CORNER(3).x+offset,CORNER(1).z);
         int cy=row(above-360,c.s),dy=row(above-360,d.s);
-        int cf=row(above-v[2].y,c.s),df=row(above-v[3].y,d.s);
+        int cf=row(above-CORNER(2).y,c.s),df=row(above-CORNER(3).y,d.s);
         // Glass runs behind the street wall. A side pier, underside and
         // luminous lip close the gap. Identical materials share a finish.
-        near=(WallEdge){c.x,c.s,{cy,cf},{l,v[2].uv}};
-        far=(WallEdge){d.x,d.s,{dy,df},{u,v[3].uv}};
+        near=(WallEdge){c.x,c.s,{cy,cf},{l,CORNER(2).uv}};
+        far=(WallEdge){d.x,d.s,{dy,df},{u,CORNER(3).uv}};
         wall(&near,&far,look,0x2cb89b94);
         quad(pt(a.x,base0),pt(c.x,cy),pt(a.x,floor0),pt(c.x,cf),0x1a2130);
         quad(pt(b.x,base1),pt(d.x,dy),pt(b.x,floor1),pt(d.x,df),0x273044);

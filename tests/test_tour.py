@@ -82,6 +82,13 @@ class Tours(unittest.TestCase):
         self.assertTrue(all(frames == 3 for keys, frames in quick if keys) and all(frames >= 3 for _, frames in quick))
         self.assertLessEqual(sum(frames for _, frames in quick), 30*tour.SHOWN_S)
 
+    def test_the_hand_brake_waits_for_a_bend(self):
+        """The test driver steers in short taps, and in a bend mostly to the same side."""
+        straight, bend = [tour.GAS | tour.LEFT, tour.GAS | tour.RIGHT, tour.GAS]*100, [tour.GAS | tour.RIGHT]*3+[tour.GAS]
+        keys = straight+bend*15+straight
+        self.assertAlmostEqual(tour.bend(keys, 5), 10, delta=1)
+        self.assertEqual((tour.bend(keys, 14), tour.bend(straight, 2)), (14, 2))
+
     def test_a_saved_career(self):
         self.me.finish(1, 0, True)
         self.me.buy(2, 1)

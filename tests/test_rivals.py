@@ -192,6 +192,18 @@ class Cars(unittest.TestCase):
         self.assertGreater(panes["Anvil_Coupe_1"][1], 1.5*max(panes["Anvil_Coupe_1"][[0, 2]]))
         self.assertGreater(panes["CEDAR_3"][2], panes["CEDAR_3"][1])
 
+    def test_their_lamps_are_lit(self):
+        """White at the front and red at the back, one on each side of the car and none in its middle."""
+        for chart, lit in (("front", lambda r, g, b: (r > 27) & (g > 27) & (b > 25)), ("rear", lambda r, g, b: (r > 27) & (g < 21) & (b < 16))):
+            (x, y, width, height), _, _ = rivals.CHARTS[chart]
+            for name in ("Anvil_Coupe_1", "CEDAR_3"):
+                page = self.found[name]["page"][y:y+height, x:x+width]
+                shown = lit(*(page >> bit & 31 for bit in (10, 5, 0)))
+                sides = [shown[:, a*width//3:(a+1)*width//3].sum() for a in range(3)]
+                with self.subTest(name=name, chart=chart):
+                    self.assertGreater(min(sides[0], sides[2]), 20)
+                    self.assertEqual(sides[1], 0)
+
     def test_the_same_cars_come_out_of_the_cache(self):
         library = self.root.parent/"art-cache"
         with mock.patch.object(rivals, "shell", side_effect=AssertionError("made again")):

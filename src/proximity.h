@@ -40,7 +40,7 @@ static void proximity_read(void) {
     JOB->range_q6=read_pair(12); JOB->approach_q4=read_pair(14);
 }
 static void proximity_draw(void) {
-    if(JOB->phase!=2 || JOB->range_q6>12*64) return;
+    if(JOB->phase!=2 || JOB->range_q6>12*64 || looks_back || display_off) return;
     // Amber side marker by the mirror. Two bars indicate a closing gap
     // under a second. An immediate side conflict also turns it red.
     int sign=JOB->near_side<0?-1:1;

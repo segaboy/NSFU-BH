@@ -212,7 +212,8 @@ class Car:
         trunk = patch([self.ring(x, slice(3, 7)) for x in (self.tail, self.back, (self.back+self.glass[1])/2, self.glass[1])], art.PAINT)
         corner = patch([self.ring(x, slice(0, 4), .6) for x in (self.tail, self.back)], art.PAINT)
         panel = patch([[(self.tail, y*s, z) for s in (0, .5, 1)] for _, y, z in self.ring(self.tail, slice(0, 6), .6)], art.PAINT)
-        plate = patch([[(self.tail-.015, y, z) for z in (.62, .74)] for y in (-.26, .26)], art.PLATE)
+        plates = [patch([[(x, y*side, z+up) for up in (0, .12)] for y in (-.26, .26)], art.PLATE, (0, 0, z))
+                  for x, z, side in ((self.tail-.015, .62, 1), (self.nose+.03, .41, -1))]
         # Roof, windows and their frames.
         (front, rear), (base, end), h, b = self.roof, self.glass, self.h, self.b
         frame = [(base, .72*b, self.deck-.01), (front, .56*b, h-.045), (rear, .56*b, h-.045), (end, .72*b, self.deck-.01)]
@@ -238,10 +239,10 @@ class Car:
         wells = [patch([[(axle+x, .55*b, z) for z in (.22, .74)] for x in (-.42, .42)], DARK, (axle, 0, .5)) for axle in self.axles]
         floor = patch([[(x, y*b, .23) for y in (0, .84)] for x in np.linspace(self.tail+.1, self.nose-.15, 5)], DARK, (0, 0, .8))
         half = join(*sides, trunk, panel, corner, roof, side, pane, *windows, mirror, *wells, floor)
-        return join(half, flip(half), plate)
+        return join(half, flip(half), *plates)
 
     def bumper(self, end, style=0):
-        """The front one if end is positive. Its styles reach lower, and have a mouth or a diffuser."""
+        """The front one if end is positive. It has a mouth. The other styles reach lower, and a rear one has a diffuser then."""
         x, inner = (self.nose, self.front) if end > 0 else (self.tail, self.back)
         low = .2-.03*(style > 0)-.02*(style > 1)
         high = self.top(self.nose) if end > 0 else .6
@@ -251,10 +252,11 @@ class Car:
         parts = [patch(grid, art.PAINT)]
         if end > 0:
             parts.append(patch([[self.nosed(s, 0), self.nosed(s, 1)] for s, _ in BEND], art.PAINT))
-        wide = .3+.08*style
-        if style:
-            z0, z1 = (low+.05, low+.05+.07*style) if end > 0 else (low+.02, low+.05+.03*style)
-            parts.append(patch([[(x+end*(out+.012)-end*.05*(y/self.b)**2, y, z) for z in (z0, z1)] for y in np.linspace(0, wide*1.6, 4)], DARK))
+        if style or end > 0:
+            z0, z1 = (low+.05, low+.05+.07*max(style, 1)) if end > 0 else (low+.02, low+.05+.03*style)
+            reach = (.48+.128*style)/(self.b*.97)
+            curve = [(s, f) for s, f in BEND if s < reach]+[(reach, np.interp(reach, *zip(*BEND)))]
+            parts.append(patch([[(inner+(x+end*out-inner)*f+end*.012, self.b*.97*s, z) for z in (z0, z1)] for s, f in curve], DARK))
         half = join(*parts)
         return join(half, flip(half))
 
@@ -311,13 +313,18 @@ class Car:
             y, z = .42*self.b+.06*style, (.71, self.top(self.tail)-.05)
             half = patch([[(self.tail-.02, side, height) for height in z] for side in (y, .8*self.b)], art.LAMP)
         else:
-            half = patch([[np.add(self.nosed(s, t), (.02, 0, .02)) for t in (.1, .65-.15*style)] for s in np.linspace(.5-.05*style, .88, 4)],
+            half = patch([[np.add(self.nosed(s, t), (.02, 0, .02)) for t in (.1, .65-.08*style)] for s in np.linspace(.5-.05*style, .88, 4)],
                          mesh.HEADLAMP)
         return join(half, flip(half))
 
     def brakes(self):
         """Where the brake lights glow."""
         return [(self.tail-.03, side*.62*self.b, .5*(.71+self.top(self.tail)-.05)) for side in (1, -1)]
+
+    def beams(self, style=0):
+        """Where the headlights shine."""
+        x, y, z = np.add(self.nosed(.69-.025*style, .375-.04*style), (.03, 0, .02))
+        return [(x, side*abs(y), z) for side in (1, -1)]
 
     def wheels(self):
         """Tyres and rims. The styles of a rim only differ in their picture."""
@@ -420,7 +427,7 @@ def blocks(name):
         if kind == "body":
             more["panes"] = car.panes(surface, demo_decals.own(name))
         more.update({"rear bumper": dict(pipes=car.pipes(i)), "taillights": dict(mounts=car.brakes()),
-                     "exhaust": dict(copies=2, mounts=[(0, 0, 0)])}.get(kind, {}))
+                     "headlights": dict(mounts=car.beams(i)), "exhaust": dict(copies=2, mounts=[(0, 0, 0)])}.get(kind, {}))
         return shapes.block(surface, race[kind][i][keep], lambda *rows: mesh._surface_colour(table, *rows),
                             sizes.get(kind, (128, 64)), **more)[0]
 

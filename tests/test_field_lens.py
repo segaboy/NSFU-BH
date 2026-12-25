@@ -54,6 +54,8 @@ class FieldLens(unittest.TestCase):
             exe = tmp/"projection.exe"
             polygons.optics(tmp/"optics.h")
             (tmp/"test.bin").write_bytes(mesh.ljust(grid.BASE-0x100000,bytes(1))+self.data)
-            subprocess.run([cc,"-std=c11","-O2","-I",tmp,"-I",ROOT/"src",ROOT/"tests/field_lens.c",
-                            "-o",exe],cwd=tmp,check=True,timeout=30)
-            subprocess.run([exe],cwd=tmp,check=True,timeout=6)
+            for back in ([],["-DNSFU_BACK"]):
+                with self.subTest(back=bool(back)):
+                    subprocess.run([cc,"-std=c11","-O2",*back,"-I",tmp,"-I",ROOT/"src",ROOT/"tests/field_lens.c",
+                                    "-o",exe],cwd=tmp,check=True,timeout=30)
+                    subprocess.run([exe],cwd=tmp,check=True,timeout=6)

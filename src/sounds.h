@@ -56,9 +56,9 @@ static void sounds_open(void) {
 
 /* ------------------------------------------------------- what is heard --- */
 
-/* From -15 on the left to 15 on the right. */
+/* From -15 on the left to 15 on the right. The ears turn with the camera. */
 static unsigned sound_pan(int side) {
-    side=bound(side,-15,15);
+    side=bound(facing(side),-15,15);
     return (unsigned)(side<0?16-side:side);
 }
 /* A sound that plays once. */
@@ -73,6 +73,7 @@ static unsigned sound_loop(unsigned pitch,int level,int side) { return pitch|(un
 
 /* Behind every step of a race. */
 static void sounds_step(void) {
+    shake_step();
     for(int i=0;i<3;i++) {
         if(driver.knock[i]>heard.knock[i]) heard.knock[i]=driver.knock[i];
         driver.knock[i]=0;

@@ -14,7 +14,7 @@ race state, event words, ticks, frame count and mixed PCM digest.
 | Processor | Drag contribution | Evidence and limits |
 | --- | --- | --- |
 | 3DO ARM60 | Samples manual changes, integrates lane moves, checks collisions and heat, submits the instrument and barrier geometry | The winning replay, held throttle and omitted lane changes produce three different outcomes on the packaged guest |
-| SNES ST018 | Projects the strip, buildings and six non-player car slots into scene commands | One-way distance tests suppress circuit wrap. The linked scene program takes about 14.4 KB and may end at 0x3c00. The stack above it needs at most 512 bytes |
+| SNES ST018 | Projects the strip, buildings and six non-player car slots into scene commands | One-way distance tests suppress circuit wrap. The linked scene program takes about 15.4 KB and may end at 0x3d00. The stack above it needs 600 bytes, and 632 in the [look back](city.md#the-look-back), which has a program of its own |
 | NES CPU | Calculates the automatic ratio suggestion from road speed | The dashboard shows AUTO GEAR in Drag. Space and brake determine the actual gear. Other modes keep automatic shifting |
 | PS1 GPU | Draws the lane radar, shift band, barriers and nitrous lamp trails | Synthetic tests check PS1 command bounds, exposure and decay. No full-screen motion blur |
 | Dreamcast PVR2 | Renders the field and player and combines the 640 by 480 output | 237 TA renders in the sample. The monitor occupies a separate 480 by 1080 area in the 1080p layout |

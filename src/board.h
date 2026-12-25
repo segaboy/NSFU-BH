@@ -41,8 +41,13 @@ typedef struct {
     // Behind the 164 words that the checks read.
     int room; // The menu shows the showroom of room.h instead of the street.
     int riders; // The other cars come from the disc. See field.h.
+    int towers; // How far the skyline has turned with the road.
+    int back;   // The player looks back. See motion.h.
 #endif
 } RaceBus;
+/* The ST018 has one program for the street ahead and one for the look back, and room for one of them. The menu's board keeps
+ * both here in the 3DO's memory. swap.c exchanges them. It has the last 32 bytes, and the stack begins below it. */
+enum { STREETS=0x1c7000, STREETS_BYTES=0x3d00, STREETS_SWAP=0x3fe0 };
 #ifdef NSFU_PACK
 // What the ST018 keeps for itself behind the bus. Its own 16 KiB are for the program.
 typedef struct { int16_t x,y,s,tint; } Highlight;

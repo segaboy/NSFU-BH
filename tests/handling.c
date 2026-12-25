@@ -131,6 +131,67 @@ static void slide(void) {
     }
 }
 
+/* The hand brake turns the car in sooner than the brake and costs less speed. Power and the key hold the slide afterwards, and
+ * without a key it ends by itself. */
+static void hand_brake(void) {
+    for (int turn=-1; turn<=1; turn+=2) {
+        int bend = turn*100;
+        Drive d, pedal;
+        start(&d,25);
+        pedal = d;
+        d.hand = 1;
+        int early = 0;
+        for (int i=0; i<24; ++i) {
+            on_bend(&d,0,0,turn,bend);
+            on_bend(&pedal,0,1,turn,bend);
+            if (!early && d.slip_angle*turn > 6*DEGREE) early = i+1;
+            CHECK(early || pedal.slip_angle*turn < 6*DEGREE);
+        }
+        CHECK(early && early < 24 && d.loose == 256 && d.drift == 256);
+        CHECK(d.slip_angle*turn > 6*DEGREE && d.slip_angle*turn < DRIVE_NOSE);
+        CHECK(d.speed > pedal.speed+METRE && d.speed < 24*256);
+        d.hand = 0;
+        Drive coast = d;
+        for (int i=0; i<42; ++i) on_bend(&d,1,0,turn,bend);
+        CHECK(d.slip_angle*turn > 6*DEGREE && d.drift == 256);
+        for (int i=0; i<90; ++i) on_bend(&coast,0,0,0,0);
+        CHECK(!coast.drift && !coast.loose && drive_mag(coast.slip_angle) < 3*DEGREE);
+    }
+    /* On a straight it only slows the car down, less than the brake and never better together with it. */
+    Drive roll, hand, brake, both, back, still;
+    start(&roll,30);
+    hand = brake = both = roll;
+    hand.hand = both.hand = 1;
+    for (int i=0; i<60; ++i) {
+        step(&roll,0,0,0,0);
+        step(&hand,0,0,0,0);
+        step(&brake,0,1,0,0);
+        step(&both,0,1,0,0);
+    }
+    CHECK(hand.speed < roll.speed-2*METRE && brake.speed < hand.speed-2*METRE && both.speed >= brake.speed);
+    CHECK(!hand.lateral && !hand.heading && !hand.slip_angle && hand.drift == 256);
+    for (int i=0; i<900; ++i) step(&hand,0,0,0,0);
+    CHECK(!hand.speed && !hand.drift && !hand.loose);
+    /* It holds the car, also against an engine that drives the rear wheels, and stops one that rolls back. */
+    still = hand;
+    still.hand = 1;
+    for (int i=0; i<60; ++i) step(&still,NSFU_DRIVE_REAR == 256,0,0,0);
+    CHECK(!still.speed);
+    start(&back,-8);
+    back.hand = 1;
+    for (int i=0; i<240; ++i) step(&back,0,0,0,0);
+    CHECK(!back.speed);
+    /* The clutch is open in a drift event, so power changes nothing. */
+    start(&roll,30);
+    roll.hand = roll.drifting = 1;
+    hand = roll;
+    for (int i=0; i<60; ++i) {
+        step(&roll,0,0,0,0);
+        step(&hand,1,0,0,0);
+    }
+    CHECK(roll.speed == hand.speed);
+}
+
 /* A stick or a trigger asks for a part of what a key does, down to nothing. The answer grows with it without a jump, both sides
  * are alike, and all the way is the key. */
 static int pushed(int speed, int part, int turn, int bend) {
@@ -293,7 +354,7 @@ static void recovery(void) {
     CHECK(!d.heading && !d.spin && !d.path && !d.loose && !d.scrape);
 }
 
-/* Any keys on any road stay in range, and mirrored inputs mirror the car. So does a stick with triggers. */
+/* Any keys on any road stay in range, and mirrored inputs mirror the car. So does a stick with triggers, and the hand brake. */
 static void stress(int event, int pad) {
     Drive d, other;
     start(&d,90);
@@ -307,6 +368,7 @@ static void stress(int event, int pad) {
         int turn=(int)((state>>8)%3)-1, bend=(int)(state%6200)-3100;
         int gas=!!(state&3), brake=!!(state&4), boost=!!(state&8);
         for (int j=0; pad && j<3; ++j) d.ease[j]=other.ease[j]=(int)(state>>(4+7*j)&255);
+        d.hand=other.hand=pad && state%5==2;
         drive_road(&d,slope);
         drive_road(&other,slope);
         drive_step(&d,gas,brake,turn,bend,0,width,60000*256,2,0,boost);
@@ -389,6 +451,7 @@ int main(void) {
     steering();
     bends();
     slide();
+    hand_brake();
     parts();
     load_transfer();
     suspension();

@@ -551,7 +551,7 @@ class Car:
     def pieces(self):
         """The surfaces of all parts but the wheels and the exhausts, by the kind of their block."""
         plate = art._solids(art.source(self.shared.data, "Cars/PLATES/GEOMETRY.BIN"), {"PLATE": PLATE})["PLATE"]
-        shell, look, found, lamps = self.shell(), self.look(), {}, None
+        shell, look, found, lamps = self.shell(), self.look(), {}, {}
 
         def plates(solids, look):
             return [corners(plate, look, art._attached(matrix), matrix[3, :3]) for matrix in marked(solids, PLATES)[:1]]
@@ -571,12 +571,13 @@ class Car:
                     faces += plates([solid], own)
                     holes = [matrix[3, :3].tolist() for matrix in marked([solid, *shell], PIPES)]
                     more["pipes"] = sorted(holes, key=lambda place: -abs(place[1]))[:2]
-                if kind == "taillights":
-                    sides = [marked([solid], [key(side+"_BRAKELIGHT")]) for side in ("LEFT", "RIGHT")]
+                if kind in ("taillights", "headlights"):
+                    mark = "_BRAKELIGHT" if kind == "taillights" else "_HEADLIGHT"
+                    sides = [marked([solid], [key(side+mark)]) for side in ("LEFT", "RIGHT")]
                     if all(sides):              # Without a mark of its own a light glows where the one before it does.
-                        lamps = [np.mean([matrix[3, :3] for matrix in side], axis=0) for side in sides]
-                    require(lamps is not None, f"{self.name} has no brake lights")
-                    more["mounts"] = lamps
+                        lamps[kind] = [np.mean([matrix[3, :3] for matrix in side], axis=0) for side in sides]
+                    require(kind in lamps or kind == "headlights", f"{self.name} has no brake lights")
+                    more["mounts"] = lamps.get(kind, ())
                 found[kind].append(Piece(part, own, surface(*faces), more))
         # A few cars could have their plate on the boot.
         rear = found["rear bumper"][0]

@@ -11,6 +11,7 @@ static const unsigned block_place[BLOCKS]={0,0x130000,0x148000,0x160000,0x170000
 static unsigned block_worn;        /* One bit for each block of the car on display. Without any it is the one mesh of chase.h. */
 static unsigned block_second;      /* And one that says whether it lies in the second row. */
 static unsigned block_changes;     /* Another number for every other car. */
+static int block_lamps;            /* Whether mount_x and mount_y have the two lamps on the side of the car that one sees. */
 static unsigned block_skin;        /* The picture on all of the paint: its texture word for the PVR2. Without vinyls it is zero. */
 static unsigned block_style;       /* The paint in that picture. */
 #define SKIN_SURFACE 0x2091a0f6u   /* 512 by 512. */
@@ -36,7 +37,8 @@ static void blocks_turn(const Pose *pose) {
     if(!other) return;
     last_look=look_changes; last_car=block_changes;
     const Shape *rear=block_at(BLOCK_REAR);
-    pipes=0;
+    const int lamps=pose->all==SHOW_ROUND?BLOCK_HEADLIGHTS:BLOCK_TAILLIGHTS;
+    pipes=block_lamps=0;
     for(int kind=block_next(-1);kind<BLOCKS;kind=block_next(kind)) {
         const Shape *b=block_at(kind);
         const int32_t *spot=(const int32_t *)(b+1);
@@ -44,7 +46,10 @@ static void blocks_turn(const Pose *pose) {
         for(int i=0;i<copies;i++)
             shape_draw(b,(uint32_t *)((char *)PVR2_VRAM_BASE+block_offset(kind)+b->list+(unsigned)i*b->stride),pose,
                        kind==BLOCK_EXHAUST?rear->pipe[i]:still);
-        if(kind==BLOCK_TAILLIGHTS) for(int i=0;i<2;i++) shape_spot(spot+3*i,pose,mount_x+i,mount_y+i);
+        if(kind==lamps && b->spots==2) {
+            block_lamps=1;
+            for(int i=0;i<2;i++) shape_spot(spot+3*i,pose,mount_x+i,mount_y+i);
+        }
         if(kind==BLOCK_EXHAUST) for(;pipes<copies;pipes++) {
             const int32_t *at=rear->pipe[pipes], end[3]={at[0]+spot[0],at[1]+spot[1],at[2]+spot[2]};
             shape_spot(end,pose,mount_x+2+pipes,mount_y+2+pipes);

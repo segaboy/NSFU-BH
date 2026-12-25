@@ -35,6 +35,7 @@ typedef struct Drive {
      * for which the last touch of a rail still counts. */
     int loose, scrape;
     int drifting; /* Set in the drift events. Slides reach farther and last. */
+    int hand;     /* The hand brake is held. It locks the rear wheels. */
     /* How much the hardest hit has changed the speed, in Q8 m/s: any, one by
      * a car and one by the traffic. sounds.h clears them after each step. */
     int knock[3];
@@ -59,7 +60,9 @@ typedef struct Drive {
 #define NSFU_DRIVE_REAR 256    /* Q8 of the engine's force on the rear axle. */
 #define NSFU_BRAKE 3072        /* Q8 m/s per second with the pedal held. */
 #define NSFU_LEAN 256          /* Q8 of the roll that a car has as delivered. */
+#define NSFU_SLIDE_REAR 360    /* What the rear axle pushes while its wheels are locked. */
 #endif
+#define DRIVE_LOCKED ((NSFU_SLIDE_REAR*15) >> 2) /* The same as a brake, in Q8 m/s per second. */
 
 /* A key takes the wheel and the pedals all the way. A stick or a trigger may ask for less. */
 enum { DRIVE_WHEEL, DRIVE_GAS, DRIVE_STOP };
@@ -92,7 +95,7 @@ static inline void drive_init(Drive *d) {
     d->contact = d->missed = 0;
 #ifdef NSFU_PACK
     drive_settle(d);
-    d->drifting = 0;
+    d->drifting = d->hand = 0;
     d->knock[0] = d->knock[1] = d->knock[2] = 0;
 #endif
     d->place = 1;
@@ -246,22 +249,28 @@ static inline void drive_pedals(Drive *d, int gas, int brake, int turn, int boos
         }
         reverse = gas ? 0 : brake;
     }
-    d->steer = drive_steering(d, turn, gas ? gas : reverse, braking);
     int force = reverse ? -4*reverse : drive_pull(d, gas, boost && v >= 0);
-    int resist = drive_air(v);
+    int resist = drive_air(v), locks = 0;
 #ifdef NSFU_PACK
+    /* The hand brake counts as much as the pedal for the wheel. The engine only reaches the front wheels then, and
+     * none in a drift event, where the clutch stays open. */
+    locks = d->hand;
+    d->steer = drive_steering(d, turn, gas ? gas : reverse, braking + 256*locks);
+    if (locks) force = d->drifting ? 0 : (force*(256-NSFU_DRIVE_REAR)) >> 8;
     /* Braking and cornering share grip. A light foot adds to what the engine holds back. */
-    if (braking) resist += 256 + (((NSFU_BRAKE - d->drift*3 - 256)*braking) >> 8);
-    else if (!force) resist += 256;
-    else if (gas) resist += 256 - gas;
+    int held = braking ? 256 + (((NSFU_BRAKE - d->drift*3 - 256)*braking) >> 8) : !force ? 256 : gas ? 256 - gas : 0;
+    if (locks && held < DRIVE_LOCKED) held = DRIVE_LOCKED;
+    resist += held;
+    if (locks && !v) force = drive_mag(force) <= resist ? 0 : force < 0 ? force + resist : force - resist;
 #else
+    d->steer = drive_steering(d, turn, gas ? gas : reverse, braking);
     if (braking) resist += 256 + 11*braking;
     else if (!force) resist += 256;
 #endif
     if (v > 0) force -= resist;
     if (v < 0) force += resist;
     int next = v + drive_integral(force, &d->speed_rem);
-    if (braking && ((v >= 0 && next < 0) || (v <= 0 && next > 0))) next = 0;
+    if ((braking || locks) && ((v >= 0 && next < 0) || (v <= 0 && next > 0))) next = 0;
     if (!gas && !reverse && !boost && drive_mag(next) < 5) next = 0;
     d->speed = drive_clamp(next, -12*256, 96*256);
 }
@@ -434,8 +443,9 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     int slid = drive_mag(d->slip_angle);
     int shift = drive_clamp(push,-52,52)*5;
     int pull = push > 0 ? push*24 : 0, stop = push < 0 ? -push : 0;
+    int ahead_stop = d->hand && !brake ? drive_clamp(stop - (NSFU_SLIDE_REAR >> 4),0,stop) : stop;
     int front_grip = drive_share(NSFU_GRIP_FRONT - shift,
-                                 ((pull*(256-NSFU_DRIVE_REAR)) >> 8) + stop*10,180);
+                                 ((pull*(256-NSFU_DRIVE_REAR)) >> 8) + ahead_stop*10,180);
     int assist = drive_clamp(((((slid >> 4)*(drive_clamp(v,0,64*256) >> 4)) >> 8)*133) >> 8,0,150);
     int rear_grip = NSFU_GRIP_REAR + ((NSFU_GRIP_REAR*assist) >> 8);
     int least_grip = drive_share(rear_grip + shift,((pull*NSFU_DRIVE_REAR) >> 8) + stop*6,115);
@@ -476,12 +486,15 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
      * axle gives any push between its grip under power or brakes and its full
      * grip. A held brake and key work it loose, down to no push at all. */
     int caught = turn*d->slip_angle >= -DRIVE_CAUGHT;
-    int reachable = d->drifting ? DRIVE_EVENT_SLIP : DRIVE_SLIDE_SLIP;
+    int reachable = d->drifting || d->hand ? DRIVE_EVENT_SLIP : DRIVE_SLIDE_SLIP;
     int aim = caught ? turn*(((DRIVE_POWER_SLIP + ((reachable*d->loose) >> 8))*turned) >> 8) : 0;
     int twist = aim - d->slip_angle - drive_scale((d->spin-d->path)*3,4);
-    int bite = drive_bite(drive_scale((across - drive_scale(d->spin*NSFU_ARM_REAR,14))*pace,10));
+    int behind = drive_scale((across - drive_scale(d->spin*NSFU_ARM_REAR,14))*pace,10);
+    int bite = drive_bite(behind);
     int full = drive_scale(bite*rear_grip,10);
     int least = drive_scale(bite*((least_grip*(256-d->loose)) >> 8),10);
+    /* Wheels that the hand brake has locked push against the way they slide, and little of that is across the car. */
+    if (d->hand && v > 0) full = least = -drive_scale(drive_clamp(behind,-16384,16384)*NSFU_SLIDE_REAR,14);
     int rear = drive_scale((drive_scale(front*NSFU_LEVER_FRONT,8)-twist)*NSFU_HOLD_REAR,8);
     rear = full < 0 ? drive_clamp(rear,full,least) : drive_clamp(rear,least,full);
     if (turn && (d->loose || slid > DRIVE_POWER_SLIP)) {
@@ -535,8 +548,9 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
     else if (against) change = d->drifting ? -6 : -24;
     else if (gas && turn) change = d->drifting ? 0 : -2;
     change = idle + (((change-idle)*turned) >> 8);
+    if (d->hand) change = 64; /* It takes a fifteenth of a second. */
     d->loose = drive_clamp(d->loose + change,0,v < 8*256 ? 0 : 256);
-    int sliding = drive_mag(d->slip_angle) > 6*256 && (d->loose || drive_mag(bite) > 920);
+    int sliding = d->hand || (drive_mag(d->slip_angle) > 6*256 && (d->loose || drive_mag(bite) > 920));
     d->drift = v < 8*256 ? 0 : drive_clamp(d->drift + (sliding ? 24 : gas ? -15 : -8),0,256);
 
     int hits = d->hits;

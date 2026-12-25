@@ -93,6 +93,7 @@ int main(void) {
     old.options=~0u;
     old.keys=0x76543201;
     record_open(&old);
+    record_open_keys(&old,0);
     assert(old.options==OPTION_ALL && old.keys==0x76543201);
     // The cameras follow each other in both directions, and the other options stay as they are.
     for (unsigned rest=0;rest<=OPTION_ALL;rest++) if (!(rest&(OPTION_CLOSE|OPTION_BUMPER))) {
@@ -102,45 +103,65 @@ int main(void) {
         assert(camera_turn(rest,-1)==bumper && camera_turn(bumper,-1)==close && camera_turn(close,-1)==rest);
     }
     old.keys=0x76543211; // One key twice, and one not at all.
-    record_open(&old);
+    record_open_keys(&old,0);
     assert(!old.keys);
+    // The other four actions have a word among the extras. The two words only count together.
+    static Extras more;
+    old.keys=0x76583210;
+    more.keys=0xba94;
+    record_open_keys(&old,&more);
+    assert(old.keys==0x76583210 && more.keys==0xba94);
+    record_open_keys(&old,0); // A board without these keys cannot use the map.
+    assert(!old.keys && more.keys==0xba94);
+    record_open_keys(&old,&more);
+    assert(!old.keys && !more.keys);
+    more.keys=0x1ba98;
+    record_open_keys(&old,&more);
+    assert(!more.keys);
 
     // The usual keys mean what they are, and each action can take any key from another one.
-    for (int pressed=0;pressed<1024;pressed++) assert(keys_mean(0,pressed)==pressed && keys_mean(KEYS_USUAL,pressed)==pressed);
+    const KeyMap none={{0,0}};
+    enum { PRESSED=1<<14 };
+#define SAME(a,b) (a.word[0]==b.word[0] && a.word[1]==b.word[1])
+    for (int pressed=0;pressed<PRESSED;pressed++) assert(keys_mean(none,pressed)==pressed && keys_mean(keys_usual,pressed)==pressed);
     for (int action=0;action<KEYS;action++) for (int key=0;key<KEYS;key++) {
-        unsigned map=key_give(0,action,key);
-        assert(keys_valid(map) && key_for(map,action)==key && key_for(map,key)==action && !map==(action==key));
+        KeyMap map=key_give(none,action,key), back=key_give(map,key,key), again=key_give(map,action,action);
+        assert(keys_valid(map) && key_for(map,action)==key && key_for(map,key)==action && SAME(map,none)==(action==key));
         for (int i=0;i<KEYS;i++) assert(i==action || i==key || key_for(map,i)==i);
-        assert(!key_give(map,key,key) && !key_give(map,action,action)); // Back to the usual ones.
+        assert(SAME(back,none) && SAME(again,none)); // Back to the usual ones.
         assert(keys_mean(map,key_button[key])==key_button[action] && keys_mean(map,key_button[action])==key_button[key]);
-        for (int pressed=0;pressed<1024;pressed++) {
+        for (int pressed=0;pressed<PRESSED;pressed++) {
             int means=keys_mean(map,pressed);
             assert(keys_mean(map,means)==pressed && !((means^pressed)&(64|256))); // E and R stay where they are.
         }
     }
-    unsigned map=key_give(key_give(0,KEY_GAS,KEY_RESCUE),KEY_BRAKE,KEY_RESCUE);
+    KeyMap map=key_give(key_give(none,KEY_GAS,KEY_RESCUE),KEY_BRAKE,KEY_RESCUE);
     assert(key_for(map,KEY_BRAKE)==KEY_RESCUE && key_for(map,KEY_GAS)==KEY_BRAKE && key_for(map,KEY_RESCUE)==KEY_GAS);
-    assert(keys_mean(map,1|2|512)==(1|2|512) && keys_mean(map,2|8)==(1|8));
-    assert(!keys_valid(0x76543218) && !keys_valid(1) && keys_valid(0));
+    assert(keys_mean(map,1|2|512)==(1|2|512) && keys_mean(map,2|8)==(1|8) && !map.word[1]);
+    map=key_give(map,KEY_HAND,KEY_NITROUS); // F pulls the hand brake now, and Shift opens the bottle.
+    assert(keys_valid(map) && keys_mean(map,128)==PRESS_HAND && keys_mean(map,PRESS_HAND|PRESS_BACK)==(128|PRESS_BACK) && map.word[1]==0xba94);
+    static const KeyMap wrong[]={{{0x76543218,0}},{{1,0}},{{0,0xba90}},{{0,0x1ba98}},{{0x76583210,0}},{{0x76583210,0xba98}}};
+    for (unsigned i=0;i<sizeof wrong/sizeof *wrong;i++) assert(!keys_valid(wrong[i]));
+    assert(keys_valid(none) && keys_valid(keys_usual));
 
     // The stick and the triggers belong to four keys, wherever the player puts these. A key without them goes all the way.
     static const unsigned full[4]={255u<<24,255u<<16,129,127};
     for (int action=0;action<KEYS;action++) {
-        assert(!key_travel(0,action,0) && !key_travel(map,action,0));
+        assert(!key_travel(none,action,0) && !key_travel(map,action,0));
         for (int key=0;key<4;key++) {
-            assert(key_travel(0,action,full[key])==(action==key?256:0));
+            assert(key_travel(none,action,full[key])==(action==key?256:0));
             assert(key_travel(map,action,full[key])==(key_for(map,action)==key?256:0));
         }
     }
     for (int i=1,last=0;i<256;i++) {
-        int gas=key_travel(0,KEY_GAS,(unsigned)i<<24|0x7f00), brake=key_travel(0,KEY_BRAKE,(unsigned)i<<16|0x7f);
+        int gas=key_travel(none,KEY_GAS,(unsigned)i<<24|0x7f00), brake=key_travel(none,KEY_BRAKE,(unsigned)i<<16|0x7f);
         assert(gas>last && gas==brake && gas<=i+1);
         last=gas;
     }
     for (int i=1,last=0;i<128;i++) {
-        int right=key_travel(0,KEY_RIGHT,(unsigned)i|0xffff0000), left=key_travel(0,KEY_LEFT,(unsigned)(256-i)|0xffff0000);
+        int right=key_travel(none,KEY_RIGHT,(unsigned)i|0xffff0000), left=key_travel(none,KEY_LEFT,(unsigned)(256-i)|0xffff0000);
         assert(right==left && right>=last+(i<120) && right<=256 && (right==256)==(i>=120));
-        assert(!key_travel(0,KEY_LEFT,(unsigned)i) && !key_travel(0,KEY_RIGHT,(unsigned)(256-i)));
+        assert(!key_travel(none,KEY_LEFT,(unsigned)i) && !key_travel(none,KEY_RIGHT,(unsigned)(256-i)));
         last=right;
     }
 

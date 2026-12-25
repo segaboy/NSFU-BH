@@ -1,5 +1,48 @@
 # NSFU-BH engineering log
 
+## 2026-12-25 / 0.24.0
+
+### The last four keys
+
+A race of the PC game has twelve actions, and the port had eight of them. Board v22 has the
+buttons for the others: hand brake, look back, camera and instruments. They have a key each on
+the page of the controls, like the rest. A gamepad vibrates now.
+
+| Question | Answer |
+| --- | --- |
+| What does the [hand brake](handling.md#the-hand-brake) do? | It locks the rear wheels, as in re-nfsu. A locked wheel pushes against the way it slides, so little is left that holds the rear of the car in a bend. In half a second it turns the synthetic car by 22 degrees where the pedal turns it by 7, and the car keeps 79 of its 90 km/h instead of 66. On a straight road it stops the car in 70 m, the pedal in 31 |
+| Did the driving change without it? | No. The old and the new model give the same numbers for 2.4 million random steps with each of 15 cars |
+| Who draws the street behind the car? | The ST018, like the one ahead. Its program fills its memory, so there are [two programs](city.md#the-look-back) from the same source, and 28 bytes of code exchange them. That takes 0.55 ms |
+| What about writing? | A house shows its other end first, so its picture has to run the other way, or the shop signs would be mirrored. A board across the street must not do so. The converter marks these |
+| Does looking back change the race? | No. The checks compare it with the race of the v19 package, value by value |
+| When does the gamepad vibrate? | With hits, at the barrier, in a slide, with the hand brake and nitrous and in every shift. The PC game's own rules are not known, so these are the port's |
+
+Three things went wrong on the way:
+
+| Fault | Reason |
+| --- | --- |
+| The first look back from the far camera stopped the game after some seconds | The street program needs more stack than anyone thought, and wrote over the code that exchanges the programs. The comment in the build said 512 bytes at most. Counted again from the machine code it is 600, and 632 for the view back, and test drives reach just that. The older versions left 1,008 bytes for it, so nothing happened there. Now the stack has 736 bytes of its own between the program and that code, and a check looks at how far it goes |
+| Behind a look back some walls ahead stayed dark for a moment, although their pictures were there | The program for the view ahead asked for whole sectors instead of single pictures. Now it looks at each panel, and a new test follows every picture through a drive with looks back |
+| MIRROR OFF never hid the mirror, in 0.17.0, 0.22.0 and 0.23.0 | The race program has two routines for the mirror, one of them for a street with its walls, and only the other one asked for the choice. Both now ask the same function, and the check of the options looks at the picture of the mirror |
+
+The converters give each car the places of its headlights, which glow in the view back, and a
+front end from bumper to number plate that only the showroom had seen until now.
+
+### Checks
+
+All of them ran on one build of the made-up game, without a display.
+
+| Check | Result |
+| --- | --- |
+| `check_hub.py`, 39 cases | All pass. The slowest frame of a race takes 26.1 of 33.3 ms |
+| `check_courses.py --menu`, seven courses from the launchers and again from the menu | The same place, time, hits and points on both ways and as in 0.23.0, and no late frame. The slowest one takes 27.6 ms |
+| `causal.py --fixture` | 40 of 40 processors change what the player sees or hears when they stop |
+| Unit tests | All pass. 21 of them need game data or programs that this machine does not have, and skip |
+
+The check of the hand brake had to change on the way. It measured the slide behind the first
+bend, where a car on full throttle slides anyway, so the hand brake seemed to do little. Now
+it measures on the first straight.
+
 ## 2026-12-25 / 0.23.0
 
 ### A camera at the bumper

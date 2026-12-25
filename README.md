@@ -22,7 +22,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.23.0
+## Play 0.24.0
 
 **One menu for the whole garage.** The package for board v22 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -88,8 +88,18 @@ them, as it does in the games of its own console. See [the movies](docs/movies.m
 | --- | --- |
 | ![The camera at the bumper passes an orange car on a wet street](docs/images/bumper.gif) | ![A movie with its title fills the picture while the motion decoder leads the monitor beside it](docs/images/movies.gif) |
 
+**Look back.** While **B** is down, the camera turns around and shows who follows you, with
+their headlights on and the street behind the car. **Shift** pulls the hand brake for a
+tight bend, **C** goes through the three cameras, and **Q** hides the instruments. See
+[the keys](docs/menu.md#options) and [the hand brake](docs/handling.md#the-hand-brake).
+
+| A look back at the rivals | Every action on the key that you like |
+| --- | --- |
+| ![The camera turns around: two rivals with their headlights on follow the player's car](docs/images/look-back.gif) | ![The page with a key for each of the twelve actions of a race](docs/images/controls.png) |
+
 **Steer with a stick.** In a race from the menu a gamepad steers, accelerates and brakes in
-fine steps. See [the handling](docs/handling.md#a-stick-and-two-triggers).
+fine steps. It shakes with every hit, slide and gear. See
+[the handling](docs/handling.md#a-stick-and-two-triggers).
 
 **Drive with style.** Clean sections, close passes, slides and drifts earn style points, as
 in the PC game. A page behind the results adds them up, a car with more looks gets more of
@@ -100,8 +110,8 @@ the engine to the brakes, and shows at once what it does for the car. The
 suspension now counts too.
 
 **Options.** Shift by hand, read the speed in mph, follow the car from closer behind
-or ride at its bumper, switch the map, the places or the mirror off, and give every
-action the key you like. See [the options page](docs/menu.md#options).
+or ride at its bumper, switch the map, the places, the mirror or a gamepad's vibration off,
+and give every action the key you like. See [the options page](docs/menu.md#options).
 
 **A barrier no longer steers for you.** A car that leans on it outside a bend
 stays there and loses speed until you steer off. Holding the throttle all the
@@ -201,6 +211,10 @@ Open **Play-NSFU-BH.cmd** for a stock RX7. **Garage-NSFU-BH.cmd** selects one of
 | Nitrous while accelerating | F | A |
 | Recover outside Drag | Space | B |
 | Shift, with the manual gears of the menu's options | Right / left arrow | Right / left shoulder |
+| Hand brake, in the menu package | Shift | X |
+| Look back, in the menu package | B | Y |
+| Next camera, in the menu package | C | Right stick pressed |
+| Hide or show the instruments, in the menu package | Q | Left stick pressed |
 | Pause or resume | E | Start |
 | Choose Club or Pro while paused, then restart | F, then R | A, then Back |
 | Change paint while paused | A or D | D-pad left or right |

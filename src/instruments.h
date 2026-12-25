@@ -499,7 +499,7 @@ static void h_start(void) {
 #ifdef NSFU_DRIFT
     if(mode!=CIRCUIT) h_shade(160,152,320,mode==DRAG?66:76);
 #ifdef NSFU_DRAG_COURSE
-    if(mode==DRAG && own_keys) {
+    if(mode==DRAG && keys_changed) {
         h_text(239,177,"SHIFT IN THE GREEN",H_WHITE); // The player knows the keys.
         return;
     }
@@ -534,7 +534,7 @@ static void h_start(void) {
         return;
     }
 #endif
-    if(own_keys) { h_text(274,210+dy,"E  RACE MENU",H_WHITE); return; }
+    if(keys_changed) { h_text(274,210+dy,"E  RACE MENU",H_WHITE); return; }
     h_text(214,210+dy,"W  THROTTLE     E  RACE MENU",H_WHITE);
 }
 
@@ -668,17 +668,19 @@ static void hud(void) {
         glow(0,0,320,240,0x192d5b+JOB->rescue*0x0d1620);
         h_text(275,131,"RECOVERED",H_WHITE);
     }
-    h_stats();
+    if(!display_off) {
+        h_stats();
 #ifdef NSFU_DRAG_COURSE
-    if(mode==DRAG) h_strip();
-    else
+        if(mode==DRAG) h_strip();
+        else
 #endif
-    h_map();
-    h_dash();
+        h_map();
+        h_dash();
 #ifdef NSFU_HUB
-    if(!driver.finish) style_draw_race();
-    if(hub_live()) song_draw();
+        if(!driver.finish) style_draw_race();
+        if(hub_live()) song_draw();
 #endif
+    }
 #ifdef NSFU_DISC
     if(!JOB->phase || JOB->phase==3) { GP0=0xe1000000; return; } // menu.h draws these.
 #endif

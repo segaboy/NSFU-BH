@@ -65,13 +65,16 @@ def vehicle(name):
     tail, (inner, outer, low, high) = stations[0][0]-.012, lamp
     lamps = patch([[(tail, y, z) for z in (low, high)] for y in (inner, outer)], art.LAMP)
     plate = patch([[(tail, y, z) for z in (low-.02, low+.1)] for y in (-.24, .24)], art.PLATE)
+    nose, wide, low, belt = stations[-1][:4]
+    beams = patch([[(nose+.012, y*wide, low+z*(belt-low)) for z in (.45, .9)] for y in (.5, .88)], mesh.HEADLAMP)
     if name == "VAN":
         pieces.append(patch([[(tail, y, z) for z in (1.25, 1.72)] for y in (-.66, .66)], art.GLASS))
     if name == "TAXI":            # The sign on its roof.
         pieces.append(box((-.35, -.18, 1.41), (-.1, .18, 1.52), art.PLATE))
     if name == "PICKUP":          # The bed behind its cabin.
         pieces.append(patch([[(x, y, 1.05) for y in (-.78, .78)] for x in (-2.42, -.8)], art.UNDER))
-    return join(*pieces, lamps, flip(lamps), plate), SimpleNamespace(axles=axles, b=max(row[1] for row in stations)/.94, radius=radius)
+    frame = SimpleNamespace(axles=axles, b=max(row[1] for row in stations)/.94, radius=radius)
+    return join(*pieces, lamps, flip(lamps), beams, flip(beams), plate), frame
 
 
 def pattern(kind, first, second, points):
@@ -93,8 +96,7 @@ def painter(images, paint):
         rgb[coat] = fleet.coat(images[art.PAINT], paint(points[coat]), points[coat, 2], normals[coat], uv[coat])
         rgb[glass] += fleet.panes(normals[glass])
         rgb[metal] = (rgb[metal]*1.37+23).clip(0, 225)*[.88, .94, 1.]
-        lamp = mat == art.LAMP
-        rgb[lamp] = rgb[lamp]*[1.65, 1.01, .83]+[52, 4, 4]
+        rivals.lit(rgb, mat, points)
         return rgb.clip(0, 255), opaque
     return colour
 

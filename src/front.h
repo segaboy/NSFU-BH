@@ -9,7 +9,7 @@ enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_OPTIONS, PAGE_PARTS
        PAGE_VINYLS, PAGE_DECALS, PAGE_SONGS, PAGE_MOVIES, PAGE_CAREER, PAGE_EVENT, PAGE_SHOP, PAGE_BEGIN }; /* The last four are in career_menu.h. */
 enum { RACE_EVENT, RACE_TRACK, RACE_DIRECTION, RACE_LAPS, RACE_RIVALS, RACE_START, RACE_ROWS };
 enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PARTS, GARAGE_COAT, GARAGE_PAINT, GARAGE_VINYLS, GARAGE_DECALS, GARAGE_DONE, GARAGE_ROWS };
-enum { SET_GEARS, SET_SPEED, SET_CAMERA, SET_MAP, SET_PLACES, SET_MIRROR, SET_SOUND, SET_MOVIES, SET_KEYS, SET_ROWS };
+enum { SET_GEARS, SET_SPEED, SET_CAMERA, SET_MAP, SET_PLACES, SET_MIRROR, SET_SHAKE, SET_SOUND, SET_MOVIES, SET_KEYS, SET_ROWS };
 enum { SOUND_MUSIC, SOUND_SONGS, SOUND_VOLUMES, SOUND_ROWS=SOUND_VOLUMES+5 };
 enum { SHOP_CAR, SHOP_PARTS, SHOP_COAT=SHOP_PARTS+PARTS, SHOP_LOOKS, SHOP_VINYLS, SHOP_DECALS }; /* Of career_menu.h. */
 enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW, READ_TEXT, READ_SHAPES, READ_BLOCK, READ_SCENE, READ_RIDE,
@@ -394,6 +394,7 @@ static void front_boot(void) {
     if(!hub_live()) return;
     front_gears();
     extras_open(EXTRAS);
+    record_open_keys(RECORDS,EXTRAS);
     if(!HUB->boots) {
         static const HubLoad index={0,HUB_INDEX_SECTORS,0,HUB_CATALOGUE};
         const HubCatalogue *disc=HUB_DISC;
@@ -606,7 +607,7 @@ static void front_records(int down) {
     if(step) do front_group=front_wrap(front_group+step,GROUPS); while(!front_group_size(front_group));
 }
 static void front_options(int down) {
-    static const uint8_t flag[]={OPTION_LEVER,OPTION_MILES,0,OPTION_NO_MAP,OPTION_NO_PLACES,OPTION_NO_MIRROR};
+    static const uint16_t flag[]={OPTION_LEVER,OPTION_MILES,0,OPTION_NO_MAP,OPTION_NO_PLACES,OPTION_NO_MIRROR,OPTION_STILL};
     if(front_row<SET_SOUND) {
         int step=down&512?1:front_change(down);
         if(step) RECORDS->options=front_row==SET_CAMERA?camera_turn(RECORDS->options,step):RECORDS->options^flag[front_row];
@@ -617,11 +618,15 @@ static void front_options(int down) {
 }
 static void front_controls(int down) {
     /* While the player tries keys for one action, each of the others gets its own back. */
-    static unsigned before;
+    static KeyMap before;
     static int row=-1;
     int step=down&512?1:front_change(down);
-    if(row!=front_row) { row=front_row; before=RECORDS->keys; }
-    if(step) RECORDS->keys=key_give(before,front_row,front_wrap(key_for(RECORDS->keys,front_row)+step,KEYS));
+    KeyMap map=own_keys;
+    if(row!=front_row) { row=front_row; before=map; }
+    if(!step) return;
+    map=key_give(before,front_row,front_wrap(key_for(map,front_row)+step,KEYS));
+    RECORDS->keys=map.word[0];
+    EXTRAS->keys=map.word[1];
 }
 /* From the page for one row of the garage or of the career's shop back to that row. */
 static void front_return(int garage,int shop) {
@@ -941,22 +946,26 @@ static void front_draw_records(void) {
 static const char *const camera_name[CAMERAS]={"FAR","CLOSE","BUMPER"};
 static void front_draw_options(void) {
     static const char *const hint[]={"","","HOW NEAR YOU FOLLOW THE CAR","YOUR PLACE ON THE COURSE","WHO DRIVES WHERE",
-                                     "WHO IS BEHIND YOU","MUSIC AND VOLUMES","WATCH THEM OR TURN THEM OFF","CHOOSE YOUR KEYS"};
+                                     "WHO IS BEHIND YOU","FOR A GAMEPAD WITH MOTORS","MUSIC AND VOLUMES","WATCH THEM OR TURN THEM OFF",
+                                     "CHOOSE YOUR KEYS"};
     front_line(SET_GEARS,"GEARS",option(OPTION_LEVER)?"MANUAL":"AUTOMATIC",0);
     front_line(SET_SPEED,"SPEED",option(OPTION_MILES)?"MPH":"KM/H",0);
     front_line(SET_CAMERA,"CAMERA",camera_name[camera_choice(RECORDS->options)],0);
     front_line(SET_MAP,"MAP",option(OPTION_NO_MAP)?"OFF":"ON",0);
     front_line(SET_PLACES,"PLACES",option(OPTION_NO_PLACES)?"OFF":"ON",0);
     front_line(SET_MIRROR,"MIRROR",option(OPTION_NO_MIRROR)?"OFF":"ON",0);
+    front_line(SET_SHAKE,"VIBRATION",option(OPTION_STILL)?"OFF":"ON",0);
     front_line(SET_SOUND,"SOUND",0,0);
     front_line(SET_MOVIES,"MOVIES",movies_here()?0:"NOT ON THIS DISC",1);
     front_line(SET_KEYS,"CONTROLS",0,0);
-    h_text(46,342,front_row!=SET_GEARS?hint[front_row]:option(OPTION_LEVER)?"SHIFT WITH THE ARROW KEYS":"THE CAR SHIFTS",H_COOL);
+    h_text(46,344,front_row!=SET_GEARS?hint[front_row]:option(OPTION_LEVER)?"SHIFT WITH THE ARROW KEYS":"THE CAR SHIFTS",H_COOL);
 }
 static void front_draw_controls(void) {
-    static const char *const action[KEYS]={"THROTTLE","BRAKE","LEFT","RIGHT","NITROUS","BACK TO ROAD","SHIFT UP","SHIFT DOWN"};
-    static const char *const key[KEYS]={"W","S","A","D","F","SPACE","RIGHT ARROW","LEFT ARROW"};
-    for(int i=0;i<KEYS;i++) front_line(i,action[i],key[key_for(RECORDS->keys,i)],0);
+    static const char *const action[KEYS]={"THROTTLE","BRAKE","LEFT","RIGHT","NITROUS","BACK TO ROAD","SHIFT UP","SHIFT DOWN",
+        "HAND BRAKE","LOOK BACK","CAMERA","INSTRUMENTS"};
+    static const char *const key[KEYS]={"W","S","A","D","F","SPACE","RIGHT ARROW","LEFT ARROW","SHIFT","B","C","Q"};
+    KeyMap map=own_keys;
+    for(int i=0;i<KEYS;i++) front_line(i,action[i],key[key_for(map,i)],0);
     h_shade(392,104,224,92);
     h_text(404,112,"E",H_GOLD);  h_text(434,112,"PAUSE",H_WHITE);
     h_text(404,132,"R",H_GOLD);  h_text(434,132,"START AGAIN",H_WHITE);
@@ -974,7 +983,7 @@ static void front_draw_controls(void) {
 static void front_draw(void) {
     static const char *const heading[]={"NSFU-BH","RACE","GARAGE","RECORDS","OPTIONS","PARTS","CONTROLS","SOUND","LOOKS","BODY","VINYLS",
         "DECALS","SONGS","MOVIES","CAREER","","SHOP","CAREER"};
-    static const short high[]={200,230,266,0,260,284,254,260,344,0,300,0,0,0,0,0,314,184};
+    static const short high[]={200,230,266,0,260,284,274,260,344,0,300,0,0,0,0,0,314,184};
     const HubCar *car=HUB_DISC->car+HUB->car;
     int coat=front_page==PAGE_COAT, below=coat || front_page==PAGE_DECALS, wide=!high[front_page] && !below;
     front_turns=0;
@@ -987,7 +996,7 @@ static void front_draw(void) {
         style_draw_stars(206,48,style_shine());
     }
     front_top=front_page==PAGE_EVENT?216:122;
-    front_pitch=front_page==PAGE_SHOP?21:front_page==PAGE_OPTIONS?24:front_page==PAGE_VINYLS?26:front_page==PAGE_GARAGE?27:30;
+    front_pitch=front_page==PAGE_SHOP || front_page==PAGE_CONTROLS?21:front_page==PAGE_OPTIONS?22:front_page==PAGE_VINYLS?26:front_page==PAGE_GARAGE?27:30;
     h_slash(36,76,wide?560:262,3,0x2d7f9c);
     if(!wide && !below) h_shade(20,front_page==PAGE_LOOKS?84:104,290,high[front_page]+(front_page==PAGE_MAIN && !front_first()?30:0));
     if(front_page==PAGE_MAIN) {
