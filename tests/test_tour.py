@@ -29,7 +29,7 @@ class Tours(unittest.TestCase):
         self.assertIn(number, self.me.opened())
         self.assertIsNone(self.me.lock(number))
         self.me.finish(number, 0, True)
-        with self.assertRaisesRegex(ValueError, "no other drag race"):
+        with self.assertRaisesRegex(ValueError, "no such event"):
             tour.drag_night(self.me)
 
     def test_shopping_fits_what_the_cash_pays_for(self):
@@ -94,7 +94,10 @@ class Tours(unittest.TestCase):
             *head, page = path.read_bytes().split(b"\n", 5)
         self.assertEqual(head, [b"BHBAT01", b"ram", b"64", b"4096", sha256(page).hexdigest().encode()])
         words, more = struct.unpack("<256I", page[:1024]), struct.unpack("<768I", page[1024:])
-        self.assertEqual((page[1024:1028], more[1:101], more[101:]), (b"NHE1", (0,)*100, (4321,)+(0,)*666))
+        # The style points, and every movie is off.
+        rest = dict(enumerate(more[1:], 1))
+        self.assertEqual((page[1024:1028], rest.pop(101), rest.pop(check_hub.FILMED), any(rest.values())),
+                         (b"NHE1", 4321, 0xffffffff, False))
         got = check_hub.car_and_cash(SimpleNamespace(records=words))
         self.assertEqual(got, dict(car=2, level=2, cash=self.me.cash, earned=self.me.earned, bought=1 << 6, fitted=1 << 4,
                                    won=(3, 0, 0, 0), used=1, races=5, wins=5))

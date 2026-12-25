@@ -1,6 +1,6 @@
 # Decals
 
-The menu of [board v21](menu.md) puts the names of tuning makers on the player's car, as in
+The menu of [board v22](menu.md) puts the names of tuning makers on the player's car, as in
 the PC game: on both windows, the doors, the wings and the hood. The car wears them in the
 showroom, in the garage and in the race.
 

@@ -330,7 +330,11 @@ static void update(int keys) {
     spare=1;
 #endif
 #ifdef NSFU_HUB
-    if(!JOB->phase) { front_update(down); front_hide(); return; }
+    if(!JOB->phase) {
+        if(!movie_update(down)) front_update(down);
+        front_hide();
+        return;
+    }
     if(driver.finish) {
         if(down&(64|512)) sound_tone(TONE_SELECT);
         down=style_result(down);
@@ -576,9 +580,30 @@ static uint32_t publish_at, display_wait;
 #include "barrier.h"
 #endif
 #endif
+/* Wait for the time of a picture, and show it. */
+static void publish(int seq) {
+#ifdef NSFU_AUX19
+    uint32_t ready=TIME;
+#ifdef NSFU_HUB
+    livery_idle(publish_at);
+#endif
+    while((int32_t)(TIME-publish_at)<0) IDLE();
+    display_wait=TIME-ready;
+    if(seq<=4096) PORT(0x18a000+(seq-1)*4)=TIME;
+#endif
+#ifdef NSFU_HUB
+    movie_flip();
+#endif
+    JOB->frame=seq;
+    FENCE();
+    PORT(ARM60_FRAME_PUBLISH)=seq;
+}
 static void render(void) {
     int seq=JOB->frame+1;
     uint32_t start=TIME;
+#ifdef NSFU_HUB
+    if(movie.step>MOVIE_FADES) { publish(seq); return; }
+#endif
     FENCE(); JOB->request=seq;
 #ifdef NSFU_TA
     pvr_prepare();
@@ -635,18 +660,7 @@ static void render(void) {
 #ifdef NSFU_DISC
     if(!JOB->phase || JOB->phase==3) menu_draw();
 #endif
-#ifdef NSFU_AUX19
-    uint32_t ready=TIME;
-#ifdef NSFU_HUB
-    livery_idle(publish_at);
-#endif
-    while((int32_t)(TIME-publish_at)<0) IDLE();
-    display_wait=TIME-ready;
-    if(seq<=4096) PORT(0x18a000+(seq-1)*4)=TIME;
-#endif
-    JOB->frame=seq;
-    FENCE();
-    PORT(ARM60_FRAME_PUBLISH)=seq;
+    publish(seq);
 }
 
 #ifdef NSFU_HUB
@@ -750,7 +764,7 @@ void boot(void) {
 #ifdef NSFU_HUB
     /* Without a race to start, an error on the disc has ended the event of a career. */
     if(hub_live() && !HUB->racing && career_live()) career_home();
-    else if(hub_live() && !HUB->racing) front_open(PAGE_MAIN,0);
+    else if(hub_live() && !HUB->racing) { front_open(PAGE_MAIN,0); movies_intro(); }
     else
 #endif
     restart();
@@ -779,8 +793,11 @@ void boot(void) {
         camera_step();
 #endif
 #ifdef NSFU_HUB
+        if(JOB->phase) car_hidden=JOB->view==VIEW_BUMPER;
+#endif
+#ifdef NSFU_HUB
         sounds_play();
-        songs_play();
+        if(!movie.step) songs_play(); // A movie has a sound of its own.
 #endif
 #ifdef NSFU_AUX19
         publish_at=due+30000;

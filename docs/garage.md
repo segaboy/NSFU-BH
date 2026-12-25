@@ -102,7 +102,7 @@ identical results across profiles and reuse matching original images.
 | Location | Contents |
 | --- | --- |
 | `garage/index.json` | Digests of the inputs, sources, menu, manifests and shared images |
-| `garage/index.json`, `parts` | One table for each car with every mix of its nine performance parts, for the [menu](menu.md#how-it-works) of board v21 |
+| `garage/index.json`, `parts` | One table for each car with every mix of its nine performance parts, for the [menu](menu.md#how-it-works) of board v22 |
 | `garage/CAR-TRACK-TUNE.json` | BootHush image map for one selection, retaining original standby periods, polling delays and mix bindings |
 | 3DO DRAM below `0x140000` | ARM60 race program and selected circuit, constrained by the linker |
 | 3DO DRAM at `0x140000` | Twelve-byte car name, 32-bit triangle count and 20-byte face records |

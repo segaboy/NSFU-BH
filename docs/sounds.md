@@ -1,6 +1,6 @@
 # Sounds of the PC game
 
-The menu of [board v21](menu.md) plays the recordings of the PC game: engines, gear
+The menu of [board v22](menu.md) plays the recordings of the PC game: engines, gear
 changes, tyres, wind, nitrous, crashes and the tones of its menus. The Dreamcast's sound
 chip mixes them in stereo. Board v19 keeps the voices that its other sound chips
 synthesize.

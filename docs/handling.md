@@ -55,7 +55,7 @@ below.
 
 ## A stick and two triggers
 
-Board v21 also tells the ARM60 how far a gamepad's stick and triggers go. A key goes all
+From v21 on the board also tells the ARM60 how far a gamepad's stick and triggers go. A key goes all
 the way, and so do a stick at its end and a trigger that is pulled through: they drive the
 same race, to the last bit. On v19 and in the menus they are switches with a threshold.
 

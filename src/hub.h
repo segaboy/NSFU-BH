@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * One boot for every course, on board v21. The media drive holds one race
+ * One boot for every course, on board v22. The media drive holds one race
  * program per course, with its scenery, and one mesh per car. A loader and
  * the session below live in race RAM that no race program uses.
  * scripts/hub.py writes the disc and the first session. Without a session,
@@ -24,6 +24,7 @@
 #define HUB_TEXT 0x1c4000u         /* A sector with the briefings of four events. */
 #define HUB_SOUNDS 0x1c5000u       /* The groups of sounds that the disc has for the cars. */
 #define HUB_SONGS 0x1c5800u        /* The songs. */
+#define HUB_MOVIES 0x1c6000u       /* The movies. */
 #define HUB_STATE_END 0x18f000u    /* Race state that a new program expects to be zero. */
 #define HUB_STACK 0x1ffff0u
 #define HUB_MAGIC 0x3142484eu      /* "NHB1" */
@@ -147,6 +148,24 @@ typedef struct {
 } HubSongs;
 #define SONGS ((const HubSongs *)HUB_SONGS)
 #define SONGS_MAGIC 0x324d484eu    /* "NHM2" */
+/* The movies. Those for the start of the game come first, in their order. */
+enum { HUB_MOVIES_MOST=32, HUB_SCENES=16, HUB_FIRSTS=3 };
+typedef struct {
+    unsigned magic, target, sound; /* The drive's numbers for the memory of the PlayStation and that of the sound chip. */
+    uint8_t count, intro;          /* How many there are, and how many of them play at the start. */
+    uint8_t first[HUB_FIRSTS];     /* What plays only once in a career, counted from one: see movies.h. */
+    uint8_t spare[3];
+    uint8_t scene[HUB_SCENES][4];  /* An event of the career, and what plays before its race, after a win and after a loss. */
+    struct {
+        unsigned lba, sectors;     /* Its pictures, */
+        unsigned sound;            /* the first sector of its sound, */
+        uint16_t sounds, pictures; /* and how many sectors and pictures these are. */
+        uint8_t columns, rows, level, spare; /* The squares of a picture, and how loud the sound is played. */
+        char title[32];
+    } movie[HUB_MOVIES_MOST];
+} HubMovies;
+#define MOVIES ((const HubMovies *)HUB_MOVIES)
+#define MOVIES_MAGIC 0x314b484eu   /* "NHK1" */
 typedef struct {
     unsigned magic, sectors, courses, cars;
     HubCourse course[HUB_COURSES];
@@ -159,6 +178,7 @@ typedef struct {
     HubLoad makers;                /* Without them, no car has stickers. */
     HubLoad sounds;                /* Without them, the sound chips go on as on board v19. */
     HubLoad songs;                 /* Without them, the port's own tune is the only music. */
+    HubLoad movies;                /* Without them, there are none. */
 } HubCatalogue;
 enum { HUB_INDEX_SECTORS=(sizeof(HubCatalogue)+2047)/2048 };
 typedef struct {
@@ -186,6 +206,7 @@ typedef struct {
     unsigned song, song_place;     /* The one that plays, counted from one, and for which place it was chosen. See songs.h. */
     unsigned song_fed, song_busy;  /* Its sectors that the drive has read so far, and those on their way. */
     unsigned song_shown;           /* The pictures since it started. */
+    unsigned intro;                /* The first program begins with the movies for the start of the game. */
 } HubSession;
 
 #define HUB ((volatile HubSession *)HUB_SESSION)
@@ -198,6 +219,7 @@ _Static_assert(HUB_SESSION+sizeof(HubSession)<=HUB_RUN,"the session reaches the 
 _Static_assert(HUB_CATALOGUE+HUB_INDEX_SECTORS*2048<=HUB_CAREER,"the catalogue reaches the career");
 _Static_assert(HUB_KIT+HUB_BODY_BYTES+HUB_TUNES*HUB_TUNE_BYTES<=HUB_ROWS,"the kit reaches the parts");
 _Static_assert(HUB_BANKS==2+ENGINE_FAMILIES*ENGINE_LEVELS+4+2,"the groups of sounds");
+_Static_assert(sizeof(HubMovies)<=2048,"the movies");
 _Static_assert(sizeof(HubSongs)<=2048 && XA_SECTOR==2048 && SOUND_SONG+SONG_RING*XA_SECTOR<=SOUND_FIRST,"the songs");
 
 /* What a finished race program says about itself. The builder reads it. */

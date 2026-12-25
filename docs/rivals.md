@@ -1,6 +1,6 @@
 # Rivals and traffic of the PC game
 
-The menu of [board v21](menu.md) brings other cars to every race: the ones that the
+The menu of [board v22](menu.md) brings other cars to every race: the ones that the
 rivals of the PC game drive, with their parts, paint, vinyls, stickers, window tints and
 neon lights, and its traffic in all of its colours. Board v19 keeps its
 [six cars](fleet.md).

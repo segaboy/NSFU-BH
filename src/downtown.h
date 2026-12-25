@@ -21,12 +21,14 @@ static const View *view=view_of;
 #define NEAREST 22
 #define CLOSEST view->near
 #define UNDER bound(CLOSEST,0,200)
+#define FINE view->fine
 #else
 #define LENS_Z 800
 #define EYE 300
 #define NEAREST 31
 #define CLOSEST (NEAREST*25/2+1)
 #define UNDER 300
+#define FINE 32767
 #endif
 #ifdef NSFU_PACK
 static Ground *const line=NOTES->line;
@@ -218,9 +220,9 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,in
     // Keep each tile under the GPU clip span without splitting small strips.
     // The lane dash runs down the middle of the texture. Two triangles bend
     // it into a zigzag unless they meet there.
-    int count=a.w>820?4:a.w>40?2:1;
+    int step=a.w>FINE?1:a.w>820?2:a.w>40?4:8;
 #else
-    int count=a.s>5100?4:1;
+    int step=a.s>5100?2:8;
 #endif
     int x=a.x,y=b.x,u=0;
 #ifdef NSFU_TA
@@ -233,14 +235,9 @@ static void road(Projected a,Projected b,int v0,int v1,int side,unsigned tint,in
         x=p; y=q; u=4;
     }
 #endif
-    for(int k=1;k<=count;k++) {
-#ifdef NSFU_TA
-        int f=count==1?4:count==2?k*2:k;
-        int p=a.x+((side*a.w*f)>>2),q=b.x+((side*b.w*f)>>2);
-#else
-        int f=count==1?4:k, p=a.x+((side*a.w*f)>>2),q=b.x+((side*b.w*f)>>2);
-#endif
-        int t=(255*f)>>2;
+    for(int f=step;f<=8;f+=step) {
+        int p=a.x+((side*a.w*f)>>3),q=b.x+((side*b.w*f)>>3);
+        int t=(255*f)>>3;
         if((x<640 || p<640 || y<640 || q<640) && (x>=0 || y>=0 || p>=0 || q>=0))
             face(0x2c000000|RGB(tint),0x8a,500,pt(x,a.y),pt(y,b.y),pt(p,a.y),pt(q,b.y),
                  UV(u,v0),UV(u,v1),UV(t,v0),UV(t,v1));
@@ -319,15 +316,21 @@ static void crossing(Projected a,Projected b) {
 static void reflections(void) {
     for(int i=0;i<streaks;i++) {
         const Highlight *p=wet+i;
-        int x=p->x,y=p->y,s=p->s,w=s*2,tail=y+6*s;
+        int x=p->x,y=p->y,s=p->s,w=s*2,tail=y+6*s,flat=w;
         // Cool and warm lamps, then the eight signs.
         static const unsigned glow[]={0x56677c,0x805830,
             0x623a16,0x135492,0x293663,0x801d1c,0x206b93,0x775022,0x4c1f56,0x14706a};
         unsigned color=glow[p->tint];
+        if(LENS_Z<0) {
+            // So low, a pool of light lies flatter. A lamp that goes by fades within its last eight metres, because
+            // the GPU takes no corner that is far outside of the picture.
+            flat=(s*3)>>2;
+            color=((color>>2)&0x3f3f3f)*bound((112-s)>>4,0,4);
+        }
         if(p->tint>=2) tail=y+9*s;
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
         // A pool under the lamp head, over the road, kerb and pavement.
-        else fx(x,y,s*6,s*2,color,1,0);
+        else fx(x,y,s*6,flat,color,1,0);
 #endif
         face(0x2e000000|RGB(color),0xba,504,
              pt(x-w,y-s),pt(x+w,y-s),pt(x-w-s,tail),pt(x+w+s,tail),
@@ -350,7 +353,7 @@ static void lamp(Projected a,int side,int flags,int id) {
     if(s>=7) fx(tip,h,size,size>>1,0xffeeb9,1,0);
     quad(pt(tip-s/2,h),pt(tip+s/2,h),pt(tip-s/2,h+thick),pt(tip+s/2,h+thick),0xfffbe3);
 #ifdef NSFU_TA
-    if(s>=5 && streaks<20 && tip>-3*s && tip<640+3*s)
+    if(s>=5 && streaks<20 && tip>-3*s && tip<640+3*s && (LENS_Z>=0 || s<=96))
         wet[streaks++]=(Highlight){tip,y,s,(id>>2)&1};
 #else
     int highlight=a.x+side*((a.w*5)>>3);
@@ -429,6 +432,7 @@ static void project(void) {
     steer=JOB->body_yaw>>8;
     center=JOB->camera_x;
     horizon=JOB->camera_y;
+    if(view->field<0) steer=(320-center)*3>>3; // The sky keeps to the far end of the road.
 #else
     center=320-steer;
     horizon=207+JOB->shake*((JOB->frame&1)?1:-1);
@@ -508,9 +512,10 @@ static void project(void) {
 #else
         if(i>=0) city(g,i<6?10:i<10?6:3);
 #endif
-        // Subdivide to 1 m under the camera, then 2 m, 4 m and 8 m.
+        // Subdivide to 1 m under the camera, then 2 m, 4 m and 8 m. The lens at the bumper
+        // may have the car's own sector behind it.
         // Texture phase belongs to the track, including the preceding sector.
-        int step=i<1?1:i<3?2:i<5?4:8;
+        int away=i-(LENS_Z<0), step=away<1?1:away<3?2:away<5?4:8;
         for(int f=8-step;f>=0;f-=step) {
             int near=g->z+100*f;
             if(b.y>=480 || near<UNDER) break;
@@ -536,9 +541,12 @@ static void project(void) {
             if(a.y>b.y && b.y<480) {
                 int v=255-((255*f)>>2),u=v-(steps==4?63:steps==2?127:255);
 #endif
-                unsigned tint=i<2?0x87888b:i<6?0x737987:0x626978;
+#ifndef NSFU_TA
+                int away=i;
+#endif
+                unsigned tint=away<2?0x87888b:away<6?0x737987:0x626978;
 #ifdef NSFU_PACK
-                if(i<4) tint+=(JOB->beam*0x020201);
+                if(away<4) tint+=(JOB->beam*0x020201);
 #else
 #ifndef NSFU_TA
                 int street=0;

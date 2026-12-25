@@ -16,7 +16,7 @@ static unsigned pvr_mesh=PVR_MESH;
 #define PVR_LIST ((volatile unsigned *)(PVR2_VRAM_BASE+LIST_ADDR))
 
 static int mount_x[4],mount_y[4],pipes;
-static int car_hidden; /* front.h drives without the car for a while. */
+static int car_hidden; /* front.h drives without the car for a while, and the camera at the bumper does not see it. */
 #ifdef NSFU_PACK
 #include "blocks.h"
 #include "room.h"
@@ -41,6 +41,7 @@ static void pvr_transform(void) {
     int steer=JOB->steer;
 #endif
     int yaw=bound(steer>>6,-96,96);
+    if(car_hidden) yaw=0;
     int cs=yaw_cs[192+yaw*2],sn=yaw_cs[193+yaw*2];
 #ifdef NSFU_PACK
     static int last_pitch,last_roll,last_bob,last_eye;
@@ -48,18 +49,19 @@ static void pvr_transform(void) {
     // screen pixels.
     // The TA takes no empty list. Out of view, every triangle ends up flat.
     int cx=car_hidden?1<<20:JOB->camera_x*16,cy=JOB->camera_y*16;
-    int camera=VIEW->lens_q10+JOB->camera_z, eye=VIEW->eye_q10;
+    int camera=FRAME->lens_q10+JOB->camera_z, eye=FRAME->eye_q10;
     // Small-angle suspension about the chassis center. Q8 degree to
     // Q14 radian conversion, quantized at 1/8 degree to reject chatter.
     int tilt=(JOB->pitch&~31)*286>>8;
     int roll=(JOB->roll&~31)*286>>8;
     int bob=JOB->heave&~7;
+    if(car_hidden) { camera=FRAME->lens_q10; cy=tilt=roll=bob=0; } // The same list again.
 #else
     int cx=(320-bound(steer>>8,-17,17))*16;
     int cy=(316+JOB->shake*((JOB->frame&1)?1:-1))*16;
     int camera=7987+(bound(JOB->speed,0,320)&~63)+(JOB->boosting?128:0);
 #endif
-    int phase=((JOB->distance>>8)&31)-16;
+    int phase=car_hidden?0:((JOB->distance>>8)&31)-16;
     int shine=(32+(yaw>>3)+((16-mag(phase))>>2))&31;
     // The paint first, then the glass. The menu takes a few more frames for that. But when a picture on the
     // paint has come or gone, its color must change with it.

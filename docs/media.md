@@ -38,7 +38,7 @@ The local import yielded 408 files and 1,321,109,095 bytes. There are 389 nonemp
 | Frontend and global | Four nonempty frontend files and seven nonempty global files. FrontB contains 147 frontend package chunks. FRONTA, CHARACTERSA and INGAMEA are empty. |
 | Fonts and effects | 23 language files. Six English font tables and one global table pass FNTF and glyph bounds checks. Seven effect files were hashed only. |
 | Sound | 106 ABKC bank signatures and 14 event metadata files. Five AST banks have 759 complete streams, including 27 music streams. No playback test here. |
-| Movies | 23 MAD files with MADk headers. No movie decoding test here. |
+| Movies | 23 MAD files with MADk headers. `movies.py` [converts them](movies.md#build). No movie decoding test here. |
 
 Validation follows Michael Malura's [re-nfsu format readers](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e/engine) for chunks, JDLZ, track paths, collision tables, fonts and audio stream boundaries. NSFU-BH uses Python for offline validation. Its directory scanner and installer reader are separate from the game. The counts describe available inputs, independently of guest feature support.
 

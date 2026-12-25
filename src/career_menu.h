@@ -35,6 +35,12 @@ static void career_home(void) {
     front_open(PAGE_CAREER,0);
     career_page(PAGE_CAREER,0);
 }
+/* The same when the event is over. */
+static void career_ends(void) {
+    int won=RUN->state==RUN_WON;
+    career_home();
+    movies_scene(RUN->event,won?SCENE_WON:SCENE_LOST);
+}
 /* The next car that the player may have, to either side. */
 static unsigned career_showroom(unsigned car,int step) {
     do car=(unsigned)front_wrap((int)car+step,(int)HUB_DISC->cars); while(!career_free(CAREER,SAVE,CAREER->car_by[car]));
@@ -48,6 +54,7 @@ static void career_new(int level) {
     for(int i=0;i<STICKER_WORDS;i++) EXTRAS->own_sticker[i]=0;
     RECORDS->dress.worn=0;
     for(int i=0;i<CAREER_LOOKS;i++) RECORDS->dress.owned[i]=0;
+    EXTRAS->seen=0;
 }
 static void career_enter(void) {
     front_keep();
@@ -80,7 +87,10 @@ static void career_update(int down) {
     if(front_page==PAGE_BEGIN) {
         if(space && front_row==BEGIN_GO) {
             career_answer=career_trade(CAREER,SAVE,HUB->car);
-            if(career_answer==CAREER_FINE) career_page(PAGE_CAREER,0);
+            if(career_answer!=CAREER_FINE) return;
+            career_page(PAGE_CAREER,0);
+            movies_scene(0,SCENE_BEFORE); /* The first event tells the story only. */
+            movies_scene(0,SCENE_WON);
             return;
         }
         if(space) step=1;
@@ -95,8 +105,10 @@ static void career_update(int down) {
             RUN->stage=0;
             front_page=PAGE_EVENT;
             front_row=EVENT_START;
-        } else if(front_row==career_count) career_shop(SHOP_PARTS);
-        else if(!career_sure) career_sure=1;
+        } else if(front_row==career_count) {
+            career_shop(SHOP_PARTS);
+            movies_first(FIRST_SHOP);
+        } else if(!career_sure) career_sure=1;
         else {
             SAVE->car=0;
             career_enter();
@@ -106,6 +118,9 @@ static void career_update(int down) {
             if(career_lock(CAREER,SAVE,career_stars(),career_list,career_count,RUN->event)!=CAREER_FINE) return;
             career_start(RUN,RUN->event);
             career_launch();
+            movies_scene(RUN->event,SCENE_BEFORE);
+            if(HUB->event==DRAG) movies_first(FIRST_DRAG);
+            if(HUB->event==DRIFT_COURSE) movies_first(FIRST_DRIFT);
         } else if(front_row==EVENT_LEVEL && (step || space)) SAVE->level=(unsigned)front_wrap((int)SAVE->level+(step?step:1),3);
     } else if(front_page==PAGE_SHOP) {
         int part=front_row-SHOP_PARTS;
@@ -159,7 +174,7 @@ static void career_result(int down) {
             ++RUN->stage;
             RUN->state=RUN_RACING;
             career_launch();
-        } else career_home();
+        } else career_ends();
     } else if((down&256) && RUN->state==RUN_LOST && career_event()->kind!=KIND_SAFETY) {
         career_start(RUN,RUN->event);
         career_launch();
@@ -170,7 +185,7 @@ static void career_paused(int down) {
     if(down&512) {
         if(!career_sure) { career_sure=1; return; }
         RUN->state=RUN_LOST;
-        career_home();
+        career_ends();
     } else if(down) career_sure=0;
 }
 

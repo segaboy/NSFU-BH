@@ -18,6 +18,7 @@ enum { SONG_READ=16,               /* The sectors in one read, which takes 12 mi
        SONG_ENDED=40,              /* The frames of silence behind its last sample. */
        SONG_TITLE=156 };           /* How many pictures show its name. */
 #define SONG_STALE (1u<<31)        /* In HUB->song_busy: the drive still reads for the last song. */
+enum { VOLUME_MOVIES=VOLUME_MUSIC+1 }; /* Behind those of voices.h. The movies come out where the songs do. */
 static const uint8_t song_loud[2]={176,103}; /* In the menu and in a race, where the engine has to come through. */
 static unsigned song_tries, song_lost; /* The reads that failed since the last good one, and the songs because of them. */
 

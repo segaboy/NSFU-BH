@@ -1,6 +1,6 @@
 # Style points
 
-The menu of [board v21](menu.md) counts style points, as the PC game does. A race pays
+The menu of [board v22](menu.md) counts style points, as the PC game does. A race pays
 for how it was driven. In the career the points unlock [vinyls](vinyls.md), and a car with
 more looks earns more.
 

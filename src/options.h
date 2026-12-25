@@ -7,7 +7,18 @@
 
 enum { OPTION_LEVER=1, OPTION_MILES=2, OPTION_NO_MAP=4, OPTION_NO_PLACES=8, OPTION_NO_MIRROR=16, OPTION_CLOSE=32,
        OPTION_TUNE=64, OPTION_QUIET=128, /* The port's own tune in place of the songs, or no music at all. */
-       OPTION_ALL=255 };
+       OPTION_BUMPER=256, OPTION_ALL=511 };
+
+/* The cameras for driving. The one at the bumper goes before the close one. */
+enum { CAMERA_FAR, CAMERA_CLOSE, CAMERA_BUMPER, CAMERAS };
+static inline int camera_choice(unsigned options) {
+    return options&OPTION_BUMPER?CAMERA_BUMPER:options&OPTION_CLOSE?CAMERA_CLOSE:CAMERA_FAR;
+}
+static inline unsigned camera_turn(unsigned options,int step) {
+    int next=(camera_choice(options)+CAMERAS+step)%CAMERAS;
+    options&=~(unsigned)(OPTION_CLOSE|OPTION_BUMPER);
+    return options|(next==CAMERA_CLOSE?OPTION_CLOSE:next==CAMERA_BUMPER?OPTION_BUMPER:0);
+}
 
 /* The buttons for driving, in the order of the controls page. Pause and
  * restart stay where they are, and the menus always read the usual keys. */

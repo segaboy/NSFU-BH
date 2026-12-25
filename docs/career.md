@@ -1,7 +1,7 @@
 # Career
 
 The PC game's Underground mode: 116 events that open one another, prize money,
-tournaments, and parts and cars that wins unlock. The menu of [board v21](menu.md)
+tournaments, and parts and cars that wins unlock. The menu of [board v22](menu.md)
 lists it first if the disc has it. Quick races stay as they are, with every car
 and part free.
 
@@ -31,6 +31,10 @@ but not as a win of the quick race.
 
 **Style points.** Every race pays them, also a lost one, and they unlock
 [vinyls](vinyls.md). See [style points](style.md).
+
+**Movies.** They tell the story: when a career begins, before and after some of its events, at
+the first visit to the shop, and before the first drag race and the first drift race. Any key
+ends one. See [the movies](movies.md).
 
 **Money.** A player who is left with tournaments and cannot pay for the parts or the
 looks that they ask for gets a safety race.

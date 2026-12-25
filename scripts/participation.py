@@ -66,7 +66,8 @@ def classify(chip, data):
             "snes.addon_obc1": ("cartridge", "indexed_writes", "packed_writes", "reads"),
             "gameboy.addon_mbc3": ("cartridge", "rom_reads", "ram_writes", "ram_reads"),
             "gameboy.addon_mbc7": ("cartridge", "rom_reads", "tilt_reads", "eeprom_reads", "eeprom_writes"),
-            "nes.addon_mmc3": ("cartridge", "bank_writes")
+            "nes.addon_mmc3": ("cartridge", "bank_writes"),
+            "ps1.mdec": ("video", "squares", "words_out")
         }
         if key in observed:
             category,*required=observed[key]
@@ -78,6 +79,9 @@ def classify(chip, data):
                 return "unproven", "Missing MMC3 bus transfers"
             if all(v.get(f) for f in required):
                 return category, ", ".join(f"{v[f]:,} {f}" for f in required)
+        if key=="ps1.dma":
+            words=[v.get(channel,{}).get("words",0) for channel in ("mdec_in","mdec_out","gpu")]
+            if all(words): return "bus", "{:,} words to the decoder, {:,} from it, {:,} to the GPU".format(*words)
         if key in ("board.bridge_m68k_to_3do","board.bridge_m68k_to_st018"):
             if not v.get("dev_reads") or not v.get("host_reads"):
                 return "unproven", "Incomplete duplex link"
@@ -114,7 +118,8 @@ def audit(pkg,film):
     for chip in sorted(lock["instances"],key=lambda x:x["instance_id"]):
         state,detail=classify(chip,data)
         rows.append(dict(id=chip["instance_id"],role=chip["role"],observation=state,detail=detail))
-    require(len({r["id"] for r in rows})==len(rows)==(255 if data["board_id"] in (machine.BOARD20,machine.BOARD21) else 254),"incomplete or duplicate census")
+    parts={machine.BOARD20:255,machine.BOARD21:255,machine.BOARD22:257}
+    require(len({r["id"] for r in rows})==len(rows)==parts.get(data["board_id"],254),"incomplete or duplicate census")
     totals=Counter(r["observation"] for r in rows)
     observed=len(rows)-totals["unproven"]-totals["unsupported"]
     dump(film/"participation.json",dict(board=data["board_id"],lock=data["lock_sha256"],

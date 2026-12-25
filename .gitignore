@@ -24,14 +24,17 @@
 !boards/nsfu-v19.bhm
 !boards/nsfu-v20.bhm
 !boards/nsfu-v21.bhm
+!boards/nsfu-v22.bhm
 !examples/embedded/CMakeLists.txt
 !/docs/images/body.gif
+!/docs/images/bumper.gif
 !/docs/images/career.png
 !/docs/images/dashboard.png
 !/docs/images/decals.png
 !/docs/images/drag.png
 !/docs/images/drift.gif
 !/docs/images/menu.png
+!/docs/images/movies.gif
 !/docs/images/paint.gif
 !/docs/images/race.gif
 !/docs/images/rivals.png

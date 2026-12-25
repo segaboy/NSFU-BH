@@ -94,6 +94,13 @@ int main(void) {
     old.keys=0x76543201;
     record_open(&old);
     assert(old.options==OPTION_ALL && old.keys==0x76543201);
+    // The cameras follow each other in both directions, and the other options stay as they are.
+    for (unsigned rest=0;rest<=OPTION_ALL;rest++) if (!(rest&(OPTION_CLOSE|OPTION_BUMPER))) {
+        assert(camera_choice(rest)==CAMERA_FAR && camera_choice(rest|OPTION_BUMPER|OPTION_CLOSE)==CAMERA_BUMPER);
+        unsigned close=camera_turn(rest,1), bumper=camera_turn(close,1);
+        assert(close==(rest|OPTION_CLOSE) && bumper==(rest|OPTION_BUMPER) && camera_turn(bumper,1)==rest);
+        assert(camera_turn(rest,-1)==bumper && camera_turn(bumper,-1)==close && camera_turn(close,-1)==rest);
+    }
     old.keys=0x76543211; // One key twice, and one not at all.
     record_open(&old);
     assert(!old.keys);

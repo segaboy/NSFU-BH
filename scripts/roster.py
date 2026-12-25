@@ -21,6 +21,7 @@ V18_HASH = "3ffda29e6cf10cde6b824031c2abb7d08448b92483a528f7a4ecb7dfd695e8b2"
 V19_HASH = "cede2a10eb89029444576d3810c07b36f9e513cb8bd707bdae4d1ea8fed1a7cc"
 V20_HASH = "d57fa3e05e59c3c793f5e28130036bae27183f8d9fb21bc360ae2413d0e957b3"
 V21_HASH = "ab7f217b2fad943873d32202bd4355d7640b356b879c5e22062555b732f71f42"
+V22_HASH = "4b274cd683658d56634589592aac0e0f3cc742a952986799a9cfce6751e07b5b"
 # custom_board.cpp starts these on image load without the optional cpu_id.
 BOOT = {
     "genesis.boot_rom_128k": BRIDGE, "genesis.z80_sram_8k": "genesis.cpu_z80a",
@@ -76,6 +77,8 @@ def load_boards(folder, board_id):
         require(key == V20_HASH, "expected the complete v20 contract")
     if board_id == "idea0002-full-v21":
         require(key == V21_HASH, "expected the complete v21 contract")
+    if board_id == "idea0002-full-v22":
+        require(key == V22_HASH, "expected the complete v22 contract")
     if board_id == "idea0002-full-v16":
         require(key == V16_HASH, "expected the complete v16 contract")
     require(all(doc["board_id"] == board_id for doc in (lock, gen, selection, ledger))

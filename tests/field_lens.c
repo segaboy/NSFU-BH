@@ -39,12 +39,25 @@ static void fx(int x,int y,int w,int h,unsigned color,int mode,int streak) {
 static Projected point(int x,int z,int h,int w) {
     return (Projected){center+400*x/z,horizon+400*(VIEW->eye-h)/z,w,1024000/z};
 }
+static const View *view;
 #include "pursuit.h"
 
 static float value(unsigned bits) {
     float f;
     memcpy(&f,&bits,4);
     return f;
+}
+
+// The mock triangle of a car that goes straight ahead, some metres in front of the player's.
+static void check_corners(int i,int metres) {
+    static const int corner[3][3]={{-200,75,0},{200,75,0},{0,-75,125}}; // Forward, to the left and up, in cm.
+    const unsigned *list=vram+(0x402000+((i<4?i:i+4)<<16))/4;
+    for(int j=0;j<3;++j) {
+        float z=view->lens+100*metres+((JOB->camera_z*100)>>10)+corner[j][0];
+        CHECK(fabsf(value(list[j*8+1])-(center-400*corner[j][1]/z))<1.5f);
+        CHECK(fabsf(value(list[j*8+2])-(horizon+400*(view->eye-corner[j][2])/z))<1.5f);
+        CHECK(fabsf(value(list[j*8+3])-100/z)<.001f);
+    }
 }
 
 int main(void) {
@@ -56,7 +69,9 @@ int main(void) {
     JOB->count=551;
     JOB->phase=2;
     JOB->distance=551*2048;
-    for(JOB->view=0;JOB->view<VIEWS;++JOB->view) for(int degrees=-24;degrees<=24;degrees+=8) {
+    // The camera at the bumper does not see the player's car, and has no part in this comparison.
+    for(JOB->view=0;JOB->view<VIEW_BUMPER;++JOB->view) for(int degrees=-24;degrees<=24;degrees+=8) {
+        view=VIEW;
         JOB->camera_x=center=320-degrees;
         JOB->camera_y=horizon=207+(degrees>>2);
         JOB->camera_z=(degrees+24)*16;
@@ -75,6 +90,7 @@ int main(void) {
                 int z=VIEW->lens+((JOB->camera_z*100)>>10)-200;
                 CHECK(source_y[0]==horizon+400*VIEW->eye/z && source_y[1]==source_y[0]);
                 CHECK(source_x[0]+source_x[1]==2*center);
+                check_corners(i,0);
             } else {
                 // Yaw brings the outside lamp closer to the ground edge.
                 CHECK((source_y[0]-source_y[1])*degrees>0);
@@ -89,10 +105,11 @@ int main(void) {
         CHECK(JOB->visible==63);
         pvr_field();
     }
-    for(int i=0;i<6;++i) CHECK(JOB->draws[i]==7*VIEWS);
+    for(int i=0;i<6;++i) CHECK(JOB->draws[i]==7*VIEW_BUMPER);
     // The nose can still be visible after both rear lights have left the
     // bottom of the view. No wet-road streak should survive this pass.
     JOB->camera_z=JOB->view=0;
+    view=VIEW;
     JOB->scene[0].distance=JOB->distance-3*256;
     JOB->scene[0].yaw=0;
     lights=0;
@@ -104,12 +121,32 @@ int main(void) {
     vehicle3d(0);
     CHECK(!JOB->visible);
     JOB->view=VIEW_CLOSE;
+    view=VIEW;
     JOB->scene[0].distance=JOB->distance-2*256;
     vehicle3d(0);
     CHECK(!JOB->visible);
     JOB->scene[0].distance+=128;
     vehicle3d(0);
     CHECK(JOB->visible==1);
+    // The lens at the bumper looks at the back of the car ahead. It sees a car beside it until its front has passed.
+    JOB->view=VIEW_BUMPER;
+    view=VIEW;
+    JOB->camera_x=center=320;
+    JOB->camera_y=horizon=207;
+    for(int metres=5;metres<40;metres+=3) {
+        JOB->visible=0;
+        JOB->scene[0].distance=JOB->distance+metres*256;
+        lights=0;
+        vehicle3d(0);
+        CHECK(JOB->visible==1 && lights==2);
+        check_corners(0,metres);
+    }
+    for(int away=0;away<2;++away) {
+        JOB->visible=0;
+        JOB->scene[0].distance=JOB->distance+(((view->field-view->lens)*655)>>8)-away;
+        vehicle3d(0);
+        CHECK(JOB->visible==!away);
+    }
     // The results of the menu end at row 286. After the finish a roof 1.45 m high begins below them, even
     // with the camera pulled back by a metre and the front of the roof half a metre before the middle of the car.
     CHECK(207+400*(view_of[VIEW_BACK].eye-145)/(view_of[VIEW_BACK].lens+150)>286);

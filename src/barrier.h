@@ -13,10 +13,11 @@ static int barrier_row(int at,RoadRow *row) {
     row->x+=((a[1].x-a->x)*f)>>11;
     row->z+=((a[1].z-a->z)*f)>>11;
     row->h+=((a[1].h-a->h)*f)>>11;
-    return row->z>=VIEW->wall-26;
+    return row->z>=FRAME->wall-26;
 }
-// Up to here behind the car the lens still sees the road beside it, in 1/256 m.
-static int barrier_behind(void) { return ((VIEW->lens-VIEW->wall)*656)>>8; }
+// Up to here behind the car the lens still sees the road beside it, in 1/256 m. The one at the bumper sees it only from
+// farther ahead, so there it is less than zero.
+static int barrier_behind(void) { return ((VIEW->lens-FRAME->wall)*656)>>8; }
 static unsigned barrier_point(int x,int y) { return rawxy(bound(x,-185,830),bound(y,-12,498)); }
 
 static void barrier_wall(int lane,int from,int to) {

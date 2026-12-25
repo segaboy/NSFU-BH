@@ -58,7 +58,8 @@ def pack(models,atlas):
         counts.append(dict(vertices=len(model[0]),triangles=len(model[1]),header=start+HEADER+BASE))
     # Generic 400 px pinhole projection. Inputs are centimetres, outputs
     # are Q3 pixels and IEEE reciprocal metres. Model and view stay separate.
-    z = np.maximum(np.arange(16384),175)
+    # Only the camera at the bumper comes as close as one metre.
+    z = np.maximum(np.arange(16384),100)
     data += np.column_stack(((400*8*65536)//z,(100/z).astype("<f4").view("<u4"))).astype("<u4").tobytes()
     data += (np.arange(-4096,12288)/8).astype("<f4").tobytes()
     angle = np.arange(-40,41)*np.pi/180

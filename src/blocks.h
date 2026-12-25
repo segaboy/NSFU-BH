@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * The player's car out of the blocks of shape.h, on board v21. The memory of
+ * The player's car out of the blocks of shape.h, on board v22. The memory of
  * the PVR2 has two rows of places for them. While the block in one of them is
  * on the screen, the drive can fill the other with the next. Part of chase.h. */
 #pragma once

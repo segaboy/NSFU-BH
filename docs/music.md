@@ -22,7 +22,7 @@ return the completed command. The 68000 checks every acknowledgement
 before committing the batch. The main ARM timeout bounds this exchange.
 The sound players use no host code once the guest starts.
 
-In the menu of board v21 the player can choose between Grid Lights and the
+In the menu of board v22 the player can choose between Grid Lights and the
 [songs](songs.md) of the PC game. While a song plays, or without music, the clock
 position stays zero and all players of Grid Lights rest.
 

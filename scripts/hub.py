@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Make the board v21 package with the in-game menu from a finished v19 package.
+"""Make the board v22 package with the in-game menu from a finished v19 package.
 
 Its disc holds a race program with its scenery for every course, and a mesh, a
 body and the tunes of every car. src/hub.h describes the layout. This step
@@ -20,6 +20,8 @@ import career as story
 import cast
 import garage as g
 import looks as wardrobe
+import movie
+import moviebank
 import parts
 import showroom
 import skins
@@ -29,14 +31,15 @@ import stickers
 import style as points
 from garage import convert, digest, local, machine, require
 
-BOARD = machine.BOARD21
+BOARD = machine.BOARD22
 SECTOR = 2048
 DISC = "NSFU-BH.disc"
+PLAY = "play.images.json"  # For the player: like the other one, but the game starts with its movies.
 # The order of HubCourse.part.
 PARTS = ("race.arm", "night.rgb565", "surface.vram", "city.bin", "sky.vdp2", "pictures.bin")
-VIDEO, AUDIO = "dreamcast.vram_8m", "dreamcast.audio_ram_2m"
+VIDEO, AUDIO, FILM = "dreamcast.vram_8m", "dreamcast.audio_ram_2m", "ps1.main_ram_2m"
 # The sample player of v21 leaves the mix as loud as its sounds are. The tune of v19 gets twice as loud beside them.
-SAMPLER = "dreamcast.aica_arm7"
+SAMPLER, TURNS = "dreamcast.aica_arm7", "ps1.cpu_r3000a"
 CHIP, MIX = "dreamcast.aica_dsp", {"dreamcast.aica_dsp": 192, "master": 2048}
 SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=4096)  # The Records of src/profile.h and the Extras behind them.
 CIRCUIT, DRIFT, DRAG, SPRINT = 0, 3, 4, 5  # The events of src/race.c.
@@ -48,7 +51,8 @@ MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADE
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
 CAR = struct.Struct("<12sI16s16s16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
-MORE = "career", "briefings", "looks", "room", "room", "room", "cast", "style", "makers", "sounds", "songs"  # The loads behind the cars, as in HubCatalogue.
+# The loads behind the cars, as in HubCatalogue.
+MORE = "career", "briefings", "looks", "room", "room", "room", "cast", "style", "makers", "sounds", "songs", "movies"
 INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+16*len(MORE)
 
 
@@ -82,6 +86,7 @@ class Package:
         require(not self.stickers or self.vinyls, "stickers need cars with vinyls")
         self.sounds = soundbank.load(self.root, digest(base))
         self.songs = songbank.load(self.root, digest(base))
+        self.movies = moviebank.load(self.root, digest(base))
         self.prizes = points.prizes(self.vinyls) if (self.root/points.FILE).is_file() else []
         self.slots = [row["path"] for row in self.manifest["images"]]
         self.fixed = {row["path"]: row["sha256"] for row in self.manifest["images"]
@@ -242,6 +247,17 @@ def songs(disc, package):
     return disc.load(songbank.listed(package.songs, places, disc.targets.index(AUDIO)), g.DRAM, AT["SONGS"])
 
 
+def movies(disc, package):
+    """The load of the list of the movies. It is empty if the package has none."""
+    if not package.movies:
+        return bytes(16)
+    places = {}
+    for name in dict.fromkeys(movie[part] for movie in package.movies["movies"] for part in ("sha256", "sound") if movie[part]):
+        raw = read(dict(sha256=name, path=local(package.root, f"{moviebank.FOLDER}/{name}.bin")))
+        places[name] = struct.unpack("<2I8x", disc.load(raw, FILM, 0))
+    return disc.load(moviebank.listed(package.movies, places, disc.targets.index(FILM), disc.targets.index(AUDIO)), g.DRAM, AT["MOVIES"])
+
+
 def career(disc, package, courses, cars):
     """The loads of the career's table and briefings. They are empty if the package cannot carry one."""
     path = package.root/story.FILE
@@ -342,18 +358,18 @@ def fill(disc, package):
     rows += career(disc, package, sorted(courses), cars)+looks(disc, package)
     # The garage pages have a room of their own if the car can be seen from all sides.
     rows += b"".join(disc.load(raw, VIDEO, 0) for raw in showroom.pictures()) if package.blocks else bytes(3*16)
-    rows += others(disc, package, cars)+style(disc, package)+makers(disc, package, cars)+sounds(disc, package, cars)+songs(disc, package)
+    rows += others(disc, package, cars)+style(disc, package)+makers(disc, package, cars)+sounds(disc, package, cars)+songs(disc, package)+movies(disc, package)
     head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
     require(len(head) == INDEX, "the catalogue has another layout")
     disc.data[:len(head)] = head
     return first, [disc.places[first[part]["sha256"]] for part in PARTS]
 
 
-def session(sectors):
-    """The first HubSession: the first course and car, which the images hold."""
+def session(sectors, intro=False):
+    """The first HubSession: the first course and car, which the images hold. intro starts the game with its movies."""
     mesh = 0x100000
-    return struct.pack(f"<4s{67+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
-                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5))
+    return struct.pack(f"<4s{68+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5), intro)
 
 
 def prepare(package, out, boothush, exe=None, shortcut=None):
@@ -361,35 +377,46 @@ def prepare(package, out, boothush, exe=None, shortcut=None):
     require(not out.is_relative_to(package.root) and
             (not out.is_relative_to(g.ROOT) or out.is_relative_to(g.ROOT/"out")), "choose a separate private folder")
     contract = machine.contract(bh, BOARD)
-    require(contract["board_lock_sha256"] == machine.PINS[BOARD], "BootHush has another v21 board")
+    require(contract["board_lock_sha256"] == machine.PINS[BOARD], "BootHush has another v22 board")
     out.mkdir(parents=True)
     (out/"diagnostics").mkdir()
     disc = Disc(contract["guest_abi"]["media_targets"])
     images, sectors = fill(disc, package)
-    # Like the race programs, the loader is compiled for v19. V21 only adds the drive, the sample player and the stick.
+    # Like the race programs, the loader is compiled for v19. The later boards only add to it.
     flags = g.board_flags(machine.contract(bh, machine.BOARD19)["guest_abi"], True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         loader = g.compile_guest(Path(tmp), "loader", flags, AT["SESSION"], AT["LOADER"])
     mix = package.manifest["mix_q8"]
     manifest = dict(schema_version="boothush.guest_images.v1", board_id=BOARD, board_lock_sha256=machine.PINS[BOARD],
                     images=[], mix_q8=mix | MIX)
-    # The gearbox reads the shift points of the car on display. The bass comes from the sample player here.
-    fresh = {"gear.bin": g.gear_image(contract, None), "pulse.bin": soundbank.program(read(images["pulse.bin"]), mix[CHIP]/MIX[CHIP])}
+    # The gearbox reads the shift points of the car on display. The bass comes from the sample player here, and the
+    # R3000A also plays movies.
+    fresh = {"gear.bin": g.gear_image(contract, None), "pulse.bin": soundbank.program(read(images["pulse.bin"]), mix[CHIP]/MIX[CHIP]),
+             "turn.bin": movie.program(read(images["turn.bin"]))}
     for name, image in images.items():
         raw = fresh.get(name) or read(image)
         (out/name).write_bytes(raw)
         manifest["images"].append(dict(image, path=name, sha256=digest(raw)))
-    raw = loader.ljust(AT["SESSION"]-AT["LOADER"], b"\0")+session(sectors)
-    (out/"hub.bin").write_bytes(raw)
-    manifest["images"].append(dict(target_id=g.DRAM, offset=AT["LOADER"], path="hub.bin", sha256=digest(raw)))
     (out/DISC).write_bytes(disc.data)
     manifest.update(media=dict(path=DISC, sha256=digest(disc.data)), save=SAVE)
+    start = []
+    for name, intro in (("hub.bin", False), ("play.bin", True))[:1+bool(package.movies)]:
+        raw = loader.ljust(AT["SESSION"]-AT["LOADER"], b"\0")+session(sectors, intro)
+        (out/name).write_bytes(raw)
+        start.append(dict(target_id=g.DRAM, offset=AT["LOADER"], path=name, sha256=digest(raw)))
+    if package.movies:
+        build.dump(out/PLAY, dict(manifest, images=[*manifest["images"], start[1]]))
+    manifest["images"].append(start[0])
     for name in ("events.json", "drift.json", "metro.json", "records.json"):
         shutil.copyfile(local(package.root, "diagnostics/"+name), out/"diagnostics"/name)
     labels = machine.read(local(package.root, "dashboard.json"))
+    # The menu and a movie have no steps of a race. So the panel looks at the pictures of the ARM60, JOB->frame of src/board.h.
+    labels["3do.cpu_arm60"].update(monitor=f"{g.DRAM}:0x180060:4")
     jobs = ["car sounds"]*bool(package.sounds)+["songs"]*bool(package.songs)
     if jobs:
         labels[SAMPLER].update(role=" + ".join([*jobs, "bass"][:2]).capitalize())
+    if package.movies:
+        labels[TURNS].update(role="Cornering + movies")
     if package.sounds:
         # It answers the race program in every picture, and the clock of the tune only while that plays.
         desk, report = (f"{AUDIO}:0x{soundbank.AT[name]:x}:4" for name in ("DESK", "REPORT"))

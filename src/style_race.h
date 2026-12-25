@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * What the rules of style.h see of a race. The disc of board v21 has their
+ * What the rules of style.h see of a race. The disc of hub.py has their
  * table. Nothing here changes the race, so it is the same without points. */
 #pragma once
 #define STYLE ((const StyleTable *)HUB_STYLE)

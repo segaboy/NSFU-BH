@@ -241,7 +241,7 @@ The GPU's memory has room for 192 cells of the walls. A cell takes 1 KiB, 16 hal
 each of 32 rows. That is 64 × 32 pixels with 16 colours and 32 × 32 with 256. Until
 0.17 all walls of a course had to share this room. Now it holds what stands around
 the car. The rest waits in Dreamcast main RAM. The ST018 has a window of 1 MiB there,
-and the disc drive of v20 and v21 can fill it.
+and the disc drive of the later boards can fill it.
 
 `pictures.bin` starts 64 KiB into the window and has up to 960 KiB:
 

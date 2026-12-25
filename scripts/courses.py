@@ -2,7 +2,7 @@
 """Add the sprints, the drag strips, the drift tracks and the reversed tracks to a v19 package, for the in-game menu.
 
 The launchers of the v19 package keep their eight circuits, one drift track and
-one strip. scripts/hub.py puts these courses on the disc of its v21 package as
+one strip. scripts/hub.py puts these courses on the disc of its v22 package as
 well. Each one is a manifest with the first car of the garage, so v19 can run
 it on its own. sprint.json is a recorded drive along the shortest sprint,
 lap.json one lap of the shortest circuit in reverse, strip.json a mile between

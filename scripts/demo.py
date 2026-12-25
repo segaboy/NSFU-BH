@@ -600,11 +600,13 @@ def garage(package, boothush):
     import demo_car
     import demo_cast
     import demo_decals
+    import demo_movies
     import demo_songs
     import demo_sounds
     import demo_vinyls
     import drift_course
     import line
+    import moviebank
     import parts
     import skins
     import songbank
@@ -673,6 +675,7 @@ def garage(package, boothush):
         stickers.keep(package, g.digest(base), demo_decals.makers(), {car: demo_decals.car(car) for car in CARS})
         soundbank.keep(package, g.digest(base), demo_sounds.banks(), demo_sounds.FAMILY)
         songbank.keep(package, g.digest(base), demo_songs.songs())
+        moviebank.keep(package, g.digest(base), demo_movies.movies())
         if (package/"race.json").is_file():
             for name, number in zip(("sprint", "lap"), MORE):
                 courses.record(package, name, number)
