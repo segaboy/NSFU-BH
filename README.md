@@ -1,6 +1,6 @@
 # NSFU-BH
 
-Race 20 cars on 52 courses, one race at a time or through a career of 116 events, on BootHush's full IDEA-0002 board. The 40 processors on it come from old consoles and run the whole game, from the physics and the rivals to the picture and the sound. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to them. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
+Race 20 cars on 52 courses, with circuits, sprints, drag and drift, one race at a time or through a career of 116 events, on BootHush's full IDEA-0002 board. The 40 processors on it come from old consoles and run the whole game, from the physics and the rivals to the picture and the sound. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to them. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
 
 ## Open in BootHush Desktop
 
