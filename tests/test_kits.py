@@ -72,6 +72,32 @@ class Rows(unittest.TestCase):
         np.testing.assert_array_equal(look.images[mesh.HEADLAMP], demo_car.pictures(lamp=1)[mesh.HEADLAMP])
         np.testing.assert_array_equal(car.look().images[mesh.HEADLAMP], demo_car.pictures()[mesh.HEADLAMP])
 
+    def test_a_lamp_that_names_its_dark_picture_shines_with_it(self):
+        car = kits.Car(self.shared, CAR)
+        light = car.offers["headlights"][1]
+        dark, left = (kits.key_from(end, light.more[kits.TEXTURE]) for end in ("_OFF", "_LEFT"))
+        plain, found, picture = art.key("HEADLIGHT"), car.textures.get, np.full((8, 8, 4), 77, np.uint8)
+        car.textures.get = lambda name: picture if name == dark else found(name)
+        look = car.look("headlights", light)
+        self.assertEqual(look.of(plain, dark), mesh.HEADLAMP)
+        np.testing.assert_array_equal(look.images[mesh.HEADLAMP], picture)
+        # Beside a light that names its side it is one more texture.
+        look = car.look("headlights", light)
+        self.assertEqual(look.of(plain, left), mesh.HEADLAMP)
+        self.assertNotEqual(look.of(plain, dark), mesh.HEADLAMP)
+        np.testing.assert_array_equal(look.images[mesh.HEADLAMP], demo_car.pictures(lamp=1)[mesh.HEADLAMP])
+
+    def test_a_roof_with_its_pillars_gets_more_of_the_budget(self):
+        def of(count):
+            return mesh.Surface(np.zeros((3, 3)), np.zeros((count, 3), int), np.zeros(count), np.zeros((count, 3, 2)), np.zeros((count, 3, 3)))
+        both = np.add(kits.BUDGET["body"], kits.BUDGET["roof scoop"]).tolist()
+        for roof, least, most in (10, 60, 60), (100, 90, 94), (900, 138, 138):
+            found = kits.shares({"body": of(900), "roof scoop": of(roof)})
+            self.assertTrue(least <= found["roof scoop"][1] <= most, found["roof scoop"])
+            self.assertEqual(np.add(found["body"], found["roof scoop"]).tolist(), both)
+            self.assertEqual(found["hood"], kits.BUDGET["hood"])
+        self.assertEqual(kits.shares({"body": of(900)}), kits.BUDGET)
+
     def test_other_materials_show_their_own_texture(self):
         look = kits.Car(self.shared, CAR).look()
         silver, unknown = look.of(art.key("MAGSILVER"), art.key("NOVA_WHEEL")), look.of(art.key("GRILLE"), 0)
@@ -203,7 +229,8 @@ class Package(unittest.TestCase):
         self.assertEqual(self.brands, ["", "KITE", "NOVA"])
 
     def test_no_part_is_larger_than_the_board_can_draw_in_time(self):
-        for kind, (points, faces) in kits.BUDGET.items():
+        roof = np.floor(np.add(kits.BUDGET["body"], kits.BUDGET["roof scoop"])*kits.ROOF+.5)  # It may take some from the body.
+        for kind, (points, faces) in {**kits.BUDGET, "roof scoop": roof}.items():
             with self.subTest(kind=kind):
                 self.assertLessEqual(self.facts[kind]["points"], points)
                 self.assertLessEqual(self.facts[kind]["faces"], faces)

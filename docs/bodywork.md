@@ -63,6 +63,10 @@ small block.
 | Four rims with their tyres | 224 | 592 | 128 × 128 |
 | Exhaust | 26 | 44 | 64 × 64 |
 
+The roof of some cars has its pillars too, which belong to the shell on others. So the
+shell gives the roof a part of its points and faces, by the size of both. Together they
+never have more than in the table.
+
 `scripts/shapes.py` packs a block and `src/shape.h` draws it. Behind its head a block has
 two lists of points, one for the race and one with every detail for the showroom. Each
 point comes with its uses: which corner of a strip it is, and how the light falls on it

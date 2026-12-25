@@ -54,6 +54,7 @@ OTHER = -100                      # Materials of a single part count down from h
 # records in a race, and 1,400 and 3,400 in the showroom. See docs/bodywork.md for what they cost.
 BUDGET = {"body": (510, 860), "front bumper": (125, 210), "rear bumper": (125, 210), "skirts": (56, 84), "hood": (64, 96),
           "roof scoop": (40, 60), "spoiler": (72, 114), "headlights": (30, 38), "taillights": (30, 38), "exhaust": (26, 44)}
+ROOF = .15                        # The most of the budget of body and roof that the roof gets.
 ABOVE = tuple((angle, 2.7, 7.2) for angle in range(0, 360, 40))  # The hood and the roof in the showroom.
 SEAM = .015                       # Parts meet where their borders are this close, in metres.
 LEAST = 5                         # A face in fewer of nine samples of a pixel does not show in a race.
@@ -155,13 +156,14 @@ class Look:
     """
     def __init__(self, shared, textures, images, lights=None):
         self.shared, self.textures, self.images = shared, textures, dict(images)
-        self.lights, self.covers, self.lit, self.stuff, self.ids = {}, set(), {}, {}, {}
+        self.lights, self.covers, self.lit, self.plain, self.stuff, self.ids = {}, set(), {}, {}, {}, {}
         for kind, base in (lights or {}).items():
             on = key_from("_ON", base)
             self.lights.update({key_from(side, base): on for side in ("_LEFT", "_RIGHT")})
             self.lights[key_from("_CENTRE", base)] = key_from("_OFF", base)
             self.covers |= {key_from("_GLASS"+side, base) for side in ("_LEFT", "_RIGHT", "_CENTRE")}
             self.lit[on] = kind
+            self.plain[key_from("_OFF", base)] = kind
             image = textures.get(on)
             if image is not None:
                 self.images[kind] = np.asarray(image)
@@ -174,6 +176,11 @@ class Look:
         return self.ids[pair]
 
     def _new(self, material, texture, cover):
+        # Most lights name a side, and the game fills in the picture. A light that names the dark one itself has no other.
+        kind, image = self.plain.get(texture), self.textures.get(texture)
+        if kind is not None and image is not None and kind not in self.ids.values():
+            self.images[kind] = np.asarray(image)
+            self.lit[texture] = kind
         texture = self.lights.get(texture, texture)
         name = self.shared.materials.get(material, {}).get("name", "")
         if texture in self.covers or texture in DUMMIES or "LIGHTGLASS" in name:
@@ -450,7 +457,21 @@ class Seams:
         self.after[kind] = surface.xyz[borders(surface)[0]]
 
 
-def reduced(whole, near, kind, seams=None):
+def shares(first):
+    """The budget of each kind of part. The roof of some cars has their pillars too, which the body of others has.
+
+    So both share theirs by their faces, and all blocks together stay as large as they were.
+    """
+    found = dict(BUDGET)
+    if "body" in first and "roof scoop" in first:
+        body, roof = (len(first[kind].faces) for kind in ("body", "roof scoop"))
+        both = np.add(BUDGET["body"], BUDGET["roof scoop"])
+        more = np.maximum(BUDGET["roof scoop"], np.rint(both*min(ROOF, roof/(body+roof))).astype(int))
+        found.update({"roof scoop": tuple(more.tolist()), "body": tuple((both-more).tolist())})
+    return found
+
+
+def reduced(whole, near, kind, seams=None, budget=BUDGET):
     """The surface with as few points and faces as its kind may have. What a race shows keeps more of its shape."""
     cost = np.full(len(whole.mat), .3)
     for materials, value in (((art.PAINT, art.CHROME, art.MIRROR), 1), ((art.GLASS, art.DECAL, art.BORDER), .8), ((art.UNDER, art.TIRE), .1),
@@ -459,7 +480,7 @@ def reduced(whole, near, kind, seams=None):
     cost *= np.where(near, 1, .5)
     copy = mesh.Surface(*(getattr(whole, name).copy() for name in ("xyz", "faces", "mat", "uv", "normals")))
     rims = 3. if seams is None else np.where(seams.join(kind, copy), 40., 3.)
-    points, faces = BUDGET[kind]
+    points, faces = budget[kind]
     if kind == "body":            # Some of them are for the stickers on both windows.
         points, faces = points-4*shapes.COLUMNS, faces-4*(shapes.COLUMNS-1)
     return mesh._reduce(copy, mesh._quadrics(copy, cost, rims), points, faces)
@@ -603,10 +624,10 @@ def trim(pieces, turning):
     left, first = [(kind, piece) for kind, piece in rows if piece.surface is not None], {}
     for kind, piece in left:
         first.setdefault(kind, piece.surface)
-    seams = Seams(first)
+    seams, budget = Seams(first), shares(first)
     for kind, piece in left:
         whole = piece.surface.xyz
-        piece.surface = reduced(piece.surface, piece.near, kind, seams)
+        piece.surface = reduced(piece.surface, piece.near, kind, seams, budget)
         piece.off = np.percentile(distance(whole, piece.surface), 98)
         if kind not in seams.after:
             seams.set(kind, piece.surface)
