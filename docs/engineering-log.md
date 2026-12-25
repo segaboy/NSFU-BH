@@ -155,6 +155,10 @@ its cars above the whole picture of the PS1 GPU, so letters can never lie on top
 The three result boxes offered the setup page of the v19 package too, which the menu
 replaces. The line is gone when the menu is there.
 
+After a won career race the box said "NOT WON" for one picture before "YOU WIN". A race
+ends in the middle of a frame, and only the next one settles what it pays. The box waits
+for that now.
+
 ### Style points and stars
 
 A race paid nothing for a clean lap or a close pass, and all vinyls were free in the

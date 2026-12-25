@@ -343,6 +343,7 @@ static void career_draw_result(void) {
         "EXHAUSTS"};
     const CareerEvent *e=career_event();
     int cup=e->kind==KIND_TOURNAMENT, won=RUN->state==RUN_WON, next=RUN->state==RUN_NEXT, y=104;
+    if(RUN->state==RUN_RACING) return; /* The race ended within this frame. The next one settles what it pays. */
     h_line(178,52,320,234,0x071526);
     h_line(178,52,320,3,won?0xffcb45:next?0x55eafa:0xff5437);
     h_text(192,62,won?"YOU WIN":next?"NEXT STAGE":career_lost(),won?H_GOLD:next?H_WHITE:H_HOT);

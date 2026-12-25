@@ -292,6 +292,12 @@ class Table(unittest.TestCase):
                       "c=='!' || c=='.' || c=='(' || c==')'?6:c=='I'?8:10;", source)
         self.assertEqual([career.advance(c) for c in " ,'!.()IA5"], [5, 5, 5, 6, 6, 6, 6, 8, 10, 10])
 
+    def test_the_result_waits_until_it_is_settled(self):
+        """The frame in which a race ends still counts as racing. It must not show a defeat."""
+        source = (ROOT/"src/career_menu.h").read_text("utf-8")
+        body = source[source.index("static void career_draw_result(void) {"):]
+        self.assertLess(body.index("if(RUN->state==RUN_RACING) return;"), body.index("h_line("))
+
     def test_a_long_title_ends_behind_a_word(self):
         self.assertEqual(career.headline("PIZZA RUN"), "PIZZA RUN")
         title = career.headline("ONCE AROUND THE HARBOR AND BACK BEFORE DAWN")
