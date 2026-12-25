@@ -1,6 +1,6 @@
 # NSFU-BH
 
-Drive an RX7 through circuit 1001 on BootHush's full IDEA-0002 board. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to small guest processors. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
+Race 20 cars on 52 courses, one race at a time or through a career of 116 events, on BootHush's full IDEA-0002 board. The 40 processors on it come from old consoles and run the whole game, from the physics and the rivals to the picture and the sound. This independent, experimental port adapts [Michael Malura's re-nfsu](https://github.com/maluramichael/re-nfsu/tree/7587ed4545e868df5ebd21ecae57d0c695b1506e) to them. Electronic Arts and the upstream authors have not endorsed it. You need your own PC game data. Nothing in this source tree grants rights to retail data.
 
 ## Open in BootHush Desktop
 
@@ -151,13 +151,13 @@ Start with **Play-NSFU-BH.cmd** or choose a car, track and tune in **Garage-NSFU
 
 The [v19 board](docs/board-v19.md) keeps the 640 by 480 Dreamcast output and 16:9 client with its separate monitor. A ten-second drive produced a measured signal for **254 of 254** entries, including memory, helpers and subfunctions. The instrumented 30 Hz guest targets evenly spaced frames. The [engineering log](docs/engineering-log.md) distinguishes guest cadence, host throughput and video capture overhead.
 
-### Compatibility with 0.8.1
+### The v19 package
 
-This release moves the 0.8 race and garage to BootHush's machine SDK. The Windows launchers open a portable `nsfu.bhm` beside the game. The game still draws at 640 by 480 with a separate right-hand monitor. Existing installations and saves stay in their own folders.
+It holds the quick race, with a launcher for each kind of event. The Windows launchers open a portable `nsfu.bhm` beside the game. The game draws at 640 by 480 with a separate right-hand monitor. Every version stays in its own folder and keeps its own progress.
 
-On Market Street, look for the recessed storefronts and illuminated corners beside the first pedestrian crossing. The Saturn VDP2 now scrolls the distant towers independently of the Dreamcast sky. Colored shop lights reflect on the road. Turn into the first bend early at high speed. The car runs wider under power.
+On Market Street, look for the recessed storefronts and illuminated corners beside the first pedestrian crossing. The Saturn VDP2 scrolls the distant towers independently of the Dreamcast sky. Colored shop lights reflect on the road. Turn into the first bend early at high speed. The car runs wider under power.
 
-Start fourth behind a Skyline, an Eclipse and a Supra. They pick a line, overtake one another and defend gaps. Three civilian Golfs share the road. All seven cars use textured 3D models in the forward view, drawn by the Dreamcast PowerVR2. The mirror uses smaller sprites. Read the [field guide](docs/pack.md) and [model notes](docs/fleet.md). The build uses your PC game data for the car models, road materials, scenery, font, gauges and course map. Start on Market Street in the RX7, then try a different car and track in the garage. Earlier versions keep their own progress. The v19 package is the quick race. The [career](docs/career.md) runs in the menu of board v20. The Windows rendering engine is absent.
+Start fourth behind a Skyline, an Eclipse and a Supra. They pick a line, overtake one another and defend gaps. Three civilian Golfs share the road. All seven cars use textured 3D models in the forward view, drawn by the Dreamcast PowerVR2. The mirror uses smaller sprites. Read the [field guide](docs/pack.md) and [model notes](docs/fleet.md). The build uses your PC game data for the car models, road materials, scenery, font, gauges and course map. Start on Market Street in the RX7, then try a different car and track in the garage. The [career](docs/career.md), the shop, the rivals' own cars, the recordings and the songs belong to the menu package on board v21. The Windows rendering engine is absent.
 
 Open **Play-NSFU-BH.cmd** for a stock RX7. **Garage-NSFU-BH.cmd** selects one of 20 cars, eight circuits and four tune levels before boot. The independent **Start-NSFU-BH.cmd** shortcut can be renamed and moved on the same PC. It points to the installed folder. Keep that folder together. Run either quick-start command with `--check` to boot the actual guest for 300 ms without opening a window.
 
