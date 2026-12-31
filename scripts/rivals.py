@@ -440,7 +440,7 @@ def block(model, page, uv, neon=(0, 0, 0)):
     r, g, b = neon
     raw = grid.listed(model.xyz, model.faces, uv, colours, MODE, TEXTURE, (r << 16 | g << 8 | b, 0), LIMITS)
     require(len(raw) <= cast.LIST_BYTES, "a car has too many triangles")
-    texels = mesh._encode(page.reshape(-1, 3), np.ones(PAGE*PAGE, bool)).tobytes()
+    texels = mesh._encode(looks.shown(page, shapes.DARKEST).reshape(-1, 3), np.ones(PAGE*PAGE, bool)).tobytes()
     return texels+raw.ljust(cast.LIST_BYTES, b"\0")
 
 

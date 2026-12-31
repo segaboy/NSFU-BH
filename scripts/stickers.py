@@ -184,7 +184,7 @@ def _alike(white, black):
 def steps(colour):
     """Entries for a sticker of one colour."""
     cover = np.rint(np.arange(ENTRIES)*255/(ENTRIES-1))
-    found = np.column_stack((np.tile(np.rint(colour), (ENTRIES, 1)), cover)).astype(int)
+    found = skins.coloured(np.tile(colour, (ENTRIES, 1)), cover)
     found[0] = 0
     return found
 
@@ -199,7 +199,7 @@ def entries(*groups):
         points = np.stack([np.bincount(which.reshape(-1), column, len(count)) for column in values.T], 1)/count[:, None]
         points = skins._entries(points, count.astype(float), ENTRIES-1)
         cover = 1-points[:, 3:]/255
-        found[1:len(points)+1] = np.clip(np.rint(np.column_stack((points[:, :3]/np.maximum(cover, 1e-3), 255*cover))), 0, 255)
+        found[1:len(points)+1] = skins.coloured(points[:, :3]/np.maximum(cover, 1e-3), 255*cover)
     return found
 
 

@@ -70,6 +70,12 @@ class Packing(unittest.TestCase):
         for ink, spot in enumerate(((220, 200), (310, 200), (500, 500))):
             self.assertEqual(found[spot].tolist(), [255*(i == ink) for i in range(3)]+[255])
 
+    def test_a_dark_vinyl_is_not_black(self):
+        """The board would show the street there. With inks, the entries have some of each, and nothing of others."""
+        for inks, rgb in (0, [16]*3), (1, [16, 0, 0]), (3, [16]*3):
+            layer = skins.unpack(skins.pack(np.zeros((64, 64, 3)), np.ones((64, 64)), inks))
+            self.assertEqual(layer["colours"][layer["index"][0, 0]].tolist(), [*rgb, 255])
+
     def test_other_sizes(self):
         """A small picture is repeated, and a large one is averaged."""
         parts, cover = np.zeros((64, 64, 3)), np.zeros((64, 64))

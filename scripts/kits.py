@@ -57,6 +57,7 @@ BUDGET = {"body": (510, 860), "front bumper": (125, 210), "rear bumper": (125, 2
 ROOF = .15                        # The most of the budget of body and roof that the roof gets.
 ABOVE = tuple((angle, 2.7, 7.2) for angle in range(0, 360, 40))  # The hood and the roof in the showroom.
 SEAM = .015                       # Parts meet where their borders are this close, in metres.
+APART, LAMPS, SPECK = .1, .04, 2e-4  # A piece that touches nothing else stays if it is this long in metres, one of a light with less, and this large.
 LEAST = 5                         # A face in fewer of nine samples of a pixel does not show in a race.
 # From where the pictures of a kind of part are taken: degrees from behind, height of the eye, zoom.
 VIEWS = {"body": (0,), "front bumper": (205, 1.2, 1.5), "rear bumper": (25, 1.2, 1.5), "skirts": (115, 1.2, 1.3), "hood": (205, 2.1, 1.2),
@@ -226,7 +227,9 @@ class Look:
                 texel = art._sample(image, uv[use])
                 own = texel[:, :3]*texel[:, 3:]/255      # What lies behind a grille is dark.
             rgb[use] = 10+own*tint*(.72+.3*up if metal else .38+.2*np.maximum(up, 0))
-        return np.clip(rgb, 0, 255), opaque
+        rgb = np.clip(rgb, 0, 255)
+        rgb[mat == art.PAINT] = looks.shown(rgb[mat == art.PAINT], 2*shapes.DARKEST)  # The light takes the most from paint.
+        return rgb, opaque
 
     def roles(self, mat):
         """How each face takes the light."""
@@ -362,7 +365,7 @@ def _page(x, y, away, edge, rgb):
     page[:CORNER, :CORNER] = tread
     page[:CORNER, -CORNER:] = around(edge, .995)[:, None]
     page[-CORNER:, :CORNER] = around(0, edge)[:, None]
-    return mesh._encode(np.clip(page, 0, 255).reshape(-1, 3), np.ones(PAGE*PAGE, bool)).reshape(PAGE, PAGE)
+    return mesh._encode(looks.shown(np.clip(page, 0, 255), shapes.DARKEST).reshape(-1, 3), np.ones(PAGE*PAGE, bool)).reshape(PAGE, PAGE)
 
 
 def wheels(rings, mounts):
@@ -490,6 +493,73 @@ def shares(first):
     return found
 
 
+def apart(surface):
+    """The number of the piece that each point belongs to. Two pieces have no point together."""
+    label, before = np.arange(len(surface.xyz)), None
+    while before is None or (label != before).any():
+        before = label.copy()
+        np.minimum.at(label, surface.faces, label[surface.faces].min(1)[:, None])
+        label = label[label]
+    return label
+
+
+def together(*surfaces):
+    """Several surfaces as one."""
+    first = np.cumsum([0, *(len(one.xyz) for one in surfaces)])
+    faces = np.concatenate([one.faces+start for one, start in zip(surfaces, first)])
+    xyz, mat, uv, normals = (np.concatenate([getattr(one, name) for one in surfaces]) for name in ("xyz", "mat", "uv", "normals"))
+    return mesh.Surface(xyz, faces, mat, uv, normals)
+
+
+def patch(piece):
+    """Four corners of a piece, or six if it is long, with what the game shows there. None if the piece is a ring."""
+    area = mesh._length(mesh._cross(piece.xyz[piece.faces]))/2
+    use = piece.mat == max(set(piece.mat.tolist()), key=lambda mat: area[piece.mat == mat].sum())
+    faces, area = piece.faces[use], area[use]
+    points, middle = np.unique(faces), piece.xyz[faces].mean((0, 1))
+    place = piece.xyz[points]-middle
+    axes = np.linalg.svd(np.concatenate((place, np.zeros((3, 3)))), full_matrices=False)[2]
+    out = np.einsum("n,nij->j", area/area.sum()/3, piece.normals[use])
+    out -= axes[0]*(out @ axes[0])
+    if out @ out < .1:            # It is closed, or its normals are of no use.
+        out = axes[2]
+    flat = place @ np.stack((axes[0], np.cross(out/np.sqrt(out @ out), axes[0]))).T
+    size = np.ptp(flat, axis=0)
+    x, y = ((flat-flat.min(0))/np.maximum(size, 1e-6)*2-1).T
+    corners = [points[np.argmax(side*x+up*y if side else up*y-2*abs(x))] for side, up in ((-1, -1), (-1, 1), (0, 1), (1, 1), (1, -1), (0, -1))]
+    ring = ((0, 1, 2), (0, 2, 5), (5, 2, 3), (5, 3, 4)) if size[0] > .3 else ((0, 1, 3), (0, 3, 4))
+    found = np.array([[corners[i] for i in row] for row in ring])
+    found = found[[len(set(row)) == 3 for row in found.tolist()]]
+    if not SPECK/4 < mesh._length(mesh._cross(piece.xyz[found.reshape(-1, 3)])).sum()/2 <= 1.3*area.sum():
+        return None
+    # A point can have several places on a picture. That of the nearest face counts.
+    centres, at = piece.xyz[faces].mean(1), np.zeros((len(found), 3, 2), int)
+    for i, j in np.ndindex(found.shape):
+        rows, column = np.nonzero(faces == found[i, j])
+        best = mesh._length(centres[rows]-piece.xyz[found[i]].mean(0)).argmin()
+        at[i, j] = rows[best], column[best]
+    row, column = at[:, :, 0], at[:, :, 1]
+    return mesh._compact(mesh.Surface(piece.xyz, found, np.full(len(found), piece.mat[use][0]), piece.uv[use][row, column], piece.normals[use][row, column]))
+
+
+def lost(whole, piece, found, least):
+    """The pieces of a surface of which its simple form shows less than half, the longest first. One on either side
+    of the car come together. least is how long they have to be."""
+    _, place = np.unique(np.concatenate((whole.xyz, found.xyz)), axis=0, return_inverse=True)
+    place = place.reshape(-1)
+    left, rows, groups = np.isin(place[:len(piece)], place[len(piece):]), [], []
+    area = np.bincount(piece[whole.faces[:, 0]], mesh._length(mesh._cross(whole.xyz[whole.faces]))/2, len(piece))
+    for one in np.flatnonzero(area >= SPECK):
+        here = piece == one
+        size, rest = (mesh._length(np.ptp(whole.xyz[use], axis=0)) if use.any() else 0 for use in (here, here & left))
+        if size >= least and rest < .5*size:
+            rows.append((size, int(one), (whole.xyz[here].min(0)+whole.xyz[here].max(0))/2))
+    for _, one, middle in sorted(rows, key=lambda row: -row[0]):
+        if not any(one in group for group in groups):
+            groups.append([one, *(other for _, other, there in rows if other != one and abs(there-middle*[1, -1, 1]).max() < .02)][:2])
+    return groups
+
+
 def reduced(whole, near, kind, seams=None, budget=BUDGET):
     """The surface with as few points and faces as its kind may have. What a race shows keeps more of its shape."""
     cost = np.full(len(whole.mat), .3)
@@ -502,7 +572,29 @@ def reduced(whole, near, kind, seams=None, budget=BUDGET):
     points, faces = budget[kind]
     if kind == "body":            # Some of them are for the stickers on both windows.
         points, faces = points-4*shapes.COLUMNS, faces-4*(shapes.COLUMNS-1)
-    return mesh._reduce(copy, mesh._quadrics(copy, cost, rims), points, faces)
+    piece, kept, rims = apart(copy), {}, np.broadcast_to(rims, 3*len(cost))
+    of = piece[copy.faces[:, 0]]
+
+    def taken(use):
+        return mesh.Surface(copy.xyz, *(getattr(copy, name)[use] for name in ("faces", "mat", "uv", "normals")))
+
+    def count(patches):
+        return np.sum([(0, 0), *((len(one.xyz), len(one.faces)) for one in patches.values())], axis=0)
+
+    while True:
+        use, more = ~np.isin(of, list(kept)), {}
+        if not use.any():
+            return together(*kept.values())
+        found = mesh._reduce(rest := taken(use), mesh._quadrics(rest, cost[use], rims[np.repeat(use, 3)]), *((points, faces)-count(kept)).tolist())
+        # A small or thin piece costs little, so it goes first, as a third brake light does. It comes back as a
+        # patch. All patches get half of the budget at most.
+        for group in lost(copy, piece, found, LAMPS if kind.endswith("lights") else APART):
+            patches = {one: patch(taken(of == one)) for one in group if one not in kept}
+            if None not in patches.values() and count({**kept, **more, **patches})[0] <= .5*points:
+                more.update(patches)
+        if not more:
+            return together(found, *kept.values()) if kept else found
+        kept.update(more)
 
 
 @dataclass

@@ -106,6 +106,19 @@ class Rows(unittest.TestCase):
         look.house(solid)
         self.assertEqual((look.housing, look.of(frame, left)), (set(), art.LAMP))
 
+    def test_a_third_brake_light_stays(self):
+        """It is a thin strip that touches nothing else, so the budget would take it away first."""
+        car = kits.Car(self.shared, CAR)
+        part = car.offers["taillights"][1]
+        look = car.look("taillights", part)
+        whole = kits.surface(kits.corners(car.model(part), look))
+        found = kits.reduced(whole, np.ones(len(whole.faces), bool), "taillights")
+        strip = found.faces[abs(found.xyz[found.faces][:, :, 1]).max(1) < .21]
+        self.assertEqual(len(strip), 4)
+        np.testing.assert_allclose(np.ptp(found.xyz[strip], axis=(0, 1)), (0, .4, .015), atol=1e-6)
+        self.assertLessEqual(len(found.xyz), kits.BUDGET["taillights"][0])
+        self.assertLessEqual(len(found.faces), kits.BUDGET["taillights"][1])
+
     def test_a_roof_with_its_pillars_gets_more_of_the_budget(self):
         def of(count):
             return mesh.Surface(np.zeros((3, 3)), np.zeros((count, 3), int), np.zeros(count), np.zeros((count, 3, 2)), np.zeros((count, 3, 3)))
@@ -246,6 +259,13 @@ class Package(unittest.TestCase):
             "rims": [(0, True), (2, True), (1, True), (3, True)], "exhaust": [(0, True), (1, True), (3, True)]})
         self.assertEqual([part["brand"] for part in self.parts["rims"]], ["", "KITE", "NOVA", "NOVA"])
         self.assertEqual(self.brands, ["", "KITE", "NOVA"])
+
+    def test_nothing_is_black(self):
+        """The board would show the street there."""
+        for kind, row in self.parts.items():
+            for number, part in enumerate(row):
+                page = self.block(kind, number)["page"] if part["sha256"] else np.zeros(1, np.uint16)
+                self.assertTrue((page[page >= 0x8000] & 0x7fff).all(), (kind, number))
 
     def test_no_part_is_larger_than_the_board_can_draw_in_time(self):
         roof = np.floor(np.add(kits.BUDGET["body"], kits.BUDGET["roof scoop"])*kits.ROOF+.5)  # It may take some from the body.

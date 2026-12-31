@@ -362,6 +362,10 @@ def write(folder):
                         x, y, z = car.brakes()[number]
                         pieces.append(demo_car.patch([[(x+.02, across, up) for up in (z-.07, z+.07)] for across in (y-.24, y+.24)], 30+number, (0, 0, .7)))
                         dressed[30+number] = ("CARBONFIBER", key(f"{name}_{side}"))
+                if kind == "taillights" and i:      # The third brake light is a thin strip on its own.
+                    x, _, z = car.brakes()[0]
+                    pieces.append(demo_car.patch([[(x-.01, across, z+up) for across in np.linspace(-.2, .2, 9)] for up in (.1, .115)], 29, (0, 0, .7)))
+                    dressed[29] = (word, key(f"{name}_CENTRE"))
                 whole = demo_car.join(*pieces)
                 more["TEXTURE_NAME"] = key(name)
                 lit = car.brakes() if kind == "taillights" else car.beams(style)

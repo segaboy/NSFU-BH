@@ -21,6 +21,7 @@ else:
     from convert import require
 
 FILE = "looks.json"
+DARKEST = 20                      # Of the colours of paint and inks, see shown().
 FINISHES = "GLOSS", "METAL", "PEARL"
 KINDS = "paint", "tint", "neon"          # In the order of the career's prices.
 MOST = dict(paint=160, tint=31, neon=31, ink=128)
@@ -85,6 +86,13 @@ def materials(raw):
 def colour(attributes, suffix=""):
     return np.array([attributes.get(convert.solid_key((name+suffix).encode()), 128) & 255
                      for name in ("RED", "GREEN", "BLUE")], float)
+
+
+def shown(rgb, least=DARKEST):
+    """Colours without black. The board shows the street where a pixel of a car is black, and it has the light on it and the
+    few bits of the picture by then. So a dark colour gets this much of red, green and blue at least."""
+    rgb = np.asarray(rgb, float)
+    return np.where((rgb*[.5, 1, .5]).max(-1, keepdims=True) < least, np.maximum(rgb, least), rgb)
 
 
 def whole(values, most=255.):
@@ -155,14 +163,17 @@ def pack(looks):
     """The table of src/looks.h."""
     check(looks)
     paints, tints, neons, inks = (looks[kind+"s"] for kind in MOST)
+
+    def dark(rgb):
+        return map(int, shown(rgb))
     counts = [sum(row["finish"] == i for row in paints) for i in range(len(FINISHES))]
     return b"".join([
         HEAD.pack(b"NHL2", *counts, len(tints), len(neons), len(inks)),
-        *(PAINT.pack(*row["facing"], row["finish"], *row["turned"], row["level"], *row["shine"], row["strength"], *row["sheen"])
+        *(PAINT.pack(*dark(row["facing"]), row["finish"], *dark(row["turned"]), row["level"], *row["shine"], row["strength"], *row["sheen"])
           for row in paints), bytes(PAINT.size*(MOST["paint"]-len(paints))),
         *(TINT.pack(*row["glass"], row["level"], row["depth"]) for row in tints), bytes(TINT.size*(MOST["tint"]-len(tints))),
         *(NEON.pack(*row["light"], row["level"], *row["other"]) for row in neons), bytes(NEON.size*(MOST["neon"]-len(neons))),
-        *(INK.pack(*row["color"], row["level"]) for row in inks), bytes(INK.size*(MOST["ink"]-len(inks)))])
+        *(INK.pack(*dark(row["color"]), row["level"]) for row in inks), bytes(INK.size*(MOST["ink"]-len(inks)))])
 
 
 def unpack(raw):

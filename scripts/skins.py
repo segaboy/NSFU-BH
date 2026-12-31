@@ -17,9 +17,11 @@ import numpy as np
 if __package__:
     from .convert import require
     from .garage import digest
+    from . import looks
 else:
     from convert import require
     from garage import digest
+    import looks
 
 FOLDER = "vinyls"
 SIDE, TILE, ENTRIES = 512, 16, 16
@@ -32,6 +34,7 @@ MOST = 512                                       # Vinyls of a car: HubVinyls of
 LIST = struct.Struct("<4s2I2H")
 VINYL = struct.Struct("<14sHI4B")
 NUMBERS = 1023                                   # Of all cars together. A layer in the save has ten bits for one.
+DARKEST = 16                                     # Of the colours in a layer, see looks.shown().
 # In the order of the original's shop. The last three are single pieces, the names of makers, and ones made for one car.
 GROUPS = ("TEAR", "TEAR HOOD", "STRIPES", "STRIPES HOOD", "SPLASH", "MODERN", "MODERN HOOD", "FLAMES", "FLAMES HOOD", "LIGHTNING",
           "LIGHTNING HOOD", "FLAGS", "TRIBAL", "TRIBAL HOOD", "WILD", "UNIQUE", "MAKERS", "BODY")
@@ -70,6 +73,12 @@ def _entries(points, weight, count):
     return found
 
 
+def coloured(rgb, cover, inks=INKS):
+    """Entries of a palette: colours, or the shares of so many inks. None of them is black."""
+    rgb = np.where(np.arange(INKS) < inks, looks.shown(rgb, DARKEST), rgb)
+    return np.clip(np.rint(np.column_stack((rgb, cover))), 0, 255).astype(int)
+
+
 def pack(parts, cover, inks=0):
     """One layer. parts has a colour for each texel, or with inks the shares of these, from 0 to 255. cover goes from 0 to 1."""
     parts, cover = _sized(np.asarray(parts, float)), _sized(np.asarray(cover, float)[:, :, None])
@@ -91,7 +100,7 @@ def pack(parts, cover, inks=0):
         near[used] = ((points[:, None]-found)**2).sum(2).argmin(1)+1
         index[seen] = near[bins]
         much = 1-found[:, 3:]/255
-        colours[1:len(found)+1] = np.clip(np.rint(np.column_stack((found[:, :3]/np.maximum(much, 1e-3), 255*much))), 0, 255)
+        colours[1:len(found)+1] = coloured(found[:, :3]/np.maximum(much, 1e-3), 255*much, inks or INKS)
     tiles = index.reshape(ROW, TILE, ROW, TILE).transpose(0, 2, 1, 3).reshape(ROW*ROW, TILE*TILE)
     one = (tiles == tiles[:, :1]).all(1)
     several, which = np.unique(tiles[~one], axis=0, return_inverse=True)

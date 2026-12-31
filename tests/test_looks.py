@@ -63,6 +63,16 @@ class Converter(unittest.TestCase):
         finally:
             looks.MATERIAL = before
 
+    def test_dark_is_not_black(self):
+        """The board shows the street where a pixel of a car is black. It keeps less of red and blue than of green."""
+        found = looks.shown([(0, 0, 0), (19, 3, 30), (0, 20, 0), (40, 0, 0), (0, 0, 41), (200, 100, 0)], 20)
+        self.assertEqual(found.tolist(), [[20, 20, 20], [20, 20, 30], [0, 20, 0], [40, 0, 0], [0, 0, 41], [200, 100, 0]])
+        table = demo.looks()
+        table["paints"][0].update(facing=[1, 2, 3], turned=[0, 0, 0])
+        table["inks"][0]["color"] = [0, 0, 0]
+        found = looks.unpack(looks.pack(table))
+        self.assertEqual((found["paints"][0]["facing"], found["paints"][0]["turned"], found["inks"][0]["color"]), ([20]*3,)*3)
+
     def test_paints_tints_and_lights(self):
         found = self.convert([
             (30, 2, b"GLOSS", made_of(b"SHINY", **rgb(200, 0, 0)), b"RED"), (30, 1, b"GLOSS", made_of(b"SHINY", **rgb(0x1ff, 255, 255)), b"WHITE"),

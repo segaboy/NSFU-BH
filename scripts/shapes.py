@@ -14,6 +14,7 @@ import struct
 
 import numpy as np
 
+import looks
 import mesh
 import polygons
 import stickers
@@ -35,6 +36,7 @@ SURFACE = 0x2091a0c0              # The TSP word of src/chase.h without the size
 PAINT = polygons.MATERIALS.index("paint")
 GUARD = 2                         # Texels around a chart that repeat its rim.
 FINE = 2                          # Samples of the source per texel, along each axis.
+DARKEST = 8                       # Of the colours in a texture, see looks.shown().
 FLAT, SMOOTH = .55, .8            # The least cosine between a face and its chart, and between the normals of two faces on a chart.
 # How fine a material is drawn in comparison with paint.
 DETAIL = {mesh.art.PLATE: 2.6, mesh.art.BADGE: 2., mesh.art.DECAL: 1.6, mesh.art.LAMP: 1.6, mesh.art.TIRE: .7, mesh.art.UNDER: .5}
@@ -243,7 +245,7 @@ def paint(surface, places, colour, width, height):
         rgb[grow] = sum(k[:, :, None]*c for k, _, c in near)[grow]/total[grow][:, None]
         alpha[grow] = (sum(k*a for k, a, _ in near)[grow]/total[grow]) >= .5
         known = known | grow
-    return mesh._encode(np.clip(rgb, 0, 255).reshape(-1, 3), alpha.ravel()).reshape(height, width)
+    return mesh._encode(looks.shown(np.clip(rgb, 0, 255), DARKEST).reshape(-1, 3), alpha.ravel()).reshape(height, width)
 
 
 def strips(faces):

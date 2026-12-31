@@ -199,6 +199,11 @@ class Cars(unittest.TestCase):
         self.assertEqual([self.found[name]["neon"] for name in self.found], [0x00ff80, 0, 0, 0, 0, 0])
         self.assertEqual([row["mark"] for row in self.rows], [rivals.bright(RED), [80, 90, 150], rivals.bright(LIME), [235]*3, [118]*3, [235, 188, 23]])
 
+    def test_no_car_has_a_hole(self):
+        """The board shows the street where a pixel of a car is black."""
+        for name, car in self.found.items():
+            self.assertTrue((car["page"] & 0x7fff).all(), name)
+
     def test_smoke_colours_the_windows(self):
         (x, y, width, height), _, _ = rivals.CHARTS["slope"]
         panes = {}
