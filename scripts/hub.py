@@ -43,7 +43,6 @@ VIDEO, AUDIO, FILM = "dreamcast.vram_8m", "dreamcast.audio_ram_2m", "ps1.main_ra
 # The sample player of v21 leaves the mix as loud as its sounds are. The tune of v19 gets twice as loud beside them.
 SAMPLER, TURNS = "dreamcast.aica_arm7", "ps1.cpu_r3000a"
 CHIP, MIX = "dreamcast.aica_dsp", {"dreamcast.aica_dsp": 192, "master": 2048}
-SAVE = dict(target_id=g.DRAM, offset=0x1a0000, length=4096)  # The Records of src/profile.h and the Extras behind them.
 # The program of the ST018 for the street ahead, and an image with this one and the one for the look back. src/swap.c exchanges
 # them. It lies here in the memory of the ST018, above the stack.
 STREET, STREETS, SWAP = "streets.arm", "streets.bin", 0x3fe0
@@ -53,6 +52,8 @@ SIDES = {1302: "DriftCourse", 1201: "DragCourse"}  # Its two courses with a laun
 HEADER = "".join((g.SRC/name).read_text("utf-8") for name in ("hub.h", "looks.h"))
 AT = {name: int(value, 16) for name, value in re.findall(r"#define HUB_(\w+) (0x[0-9a-f]+)u", HEADER)}
 MOST = {name: int(value) for name, value in re.findall(r"HUB_(\w+)=(\d+)", HEADER)}
+# The pages of all players, and behind them that of the one who plays: the Records of src/profile.h and the Extras.
+SAVE = dict(target_id=g.DRAM, offset=AT["PLAYERS"], length=AT["SKIN"]-AT["PLAYERS"])
 COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
 CAR = struct.Struct("<12sI16s16s16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
@@ -387,8 +388,8 @@ def fill(disc, package):
 def session(sectors, intro=False):
     """The first HubSession: the first course and car, which the images hold. intro starts the game with its movies."""
     mesh = 0x100000
-    return struct.pack(f"<4s{73+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
-                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5), intro, *[0]*5)
+    return struct.pack(f"<4s{74+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5), intro, *[0]*6)
 
 
 def views(tmp, flags, ahead):

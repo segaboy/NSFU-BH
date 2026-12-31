@@ -14,6 +14,8 @@ import check_hub
 import demo
 import hub
 import line
+import saves
+import style
 import tour
 
 
@@ -44,6 +46,23 @@ class Tours(unittest.TestCase):
         pressed = [value for value, _ in steps if value]
         self.assertEqual(pressed, [tour.DOWN]*2+[tour.RIGHT, tour.SPACE]+[tour.DOWN]*5+[tour.RIGHT, tour.SPACE])
         self.assertEqual(tour.shopping(self.me), [])
+
+    def test_a_bare_car_gets_the_stars_that_the_next_event_asks_for(self):
+        events, points = demo.career(), demo.style()
+        offers = [[0, 1, 2, 3]]*(len(career.COATS)+len(career.LOOKS))
+        me = career.Career(events, style.asked(events, points, offers), points["worth"], style.stars(points["worth"]))
+        me.begin(0)
+        me.choose("COUPE")
+        for number in (1, 2, 3, 4, 5, 6):
+            me.finish(number, 0, True)
+        me.cash = 100000
+        self.assertTrue(all(me.lock(number) for number in me.opened()))
+        check_hub.prepare(me, offers)
+        self.assertEqual((me.opened(), me.lock(7)), ([7], None))
+        self.assertFalse(me.missing())
+        cash = me.cash
+        check_hub.prepare(me, offers)  # Nothing more to buy.
+        self.assertEqual(me.cash, cash)
 
     def test_no_cash_no_parts(self):
         self.me.finish(1, 0, True)
@@ -93,13 +112,13 @@ class Tours(unittest.TestCase):
         self.me.finish(1, 0, True)
         self.me.buy(2, 1)
         self.me.used.add(12)
-        game = SimpleNamespace(cars=[dict(name="HATCH"), dict(name="COUPE")],
-                               manifest=dict(save=dict(target_id="ram", offset=64, length=4096)))
+        game = SimpleNamespace(cars=[dict(name="HATCH"), dict(name="COUPE")], manifest=dict(save=hub.SAVE))
         with TemporaryDirectory() as folder:
             path = Path(folder)/"Test.sav"
             check_hub.save_career(game, path, self.me, level=2, races=5, score=4321)
-            *head, page = path.read_bytes().split(b"\n", 5)
-        self.assertEqual(head, [b"BHBAT01", b"ram", b"64", b"4096", sha256(page).hexdigest().encode()])
+            raw = path.read_bytes()
+        page = saves.page_of(raw)
+        self.assertEqual(saves.unpack(raw), (hub.SAVE, bytes(hub.SAVE["length"]-saves.PAGE)+page))  # Nobody else plays.
         words, more = struct.unpack("<256I", page[:1024]), struct.unpack("<768I", page[1024:])
         # The style points, and every movie is off.
         rest = dict(enumerate(more[1:], 1))

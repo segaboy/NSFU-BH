@@ -3,11 +3,12 @@
 
     python scripts/saves.py <old Circuit.sav> --package <new package>
 
-The file has a short header from BootHush, and behind it the save page of the guest (src/profile.h). In the v19 game and
-in the menu packages up to 0.20.0 this page has 1,024 bytes. From 0.21.0 on the menu keeps 4,096, for the vinyls of all
-cars lie behind the records. BootHush refuses a page of another length, so a plain copy of the file is not enough.
-Everything else has the same place on both pages: a longer one gets zeros at its end, and a shorter one has no room for
-the vinyls. A save file that the new package already has stays as it is.
+The file has a short header from BootHush, and behind it a piece of the guest's memory. In the v19 game and in the menu
+packages up to 0.20.0 these are the 1,024 bytes of the records in src/profile.h. From 0.21.0 on the menu keeps 4,096,
+for the vinyls of all cars lie behind the records, and from 0.31.0 on 36,864, with the pages of all players in front of
+the one who plays. BootHush refuses a file for another piece, so a plain copy is not enough. Whatever both files have is
+at the same address, so it keeps its place. The rest is zero in the new file, or has no room there. A save file that the
+new package already has stays as it is.
 """
 import argparse
 from hashlib import sha256
@@ -21,31 +22,53 @@ else:
     from convert import require
 
 FILE = "Circuit.sav"
-PLACE = dict(target_id="3do.dram_2m", offset=0x1a0000, length=1024)  # The page of a v19 package.
+PLACE = dict(target_id="3do.dram_2m", offset=0x1a0000, length=1024)  # The records in a v19 package, and those of the one who plays in the menu.
+PAGE = 4096  # Of one player.
 MAGIC = bytes.fromhex("4e484201")  # RECORD_MAGIC of src/profile.h.
 
 
-def pack(place, page):
-    """A save file with this page."""
-    require(len(page) == place["length"], "a save page of another length")
-    head = "BHBAT01", place["target_id"], str(place["offset"]), str(len(page)), sha256(page).hexdigest(), ""
-    return "\n".join(head).encode("ascii")+page
+def pack(place, data):
+    """A save file with this piece of memory."""
+    require(len(data) == place["length"], "a save of another length")
+    head = "BHBAT01", place["target_id"], str(place["offset"]), str(len(data)), sha256(data).hexdigest(), ""
+    return "\n".join(head).encode("ascii")+data
 
 
 def unpack(raw):
-    """The place and the page of a save file."""
+    """The place and the contents of a save file."""
     parts = raw.split(b"\n", 5)
     require(len(parts) == 6 and parts[0] == b"BHBAT01" and parts[2].isdigit() and parts[3].isdigit(), "not a save file of BootHush")
-    _, target, offset, length, check, page = parts
-    require(int(length) == len(page) and sha256(page).hexdigest().encode("ascii") == check, "the save file is damaged")
-    return dict(target_id=target.decode("ascii"), offset=int(offset), length=len(page)), page
+    _, target, offset, length, check, data = parts
+    require(int(length) == len(data) and sha256(data).hexdigest().encode("ascii") == check, "the save file is damaged")
+    return dict(target_id=target.decode("ascii"), offset=int(offset), length=len(data)), data
+
+
+def page_of(raw):
+    """The page of the one who plays, out of a save file."""
+    place, data = unpack(raw)
+    start = PLACE["offset"]-place["offset"]
+    require(place["target_id"] == PLACE["target_id"] and 0 <= start <= len(data)-PLACE["length"], "the save file belongs to another game")
+    return data[start:]
+
+
+def placed(place, page, others=()):
+    """A save file for this place with the page of the one who plays, and the pages of others by the number of their place."""
+    start = PLACE["offset"]-place["offset"]
+    data = bytearray(place["length"])
+    for at, raw in [(PAGE*number, raw) for number, raw in others]+[(start, page)]:
+        require(0 <= at <= len(data)-len(raw), "a page without a place in the save file")
+        data[at:at+len(raw)] = raw
+    return pack(place, bytes(data))
 
 
 def fitted(raw, place):
-    """The same save file for a page of another length."""
-    old, page = unpack(raw)
-    require((old["target_id"], old["offset"]) == (place["target_id"], place["offset"]), "the save file belongs to another game")
-    return pack(place, page[:place["length"]].ljust(place["length"], b"\0"))
+    """The same save file for another package, and whether something has no room there."""
+    old, data = unpack(raw)
+    page_of(raw)
+    first, end = (choose(x["offset"]+k*x["length"] for x in (old, place)) for choose, k in ((max, 0), (min, 1)))
+    kept = data[first-old["offset"]:end-old["offset"]]
+    new = bytes(first-place["offset"])+kept+bytes(place["offset"]+place["length"]-end)
+    return pack(place, new), any(data[:first-old["offset"]]) or any(data[end-old["offset"]:])
 
 
 def carry(source, package):
@@ -53,13 +76,12 @@ def carry(source, package):
     package = Path(package).resolve(strict=True)
     raw, out = Path(source).read_bytes(), package/FILE
     place = machine.read(package/"nsfu.images.json").get("save", PLACE)
-    page = unpack(raw)[1]
-    require(page[:4] == MAGIC, "the save file belongs to another game")
-    new = fitted(raw, place)
+    require(page_of(raw)[:4] == MAGIC, "the save file belongs to another game")
+    new, lost = fitted(raw, place)
     require(not out.exists(), f"{out} exists already, so move it away first")
     with out.open("xb") as file:
         file.write(new)
-    return out, any(page[place["length"]:])
+    return out, lost
 
 
 def main():
@@ -70,7 +92,7 @@ def main():
     out, lost = carry(args.save, args.package)
     print(out)
     if lost:
-        print("This package has no vinyls, so those of the old one stay behind.")
+        print("This package only keeps the records, options and career of one player. Vinyls and other players stay behind.")
 
 
 if __name__ == "__main__":

@@ -1,14 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0
  * The pages of the papers in the menu: the rankings and the magazines of the
- * career with their covers, the player's name, and the credits. The rules are
- * in papers.h. Part of front.h. */
+ * career with their covers, and the credits. The rules are in papers.h. Part
+ * of front.h. */
 #pragma once
 
 enum { ISSUE_ROWS=10, ISSUE_LINE=22 };  /* What the list of magazines shows at once, and how far its lines are apart. */
 enum { ROLL_TOP=84, ROLL_BOTTOM=424, ROLL_FAST=8, ROLL_FADE=48 }; /* Rows of the screen, and pixels for each picture. */
 static int paper_page;                  /* Of the rankings. */
 static int issue_row;                   /* The magazine under the cursor in the last picture, counted from one. */
-static int name_from;                   /* The page that opened the one with the name. */
 static struct { const uint8_t *line; int y, here; } roll; /* The first line that is not above the page yet, and where it is. here
                                          * says that the credits are in memory. */
 
@@ -59,27 +58,6 @@ static void papers_race(void) {
 
 /* -------------------------------------------------------------- moving ---- */
 
-static void name_open(int from) {
-    name_from=from;
-    front_page=PAGE_NAME;
-    front_row=0;
-}
-static void name_close(void) {
-    name_trim(EXTRAS->name);
-    unsaved=1;
-    front_page=name_from;
-    front_row=name_from==PAGE_OPTIONS?SET_NAME:0;
-}
-/* The page has a keyboard. W, S, A and D move over it. Returns zero to leave. */
-static int front_name(int down) {
-    int column=front_row%NAME_COLUMNS, line=front_row/NAME_COLUMNS;
-    if((down&64) || ((down&512) && front_row==NAME_DONE)) return 0;
-    if(down&3) line=front_wrap(line+((down&2)?1:-1),NAME_KEYS/NAME_COLUMNS);
-    column=front_wrap(column+front_change(down),NAME_COLUMNS);
-    front_row=line*NAME_COLUMNS+column;
-    if(down&512) name_press(EXTRAS->name,front_row);
-    return 1;
-}
 static void credits_open(void) {
     roll.line=ROLL;
     roll.y=ROLL_BOTTOM;
@@ -222,24 +200,6 @@ static void front_draw_cover(void) {
     }
     h_text(16,444,"E",H_GOLD);
     h_text(56,444,"BACK",H_COOL);
-}
-static void front_draw_name(void) {
-    volatile char *name=EXTRAS->name;
-    int length=name_length(name);
-    char shown[NAME_BYTES];
-    for(int i=0;i<NAME_BYTES;i++) shown[i]=name[i];
-    front_title(46,118,shown,H_WHITE);
-    if(length<NAME_LONGEST) h_line(46+front_broad(shown),146,18,3,JOB->frame>>4&1?0x55eafa:0x17527a);
-    h_line(46,156,248,1,0x43617c);
-    for(int i=0;i<NAME_KEYS;i++) {
-        int x=42+26*(i%NAME_COLUMNS), y=172+32*(i/NAME_COLUMNS), c=name_key[i], on=i==front_row;
-        if(on) h_line(x-4,y-5,25,26,0x1c6284);
-        if(c==' ') h_line(x+1,y+12,11,2,on?0xffffff:0x9ccfe8);
-        else if(i==NAME_ERASE) front_arrow(x+10,y+2,-1,on?0xffffff:0xffcb45);
-        else if(i==NAME_DONE) h_text(x-2,y,"OK",on?H_WHITE:H_GOLD);
-        else h_char(x,y,c,on?H_WHITE:H_COOL);
-    }
-    h_text(46,308,length?"FOR RESULTS AND RANKINGS":"WITHOUT ONE YOU ARE YOU",H_COOL);
 }
 /* Letters that are near the upper or the lower end are dark. */
 static unsigned roll_ink(unsigned ink,int y) {

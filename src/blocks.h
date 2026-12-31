@@ -29,28 +29,37 @@ static inline int block_next(int kind) {
 /* The block that knows where the exhausts are. A wide body has its rear bumper in it. */
 static inline const Shape *block_tail(void) { return block_at(block_worn>>BLOCK_REAR&1?BLOCK_REAR:BLOCK_BODY); }
 
-/* Turn every block and light it, unless the last picture was the same. */
+/* Turn every block and light it, unless the last picture was the same. The camera of a cover takes longer for a point, but nothing
+ * moves there. So a large car comes onto it in two frames, and nobody sees the first one. */
 static void blocks_turn(const Pose *pose) {
+    enum { AT_ONCE=600 };              /* So many points behind a block, and the others wait. */
     static const int32_t still[3]={0,0,0};
     static Pose last;
     static unsigned last_look,last_car;
+    static int done=-1;                /* The last block of the frame before, on a cover that lacks some. */
+    unsigned points=0;
     if(car_hidden) return;
     const int *now=&pose->cs;
     int *old=&last.cs, other=last_look!=light_changes || last_car!=block_changes;
     for(unsigned i=0;i<sizeof(Pose)/sizeof(int);i++) if(old[i]!=now[i]) { old[i]=now[i]; other=1; }
-    if(!other) return;
+    if(other) done=-1;
+    else if(done<0) return;
     last_look=light_changes; last_car=block_changes;
     const Shape *rear=block_tail();
     const int lamps=pose->all==SHOW_ROUND?BLOCK_HEADLIGHTS:BLOCK_TAILLIGHTS;
     pipes=block_lamps=0;
-    for(int kind=block_next(-1);kind<BLOCKS;kind=block_next(kind)) {
+    for(int kind=block_next(done);kind<BLOCKS;kind=block_next(kind)) {
         const Shape *b=block_at(kind);
         const int32_t *spot=(const int32_t *)(b+1);
         int copies=kind==BLOCK_EXHAUST?(int)rear->pipes:1;
         for(int i=0;i<copies;i++)
             shape_draw(b,(uint32_t *)((char *)PVR2_VRAM_BASE+block_offset(kind)+b->list+(unsigned)i*b->stride),pose,
                        kind==BLOCK_EXHAUST?rear->pipe[i]:still);
-        if(pose->all==SHOW_COVER) continue; /* Nothing shines there. */
+        if(pose->all==SHOW_COVER) { /* Nothing shines there. */
+            points+=b->points>>16;
+            if(done<0 && points>=AT_ONCE) { done=kind; car_hidden=1; return; }
+            continue;
+        }
         if(kind==lamps && b->spots==2) {
             block_lamps=1;
             for(int i=0;i<2;i++) shape_spot(spot+3*i,pose,mount_x+i,mount_y+i);
@@ -60,6 +69,7 @@ static void blocks_turn(const Pose *pose) {
             shape_spot(end,pose,mount_x+2+pipes,mount_y+2+pipes);
         }
     }
+    done=-1;
 }
 
 /* Eight words for the tile accelerator. */

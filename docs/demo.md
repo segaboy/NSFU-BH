@@ -58,3 +58,16 @@ and mesh formats, the instruments and all guest programs.
 Use it to try a change of the race, the renderer or the events. The private
 build still decides. Its buildings are more varied, its circuits longer and
 its cars have more triangles.
+
+## A heavy garage
+
+The cars and the tables of colours of the PC game are larger than the made-up ones, so a frame
+of the garage can come late with them and not here. `demo_heavy.py` copies a finished made-up
+package. In the copy every part of a car has as many points as [the converter](bodywork.md) allows
+and a few more, and every table of colours is full. The cars look the same.
+
+```powershell
+python -B scripts/demo_heavy.py --package $pkg --out "$local\heavy-01"
+python -B scripts/hub.py --package "$local\heavy-01" --out "$local\heavy-menu" --boothush $bh --exe $exe
+python -B scripts/check_hub.py "$local\heavy-menu" --original "$local\heavy-01"
+```

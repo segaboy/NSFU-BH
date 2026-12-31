@@ -188,10 +188,10 @@ class Layout(unittest.TestCase):
             desk=[desk["fed"], desk["works"], desk["late"], 4*len(desk), 12, moviebank.RING, 1 << 16],
             cast=[cast.HEAD.size+cast.MOST*cast.RIDE.size, 4, 8, 12, cast.HEAD.size, cast.RIDE.size],
             shapes=[4096, 8, 8+2*(most["KINDS"]+1), bodywork.HEAD.size],
-            session=[intro+24, at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12, riders, riders+4*most["RIDERS"], skin, skin+8,
+            session=[intro+28, at["mesh"], at["kit_car"], at["error"], session, behind+8, behind+12, riders, riders+4*most["RIDERS"], skin, skin+8,
                      sound, song, intro, intro+4, intro+8, intro+16],
             program=[28, 16]))
-        self.assertEqual([hub.session(range(len(hub.PARTS)), wanted)[intro:] for wanted in (False, True)], [bytes(24), b"\1"+bytes(23)])
+        self.assertEqual([hub.session(range(len(hub.PARTS)), wanted)[intro:] for wanted in (False, True)], [bytes(28), b"\1"+bytes(27)])
         self.assertEqual((cast.MOST, cast.SECTORS), (most["RIDES"], most["RIDE_SECTORS"]))
         self.assertEqual(end, hub.behind("career"))
 
@@ -603,7 +603,7 @@ class Menu(unittest.TestCase):
         names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "race options", "pause", "save file", "options",
                  "instruments", "damaged disc", "camera", "hand brake", "look back", "other cars", "car on loan", "first event", "lost event",
                  "locked vinyl", "sounds", "stick", "music", "sound page", "movies", "story movies", "part paints", "locked paint", "wide body",
-                 "unique parts", "rankings", "magazines", "covers"]
+                 "unique parts", "rankings", "magazines", "covers", "players", "sparks"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
@@ -623,6 +623,7 @@ class Menu(unittest.TestCase):
         self.assertEqual(results["unique parts"]["prizes"], [("part", 6, 0), ("body", 9, 5)])  # The second choice of both events.
         self.assertEqual((results["rankings"]["places"], results["covers"]["magazines"]), ([5, 6, 0, 9], [1, 3]))
         self.assertEqual((results["magazines"]["parts"], results["magazines"]["looks"]), (1, 1))
+        self.assertGreater(results["sparks"]["sparks"], results["sparks"]["dots"])
         self.assertEqual(results["sounds"]["car"], "HATCH")
         self.assertEqual((results["music"]["songs"], results["sound page"]["song"]), (5, "SLOW LANE"))
         self.assertEqual(results["movies"]["movies"], 8)

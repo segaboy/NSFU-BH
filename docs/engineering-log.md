@@ -1,5 +1,68 @@
 # NSFU-BH engineering log
 
+## 2026-12-31 / 0.31.0
+
+### Everybody has a game of their own
+
+Until 0.30.0 a second person at the game went on with the money, the cars and the keys of the
+first one. Now up to eight [players](menu.md#players) have a career, cars, records and options of
+their own, and the game begins with the question who is here.
+
+| Question | Answer |
+| --- | --- |
+| Where are eight careers kept? | In one save file. The package says which piece of the 3DO's memory goes into it, so this needs no new board. The piece has nine pages of 4 KiB now: one for each player, and one for whoever plays |
+| Why a page more than there are players? | The programs read and write the same address as before, whoever plays. When another player is picked, the two pages change places, and the program of the race starts again as if the power had just come on |
+| What becomes of a save file from before? | BootHush refuses a file of another size. `saves.py` takes it along, and its player gets the first page |
+| Can two players have the same name? | No. The rankings and the results tell them apart by it |
+
+### Sparks
+
+A car that rubbed along a wall lost speed and scraped, but there was nothing to see. Now
+[sparks](handling.md#sparks) fly from the place that touches, and out of hard hits.
+
+| Question | Answer |
+| --- | --- |
+| When do they fly? | The PC game has a table with the speeds and the impulses for each surface, and re-nfsu can read it. It does not draw sparks yet, so their number and flight are the port's own |
+| How does the board draw them? | The PlayStation's GPU has no lines here, and nothing that shines through except the soft patches of the lamps. Each spark is a triangle of a few dots, from its last place to its present one. Two of the patches are its light |
+| Why were they hard to see at first? | They were dark orange, two dots thick and gone behind the car too soon. A film showed it. Now there are three to seven in each step, and they begin in white |
+| What do they cost? | Two milliseconds of a picture when the air is full of them, measured on the same drive with and without them |
+
+### Pictures that came too late
+
+A build of 0.29.0 with the owner's game data had a late frame on two pages of the garage: the
+neon lights in the career's shop, and the paints that are still locked there. A check of the
+colours for single parts failed too. The made-up game had shown none of this.
+
+| Question | Answer |
+| --- | --- |
+| Why not? | It was too light. Its cars have about 1,100 points in the showroom, and the converter allows about 1,400. Its page with the paints shows 71 colours, and the tables have room for 192. `demo_heavy.py` now makes a [heavy garage](demo.md#a-heavy-garage) with all of that, and there the same two cases came late |
+| What took so long? | The page with the colours. For each of its cells the program looked for the group again, whether the colour is locked and whether the car wears it. Now it does that once for each group. The slowest frame of that page fell from more than 33 to 27.3 ms on the heavy garage |
+| Was anything else close? | Two single frames. A picture with vinyls and the paint below it change together, and the paint alone took five milliseconds. The menu now mixes it before, in the time that its frames have left. The other one was the first frame of a magazine's cover, where the car now comes in two steps. On the heavy garage they fell from 31 to 25.5 and from 33 to 16.4 ms |
+| Why did the check of the colours fail? | It compared the spoiler with the colour that a paint has from the front. A gloss paint can have another one from the side, which no made-up paint had. The check now works out both, and some made-up paints have a second hue |
+| What else did the real career show? | After the prizes every open event may ask for stars, so the tour for the film buys what it takes. And a car may still be in the same gear after three seconds of throttle, so the check of the pause waits until it changes up |
+
+### Checks
+
+All of them ran on one build of the made-up game, without a display.
+
+| Check | Result |
+| --- | --- |
+| `check_hub.py`, 57 cases | All pass. The slowest frame takes 26.3 of 33.3 ms |
+| `check_hub.py` on the heavy garage, 26 cases of the garage | All pass. The slowest frame takes 32.0 ms, in a race with the car on loan |
+| `check_courses.py --menu`, seven courses from the launchers and again from the menu | The same place, time, hits and points on both ways and as in 0.30.0, and no late frame. The slowest one takes 27.3 ms |
+| `causal.py --fixture` | 40 of 40 processors change what the player sees or hears when they stop |
+| Unit tests | 649 in 80 modules, all pass. 21 of them need game data or programs that this machine does not have, and skip |
+
+The two new cases let two people share a game, one of whom gets deleted at the end, and lean a car
+on a wall.
+
+Two mistakes came up on the way. On the heavy garage the check stopped one race while the last
+picture was still being drawn, because that one took longer than any before, and so it missed a
+marker beside the car. It waits longer now. And `hub.py` left out the last word of the menu's
+session, which tells the next program that another player is here. That memory is empty when the
+power comes on, so no race showed it, but the test that compares the builder with the guest did.
+After both repairs that test and the cases that use these words passed again.
+
 ## 2026-12-31 / 0.30.0
 
 ### The papers of the career

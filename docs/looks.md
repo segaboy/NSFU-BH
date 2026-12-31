@@ -73,7 +73,9 @@ solid.
 The table of light used to hold four paints that `scripts/polygons.py` had worked out,
 196 KB in every race program. Now it holds one, and `src/looks.h` mixes any other into it
 from the weights of each slope. A frame of the menu has time for eleven slopes, so a paint
-takes two frames. The first paint is still the one from the converter, bit for bit, and the
+takes two frames. When a picture with [vinyls](vinyls.md) comes or goes, the paint below it has
+to change in the same frame. So the menu mixes that one before, in the time that its frames have
+left, and then only copies it. The first paint is still the one from the converter, bit for bit, and the
 other three of the v19 package differ from their old tables by one step of 255 at most.
 
 The rims have a material of their own. A rim is one picture on a disc that is nearly flat, so
@@ -97,6 +99,9 @@ and then writes 64 texels at a time. That takes a quarter of a millisecond, and 
 goes on in the time that each frame of the menu has left. New rims come from the disc into the
 place that is not on the screen, so nobody sees them without their paint. `tinted()` of
 `scripts/shapes.py` is the same mixer in Python, and both agree in every bit.
+
+A page has up to 192 cells for the colours of the whole car. `look_draw_cells()` finds out once
+for each group what its cells have in common, and then walks through the colours.
 
 The neon light is drawn by the ARM60 on the finished street: five soft lights along the
 edges of the car, and three streaks in the wet. The car lies above them in its own layer.

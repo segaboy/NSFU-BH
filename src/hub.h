@@ -8,6 +8,7 @@
 #include "voices.h"
 #include "xa.h"
 
+#define HUB_PLAYERS 0x198000u      /* The save pages of all players, with that of the one who plays at their end. See players.h. */
 #define HUB_LOADER 0x1b0000u
 #define HUB_SESSION 0x1b1000u
 #define HUB_RUN 0x1b1180u          /* The event of the career on its way. See career_race.h. */
@@ -217,6 +218,7 @@ typedef struct {
     unsigned bare;                 /* The player has put the instruments away with the display key. */
     unsigned rims[2];              /* The paint of the rims and of the calipers behind them in each row of blocks. See rims.h. */
     unsigned track[2];             /* How much further out than usual the wheels in each row stand, for a wide body: those in front, and above bit 16 the rear ones. */
+    unsigned other;                /* Another player is here. The next program looks at their page like the first one does. */
 } HubSession;
 
 #define HUB ((volatile HubSession *)HUB_SESSION)

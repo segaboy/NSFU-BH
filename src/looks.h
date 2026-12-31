@@ -104,12 +104,15 @@ static inline int light_left(const unsigned *want) {
     for(int i=0;i<LIGHTS;i++) if(light_next[i]<LIGHT_SLOPES || light_mixed[i]!=want[i]) return 1;
     return 0;
 }
-/* A slope of one of these parts. */
-static void light_row(const LookTable *t,int part,unsigned number,int slope) {
+/* A slope of one of these parts, and where it belongs. */
+static unsigned *light_place(int part,int slope) {
+    static const uint8_t first[LIGHTS]={16,32,96,112}; /* As in polygons.MATERIALS. */
+    return finish_lut+(first[part]+slope)*128;
+}
+static void light_row(const LookTable *t,unsigned *out,int part,unsigned number,int slope) {
     static const uint8_t none[]={0,0,0}, even[]={128,128,128};
-    /* Where the parts begin in the table, as in polygons.MATERIALS, and their weights. A spoiler has the ones of the paint. */
-    static const uint8_t first[LIGHTS]={16,32,96,112}, level[LIGHTS]={0,16,0,32};
-    unsigned *out=finish_lut+(first[part]+slope)*128, style=number&255;
+    static const uint8_t level[LIGHTS]={0,16,0,32}; /* A spoiler has the weights of the paint. */
+    const unsigned style=number&255;
     const short *weight=look_level[level[part]+slope];
     if(part==LIGHT_GLASS) {
         const LookTint *tint=number?t->tint+number-1:0;
@@ -140,8 +143,31 @@ static void light_mix(const LookTable *t,const unsigned *want,int rows) {
     for(int i=0;i<LIGHTS && rows;i++) {
         if(want[i]!=light_mixed[i]) { light_mixed[i]=want[i]; light_next[i]=0; }
         if(light_next[i]<LIGHT_SLOPES) ++light_changes;
-        for(;rows && light_next[i]<LIGHT_SLOPES;rows--) light_row(t,i,want[i],light_next[i]++);
+        for(;rows && light_next[i]<LIGHT_SLOPES;rows--,light_next[i]++) light_row(t,light_place(i,light_next[i]),i,want[i],light_next[i]);
     }
+}
+/* When a picture comes or goes, the paint below it has to change in the same frame. That would take 5 ms, so the menu
+ * works it out before, one slope at a time. */
+static struct { unsigned number, table[LIGHT_SLOPES*128]; int next; } light_ahead;
+/* One more slope. Zero when this paint is ready. */
+static inline int light_prepare(const LookTable *t,unsigned number) {
+    if(light_ahead.number!=number) light_ahead.next=0;
+    if(light_ahead.next==LIGHT_SLOPES) return 0;
+    light_ahead.number=number;
+    light_row(t,light_ahead.table+light_ahead.next*128,LIGHT_PAINT,number,light_ahead.next);
+    ++light_ahead.next;
+    return 1;
+}
+/* Show it. Zero if it is not ready, or not another one. */
+static int light_take(unsigned number) {
+    const unsigned *from=light_ahead.table;
+    unsigned *to=light_place(LIGHT_PAINT,0);
+    if(light_ahead.next<LIGHT_SLOPES || light_ahead.number!=number || light_mixed[LIGHT_PAINT]==number) return 0;
+    for(int i=0;i<LIGHT_SLOPES*32;i++,to+=4,from+=4) { to[0]=from[0]; to[1]=from[1]; to[2]=from[2]; to[3]=from[3]; }
+    light_mixed[LIGHT_PAINT]=number;
+    light_next[LIGHT_PAINT]=LIGHT_SLOPES;
+    ++light_changes;
+    return 1;
 }
 
 /* The neon light now, a thirtieth of a second later each time. It swings like |sin 4.7 t| in the original. */

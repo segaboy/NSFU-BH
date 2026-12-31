@@ -21,14 +21,14 @@ in memory behind it.
 | Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes, and for all but the suspension a unique part on top. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
 | [Style points](style.md) | What a race paid for how it was driven. This page comes behind the results |
 | Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks. The last page has the [statistics](#statistics) |
-| Options | Manual gears, mph, three cameras, and a switch for each of the instruments. The [songs](songs.md), the volumes, the [movies](movies.md), the player's name and the credits. See [below](#options) |
+| Options | Manual gears, mph, three cameras, and a switch for each of the instruments. The [songs](songs.md), the volumes, the [movies](movies.md), the [players](#players) and the credits. See [below](#options) |
 
 **W** and **S** pick a row, **A** and **D** change it, **Space** confirms and
 **E** goes back. In a race **E** [pauses](#the-pause). Every car and tune races on every track. The drift
 tracks have no other direction, because the game has no start line for it.
 
 Records, looks, laps, the last car and all parts of each car are kept in **Circuit.sav** beside the
-launcher. The file is larger than the one of a v19 package or of a menu before 0.21.0.
+launcher, for each [player](#players). The file is larger than the one of a v19 package or of a menu before 0.31.0.
 `saves.py` [carries an old one over](vinyls.md#memory), with its records and its career.
 
 ### A race of your own
@@ -109,7 +109,7 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with board v22, `03d7f9e` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records nineteen tours and prints how many seconds each one takes.
+`hub.py` also records 21 tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -132,6 +132,8 @@ A v19 package from before this menu has to be built again first.
 | `career-race` | A drag race of a career that is under way, its purse, its style points and new parts from the shop |
 | `prizes` | The unique parts that three events of a career have: one that drives the car, a part of its body and new vinyls. Then a race with them |
 | `papers` | The records of three courses, a name for the player and the credits. Then the [rankings](papers.md) of a career that is under way, its magazines, and some of their covers |
+| `players` | The question who is here, the car and the career of a second [player](#players), and a new one who starts from the beginning |
+| `sparks` | A free run in which the car leans on both walls, at last from the close camera |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
 the v19 package, moved to the time at which the menu starts each race. `paint`, `body`,
@@ -139,7 +141,7 @@ the v19 package, moved to the time at which the menu starts each race. `paint`, 
 the test driver races in a copy of the package first, and the tour repeats its
 buttons. `hub.py` then plays the whole tour once more on the finished package.
 `career-race` has to end with the right cash and parts on the save page, and `prizes` with
-the right prizes on the car. The last six tours and `quick`
+the right prizes on the car. The tours from `movies` to `players` and `quick`
 begin with a saved game, which lies beside them and has their name. A v19 package that
 was built with `--skip-drives` gets no tours. This films one with the dashboard:
 
@@ -159,7 +161,7 @@ python -B scripts/replay.py "$local\menu-01" "$local\career-film" --input career
 | Sound | Songs, Grid Lights or no music, the list of the songs and five volumes. See [the songs](songs.md#play) |
 | Movies | The list of all movies. Each one plays from here, and can be turned off. See [the movies](movies.md#play) |
 | Controls | A key for each of the twelve actions of a race |
-| Your name | A keyboard for the [player's name](papers.md#play) |
+| Players | The list of [all players](#players), and a keyboard for their names |
 | Credits | Who made all this |
 
 On the controls page an action takes a key from another one, which gets the old
@@ -195,6 +197,20 @@ These are the switches of the PC game's pause menu. **Q** hides all of them at o
 Warnings always come: a bend, the traffic, damage, the wrong way and a hot engine. So do the points
 of a drift race, which are the race itself.
 
+### Players
+
+Up to eight people can share the game. Each has a career, cars, records, options and
+[magazines](papers.md) of their own. The page lists them with the events that they have won:
+
+| Row | **A** and **D** choose what **Space** does |
+| --- | --- |
+| The one who plays, in gold | Goes back to the menu, or opens a keyboard for the [name](papers.md#play) |
+| Anybody else | Lets them play, or deletes them. That takes a second press |
+| New player | Opens the keyboard. Nobody can have the name of somebody else |
+
+As soon as there is a second player, the game begins with this page. The cursor is on the one who
+played last, so one press of **Space** goes on.
+
 ### Where they are kept
 
 The options are kept with the records. The v19 package has no page for them, but
@@ -213,7 +229,8 @@ share.
 
 | ARM60 RAM | Contents |
 | --- | --- |
-| `0x1a0000` | Save page, 4 KiB. The drive writes it to the save file. Its first KiB is the one of v19 |
+| `0x198000` | The save pages of all [players](#players), 4 KiB for each |
+| `0x1a0000` | Save page of the one who plays. Its first KiB is the one of v19. The drive writes this page and those of the others to one file |
 | `0x1a1000` | The mixer for the [vinyls](vinyls.md#memory) |
 | `0x1a4800` | The table of the [style points](style.md#data) |
 | `0x1a5800` | The makers of the [decals](decals.md#memory) |
@@ -243,6 +260,11 @@ made-up garage this takes 0.4 seconds between two pictures. After three failed
 reads of a part it brings the old track back, and the menu shows the error. The
 street program changes the wall textures while the car drives and keeps notes of
 that beside the pictures, so these two parts always load together.
+
+**Another player** needs the loader too. All programs know only the save page of the one who
+plays. Those of the others rest in front of it. When somebody else takes over, the two pages change
+places, and the race program starts once more. It reads the new page as if the power had just come
+on, while everything else stays in memory. `src/players.h` has the rules.
 
 **Another car** loads while the menu goes on. Its [blocks](bodywork.md#memory), or the
 mesh of a car without them, go to the places in the PowerVR2's memory that the
@@ -345,6 +367,7 @@ the memories with the disc.
 | options | All switches and other keys for the throttle and the hand brake reach the race, which shifts only when told to, has no mirror and leaves a gamepad still. The save file keeps them, and the v19 package drives the same race with that file |
 | camera | A race from the bumper is the same as one from behind, value by value. A pause changes the camera, and the save file keeps it |
 | hand brake | In a bend it at least doubles the slip of the car, costs speed and shakes a gamepad. The keys for the camera and the instruments do what they say, and the race stays the same |
+| sparks | A car that leans on a wall sends [sparks](handling.md#sparks) back along it, and they are in the picture. Without a wall there are none. The race is the same one from the bumper and with a look back |
 | look back | The ST018 has its other program while the key is down, and the first one again behind it. Then no wall ahead is dark, and the race is the one of the v19 package |
 | car on loan | A new career begins with its first event. The car on loan has every part, colour, vinyl and sticker that the disc names, down to the pictures in memory, whatever stands in the garage. Who gives up can start again, and the quick races keep their own car, also when a career starts over |
 | first car | The win of that event pays its purse and plays its movie. The borrowed looks are gone. Only cars that the purse pays for are on offer, also behind the next boot |
@@ -352,6 +375,7 @@ the memories with the disc.
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
 | tournament | The points of the first race count, and the second one starts on its own course |
 | style points, stars, locked vinyl | See [the style points](style.md#checks) |
+| players | A second player starts without anything, and the first one finds everything again. The game then begins with the question who is here. Nobody gets the name of somebody else, and whoever is deleted leaves the save file |
 | your name, rankings, magazines, covers, credits, track record | See [the papers](papers.md#checks) |
 | damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races, and without readable colors the garage has the four paints of the v19 package. A car goes without a body part, a vinyl or a decal that cannot be read, and a race without style points. Without readable papers the career has no rankings and no magazines |
 
@@ -364,5 +388,7 @@ because the memory holds parts of two while the board works on one.
 First car, prize money, lost event, tournament and style points put a small career of
 their own on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 33 of
-these cases on the [made-up garage](demo.md).
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 35 of
+these cases on the [made-up garage](demo.md). A real garage takes longer to draw than that one.
+Run the cases of the garage on the [heavy one](demo.md#a-heavy-garage) as well after a change of
+the menu's pages or of the way that the car is drawn.

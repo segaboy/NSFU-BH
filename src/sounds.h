@@ -74,6 +74,7 @@ static unsigned sound_loop(unsigned pitch,int level,int side) { return pitch|(un
 /* Behind every step of a race. */
 static void sounds_step(void) {
     shake_step();
+    sparks_step();
     for(int i=0;i<3;i++) {
         if(driver.knock[i]>heard.knock[i]) heard.knock[i]=driver.knock[i];
         driver.knock[i]=0;

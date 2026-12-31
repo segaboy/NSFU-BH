@@ -27,8 +27,11 @@ prizes.json       the unique parts that three events of a career have: one that 
                   then a race with them
 papers.json       the records of some tracks, a name for the player, the credits, the rankings of a career, and its magazines with the
                   player's car on their covers
+players.json      two players with a car and a career of their own, and a third one who starts from the beginning
+sparks.json       a free run in which the car leans on both walls, at last from the close camera
 
-The last six and quick.json begin with a save file of the same name. In the first two of these six the movies are turned on.
+Those from movies.json to players.json and quick.json begin with a save file of the same name. In the first two of them the movies are
+turned on.
 
 In the others the test driver races in a copy of the package. The tour repeats its buttons.
 """
@@ -36,18 +39,20 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from functools import partial
 import shutil
+import struct
 import subprocess
 
 import career as story
-from check_hub import (BEHIND, BOOT, CAMERA, CIRCUIT, COUNTDOWN, DISPLAY, DOWN, DRIFT, FIRST, GAS, HAND, LEAD, LEFT, LOOK, NEON,
-                       OPTIONS, PAUSE, RESULTS, RIGHT, RIM, RUN_WON, SPACE, SPRINT, UP, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner, bits,
-                       car_and_cash, chauffeur, dump, famous, gifts, moment, new_career, owing, quiet, reach, recorded, require, save_career, schedule,
-                       started, typed)
+from check_hub import (BEHIND, BOOT, CAMERA, CHOICE, CIRCUIT, COAT, COUNTDOWN, DISPLAY, DOWN, DRESS, DRIFT, EXTRAS, FIRST, GAS, HAND, LEAD, LEFT,
+                       LOOK, NEON, OPTIONS, PAUSE, RECORDS, RESULTS, RIGHT, RIM, RUN_WON, SHELL, SPACE, SPRINT, UP, WINDOWS, Game, Labels, Loan,
+                       Palette, Run, Sheet, beginner, bits, car_and_cash, career_page, chauffeur, dump, famous, gifts, moment, new_career, next_win,
+                       owing, prepare, quiet, reach, recorded, require, save_career, schedule, started, typed)
 import line
 import looks
 import nsfu_machine as machine
 import papers
 from replay import TOURS
+import saves
 import shapes
 import skins
 import songbank
@@ -66,6 +71,8 @@ RIVALS_S, RIVALS = 10, 4  # Countdown and drive against other cars, and how ofte
 HEARD_S = 18              # Countdown and drive of each race for its sounds.
 PLAYED_S = 25             # The same for the race behind the list of songs.
 WON_S = 16                # And for the one with unique parts.
+SCRAPED_S = 29            # Countdown and drive of the free run along the walls.
+SCRAPES_S = 9, 15, 23     # When the car turns to one of them.
 SEEN_S = 12, 6            # The most of a movie in the film: of one from the list, and in a career.
 LENT_S = 47               # The race in the car on loan may take that long with its countdown. The film leaves a longer one early.
 FIRST_S = 34              # Countdown and drive of the first race in a car of one's own.
@@ -576,6 +583,7 @@ def evening(game, folder, tries=3):
 def rewarded(game, folder):
     """Write prizes.json and prizes.sav. Returns the length of the tour in seconds."""
     (me, car), save = owing(game, ("part", "body", "vinyls")), folder/"prizes.sav"
+    prepare(me, game.offers(car))  # The race behind the prizes can ask for stars.
     save_career(game, save, me, level=1, races=len(me.won))
     steps = BOOT+[(0, 30)]+press(SPACE, rest=70)
     while me.owes() is not None:
@@ -600,8 +608,8 @@ def reading(game, folder):
     save_career(game, save, me, level=1, races=len(me.won), layers=layers, labels=labels)
     # At first some tracks with their records. Behind them the options have the pages for the name and for the credits.
     steps = BOOT+[(0, 30)]+press(DOWN, rest=12)+press(SPACE, rest=20)+press(DOWN, 2, 6)+press(RIGHT, 2, 32)+press(PAUSE, rest=12)
-    steps += press(DOWN, 3, 5)+press(SPACE, rest=15)+press(UP, 2, 8)+press(SPACE, rest=15)+typed("NOVA", press=partial(press, rest=5))+[(0, 25)]
-    steps += press(DOWN, rest=12)+press(SPACE, rest=30)+[(0, 70), (DOWN, 90), (0, 30)]+press(PAUSE, 2, 12)
+    steps += press(DOWN, 3, 5)+press(SPACE, rest=15)+press(UP, 2, 8)+press(SPACE, 2, 15)+typed("NOVA", press=partial(press, rest=5))+[(0, 25)]
+    steps += press(PAUSE, rest=12)+press(DOWN, rest=12)+press(SPACE, rest=30)+[(0, 70), (DOWN, 90), (0, 30)]+press(PAUSE, 2, 12)
     # The map of the career, with its rankings and its magazines below the shop.
     steps += press(DOWN, rest=12)+press(SPACE, rest=45)+press(DOWN, len(me.opened())+1, 6)+press(SPACE, rest=45)+press(RIGHT, papers.PAGES-1, 40)
     steps += press(PAUSE, rest=12)+press(DOWN, rest=12)+press(SPACE, rest=45)+press(DOWN, 3, 22)+press(UP, 3, 8)
@@ -614,6 +622,51 @@ def reading(game, folder):
     return keep_both(game, save, keys, film.until)
 
 
+def owner(game, me, place, name, look=None, layers=(0,)*skins.LAYERS, **facts):
+    """The save page of a player whose car of the quick races is the one of the career, with the same looks or another one."""
+    page = list(struct.unpack(f"<{RECORDS+EXTRAS}I", career_page(game, me, name=name, place=place, layers=layers, **facts)))
+    car = [car["name"] for car in game.cars].index(me.car)
+    page[CHOICE], page[LOOK+car] = car+1, page[DRESS] if look is None else look
+    page[COAT+2*car:COAT+2*car+2] = page[SHELL:SHELL+2]
+    page[RECORDS+1+skins.LAYERS*car:RECORDS+1+skins.LAYERS*(car+1)] = layers
+    return struct.pack(f"<{len(page)}I", *page)
+
+
+def gathering(game, folder):
+    """Write players.json and players.sav. Returns the length of the tour in seconds."""
+    (first, _, _, layers, labels), second, save = famous(game, 2), new_career(game), folder/"players.sav"
+    for _ in range(2):
+        next_win(second, game.offers([car["name"] for car in game.cars].index(second.car)))
+    first.cash, second.cash = 7_500, 2_250
+    paint = 1+2*len(looks.unpack(game.read(game.looks["lba"], game.looks["sectors"]))["paints"])//3
+    pages = [owner(game, first, 0, "NOVA", layers=layers, labels=labels, level=1, races=len(first.won), score=12_650),
+             owner(game, second, 1, "KIM", paint | 1 << 13, races=len(second.won), score=2_310)]
+    save.write_bytes(saves.placed(game.manifest["save"], pages[0], [(1, pages[1])]))
+    # The game asks who is here. The second player's car comes, and the map of the other career.
+    steps = BOOT+[(0, 70)]+press(DOWN, rest=35)+press(RIGHT, rest=35)+press(LEFT, rest=25)+press(SPACE, rest=100)
+    steps += press(SPACE, rest=70)+press(PAUSE, rest=20)
+    # The options lead to the same page. A new player gives a name and starts from the beginning.
+    steps += press(UP, rest=15)+press(SPACE, rest=25)+press(UP, 2, 10)+press(SPACE, rest=40)+press(DOWN, rest=25)
+    steps += press(SPACE, rest=25)+typed("ZED", press=partial(press, rest=5))+[(0, 110)]
+    keys, frame = schedule(steps)
+    film = run(game, folder, "film", keys, moment(frame)+30000, save)
+    require((film.name, film.place) == ("ZED", 2) and film.state["phase"] == 0, f"the film ends with another player: {film.name!r}")
+    return keep_both(game, save, keys, film.until)
+
+
+def scraping(game, folder):
+    """Write sparks.json. Returns its length in seconds."""
+    # The free run is to the left of the first event.
+    steps = BOOT+[(0, 30)]+press(UP, 4, 6)+press(SPACE, rest=30)+press(DOWN, rest=12)+press(LEFT, rest=30)+press(UP, rest=20)+[(SPACE, 3)]
+    first, second, last = SCRAPES_S
+    keys, began, drive = race(game, folder, steps, int(game.courses[0]["name"]), SCRAPED_S, during=[
+        (first, [(GAS | RIGHT, 62), (0, 1)]), (second, [(GAS | LEFT, 62), (0, 1)]), (last-3, [(CAMERA, 3), (0, 1)]),
+        (last, [(GAS | RIGHT, 66), (0, 1)])])
+    film = repeat(game, folder, keys, began+1e6*SCRAPED_S, drive)
+    require(film.state["hits"] >= len(SCRAPES_S) and film.state["view"] == 1, f"{film.state['hits']} walls, view {film.state['view']}")
+    return keep(game, "sparks", keys, film.until)
+
+
 def record(package, original, folder):
     """Write every tour that the package has the pages for. Returns the seconds of each, or why it has none."""
     game = Game(package, original)
@@ -622,6 +675,8 @@ def record(package, original, folder):
     drivers = (game.original/line.DRIVERS).is_dir()
     events, body = drivers and game.career["sectors"], game.cars[0]["shapes"]["sectors"]
     unique = {kind for event in game.player().events.values() for kind, _ in story.prizes(event)} if events else ()
+    # What famous() needs.
+    many = game.papers["sectors"] and game.cars[0]["vinyls"]["sectors"] and game.brands["sectors"] and game.style["sectors"]
     jobs = {name: job for name, (job, possible) in zip(TOURS, (
         (write, True), (choices, drivers), (watching, drivers), (pressing, drivers), (choosing, drivers), (dressing, game.looks["sectors"]),
         (tailoring, body), (detailing, drivers and game.looks["sectors"] and body),
@@ -629,7 +684,7 @@ def record(package, original, folder):
         (visitors, game.cast["sectors"]), (listening, drivers and game.sounds["sectors"]), (playing, drivers and game.songs["sectors"]),
         (screening, game.movies["sectors"]), (prologue, events), (beginning, events), (evening, events),
         (rewarded, body and len(unique) == 3),
-        (reading, events and game.papers["sectors"] and game.cars[0]["vinyls"]["sectors"] and game.brands["sectors"] and game.style["sectors"])),
+        (reading, events and many), (gathering, events and many), (scraping, drivers)),
         strict=True) if possible}
 
     def tour(name):

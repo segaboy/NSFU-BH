@@ -156,6 +156,7 @@ static int line_keys(int pressed) {
     }
 #endif
     // Somebody else has to find the way through the menu, and to choose a camera in a pause.
+    if(pressed&12) keys=(keys&~15)|(pressed&1); /* Whoever steers by hand has the pedals too. */
     keys=JOB->phase && JOB->phase!=3?keys|(pressed&~1):pressed;
     if((unsigned)JOB->frame<LINE_FRAMES) LINE_LOG[JOB->frame]=keys;
     return keys;

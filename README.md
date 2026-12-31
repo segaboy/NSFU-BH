@@ -22,7 +22,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.30.0
+## Play 0.31.0
 
 **One menu for the whole garage.** The package for board v22 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -77,6 +77,18 @@ rankings put it between those of the city's racers. See [the papers of the caree
 | ![The car shows its new vinyls one after the other, then a unique hood and a unique set of rims, and keeps one of the two](docs/images/prizes.gif) | ![The car changes its exhaust, then gets a wide body, and the wheels stand further out](docs/images/wide-body.gif) |
 | **Your own car on the covers** | **Your name in the rankings** |
 | ![Three magazines open one after the other, each with the player's car on its cover](docs/images/magazines.gif) | ![Ten racers of the circuits, with the player in the fifth place](docs/images/rankings.png) |
+
+**Share the game.** Up to eight players have a career, cars, records and options of their own. With
+more than one, the game begins with the question who is here. See
+[the players](docs/menu.md#players).
+
+**Let sparks fly.** A car that rubs along a wall at speed sends a shower of them back from its
+nose, its side or its tail, and a hard hit throws a burst. Their light is on the wall and in the wet
+road. See [the sparks](docs/handling.md#sparks).
+
+| Another player, another car | A wall at 130 km/h |
+| --- | --- |
+| ![A player is picked from the list, and their car takes the place of the one before](docs/images/players.gif) | ![The car leans on the wall, and bright sparks fly back along it](docs/images/sparks.gif) |
 
 **Change the body.** The garage is a showroom now. The car turns in it and wears every
 bumper, skirt, hood, roof scoop, spoiler, light, rim and exhaust that the PC game has

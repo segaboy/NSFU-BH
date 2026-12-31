@@ -242,6 +242,35 @@ class Mixer(unittest.TestCase):
         self.assertTrue((glass[:, :, 0, 1:] == 155).all())                # The tint covers some of the glass.
         self.assertTrue((glass[:, :, 1, 1] > found[-2][2][:, :, 1, 1]+20).all())
 
+    def test_a_paint_that_was_ready_before(self):
+        """The paint below a picture changes in one frame. It is the same as one that the guest mixes in place."""
+        table = dict(paints=[dict(finish=2, level=3, facing=[200, 20, 60], turned=[30, 60, 200], shine=[255, 128, 0], sheen=[90]*3, strength=90)],
+                     tints=[], neons=[], inks=[])
+        red, other = 0, 4 | 256  # LIGHT_PICTURE
+        found, out = self.mix(table, [(red, 0, red, 0, 64), (other, 0, red, 0, 64), (red, 0, red, 0, 64), (other, 0, red, 0, -15), (other, 0, red, 0, -1),
+                                      (other, 0, red, 0, -3), (red, 0, red, 0, -16), (2, 0, red, 0, -9), (3, 0, red, 0, -9), (3, 0, red, 0, -7)])
+        same = [int(line.split()[0]) for line in out[:len(found)]]
+        for step, like in ((3, 2), (4, 1), (5, 1), (6, 2), (8, 2)):  # In the last one another wish begins anew.
+            self.assertTrue((found[step] == found[like]).all(), step)
+        self.assertFalse((found[9] == found[2]).all())
+        # Its own number for every state, and nothing left behind a paint that came at once.
+        self.assertEqual(same, [0, 1, 2, 2, 3, 3, 4, 4, 4, 5])
+        self.assertEqual([line.split()[1] for line in out[:len(found)]], ["00", "10", "10", "11", "10", "00", "10", "11", "11", "10"])
+
+    def test_the_check_of_the_menu_knows_both_colours_of_a_paint(self):
+        """A gloss paint of the PC game can have another hue from the side. check_hub.py once took that for a wrong colour."""
+        facing, turned, pipe = [230, 90, 10], [180, 60, 40], [70, 130, 240]
+        table = dict(paints=[dict(finish=0, level=1, facing=facing, turned=turned, shine=[128]*3, sheen=[128]*3, strength=128)],
+                     tints=[], neons=[], inks=[], pipes=[dict(level=1, color=pipe)])
+        self.mix(table, [(0, 0, 4, 1, 64)])
+        light = np.fromfile(self.tmp/"light.bin", "<u4").reshape(len(polygons.MATERIALS), -1)
+        paint, spoiler, exhaust = (light[polygons.MATERIALS.index(name)].tobytes() for name in ("paint", "spoiler", "pipe"))
+        self.assertLessEqual(check_hub.lit(paint, polygons.PAINTS[0]), 1)
+        self.assertEqual(check_hub.lit(spoiler, facing, turned), 0)
+        self.assertEqual(check_hub.lit(exhaust, pipe, None, 32), 0)
+        self.assertGreater(check_hub.lit(spoiler, facing), 5)
+        self.assertGreater(check_hub.lit(spoiler, polygons.PAINTS[0]), 100)
+
     def test_a_black_car_is_not_see_through(self):
         """The board shows the street where a pixel of a car is black, so every highlight has some green."""
         dark = dict(finish=0, level=1, facing=[0]*3, turned=[0]*3, shine=[0]*3, sheen=[0]*3, strength=1)

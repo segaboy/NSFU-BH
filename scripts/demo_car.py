@@ -434,8 +434,12 @@ def accents(rim):
     return shown
 
 
-def blocks(name):
-    """Every block of a car: for each kind the part that it comes with, then the others. An empty one is None."""
+def blocks(name, finer=None):
+    """Every block of a car: for each kind the part that it comes with, then the others. An empty one is None.
+
+    finer can give the parts more triangles, see demo_heavy.py: from a surface, its kind and whether it is a wide body it makes
+    another one, and says to which of the old faces each new one belongs.
+    """
     import demo_decals  # It takes the places for its stickers from here.
     car = Car(name)
     sizes = {"body": (512, 512), "hood": (128, 128), "roof scoop": (64, 64), "spoiler": (128, 128), "headlights": (128, 32),
@@ -481,15 +485,19 @@ def blocks(name):
             role[role == shapes.PAINT] = kits.SPOILER
         if kind == "exhaust":
             role[surface.mat == METAL] = kits.TIP
+        near = race[kind][i][keep]
         more.update({"rear bumper": dict(pipes=car.pipes(i)), "taillights": dict(mounts=car.brakes()), "rims": dict(accent=accents(i)),
-                     "headlights": dict(mounts=car.beams(i)), "exhaust": dict(copies=2, mounts=[(0, 0, 0)])}.get(kind, {}), role=role)
-        return shapes.block(surface, race[kind][i][keep], lambda *rows: mesh._surface_colour(table, *rows),
-                            sizes.get(kind, (128, 64)), **more)[0]
+                     "headlights": dict(mounts=car.beams(i)), "exhaust": dict(copies=2, mounts=[(0, 0, 0)])}.get(kind, {}))
+        if finer:
+            surface, of = finer(surface, kind, kind == "body" and i > 0)
+            near, role = near[of], role[of]
+        return shapes.block(surface, near, lambda *rows: mesh._surface_colour(table, *rows), role=role,
+                            size=sizes.get(kind, (128, 64)), **more)[0]
 
     return {kind: [pack(kind, i) for i in range(len(parts[kind]))] for kind in shapes.BLOCKS}
 
 
-def choices(name):
+def choices(name, finer=None):
     """The same as a list for each kind, with the level, the brand and the key of every part, as bodywork.keep() takes them."""
     return [[dict(raw=raw, level=(0, *OFFERS.get(kind, ()))[i], brand=BRANDS[kind][i] if kind in BRANDS else "", key=named(name, kind, i))
-             for i, raw in enumerate(raws)] for kind, raws in blocks(name).items()]
+             for i, raw in enumerate(raws)] for kind, raws in blocks(name, finer).items()]

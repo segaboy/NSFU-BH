@@ -95,6 +95,25 @@ degrees of slip and leaves it at 79 km/h. The same time on the pedal takes it to
 66 km/h. A tap at the entry of a corner, then **W** and the key, is the quickest way into a slide.
 A drag race has no use for the hand brake and ignores it.
 
+## Sparks
+
+Sparks fly where the car rubs along a wall, and out of a hard hit. When they do follows the PC
+game, as re-nfsu reads it in the table of its surface effects. How many there are, how they fly
+and what they light up is the port's own.
+
+| What | Guest response |
+| --- | --- |
+| Along a wall | From 54 km/h on. Three in every sixtieth of a second at first, and seven from 180 km/h on. 72 can be in the air, and new ones take the place of the oldest |
+| In a hit | 16 of them if it changes the speed of the car by 8 m/s, and 40 from 12 m/s on. That is what 10 to 15 t m/s do to a car of 1.25 t |
+| Where from | The nose or the tail, whichever touches the wall, or somewhere along the side if all of it does. Out of a hit with another car they fly to both sides, but the board draws the cars in front of most of them |
+| Their way | Each one keeps its own speed over the road. So they fall behind a fast car, and fly on ahead of one that a wall has stopped. The air slows them down, they bounce once or twice, and after half a second at most they are gone |
+| Their light | White at first, then yellow and dark orange. As long as new ones come, they light the wall and the wet road below |
+
+`src/sparks.h` moves them, and the PlayStation's GPU draws each one as a thin triangle from its last
+place to its present one. A full shower takes 2 of the 33 milliseconds of a picture. They change
+nothing in the race, and they hang in the air during a pause. `tests/test_sparks.py` checks when they
+fly and where to, and the case `sparks` of [`check_hub.py`](menu.md#checks) looks for them in the picture.
+
 ## Weight, tyres and brakes of each car
 
 `scripts/chassis.py` reads a car's weight, centre of mass, yaw inertia,

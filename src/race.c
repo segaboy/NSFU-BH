@@ -50,6 +50,7 @@ static int ai_speed,ai_rem,other_rem;
 #include "options.h"
 #ifdef NSFU_RECORDS
 #include "profile.h"
+#include "players.h"
 static int circuit; // The place of this course among the records of its kind.
 #define option(flag) (RECORDS->options&(flag))
 #define own_keys record_keys(RECORDS,hub_live()?EXTRAS:0)
@@ -104,6 +105,7 @@ static int section(int distance);
 #include "style_race.h"
 #include "quick_race.h"
 #include "shake.h"
+#include "sparks.h"
 #include "sounds.h"
 #define race_free lineup.free
 #define race_full (lineup.rivals==3)
@@ -191,6 +193,7 @@ static void restart(void) {
     unsaved=1;
     style_restart();
     shake_restart();
+    sparks_restart();
     sounds_restart();
 #endif
 #ifdef NSFU_PACK
@@ -818,7 +821,7 @@ void boot(void) {
 #ifdef NSFU_HUB
     /* Without a race to start, an error on the disc has ended the event of a career. */
     if(hub_live() && !HUB->racing && career_live()) career_home();
-    else if(hub_live() && !HUB->racing) { front_open(PAGE_MAIN,0); movies_intro(); }
+    else if(hub_live() && !HUB->racing) { front_open(PAGE_MAIN,0); players_ask(); movies_intro(); }
     else
 #endif
     restart();
