@@ -606,8 +606,9 @@ def looks():
     def paint(finish, level, facing, turned, shine, sheen):
         return dict(finish=finish, level=level, facing=facing, turned=turned, shine=shine, sheen=sheen, strength=(128, 104, 112)[finish])
 
-    gloss = [paint(0, 1+i//8, c, c, [128]*3, [128]*3) for i, c in enumerate(
-        [[255]*3, [150]*3, [70]*3, [24]*3, *(wheel(i, 20) for i in range(20))])]
+    # From the side, every other colour of the wheel looks like the next one. The converter allows that for a gloss paint too.
+    gloss = [paint(0, 1+i//8, *both, [128]*3, [128]*3) for i, both in enumerate(
+        [*([[shade]*3]*2 for shade in (255, 150, 70, 24)), *((wheel(i, 20), wheel(i+i % 2, 20)) for i in range(20))])]
     metal = [paint(1, 1+i//4, wheel(i, 12, .7, .8), wheel(i, 12, .8, .45), [220]*3, [190]*3) for i in range(12)]
     pearl = [paint(2, 1+i//5, wheel(i, 13, .8, .85), wheel(i+4, 13, .8, .9), wheel(i+4, 13, .3), wheel(i+4, 13, .5)) for i in range(13)]
     found = dict(paints=gloss+metal+pearl,

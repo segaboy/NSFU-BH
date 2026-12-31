@@ -160,12 +160,15 @@ static unsigned ink_color(unsigned ink) {
 /* All of the colors, below the rows, with a frame around the one in the layer. The board behind
  * them shows where a black one is. */
 static void vinyl_draw_inks(int y,unsigned worn) {
-    int x=36, full=(int)LOOKS->inks/INK_COLUMNS, rest=(int)LOOKS->inks%INK_COLUMNS;
+    const LookInk *ink=LOOKS->ink;
+    int x=36, full=(int)LOOKS->inks/INK_COLUMNS, rest=(int)LOOKS->inks%INK_COLUMNS, locked[4];
+    for(int level=0;level<4;level++) locked[level]=career_live() && !career_look_free(CAREER,SAVE,LOOK_PAINT,level);
     h_line(x-2,y-2,INK_COLUMNS*INK_WIDE+2,full*INK_HIGH+2,INK_BOARD);
     if(rest) h_line(x-2,y+full*INK_HIGH,rest*INK_WIDE+2,INK_HIGH,INK_BOARD);
-    for(unsigned i=0;i<LOOKS->inks;i++) {
+    for(unsigned i=0;i<LOOKS->inks;i++,ink++) {
+        const unsigned rgb=(unsigned)ink->color[0]<<16|(unsigned)ink->color[1]<<8|ink->color[2];
         if(i==worn) h_line(x-2,y-2,INK_WIDE+2,INK_HIGH+2,0xffffff);
-        h_line(x,y,INK_WIDE-2,INK_HIGH-2,ink_color(i));
+        h_line(x,y,INK_WIDE-2,INK_HIGH-2,locked[ink->level&3]?rgb>>2&0x3f3f3f:rgb);
         if(i%INK_COLUMNS==INK_COLUMNS-1) { x=36; y+=INK_HIGH; }
         else x+=INK_WIDE;
     }

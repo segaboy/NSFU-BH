@@ -85,7 +85,7 @@ static void pvr_transform(void) {
     car_light(want);
     const int at_once=JOB->phase || ((light_mixed[LIGHT_PAINT]^want[LIGHT_PAINT])&LIGHT_PICTURE);
     if(light_left(want) && (at_once || spare)) {
-        light_mix(LOOKS,want,at_once?16:11);
+        if(!at_once || !light_take(want[LIGHT_PAINT])) light_mix(LOOKS,want,at_once?16:11);
         spare=0;
     }
 #ifdef NSFU_PACK

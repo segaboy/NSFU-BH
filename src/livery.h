@@ -360,12 +360,14 @@ static int livery_next(void) {
 }
 /* Do one piece of work if it takes less than left, in microseconds. */
 static int livery_work(int left) {
-    enum { OPEN=1500, TILE=320, EMPTY=16, WORD=20 }; /* How long the longest take, and how many tiles without work one can look at. */
+    enum { OPEN=1500, TILE=320, SLOPE=350, EMPTY=16, WORD=20 }; /* How long the longest take, and how many tiles without work one can look at. */
+    const unsigned below=livery.picture?livery.key[1]|LIGHT_PICTURE:(unsigned)JOB->style; /* The paint that the car will have. */
     SkinMixer *m=&LIVERY->mixer;
     uint32_t *picture=(uint32_t *)(PVR2_VRAM_BASE+livery_place[livery.place]);
     const LiveryFile *file=livery.file+livery.at;
     const char *desk=(const char *)PVR2_VRAM_BASE+livery_desk[livery.at&1];
     int tile=0;
+    if((light_mixed[LIGHT_PAINT]^below)&LIGHT_PICTURE && left>=SLOPE && light_prepare(LOOKS,below)) return 1;
     if(livery.wrong) return livery_turn(left);
     if(livery.step==MIX_REST) {
         if(left<TILE) return 0;

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Runs src/looks.h on the PC for tests/test_looks.py. The first argument is
  * the table of the disc, and the second one receives the table of light after
- * every row "paint tint spoiler pipes rows" of the input. */
+ * every row "paint tint spoiler pipes rows" of the input. Fewer than no rows
+ * are slopes that it prepares. */
 #include <stdio.h>
 #include "optics.h"
 static unsigned char table[4096]; /* More than there is, so that another layout shows. */
@@ -18,7 +19,12 @@ int main(int argc,char **argv) {
     int rows;
     while(scanf("%u %u %u %u %d",want,want+1,want+2,want+3,&rows)==5) {
         const int left=light_left(want);
-        light_mix(LOOKS,want,rows);
+        if(rows>=0) light_mix(LOOKS,want,rows);
+        else {
+            /* Prepare so many slopes of the paint. It only shows once all of them are there. */
+            while(rows++) light_prepare(LOOKS,want[0]);
+            light_take(want[0]);
+        }
         printf("%u %d%d",light_changes,left,light_left(want));
         for(int i=0;i<LIGHTS;i++) printf(" %d",light_next[i]);
         printf("\n");

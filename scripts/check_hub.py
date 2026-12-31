@@ -730,8 +730,9 @@ def schedule(steps, frame=0):
 
 def busy(run):
     """Whether the board was still at work on a frame when the run ended. Its memory then holds parts of two frames."""
-    # A frame begins 33 ms after the one before, and that one waited LEAD for its place on the screen.
-    return 0 < run.until-(run.stamps[-1]-LEAD+1e5/3) < max(run.costs)
+    # A frame begins 33 ms after the one before, and that one waited LEAD for its place on the screen. What it costs is only known
+    # when it is there, and it may be a little more than any frame before.
+    return 0 < run.until-(run.stamps[-1]-LEAD+1e5/3) < max(run.costs)+1000
 
 
 def walls(game, run):
@@ -1477,12 +1478,15 @@ def vivid(rows, name="color"):
     return 1+max(range(len(rows)), key=lambda i: (len(set(rows[i][name])), max(rows[i][name])-min(rows[i][name])))
 
 
-def lit(raw, colour):
-    """Whether every colour that faces show in a part of the table of light is a brighter or a darker one of this colour."""
-    base = np.frombuffer(raw, "<u4")[::2]
-    rgb, colour = np.stack([base >> shift & 255 for shift in (16, 8, 0)], -1).astype(float), np.array(colour, float)
-    weak = int(np.argmin(np.where(colour > 0, colour, 999)))  # The others can be too bright for the board.
-    return bool((abs(np.minimum(rgb[:, [weak]]/colour[weak]*colour, 255)-rgb) <= 1+255/colour[weak]).all())
+def lit(raw, facing, turned=None, first=0):
+    """How far the faces of a part of the table of light are from the ones of this paint, as look_row() of src/looks.h mixes them. first is
+    where its 16 slopes begin in look_level. The table is born with rounded numbers, so one is still right."""
+    base = np.frombuffer(raw, "<u4")[::2].reshape(16, 2, 32)  # All directions come twice.
+    slopes, lamps = map(np.array, polygons.looks())
+    facing, turned, weight = np.array(facing), np.array(facing if turned is None else turned), slopes[first:first+16]
+    own, bright = facing*256+(turned-facing)*weight[:, 6:], weight[:, :1]+(weight[:, 1:2]*lamps[:, 0]+128 >> 8)
+    wanted = np.minimum(own[:, None]*bright[..., None]+32768 >> 16, 255)
+    return int(abs(np.stack([base >> shift & 255 for shift in (16, 8, 0)], -1).astype(int)-wanted[:, None]).max())
 
 
 def accented(game, folder, seconds, car=0, tune=1):
@@ -1513,8 +1517,8 @@ def accented(game, folder, seconds, car=0, tune=1):
     result = on_course(game, run, 0, CIRCUIT, car, tune)
     require(run.blocks == [row[pick][0] for row, pick in zip(rows, picks)], f"other parts on the car: {run.blocks}")
     require(run.accents[car] == page.word() and struct.pack("<I", page.word()) in save.read_bytes(), f"the save has {run.accents[car]:#x}")
-    shown = [lit(raw, colour) for raw, colour in zip(run.peeked, (polygons.PAINTS[0], paint["facing"], pipe["color"]))]
-    require(all(shown), f"other colours on the car, its spoiler and its exhaust: {shown}")
+    off = [lit(raw, *colour) for raw, colour in zip(run.peeked, ((polygons.PAINTS[0],), (paint["facing"], paint["turned"]), (pipe["color"], None, 32)))]
+    require(max(off) <= 1, f"other colours on the car, its spoiler and its exhaust, by up to {off}")
     if game.original:
         twin(game, run, game.dedicated(0, car, tune), folder/"twin")
     again = worn(play(game, BOOT+[(0, 60)], folder/"again", painted[0]+painted[1], save), rims=painted)
