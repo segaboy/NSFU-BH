@@ -16,8 +16,8 @@ a few seconds.
 
 `garage.py --demo` adds two more circuits, a drift yard, a drag strip, a second
 car and three levels of tuning to such a package, a [career](career.md) with
-ten events, four of them with a [prize](career.md#prizes), and a borrowed coupe for the first one, eight
-[movies](movies.md), and for each car 28 [body parts](bodywork.md) to exchange, 22 [vinyls](vinyls.md)
+ten events, four of them with a [prize](career.md#prizes), and a borrowed coupe for the first one, 23
+[magazines](papers.md) with their covers, eight [movies](movies.md), and for each car 28 [body parts](bodywork.md) to exchange, 22 [vinyls](vinyls.md)
 and the [decals](decals.md) of seven makers. It is enough for the [in-game menu](menu.md).
 If the package has recorded drives, a lap of the drift yard is recorded too.
 
@@ -47,6 +47,7 @@ ffmpeg -ss 35.8 -t 6.2 -i "$local\paint-film\NSFU-BH.mp4" -filter_complex "scale
 | Vinyls | `scripts/demo_vinyls.py` draws stripes, flames, stars and so on onto the unfolded skins of both cars |
 | Sounds and songs | `scripts/demo_sounds.py` calculates engines, tyres and all the other [sounds](sounds.md), and `scripts/demo_songs.py` plays five invented [songs](songs.md) |
 | Movies | `scripts/demo_movies.py` draws eight invented [movies](movies.md) of three to six seconds, with the instruments of the songs |
+| Rankings and magazines | `scripts/demo_papers.py` invents 64 racers, their places, and titles and texts for 23 [magazines](papers.md), and `scripts/demo_covers.py` paints a cover for each of these |
 | Decals | `scripts/demo_decals.py` writes seven invented names in white and in black, and finds 30 places for them on each car |
 | Car data | Two invented records, with rear-wheel and front-wheel drive. `powertrain.py` and `chassis.py` compile them like real ones |
 | Paints | A colour wheel in each of the three finishes, eight window tints and twelve lights, and colours for vinyls |

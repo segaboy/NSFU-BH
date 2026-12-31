@@ -1,5 +1,42 @@
 # NSFU-BH engineering log
 
+## 2026-12-31 / 0.30.0
+
+### The papers of the career
+
+The PC game writes about its player: in rankings, in magazines with the player's car on the cover,
+and with a record to beat on every track. Until 0.29.0 the port had none of this. Its player had no
+name either, and nobody was told who made the game. Here are [the pages](papers.md).
+
+| Question | Answer |
+| --- | --- |
+| How can the name of a magazine lie in front of the car? | On this board the cars are always in front of the PowerVR2's picture. A mask of 512 by 512 bits lies over them, nearer than the car and in black, and black is clear on that layer. So the car gets holes, and the finished cover shows through |
+| Where does the car on it come from? | It is the one of the showroom with all that it wears. A photographer kneels and leans, and the turntable cannot. So the ARM60 places the points with a whole matrix, once for each cover |
+| Is there room for a cover in the video memory? | No. It borrows the places of four rivals, who are not in the picture then, and they come back from the disc behind the page |
+| Who decides that a magazine comes? | The guest, each time the map of the career opens and right after a record. The converter has the same rules in Python, and a test compares both over 600 random careers |
+| Why does each magazine always look the same? | The PC game throws dice for the background, the photo and the camera, and keeps the car as it was on that day. The save file has 4 KiB, which is too little for a car on each of 23 covers. So the converter picks one look for each and takes care that they differ |
+| How does a check read a page? | From now on `check_hub.py` finds the letters in the picture of the board and compares them with the names that belong there |
+
+A record only counts on the hardest level, as in the PC game: hard in the career, and against Pro
+rivals in a quick race.
+
+### Checks
+
+All of them ran on one build of the made-up game, without a display.
+
+| Check | Result |
+| --- | --- |
+| `check_hub.py`, 55 cases | All pass. The slowest frame takes 26.3 of 33.3 ms. Two cases first failed because the check still counted the rows of the older, shorter pages. It has learned the new ones, and both cases ran again on the same build |
+| `check_courses.py --menu`, seven courses from the launchers and again from the menu | The same place, time, hits and points on both ways and as in 0.29.0, and no late frame. The slowest one takes 27.7 ms |
+| `causal.py --fixture` | 40 of 40 processors change what the player sees or hears when they stop |
+| Unit tests | 637 in 77 modules, all pass. 21 of them need game data or programs that this machine does not have, and skip. The test of the field did not compile at first, because the pages bring functions that it never calls |
+
+The six new cases type a name, turn the pages of the rankings, collect magazines, open covers,
+wait for the credits to begin again, and beat a record by a sixtieth of a second.
+
+The converter has only read made-up papers so far, in files like those of the PC game. The next
+build with game data will show whether it finds the real ones.
+
 ## 2026-12-31 / 0.29.0
 
 ### An engine that follows the pedal

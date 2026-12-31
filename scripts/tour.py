@@ -25,24 +25,28 @@ new-career.json   what comes behind it: the first car, the events, and the begin
 career-race.json  a drag race of a career that is under way, its purse, its style points and the parts shop
 prizes.json       the unique parts that three events of a career have: one that drives the car, a part of its body and new vinyls,
                   then a race with them
+papers.json       the records of some tracks, a name for the player, the credits, the rankings of a career, and its magazines with the
+                  player's car on their covers
 
-The last five and quick.json begin with a save file of the same name. In the first two of these five the movies are turned on.
+The last six and quick.json begin with a save file of the same name. In the first two of these six the movies are turned on.
 
 In the others the test driver races in a copy of the package. The tour repeats its buttons.
 """
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from functools import partial
 import shutil
 import subprocess
 
 import career as story
 from check_hub import (BEHIND, BOOT, CAMERA, CIRCUIT, COUNTDOWN, DISPLAY, DOWN, DRIFT, FIRST, GAS, HAND, LEAD, LEFT, LOOK, NEON,
-                       OPTIONS, PAUSE, RESULTS, RIGHT, RIM, RUN_WON, SPACE, SPRINT, UP, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner,
-                       car_and_cash, chauffeur, dump, gifts, moment, new_career, owing, quiet, reach, recorded, require, save_career, schedule,
-                       started)
+                       OPTIONS, PAUSE, RESULTS, RIGHT, RIM, RUN_WON, SPACE, SPRINT, UP, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner, bits,
+                       car_and_cash, chauffeur, dump, famous, gifts, moment, new_career, owing, quiet, reach, recorded, require, save_career, schedule,
+                       started, typed)
 import line
 import looks
 import nsfu_machine as machine
+import papers
 from replay import TOURS
 import shapes
 import skins
@@ -212,8 +216,8 @@ def bend(pressed, after):
 
 def pressing(game, folder):
     """Write controls.json. Returns its length in seconds."""
-    # From below. The controls are the last row of the options, and there the last rows are these four.
-    steps = (BOOT+[(0, 30)]+press(UP, rest=20)+press(SPACE, rest=20)+press(UP, rest=15)+press(SPACE, rest=30)+press(UP, 4, 12) +
+    # From below to the options, and there to the controls. Their last rows are these four.
+    steps = (BOOT+[(0, 30)]+press(UP, rest=20)+press(SPACE, rest=20)+press(DOWN, 7, 6)+press(SPACE, rest=30)+press(UP, 4, 12) +
              [(0, 20)]+press(PAUSE, rest=15)*2+press(UP, 3, 6)+press(SPACE, rest=25)+[(SPACE, 3)])
     number, last = int(game.courses[0]["name"]), KEYED_S-4
     (folder/"plain").mkdir()
@@ -411,7 +415,7 @@ def playing(game, folder):
     course = game.forward(CIRCUIT)[:2][-1]
     # The list opens at the song that plays, the first one for the menu. Listen to the one behind it and to the last one for the
     # races, which may play everywhere then. After that turn the music down and up again.
-    steps = (BOOT+[(0, 100)]+press(UP, rest=15)+press(SPACE, rest=15)+press(UP, 3, 8)+press(SPACE, rest=30)+press(DOWN, rest=15) +
+    steps = (BOOT+[(0, 100)]+press(UP, rest=15)+press(SPACE, rest=15)+press(DOWN, 5, 8)+press(SPACE, rest=30)+press(DOWN, rest=15) +
              press(SPACE, rest=30)+press(DOWN, rest=10)+press(SPACE, rest=110)+press(UP, 2, 10)+press(SPACE, rest=110) +
              press(RIGHT, rest=40)+press(PAUSE, rest=15)+press(DOWN, rest=10)+press(LEFT, 4, 12)+press(RIGHT, 4, 12) +
              press(PAUSE, 2, 12)+press(UP, 3, 6)+press(SPACE, rest=20)+press(DOWN, 2, 6)+press(RIGHT, int(course > 0), 25) +
@@ -441,7 +445,7 @@ def screening(game, folder):
     story_too, save = bool(game.career["sectors"]), folder/"movies.sav"
     # The last one of those that play at the start is the largest.
     show, (longest, most) = max(intro-1, 0), SEEN_S
-    steps = (BOOT+[(0, 30)]+press(UP, rest=15)+press(SPACE, rest=15)+press(UP, 2, 8)+press(SPACE, rest=30)+press(DOWN, show, 10) +
+    steps = (BOOT+[(0, 30)]+press(UP, rest=15)+press(SPACE, rest=15)+press(DOWN, 6, 8)+press(SPACE, rest=30)+press(DOWN, show, 10) +
              press(SPACE, rest=0)+seen(films[show], longest)+press(DOWN, rest=10)+press(RIGHT, 2, 22)+press(PAUSE, 2, 12))
     if story_too:
         me = new_career(game)
@@ -589,6 +593,27 @@ def rewarded(game, folder):
     return keep_both(game, save, keys, film.until)
 
 
+def reading(game, folder):
+    """Write papers.json and papers.sav. Returns the length of the tour in seconds."""
+    (me, have, _, layers, labels), save = famous(game, 3), folder/"papers.sav"
+    me.cash = 7_500
+    save_career(game, save, me, level=1, races=len(me.won), layers=layers, labels=labels)
+    # At first some tracks with their records. Behind them the options have the pages for the name and for the credits.
+    steps = BOOT+[(0, 30)]+press(DOWN, rest=12)+press(SPACE, rest=20)+press(DOWN, 2, 6)+press(RIGHT, 2, 32)+press(PAUSE, rest=12)
+    steps += press(DOWN, 3, 5)+press(SPACE, rest=15)+press(UP, 2, 8)+press(SPACE, rest=15)+typed("NOVA", press=partial(press, rest=5))+[(0, 25)]
+    steps += press(DOWN, rest=12)+press(SPACE, rest=30)+[(0, 70), (DOWN, 90), (0, 30)]+press(PAUSE, 2, 12)
+    # The map of the career, with its rankings and its magazines below the shop.
+    steps += press(DOWN, rest=12)+press(SPACE, rest=45)+press(DOWN, len(me.opened())+1, 6)+press(SPACE, rest=45)+press(RIGHT, papers.PAGES-1, 40)
+    steps += press(PAUSE, rest=12)+press(DOWN, rest=12)+press(SPACE, rest=45)+press(DOWN, 3, 22)+press(UP, 3, 8)
+    covers = [number for number, cover in enumerate(game.printed()["covers"]) if cover and number in have][:5]
+    steps += press(SPACE, rest=75)+press(RIGHT, len(covers)-1, 72) if covers else []
+    keys, frame = schedule([*steps, (0, 15)])
+    film = run(game, folder, "film", keys, moment(frame)+30000, save)
+    require(film.name == "NOVA" and film.issues[0] == bits(have)[0] and film.state["phase"] == 0,
+            f"the film ends somewhere else: {film.name!r}, {film.issues}")
+    return keep_both(game, save, keys, film.until)
+
+
 def record(package, original, folder):
     """Write every tour that the package has the pages for. Returns the seconds of each, or why it has none."""
     game = Game(package, original)
@@ -603,7 +628,8 @@ def record(package, original, folder):
         (decorating, game.cars[0]["vinyls"]["sectors"]), (labelling, "decals" in game.below()),
         (visitors, game.cast["sectors"]), (listening, drivers and game.sounds["sectors"]), (playing, drivers and game.songs["sectors"]),
         (screening, game.movies["sectors"]), (prologue, events), (beginning, events), (evening, events),
-        (rewarded, body and len(unique) == 3)),
+        (rewarded, body and len(unique) == 3),
+        (reading, events and game.papers["sectors"] and game.cars[0]["vinyls"]["sectors"] and game.brands["sectors"] and game.style["sectors"])),
         strict=True) if possible}
 
     def tour(name):

@@ -54,10 +54,12 @@ static int circuit; // The place of this course among the records of its kind.
 #define option(flag) (RECORDS->options&(flag))
 #define own_keys record_keys(RECORDS,hub_live()?EXTRAS:0)
 #define keys_changed RECORDS->keys // The texts of the race name some of the usual keys.
+#define player_name (hub_live() && *EXTRAS->name?(const char *)EXTRAS->name:"YOU")
 #else
 #define option(flag) 0
 #define own_keys keys_usual
 #define keys_changed 0
+#define player_name "YOU"
 #endif
 #define gauges_off (display_off || option(OPTION_NO_GAUGES)) // The dial, and the small ones of the other chips below the car.
 #if defined(NSFU_PACK) && defined(NSFU_GEARS)

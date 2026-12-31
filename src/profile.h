@@ -7,6 +7,7 @@
 #include "bodywork.h"
 #include "quick.h"
 #include "stats.h"
+#include "name.h"
 #define RECORD_MAGIC 0x0142484eU
 /* The circuits, the same in reverse, the sprints and those in reverse. A
  * course that crosses its line again has a Drift Attack too. */
@@ -60,13 +61,16 @@ typedef struct {
     unsigned accent[24];   // The paint of single parts on every car of the menu, and on the one in the career. See looks.h.
     unsigned own_accent;
     CareerPrizes prizes;   // The unique parts that the player has won in the career.
+    char name[NAME_BYTES]; // The player's name. See name.h.
+    unsigned issues;       // A bit for each magazine that the player has in the career. See papers.h.
+    unsigned fresh;        // Those that the player has not looked at yet.
 } Extras;
 #define EXTRAS_MAGIC 0x3145484eU /* NHE1 */
 #define EXTRAS ((volatile Extras *)0x1a0400u)
 _Static_assert(sizeof(Extras)<=3072,"the save is too small");
 static inline void extras_open(volatile Extras *e) {
     if (e->style>STYLE_RICHEST) e->style=0;
-    if (e->magic==EXTRAS_MAGIC) return;
+    if (e->magic==EXTRAS_MAGIC) { name_check(e->name); return; }
     for (unsigned i=0;i<sizeof(Extras)/4;i++) ((volatile unsigned *)e)[i]=0;
     e->magic=EXTRAS_MAGIC;
 }

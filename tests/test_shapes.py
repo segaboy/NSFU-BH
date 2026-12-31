@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -13,7 +14,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
 import car_art
+import covers
 import demo_car
+import demo_covers
 import mesh
 import polygons
 import shapes
@@ -47,6 +50,7 @@ class Converter(unittest.TestCase):
         near = middle[:, 0] < .1
         raw, facts = shapes.block(surface, near, grey, (128, 128), mounts=[(-.5, .25, .75)], pipes=[(-1, .5, .25)])
         found = shapes.unpack(raw)
+        self.assertEqual(shapes.alone(raw.ljust(-(-len(raw)//2048)*2048, b"\0")), raw)
         self.assertEqual((found["near_points"], found["points"], found["near_records"], found["records"]),
                          (facts["near_records"] and found["near_points"], facts["points"], facts["near_records"], facts["records"]))
         self.assertEqual((found["mounts"], found["copies"], found["pipes"]), (1, 1, [(-1024, 512, 256)]))
@@ -258,6 +262,38 @@ class Guest(unittest.TestCase):
                     for spot, place in zip(spots, block["mount"], strict=True):
                         depth = case["away"]+np.cos(case["turn"])*place[0]+np.sin(case["turn"])*place[1]
                         self.assertLess(abs(spot[0]-case.get("x", 320)-400*(np.sin(case["turn"])*place[0]-np.cos(case["turn"])*place[1])/depth), 1)
+
+    def test_the_cover_of_a_magazine(self):
+        """Its camera may stand anywhere and lean. The guest gets twelve small numbers, and shows each point where the converter
+        does, also outside the screen and behind the last row of its lens."""
+        surface = ball()
+        role = np.full(len(surface.faces), polygons.MATERIALS.index("paint"))
+        raw, _ = shapes.block(surface, np.ones(len(role), bool), grey, (128, 128), role=role)
+        (self.folder/"block").write_bytes(raw)
+        block, seen = shapes.unpack(raw), []
+        lone = (250, 93, 13.4, 0, 0, 0, 30, 0, 0, 0, .6), (20, 95, 5, -.3, .2, 0, 95, 15, .8, 0, .2), (30, 95, 8, 0, 0, 0, 14, 15, .6, 0, .3)
+        for pose in (*demo_covers.POSES, *lone):
+            for shift in (0, 0, 0), (-1.3, .7, -.2):
+                with self.subTest(pose=pose, shift=shift):
+                    rows = covers.camera(pose)
+                    turn = [round(v*(covers.TURN if i < 3 else covers.PLACE)) for row in rows for i, v in enumerate(row)]
+                    words = struct.unpack("<6i", struct.pack("<12h", *turn))
+                    light = covers.light(rows)
+                    subprocess.run([self.folder/"shape", self.folder/"block", self.folder/"list",
+                                    *map(str, (*words, 0, 0, 256, light, 3, *(round(1024*v) for v in shift)))], capture_output=True, check=True, timeout=20)
+                    listed = np.frombuffer((self.folder/"list").read_bytes(), "<u4").reshape(-1, 8)
+                    wanted = np.array([covers.spot(rows, *place) for place in block["place"]+shift])
+                    found = listed[:, 1:4].copy().view("<f4")
+                    inside = (abs(wanted[:, :2]-(320, 240)) < (320, 240)).all(1)
+                    seen.append((inside.any(), inside.all(), wanted[:, 2].max()))
+                    np.testing.assert_allclose(found[inside, :2], wanted[inside, :2], atol=.75)
+                    # Far outside a place is less exact, but on the same side.
+                    np.testing.assert_allclose(found[~inside, :2], wanted[~inside, :2], atol=3)
+                    np.testing.assert_allclose(1/found[:, 2], wanted[:, 2], rtol=3e-3)
+                    row, turned = block["light"].T
+                    np.testing.assert_array_equal(listed[:, 6:], self.light[row, (turned+light) >> 2])
+        # Some are at the edge of the screen or outside, and some behind the last row of the lens, which is 13 m away.
+        self.assertTrue(any(row[0] and not row[1] for row in seen) and any(not row[0] for row in seen) and max(row[2] for row in seen) > 13.5)
 
     def test_the_paint_changes_its_picture(self):
         surface = ball()

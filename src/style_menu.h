@@ -28,7 +28,12 @@ static int style_shine(void) {
     style_colors(level,look_worn);
     return style_stars(STYLE,level);
 }
-/* What the player's own car in the career has, whatever is on display. */
+/* The levels of what the player's own car in the career wears, whatever is on display. */
+static void career_looks(uint8_t *level) {
+    for(int kind=1;kind<COAT_KINDS;kind++) level[kind-1]=(uint8_t)coat_level(&RECORDS->shell,kind);
+    style_coats(level,coat_level(&RECORDS->shell,BLOCK_BODY));
+    style_colors(level,look_here()?look_check(LOOKS,RECORDS->dress.worn):0);
+}
 static const CareerStars *career_stars(void) {
     static CareerStars own;
     uint8_t level[STYLE_LOOKS];
@@ -36,9 +41,7 @@ static const CareerStars *career_stars(void) {
     own.stars=0;
     own.next=0;
     if(!style_here()) return &own;
-    for(int kind=1;kind<COAT_KINDS;kind++) level[kind-1]=(uint8_t)coat_level(&RECORDS->shell,kind);
-    style_coats(level,coat_level(&RECORDS->shell,BLOCK_BODY));
-    style_colors(level,look_here()?look_check(LOOKS,RECORDS->dress.worn):0);
+    career_looks(level);
     career_shine(CAREER,STYLE,SAVE,level,&own);
     return &own;
 }

@@ -11,10 +11,10 @@ and part free.
 | --- | --- |
 | First race | A new career begins with the briefing of its first event. The game lends the player a car for that one, with all the parts, paint, vinyls, decals and lights that the PC game has put on it. It turns in the showroom beside the text. Its engine is a stock one |
 | First car | The purse of that race pays for a car. **A** and **D** show those that it is enough for. The one on loan goes back, with everything on it |
-| Career | The events that are open now, with their kind and purse, the shop, and a row that starts the career over |
+| Career | The events that are open now, with their kind and purse, the shop, the [rankings and the magazines](papers.md), and a row that starts the career over |
 | Briefing | The story of an event, its map, laps and rivals. Every event can be easy, medium or hard. That changes the purse, the rivals' skill and the time limit |
 | Shop | Another car for the difference in price, and three levels for each of the nine parts. **A** and **D** show a level and what it does to the car. **Space** buys it, or fits it if it is already the player's. The last four rows open the [body parts and rims](bodywork.md), the [paints, window tints and neon lights](looks.md), the [vinyls](vinyls.md) and the [decals](decals.md) |
-| Result | The places, the points of a tournament, the purse and what is new in the shop, or why the race is lost |
+| Result | The places, the points of a tournament, the purse and what is new in the shop, or why the race is lost. It also tells when the event brings a [magazine](papers.md) |
 | Prize | What a won event has beside its purse and no shop sells. See [the prizes](#prizes) |
 
 Only a win pays and opens the next events. A lost event can be tried again at
@@ -34,6 +34,9 @@ but not as a win of the quick race.
 
 **Style points.** Every race pays them, also a lost one, and they unlock
 [vinyls](vinyls.md). See [style points](style.md).
+
+**Fame.** Events bring a place in the [rankings](papers.md), and events, parts, looks and
+track records bring magazines with the player's car on their covers.
 
 **Movies.** They tell the story: before and after the first race and some others, at the
 first visit to the shop, and before the first drag race and the first drift race. Any key
@@ -84,7 +87,7 @@ for. The car wears the stock part there.
 | `0x1c4000` | The sector with the briefing on display |
 | `0x1b1100` | The event on its way: stage, places and points. It outlives the race programs of its stages |
 | `0x1a0000` | The end of the save page: cash, car, parts, colours, and the events that are won |
-| `0x1a0400` | The last two words of its second part: which events have given their prize, and which kinds of prizes those were |
+| `0x1a0400` | Two words near the end of its second part: which events have given their prize, and which kinds of prizes those were |
 
 `src/career.h` has the rules. It touches no hardware, so `tests/career.c` plays 60
 random careers with it and compares every step with `scripts/career.py`.
@@ -122,7 +125,7 @@ These points differ.
 | --- | --- |
 | Who loses the first race sees the main menu, and next time the welcome page again | Its briefing opens again right away. It takes the place of the welcome page too |
 | Unique parts have their effect on the car, but no event gives them to the player yet | They are [prizes](#prizes), as in the PC game. A unique suspension changes nothing about a car, so there is none |
-| Magazines | Left out |
+| Magazines and rankings | The same, with [some differences on the covers](papers.md#differences-from-re-nfsu) |
 | [Style points](style.md) and stars | The same rules on the guest, with [a few limits](style.md#differences-from-re-nfsu) |
 | Visual parts | [Body parts, rims](bodywork.md), paint for the car and for [single parts](looks.md#a-part-in-a-colour-of-its-own), window tints, neon lights, [vinyls](vinyls.md) and [decals](decals.md). |
 | The player starts first | The player starts last, as in the quick race |

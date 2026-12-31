@@ -247,11 +247,12 @@ def numbered(cars):
 def listed(car, numbers, places, target, unlock=lambda row: 0):
     """The HubVinyls of a car. places has the first sector and the number of sectors of each layer.
 
-    unlock tells which prize of style.py a vinyl is, counted from one. Zero is a free one.
+    unlock tells which prize of style.py a vinyl is, counted from one. Zero is a free one. A unique vinyl has the highest level.
     """
     lines = [places[car[name]] if car[name] else (0, 0) for name in ("lines", "wide")]
     rows = []
     for row in sorted(car["vinyls"], key=lambda row: numbers[row["group"], row["name"]]):
         first, count = places[row["sha256"]]
-        rows.append(VINYL.pack(row["name"].encode("ascii"), numbers[row["group"], row["name"]], first, count, row["inks"], row["group"], unlock(row)))
+        level = 4 if GROUPS[row["group"]] == "UNIQUE" else row["level"]
+        rows.append(VINYL.pack(row["name"].encode("ascii"), numbers[row["group"], row["name"]], first, count, row["inks"]+16*level, row["group"], unlock(row)))
     return (LIST.pack(b"NHV1", target, *(lba << 8 | sectors for lba, sectors in lines), len(rows))+b"".join(rows)).ljust(LIST.size+VINYL.size*MOST, b"\0")

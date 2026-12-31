@@ -35,6 +35,12 @@ static CareerPrizes gained;
 #define RUN (&event)
 #define SAVE (&me)
 #define GAINED (&gained)
+/* papers.h brings the mixers for the pictures on a car along. Nobody calls them here. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "skin.h"
+#include "sticker.h"
+#pragma GCC diagnostic pop
 #include "career_race.h"
 static const CareerStars *career_stars(void) {
     static const CareerStars none; // No event of this test asks for a good-looking car.

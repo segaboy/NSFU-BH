@@ -23,6 +23,7 @@ import loan
 import looks as wardrobe
 import movie
 import moviebank
+import papers as gazette
 import parts
 import showroom
 import skins
@@ -56,7 +57,7 @@ COURSE = struct.Struct(f"<8s24s3I{16*MOST['PARTS']}s{2*MOST['POINTS']}s")
 CAR = struct.Struct("<12sI16s16s16s16s16s")
 SHORTEST = 24  # Sectors. The street in view and the mirror reach 17.
 # The loads behind the cars, as in HubCatalogue.
-MORE = "career", "briefings", "looks", "room", "room", "room", "cast", "style", "makers", "sounds", "songs", "movies"
+MORE = "career", "briefings", "looks", "room", "room", "room", "cast", "style", "makers", "sounds", "songs", "movies", "papers"
 INDEX = 16+COURSE.size*MOST["COURSES"]+CAR.size*MOST["CARS"]+16*len(MORE)
 
 
@@ -91,6 +92,7 @@ class Package:
         self.sounds = soundbank.load(self.root, digest(base))
         self.songs = songbank.load(self.root, digest(base))
         self.movies = moviebank.load(self.root, digest(base))
+        self.papers = gazette.load(self.root, digest(base))
         self.prizes = points.prizes(self.vinyls) if (self.root/points.FILE).is_file() else []
         self.colors = machine.read(local(self.root, wardrobe.FILE)) if (self.root/wardrobe.FILE).is_file() else {}
         self.lost = []  # What the car on loan of the career would wear, had the disc a place for it.
@@ -264,6 +266,17 @@ def movies(disc, package):
     return disc.load(moviebank.listed(package.movies, places, disc.targets.index(FILM), disc.targets.index(AUDIO)), g.DRAM, AT["MOVIES"])
 
 
+def papers(disc, package, courses):
+    """The load of the rankings, magazines and records of the career. It is empty if the package has none."""
+    if not package.papers:
+        return bytes(16)
+    credits = struct.unpack("<2I8x", disc.load(gazette.rolled([*gazette.OWN, *package.papers["credits"]]), g.DRAM, AT["CREDITS"]))
+    # The covers show a car made of blocks. Behind each picture is its mask.
+    covers = [struct.unpack("<I12x", disc.load(read(dict(sha256=row["sha256"], path=local(package.root, f"{gazette.FOLDER}/{row['sha256']}.bin"))), VIDEO, 0))[0]
+              if row and package.blocks else 0 for row in package.papers["covers"]]
+    return disc.load(gazette.pack(package.papers, courses, credits, covers), g.DRAM, AT["PAPERS"])
+
+
 def career(disc, package, courses, cars):
     """The loads of the career's table and briefings. They are empty if the package cannot carry one."""
     path = package.root/story.FILE
@@ -363,7 +376,8 @@ def fill(disc, package):
     rows += career(disc, package, sorted(courses), cars)+looks(disc, package)
     # The garage pages have a room of their own if the car can be seen from all sides.
     rows += b"".join(disc.load(raw, VIDEO, 0) for raw in showroom.pictures()) if package.blocks else bytes(3*16)
-    rows += others(disc, package, cars)+style(disc, package)+makers(disc, package, cars)+sounds(disc, package, cars)+songs(disc, package)+movies(disc, package)
+    rows += others(disc, package, cars)+style(disc, package)+makers(disc, package, cars)+sounds(disc, package, cars)+songs(disc, package)+movies(disc, package) + \
+        papers(disc, package, sorted(courses))
     head = struct.pack("<4s3I", b"NHB1", len(disc.data)//SECTOR, len(courses), len(cars))+rows
     require(len(head) == INDEX, "the catalogue has another layout")
     disc.data[:len(head)] = head

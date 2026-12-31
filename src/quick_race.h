@@ -5,6 +5,7 @@
 static int free_laps;                    /* What the player has driven of a free run, less the lap on the way. */
 static int stats_told;                   /* The statistics know about this race. */
 static int style_gain;                   /* Of style_menu.h: the points of the last race. */
+static void papers_race(void);           /* Of papers_menu.h. */
 
 /* In place of the field of board v19. */
 static void quick_lineup(void) {
@@ -42,6 +43,7 @@ static void stats_finish(void) {
     if(!hub_live() || stats_told) return;
     stats_leave();
     if(attack || lineup.free) return;
+    papers_race();
 #ifdef NSFU_DRAG_COURSE
     totaled=drag.status==DR_TOTAL;
 #endif

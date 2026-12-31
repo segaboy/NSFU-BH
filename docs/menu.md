@@ -12,8 +12,8 @@ in memory behind it.
 
 | Page | Choices |
 | --- | --- |
-| [Career](career.md) | The open events with their briefings, and the shop. The first row of the menu, if the disc has a career |
-| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag, [Sprint](events.md#sprint) or [Free Run](events.md#free-run), then the track, its direction and [the race itself](#a-race-of-your-own): laps, rivals and traffic. It shows the course map, its length and its record. The route leaves its start in gold |
+| [Career](career.md) | The open events with their briefings, the shop, the [rankings and the magazines](papers.md). The first row of the menu, if the disc has a career |
+| Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag, [Sprint](events.md#sprint) or [Free Run](events.md#free-run), then the track, its direction and [the race itself](#a-race-of-your-own): laps, rivals and traffic. It shows the course map, its length, the player's best and the [record of the PC game](papers.md#play). The route leaves its start in gold |
 | Garage | Car, tune and [colours](looks.md), with the measured top speed, acceleration, grip and stopping distance of that choice. The car turns in a showroom |
 | Body and rims | Eleven kinds of [body parts](bodywork.md), from bumpers to a whole wide body. The car wears the one on display |
 | Vinyls | Four layers of [vinyls](vinyls.md) in the colours of the player's choice |
@@ -21,7 +21,7 @@ in memory behind it.
 | Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes, and for all but the suspension a unique part on top. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
 | [Style points](style.md) | What a race paid for how it was driven. This page comes behind the results |
 | Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks. The last page has the [statistics](#statistics) |
-| Options | Manual gears, mph, three cameras, and a switch for each of the instruments. The [songs](songs.md), the volumes and the [movies](movies.md). See [below](#options) |
+| Options | Manual gears, mph, three cameras, and a switch for each of the instruments. The [songs](songs.md), the volumes, the [movies](movies.md), the player's name and the credits. See [below](#options) |
 
 **W** and **S** pick a row, **A** and **D** change it, **Space** confirms and
 **E** goes back. In a race **E** [pauses](#the-pause). Every car and tune races on every track. The drift
@@ -82,8 +82,8 @@ and `style.json` the tables of the [style points](style.md).
 `kits.py` then converts the [body parts and rims](bodywork.md) of all cars, `rivals.py`
 the [cars of the rivals and the traffic](rivals.md), `vinyls.py` and `decals.py` the
 [vinyls](vinyls.md) and the [decals](decals.md) for the player's car, `sounds.py` the
-[recordings](sounds.md) for the sound chip, `songs.py` the [songs](songs.md), and
-`movies.py` the [movies](movies.md).
+[recordings](sounds.md) for the sound chip, `songs.py` the [songs](songs.md),
+`movies.py` the [movies](movies.md), and `papers.py` the [rankings, magazines and credits](papers.md).
 
 It also records four drives of the test driver in `src/line.h`: `sprint.json` along
 the shortest sprint, `lap.json`, a lap of the shortest circuit in reverse,
@@ -101,6 +101,7 @@ python -B scripts/decals.py --package $pkg --data $data
 python -B scripts/sounds.py --package $pkg --data $data
 python -B scripts/songs.py --package $pkg --data $data
 python -B scripts/movies.py --package $pkg --data $data
+python -B scripts/papers.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 ```
@@ -108,7 +109,7 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with board v22, `03d7f9e` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records eighteen tours and prints how many seconds each one takes.
+`hub.py` also records nineteen tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -130,6 +131,7 @@ A v19 package from before this menu has to be built again first.
 | `new-career` | What comes next: the first car, the first event on the map and the beginning of its race |
 | `career-race` | A drag race of a career that is under way, its purse, its style points and new parts from the shop |
 | `prizes` | The unique parts that three events of a career have: one that drives the car, a part of its body and new vinyls. Then a race with them |
+| `papers` | The records of three courses, a name for the player and the credits. Then the [rankings](papers.md) of a career that is under way, its magazines, and some of their covers |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
 the v19 package, moved to the time at which the menu starts each race. `paint`, `body`,
@@ -137,7 +139,7 @@ the v19 package, moved to the time at which the menu starts each race. `paint`, 
 the test driver races in a copy of the package first, and the tour repeats its
 buttons. `hub.py` then plays the whole tour once more on the finished package.
 `career-race` has to end with the right cash and parts on the save page, and `prizes` with
-the right prizes on the car. The last five tours and `quick`
+the right prizes on the car. The last six tours and `quick`
 begin with a saved game, which lies beside them and has their name. A v19 package that
 was built with `--skip-drives` gets no tours. This films one with the dashboard:
 
@@ -157,6 +159,8 @@ python -B scripts/replay.py "$local\menu-01" "$local\career-film" --input career
 | Sound | Songs, Grid Lights or no music, the list of the songs and five volumes. See [the songs](songs.md#play) |
 | Movies | The list of all movies. Each one plays from here, and can be turned off. See [the movies](movies.md#play) |
 | Controls | A key for each of the twelve actions of a race |
+| Your name | A keyboard for the [player's name](papers.md#play) |
+| Credits | Who made all this |
 
 On the controls page an action takes a key from another one, which gets the old
 key in its place. So no action is ever without a key. **E** and **R** always
@@ -225,6 +229,7 @@ share.
 | `0x1c5000`, `0x1c5800`, `0x1c6000` | The lists of the [sounds](sounds.md#memory), of the [songs](songs.md#memory) and of the [movies](movies.md#memory) |
 | `0x1c7000` | Both programs of the ST018, for the street ahead and for the [look back](city.md#the-look-back) |
 | `0x1d0000` | The rims of the player's car without their [paint](looks.md#data) |
+| `0x1e0000`, `0x1e3000` | The [papers of the career](papers.md#memory) and the credits |
 
 `NSFU-BH.disc` starts with the catalogue. Behind it lie whole sectors of 2 KiB
 for each image. Equal images share their sectors.
@@ -347,7 +352,8 @@ the memories with the disc.
 | prize money, lost event | A win pays once and the save file has it. A blown engine pays nothing, and the event can start again |
 | tournament | The points of the first race count, and the second one starts on its own course |
 | style points, stars, locked vinyl | See [the style points](style.md#checks) |
-| damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races, and without readable colors the garage has the four paints of the v19 package. A car goes without a body part, a vinyl or a decal that cannot be read, and a race without style points |
+| your name, rankings, magazines, covers, credits, track record | See [the papers](papers.md#checks) |
+| damaged disc | An unreadable track or car leads back to the menu with the old one. Without a readable career the menu starts with the quick races, and without readable colors the garage has the four paints of the v19 package. A car goes without a body part, a vinyl or a decal that cannot be read, and a race without style points. Without readable papers the career has no rankings and no magazines |
 
 With `--original` the same drive also runs in the dedicated v19 build. Every
 value of the race must be equal, except clock readings and the wind streaks,
@@ -358,5 +364,5 @@ because the memory holds parts of two while the board works on one.
 First car, prize money, lost event, tournament and style points put a small career of
 their own on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 30 of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 33 of
 these cases on the [made-up garage](demo.md).

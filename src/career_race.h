@@ -2,15 +2,19 @@
  * The career between two pages of the menu: who starts in the race of an
  * event, and what its end brings. The rules are in career.h. */
 #pragma once
+#include "papers.h"
 #ifndef CAREER /* tests/pack.c has no disc. */
 #define CAREER ((const CareerTable *)HUB_CAREER)
 #define RUN ((volatile CareerRun *)HUB_RUN)
 #define SAVE (&RECORDS->career)
 #define GAINED (&EXTRAS->prizes)
+#define PAPERS ((const PaperTable *)HUB_PAPERS)
+#define ROLL ((const uint8_t *)HUB_CREDITS)
 #endif
 /* The disc has a career, and the player is in it and not in a quick race. */
 #define career_here() (hub_live() && CAREER->magic==CAREER_MAGIC)
 #define career_live() (career_here() && RUN->live)
+#define papers_here() (career_here() && PAPERS->magic==PAPER_MAGIC)
 
 static const CareerEvent *career_event(void) { return CAREER->event+RUN->event; }
 /* What drives the player's car. */

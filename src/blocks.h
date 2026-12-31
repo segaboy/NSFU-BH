@@ -14,6 +14,7 @@ static unsigned block_changes;     /* Another number for every other car. */
 static int block_lamps;            /* Whether mount_x and mount_y have the two lamps on the side of the car that one sees. */
 static unsigned block_skin;        /* The picture on all of the paint: its texture word for the PVR2. Without vinyls it is zero. */
 static unsigned block_style;       /* The paint in that picture. */
+static unsigned block_mask;        /* Where the mask of block_hide() is in the memory of the PVR2, or zero. */
 #define SKIN_SURFACE 0x2091a0f6u   /* 512 by 512. */
 #define SKIN_WORD(at) (0x0c000000u|(at)>>3) /* Five, six and five bits, and no gaps. */
 
@@ -49,6 +50,7 @@ static void blocks_turn(const Pose *pose) {
         for(int i=0;i<copies;i++)
             shape_draw(b,(uint32_t *)((char *)PVR2_VRAM_BASE+block_offset(kind)+b->list+(unsigned)i*b->stride),pose,
                        kind==BLOCK_EXHAUST?rear->pipe[i]:still);
+        if(pose->all==SHOW_COVER) continue; /* Nothing shines there. */
         if(kind==lamps && b->spots==2) {
             block_lamps=1;
             for(int i=0;i<2;i++) shape_spot(spot+3*i,pose,mount_x+i,mount_y+i);
@@ -67,6 +69,22 @@ static inline void block_send(unsigned a,unsigned b,unsigned c,unsigned d) {
     PORT(PVR2_FIFO_BASE+8)=c;
     PORT(PVR2_FIFO_BASE+12)=d;
     for(unsigned i=4;i<8;i++) PORT(PVR2_FIFO_BASE+4*i)=0;
+}
+/* On the cover of a magazine something is in front of the car: a name, a frame and more. All of it is in the picture behind the car.
+ * A mask over the whole screen, 512 by 512 with a bit of alpha, is nearer than the car and black. So the picture shows through there. */
+static void block_hide(void) {
+    const unsigned one=0x3f800000;     /* 1. as a float, also for the depth. The nearest row of the lens is a third of that. */
+    block_send(0x8484000e,0xc2000000,SKIN_SURFACE,0x04000000|block_mask>>3);
+    for(int i=0;i<4;i++) {
+        PORT(PVR2_FIFO_BASE)=i<3?0xe0000000:0xf0000000;
+        PORT(PVR2_FIFO_BASE+4)=i&1?0x44200000:0; /* 640. and 480. */
+        PORT(PVR2_FIFO_BASE+8)=i&2?0x43f00000:0;
+        PORT(PVR2_FIFO_BASE+12)=one;
+        PORT(PVR2_FIFO_BASE+16)=i&1?one:0;
+        PORT(PVR2_FIFO_BASE+20)=i&2?one:0;
+        PORT(PVR2_FIFO_BASE+24)=0xff000000;
+        PORT(PVR2_FIFO_BASE+28)=0;
+    }
 }
 /* Every block brings its own texture, so each has a head. The TA takes no
  * empty list. For a hidden car it gets a triangle without an area. */
@@ -94,5 +112,6 @@ static void blocks_send(int all) {
             PVR(0x1004)=32*records;
         }
     }
+    if(block_mask && !car_hidden) block_hide();
     block_send(0,0,0,0);
 }
