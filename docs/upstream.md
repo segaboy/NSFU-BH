@@ -21,7 +21,7 @@ of the integration and [the verification log](engineering-log.md) for results.
 
 ## Host integration
 
-| Feature | 0.27.0 status |
+| Feature | 0.28.0 status |
 | --- | --- |
 | Drag | All six strips in both directions for every car, with manual shifts, four lanes of the road network, barriers and best times. See [source map and limits](drag.md) |
 | Nitrous | Guest lamp trails and road reflections in the v19 field renderer. The effect uses the existing PS1 additive lamp texture and a speed-dependent decay |
@@ -31,8 +31,8 @@ of the integration and [the verification log](engineering-log.md) for results.
 | Quick race | Laps, rivals, their skill, traffic and catching up for each kind of event, in the menu of board v22. See [the race page](menu.md#a-race-of-your-own) |
 | Free Run | Every circuit without an end and every sprint, without rivals, in the menu of board v22. See [events](events.md#free-run) |
 | Drift | All eight drift tracks for every car. Guest fixed-point scoring, off-screen rivals and two to four projected zones. See [events](events.md) for approximations |
-| Career | The first race in the car on loan, then all events with their purses, difficulties, unlocks, tournaments, time trials and safety races, in the menu of board v22. See [the differences](career.md#differences-from-re-nfsu) |
-| Body parts | Bumpers, skirts, hoods, roof scoops, spoilers, lights, rims and exhausts of the player's car, in the garage and in the career's shop. See [the differences](bodywork.md#differences-from-the-pc-game) |
+| Career | The first race in the car on loan, then all events with their purses, difficulties, unlocks, tournaments, time trials, safety races and [prizes](career.md#prizes), in the menu of board v22. See [the differences](career.md#differences-from-re-nfsu) |
+| Body parts | Bumpers, skirts, hoods, roof scoops, spoilers, lights, rims, exhausts and wide bodies of the player's car, in the garage and in the career's shop. See [the differences](bodywork.md#differences-from-the-pc-game) |
 | Rivals and traffic | All rivals of the PC game in their own cars with their parts, paint, vinyls, stickers, tints and neon lights, and its traffic in all skins, in the menu of board v22. See [the differences](rivals.md#differences-from-the-pc-game) |
 | Vinyls | All vinyls of the shop on the player's car, in four layers with their colours. See [the differences](vinyls.md#differences-from-the-pc-game) |
 | Decals | The decals of all makers on the player's car, in every zone and layout. See [the differences](decals.md#differences-from-the-pc-game) |
@@ -141,7 +141,7 @@ rear-view mirror, time-trial records, scrape effects, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
 The port has a [mirror](machine.md) of its own, all 26 songs, the [movies](movies.md), the options of the
-quick race and Free Run. It lacks the magazines and rankings of the career, player profiles with a name, paint for the engine,
+quick race, Free Run and the [unique rewards](career.md#prizes) of the career. It lacks the magazines and rankings of the career, player profiles with a name, paint for the engine,
 which nobody sees here, and compatibility with PC saves.
 
 ## Additions on the board

@@ -33,13 +33,15 @@ MOST = 400_000                # Points that an item pays at once, and in a whole
 FAST = 5150/256               # Metres in a second for a close pass, and half of what the original asks between the two cars.
 
 # What counts for the stars: the game's price category of each kind of looks, in the order of the career's prices, and
-# the sums that its three levels belong to. Bits 0, 1 and 2 stand for two, four and five stars. The original also counts
-# wide bodies, which this port does not have, and vinyls and decals, which are worth nothing in its tables.
+# the sums that its three levels belong to. Bits 0, 1 and 2 stand for two, four and five stars. A fourth level is only
+# a prize. A wide body counts as both bumpers and the skirts, and vinyls and decals are worth nothing in the original.
 LOOKS = tuple(zip((*story.COATS, *story.LOOKS), (7, 7, 7, 7, 6, 7, 4, 4, 7, 6, 7, 6, 7), strict=True))
+
+LEVELS = 4
 
 ITEM = struct.Struct("<4i2h2B2b")
 PRIZE = struct.Struct("<I16s")
-HEAD, TAIL = struct.Struct("<4sI"), struct.Struct(f"<5H{3*len(LOOKS)}H{EVENTS}s")
+HEAD, TAIL = struct.Struct("<4sI"), struct.Struct(f"<5H{LEVELS*len(LOOKS)}H{EVENTS}s2x")
 BYTES = HEAD.size+ITEM.size*ITEMS+PRIZE.size*PRIZES+TAIL.size
 # The names of the original for the groups of skins.py that have levels.
 GROUPS = ("TEAR", "TEARHOODS", "STRIPES", "STRIPESHOOD", "SPLASH", "MODERN", "MODERNHOOD", "FLAMES", "FLAMESHOOD",
@@ -87,7 +89,7 @@ def unlocked(found, car, group, level, part):
 
 
 def stars(worth):
-    """The points for one to five stars, from those of the three levels of each kind of looks."""
+    """The points for one to five stars, from those of the three levels of each kind of looks that one can buy."""
     low, middle, high = (sum(levels[i] for (_, bits), levels in zip(LOOKS, worth, strict=True) if bits >> i & 1) for i in range(3))
     return [(low+1)//2, low, low+(middle-low+1)//2, middle, high]
 
@@ -99,7 +101,7 @@ def read(data):
     worth = {}
     for tag, start, end in convert.chunks(front, recursive=True):
         if tag == 0x34a01:
-            worth.update({row[0]: list(row[4:7]) for row in struct.iter_unpack("<8i", front[start:end-(end-start) % 32])})
+            worth.update({row[0]: list(row[4:4+LEVELS]) for row in struct.iter_unpack("<8i", front[start:end-(end-start) % 32])})
     require({category for category, _ in LOOKS} <= set(worth), "no points for looks in this game data")
     table = dict(items=items(shared), worth=[worth[category] for category, _ in LOOKS])
     check(table)
@@ -118,7 +120,7 @@ def check(table):
         levels = max(1, item["top"]+item["climb"]-1)
         require(abs(item["rate"])*STRONGEST.get(i, 1)*levels <= MOST, f"{where} pays too much")
     asks = stars(table["worth"])
-    require(all(len(row) == 3 and min(row) >= 0 for row in table["worth"]) and 0 < asks[0] and
+    require(all(len(row) == LEVELS and min(row) >= 0 for row in table["worth"]) and 0 < asks[0] and
             all(a < b for a, b in zip(asks, asks[1:])) and max(asks[-1], *map(max, table["worth"])) < 65536, "points for looks")
 
 
@@ -139,9 +141,12 @@ def prizes(cars):
     return sorted(found)
 
 
-def prize(found, points):
-    """The row that a vinyl waits for, counted from one. Zero is a free one, and 255 one that never comes."""
-    return 255 if points is None else 1+sum(row[0] < points for row in found) if points else 0
+def prize(found, points, group=0):
+    """The row that a vinyl waits for, counted from one. Zero is a free one, 254 a unique one that an event of the career
+    has, and 255 one that never comes."""
+    if points is None:
+        return 254 if skins.GROUPS[group] == "UNIQUE" else 255
+    return 1+sum(row[0] < points for row in found) if points else 0
 
 
 def _surely(events, number, known):
@@ -193,7 +198,7 @@ def unpack(raw):
     rows = [PRIZE.unpack_from(raw, at+i*PRIZE.size) for i in range(count)]
     *numbers, wanted = TAIL.unpack_from(raw, at+PRIZES*PRIZE.size)
     return dict(prizes=[(need, name.rstrip(b"\0").decode("ascii")) for need, name in rows], stars=numbers[:5],
-                worth=[numbers[i:i+3] for i in range(5, len(numbers), 3)], asked={i: count for i, count in enumerate(wanted) if count})
+                worth=[numbers[i:i+LEVELS] for i in range(5, len(numbers), LEVELS)], asked={i: count for i, count in enumerate(wanted) if count})
 
 
 # ------------------------------------------------------------------- rules

@@ -1,8 +1,9 @@
 # Body parts and rims
 
 The menu of [board v22](menu.md) has the body parts of the PC game's shop: bumpers,
-skirts, hoods, roof scoops, spoilers, lights, rims and exhausts. The car turns in a
-showroom and wears the part on display. It wears it in the race too.
+skirts, hoods, roof scoops, spoilers, lights, rims and exhausts. It has the wide bodies
+too. The car turns in a showroom and wears the part on display. It wears it in the race
+too.
 
 ## Play
 
@@ -10,10 +11,18 @@ Pick **Body and rims** in the garage. **W** and **S** choose a kind of part, and
 **D** show the next one. The plate turns to where one sees that kind best. In the garage
 the part is on the car at once. **E** goes back.
 
+**WIDE BODY** at the end of the list is one piece for both sides, both bumpers and the
+skirts, and under it the wheels stand further out. As in the PC game, the car gives up
+those three parts for it. They are locked as long as it wears one, and they come back
+when it goes.
+
 In the [career](career.md) the same page belongs to the shop. A win unlocks a level of a
 kind of part, as in the PC game. **Space** pays a part once and fits it, and from then on
 it can be fitted again for nothing. Trying one on costs nothing either, but leaving the
 page takes it off again.
+
+The shop never sells a wide body or a **unique** part. They are [prizes](career.md#prizes) of
+some events. In the garage they are open like all others.
 
 Every car keeps its own parts, and the career has a car of its own. No part fits another
 car. Whoever trades the car in the career gets, for each kind, the first part of the same
@@ -33,7 +42,8 @@ python -B scripts/kits.py --package $pkg --data $data --pictures "$local\parts"
 many points the car can have, how many corners of triangles, and how far the simplified
 parts are from the original ones.
 
-Each of the two cars in the [made-up game](demo.md) has 23 parts to exchange.
+Each of the two cars in the [made-up game](demo.md) has 28 parts to exchange. Two of them
+are wide bodies, and a hood, a spoiler and a set of rims are unique.
 
 ## From the PC game to the board
 
@@ -46,14 +56,16 @@ small block.
 | --- | --- |
 | Offers | The list of parts names the slot, the level, the maker and the model of each one. A car gets those that carry its own name, all rims of its size and all exhausts |
 | Visible | A camera looks at the car from all sides, with every choice of the other parts. A face that never shows is left out. What the chase camera of a race can see is marked |
-| Simplify | Edges collapse until the part is within its budget. The line along which two parts meet stays where it is, or one could look through the car there |
+| Simplify | Edges collapse until the part is within its budget. The line along which two parts meet stays where it is, or one could look through the car there. A piece that touches nothing else, such as a third brake light, would vanish first. It comes back with four corners, as long as all such pieces of a part take no more than half of its budget |
+| Lamps | A light names the lit or the dark picture of its lamps. What surrounds them often names the same one with a dark material, and that stays dark |
 | Texture | The faces are laid out on one small page. Materials, badges, grilles and lamps are painted on it, and paint stays white. The colour comes from the [table of light](looks.md#data). Paint has a second set of places, on the skin of the original car, for [vinyls](vinyls.md#paint-with-a-picture) |
-| Rims | The spokes of a rim would take thousands of triangles. A rim becomes a picture on four rings of 14 corners. In a race it is a blur, and the sharp one lies on it in the showroom. The original's mask for the paint comes along behind the picture, see [the colours](looks.md#how-it-works) |
+| Rims | The spokes of a rim would take thousands of triangles. A rim becomes a picture on four rings of 14 corners. In a race it is a blur, and the sharp one lies on it in the showroom. The original's mask for the paint comes along behind the picture, see [the colours](looks.md#how-it-works). The black disc that closes the arch behind the original's wheels is larger than the tyre, so it does not count |
 | Strips | Triangles become strips, because a corner that two of them share costs its time only once |
 
 | Block | Points | Faces | Texture |
 | --- | ---: | ---: | ---: |
 | Shell with its windows, doors and mirrors | 510 | 860 | 1024 × 512 |
+| The same with a wide body, which has the bumpers and the skirts in it | 816 | 1364 | 1024 × 512 |
 | Front or rear bumper | 125 | 210 | 256 × 128 |
 | Skirts | 56 | 84 | 256 × 64 |
 | Hood | 64 | 96 | 256 × 128 |
@@ -62,6 +74,10 @@ small block.
 | Headlights or taillights | 30 | 38 | 256 × 64 |
 | Four rims with their tyres | 224 | 592 | 128 × 128, and as many shares for paint |
 | Exhaust | 26 | 44 | 64 × 64 |
+
+The table has what the simplification may leave. A corner on a seam, or between two materials,
+is stored once for each side, and pieces that touch nothing else come on top. So a finished
+block can have more points than its line says. The [time of a frame](#showroom) decides.
 
 The roof of some cars has its pillars too, which belong to the shell on others. So the
 shell gives the roof a part of its points and faces, by the size of both. Together they
@@ -86,6 +102,8 @@ nothing there.
 
 The PowerVR2 has two rows of places, one place in each for every kind of block. A new part
 loads into the place that is not on the screen, and the car changes between two pictures.
+A wide body lies in the place of the shell. Two numbers in it say how much further out the
+wheels of each axle stand.
 The [rivals and the traffic](rivals.md) have one simple mesh each.
 
 | Where | Contents |
@@ -119,6 +137,7 @@ of the garage takes 23.4 ms with a converted car, and the slowest one of a race 
 | `tests/test_bodywork.py` | The save page keeps every number, and the trade of a car follows the rule above |
 | `tests/test_career.py` | Random careers buy parts by the same rules as in Python |
 | `check_hub.py`, body parts | A part of each kind arrives in the car and in the race, and the next boot brings it back. Another car does not have it |
+| `check_hub.py`, wide body | It takes the place of the bumpers and the skirts, and those stay as they are until it is gone. A vinyl, the lines of the doors and the decals lie on it. The wheels stand further out, and the race stays the same |
 | `check_hub.py`, body shop | The shop sells a part once, and none that is locked or too expensive. The next car has parts of the same levels |
 | `check_hub.py`, damaged disc | The car goes without a part that cannot be read |
 
@@ -129,6 +148,6 @@ of the garage takes 23.4 ms with a converted car, and the slowest one of a race 
 | PC game | Here |
 | --- | --- |
 | The car rolls through a tunnel | It turns in a hall |
-| Wide bodies and unique parts are prizes of the career | Not there yet |
+| Headlights are full of small pieces | The largest ones, up to half of the budget. The others are left out |
 | Paint for the engine | Left out, because nobody ever sees the engine here |
 | Wheels turn, and calipers show through the spokes | A blur in the race. The converter draws the disc and the caliper behind the spokes |

@@ -25,6 +25,9 @@ static inline int block_next(int kind) {
     return kind;
 }
 
+/* The block that knows where the exhausts are. A wide body has its rear bumper in it. */
+static inline const Shape *block_tail(void) { return block_at(block_worn>>BLOCK_REAR&1?BLOCK_REAR:BLOCK_BODY); }
+
 /* Turn every block and light it, unless the last picture was the same. */
 static void blocks_turn(const Pose *pose) {
     static const int32_t still[3]={0,0,0};
@@ -36,7 +39,7 @@ static void blocks_turn(const Pose *pose) {
     for(unsigned i=0;i<sizeof(Pose)/sizeof(int);i++) if(old[i]!=now[i]) { old[i]=now[i]; other=1; }
     if(!other) return;
     last_look=light_changes; last_car=block_changes;
-    const Shape *rear=block_at(BLOCK_REAR);
+    const Shape *rear=block_tail();
     const int lamps=pose->all==SHOW_ROUND?BLOCK_HEADLIGHTS:BLOCK_TAILLIGHTS;
     pipes=block_lamps=0;
     for(int kind=block_next(-1);kind<BLOCKS;kind=block_next(kind)) {
@@ -68,7 +71,7 @@ static inline void block_send(unsigned a,unsigned b,unsigned c,unsigned d) {
 /* Every block brings its own texture, so each has a head. The TA takes no
  * empty list. For a hidden car it gets a triangle without an area. */
 static void blocks_send(int all) {
-    const Shape *rear=block_at(BLOCK_REAR);
+    const Shape *rear=block_tail();
     if(car_hidden) {
         block_send(0x8484000e,0xc2000000,0x2091a0c0,0x04000000|(block_offset(BLOCK_BODY)>>3));
         for(int i=0;i<3;i++) block_send(i<2?0xe0000000:0xf0000000,0,0,lens[1]);

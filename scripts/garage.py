@@ -396,6 +396,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
 
     stream = read("Tracks/STREAML1RA.BUN")
     engine = read("Global/GLOBALB.BUN")
+    mixes = parts.every({car: powertrain.find_record(engine, car) for car in cars})
     require(index["inputs"]["Tracks/STREAML1RA.BUN"] == base_meta["sha256"]["Tracks/STREAML1RA.BUN"]
             and index["inputs"]["Global/GLOBALB.BUN"] == power_meta["source_sha256"],
             "select the game data used for the base build")
@@ -422,7 +423,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
             programs[track] = store.put(course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records))
             if records:
                 drivers[track] = course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records, line.driver_flags())
-        index["parts"] = {car: store.put(parts.tables(powertrain.find_record(engine, car))) for car in cars}
+        index["parts"] = {car: store.put(raw) for car, raw in mixes.items()}
         for car in cars:
             mesh = convert.car_shell(read(f"Cars/{car}/GEOMETRY.BIN"), {}, car)
             body = store.put(body_image(car, mesh))

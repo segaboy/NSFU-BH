@@ -20,7 +20,8 @@ only be in one layer. In the quick races every car keeps its own four, and all o
 are open. The career has one car, whose vinyls cost nothing, but it takes
 [style points](style.md) to unlock them. The page still shows the locked ones with the
 points that they need, except for the single pieces and the names of makers, and leaving
-the row takes a locked one off again. A vinyl stays on the car when the player trades it
+the row takes a locked one off again. Some single pieces need no points. They are a
+[prize](career.md#prizes). A vinyl stays on the car when the player trades it
 for another one, if that one can have it too.
 
 ## Build
@@ -39,7 +40,7 @@ every kind, and all of its vinyls laid flat. For each car the tool prints how ma
 are, how large the largest one is, how far the packed colours are from the original ones
 on average and at worst, and which vinyls have no picture for this car.
 
-`scripts/demo_vinyls.py` paints 20 vinyls in 13 kinds for both cars of the
+`scripts/demo_vinyls.py` paints 22 vinyls in 14 kinds for both cars of the
 [made-up game](demo.md).
 
 ## From the PC game to the board
@@ -50,7 +51,7 @@ on average and at worst, and which vinyls have no picture for this car.
 | Picture | A vinyl is as large as the car's skin, 512 × 512 texels. It has colours of its own, or the shares of up to three colours that the player picks. A second picture says how much of the paint it covers |
 | Corner | One corner of the skin belongs to parts with a paint of their own, such as the calipers. Vinyls stay out of it |
 | Packing | A layer keeps 16 entries: nothing, and 15 colours with their cover. It lies in 1,024 tiles of 16 × 16 texels. A tile is empty, has one entry, or has four bits for each texel. The largest one may have 66 sectors |
-| Doors | The lines of the doors are one more layer, which lies on top of all |
+| Doors | The lines of the doors are one more layer, which lies on top of all. A [wide body](bodywork.md) can bring its own |
 
 The guest mixes the paint, the four layers and the lines of the doors into one picture,
 `src/skin.h`. It takes one tile after the other and only touches those that a layer
@@ -83,7 +84,7 @@ one goes.
 
 | Where | Contents |
 | --- | --- |
-| Disc | Every layer once, and for each car eight sectors with the list of its vinyls |
+| Disc | Every layer once, and for each car nine sectors with the list of its vinyls |
 | `0x1a1000` | The tables of the mixer, and what the picture on display is made of |
 | `0x1a9000` | The list for the car on display: name, number, place, colours and kind of up to 512 vinyls |
 | PowerVR2, `0x2de000` and `0x77e000` | Two pictures of 512 KiB, one on the screen and one in work |

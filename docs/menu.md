@@ -15,10 +15,10 @@ in memory behind it.
 | [Career](career.md) | The open events with their briefings, and the shop. The first row of the menu, if the disc has a career |
 | Race | Circuit, Drift Attack, Lap Knockout, Drift Track, Drag, [Sprint](events.md#sprint) or [Free Run](events.md#free-run), then the track, its direction and [the race itself](#a-race-of-your-own): laps, rivals and traffic. It shows the course map, its length and its record. The route leaves its start in gold |
 | Garage | Car, tune and [colours](looks.md), with the measured top speed, acceleration, grip and stopping distance of that choice. The car turns in a showroom |
-| Body and rims | Ten kinds of [body parts](bodywork.md), from bumpers to exhausts. The car wears the one on display |
+| Body and rims | Eleven kinds of [body parts](bodywork.md), from bumpers to a whole wide body. The car wears the one on display |
 | Vinyls | Four layers of [vinyls](vinyls.md) in the colours of the player's choice |
 | Decals | The names of makers on the windows, doors, panels and hood. See [the decals](decals.md) |
-| Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
+| Parts | A level from stock to 3 for the weight, suspension, engine, turbo, nitrous, ECU, gearbox, tires and brakes, and for all but the suspension a unique part on top. The four bars answer to each step. The garage then shows MY PARTS as the car's tune, and every car keeps its own |
 | [Style points](style.md) | What a race paid for how it was driven. This page comes behind the results |
 | Records | Best laps and times, drift scores and drag times. **A** and **D** turn the pages: circuits, sprints and [drag strips](drag.md), each forward and in reverse, and the drift tracks. The last page has the [statistics](#statistics) |
 | Options | Manual gears, mph, three cameras, and a switch for each of the instruments. The [songs](songs.md), the volumes and the [movies](movies.md). See [below](#options) |
@@ -108,7 +108,7 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with board v22, `03d7f9e` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records seventeen tours and prints how many seconds each one takes.
+`hub.py` also records eighteen tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -129,13 +129,15 @@ A v19 package from before this menu has to be built again first.
 | `prologue` | The first event of the [career](career.md) in the car on loan: its briefing, its movie and its race. If that ends within 47 seconds, also the purse, the movie for a win and the first cars |
 | `new-career` | What comes next: the first car, the first event on the map and the beginning of its race |
 | `career-race` | A drag race of a career that is under way, its purse, its style points and new parts from the shop |
+| `prizes` | The unique parts that three events of a career have: one that drives the car, a part of its body and new vinyls. Then a race with them |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
 the v19 package, moved to the time at which the menu starts each race. `paint`, `body`,
 `vinyls`, `decals` and `rivals` take their races from there too. In the others
 the test driver races in a copy of the package first, and the tour repeats its
-buttons. `hub.py` then plays the whole tour once more on the finished package. The
-last one has to end with the right cash and parts on the save page. The last four tours and `quick`
+buttons. `hub.py` then plays the whole tour once more on the finished package.
+`career-race` has to end with the right cash and parts on the save page, and `prizes` with
+the right prizes on the car. The last five tours and `quick`
 begin with a saved game, which lies beside them and has their name. A v19 package that
 was built with `--skip-drives` gets no tours. This films one with the dashboard:
 
@@ -247,12 +249,13 @@ from its mapper RAM, so its ROM is the same for all cars.
 **Other rivals** load while the page of a race is open, in the place of the six cars
 that are in memory. See [their document](rivals.md).
 
-**Parts.** Nine parts with four levels each make 262,144 tunes for one car, too
-many for the disc. But a tune is a table of words, and the parts change it in
-two groups that share only the weight. `scripts/parts.py` stores one row for
-each of the 1,024 mixes of weight, engine, turbo, ECU and gearbox, and one for
-each of the 256 mixes of weight, suspension, tires and brakes. That is 528 KiB
-for each car. `src/parts.h` reads the two sectors with the rows it needs and puts
+**Parts.** Nine parts with four levels each make 262,144 tunes for one car, and the
+unique parts on top of them 67 million, far too many for the disc. But a tune is a table
+of words, and the parts change it in two groups that share only the weight.
+`scripts/parts.py` stores one row for each of the 32,768 mixes of weight, engine, turbo,
+ECU and gearbox, and one for each of the 2,048 mixes of weight, suspension, tires and
+brakes. That is 16 MiB for each car. What a unique bottle adds stands in every row of the
+first group. `src/parts.h` reads the two sectors with the rows it needs and puts
 the tune together. With all parts at one level it equals the garage's tune of
 that level, word for word. The smallest bottle of nitrous is always on board, as
 in the PC game's quick race.
@@ -318,10 +321,11 @@ the memories with the disc.
 | last drift track, last drag | The same at the other end of the list, and for a strip in reverse |
 | sprint, reverse | The same for an open street and for a circuit in the other direction |
 | a lap, finish line | A finish changes the best time of its own course only, and the save file has it. These are the recorded drives of `courses.py`, so they need `--original` |
-| own parts | A mix set by hand arrives in the car. All parts at level 2 drive the same race as tune 2 of the v19 package |
+| own parts | A mix set by hand, with unique parts among them, arrives in the car. All parts at level 2 drive the same race as tune 2 of the v19 package |
 | save file | The next boot brings back the car and its tune |
 | paint, part paints, locked paint, neon light | See [the colours](looks.md#checks) |
-| body parts, body shop | See [the body parts](bodywork.md#checks) |
+| body parts, wide body, body shop | See [the body parts](bodywork.md#checks) |
+| unique parts | Every prize of a small career ends on the car, in its tune and in the save file, and the race drives with it. The choice can wait, an event gives only one, and the next car has its own. A car without such a part gets none |
 | vinyls | See [the vinyls](vinyls.md#checks) |
 | decals, locked decals | See [the decals](decals.md#checks) |
 | other cars | See [the rivals and the traffic](rivals.md#checks) |
@@ -354,5 +358,5 @@ because the memory holds parts of two while the board works on one.
 First car, prize money, lost event, tournament and style points put a small career of
 their own on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 28 of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 30 of
 these cases on the [made-up garage](demo.md).

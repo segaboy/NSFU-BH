@@ -13,9 +13,11 @@ int main(void) {
         int kind, number, step, count;
         if(!strcmp(move,"wear")) {
             if(scanf("%d %d %d",&kind,&number,&step)!=3) return 1;
-            coat_wear(&coat,kind,(unsigned)number,(unsigned)(first[kind]+number),step);
+            coat_wear(&coat,kind,(unsigned)number,coat_place(first,&level[0][3],sizeof level[0],kind,(unsigned)number),step);
         } else if(!strcmp(move,"list") || !strcmp(move,"move")) {
-            /* How many parts there are of each kind, then all their levels. */
+            /* The kinds whose prizes the player has, how many parts there are of each kind, then all their levels. */
+            unsigned gained;
+            if(scanf("%u",&gained)!=1) return 1;
             for(int i=0;i<COAT_KINDS;i++) {
                 if(scanf("%d",&count)!=1) return 1;
                 first[i+1]=(uint16_t)(first[i]+count);
@@ -24,12 +26,12 @@ int main(void) {
                 if(scanf("%d",&step)!=1) return 1;
                 level[i][3]=(uint8_t)step;
             }
-            if(*move=='m') coat_move(&coat,first,&level[0][3],sizeof level[0]);
+            if(*move=='m') coat_move(&coat,gained,first,&level[0][3],sizeof level[0]);
             else coat_strip(&coat);
         } else return 2;
-        for(int i=1;i<COAT_KINDS;i++) printf("%u:%u ",coat_get(coat.worn,i),(unsigned)(coat.levels>>2*i&3));
+        for(int i=0;i<COAT_KINDS;i++) printf("%u:%d ",coat_get(coat.worn,i),coat_level(&coat,i));
         for(unsigned i=0;i<32*COAT_OWNED;i++) if(coat_owned(&coat,i)) printf("+%u ",i);
-        printf("\n");
+        printf("%u %u %u\n",(unsigned)coat.worn[0],(unsigned)coat.worn[1],(unsigned)coat.levels);
     }
     return 0;
 }

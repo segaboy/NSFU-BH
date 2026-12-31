@@ -242,6 +242,15 @@ class Mixer(unittest.TestCase):
         self.assertTrue((glass[:, :, 0, 1:] == 155).all())                # The tint covers some of the glass.
         self.assertTrue((glass[:, :, 1, 1] > found[-2][2][:, :, 1, 1]+20).all())
 
+    def test_a_black_car_is_not_see_through(self):
+        """The board shows the street where a pixel of a car is black, so every highlight has some green."""
+        dark = dict(finish=0, level=1, facing=[0]*3, turned=[0]*3, shine=[0]*3, sheen=[0]*3, strength=1)
+        table = dict(paints=[dark], tints=[dict(level=1, glass=[0]*3, depth=255)], neons=[], inks=[], pipes=[dict(level=1, color=[0]*3)])
+        found, _ = self.mix(table, [(4, 1, 4, 1, 64), (4 | 256, 1, 4, 1, 64)])
+        for light in found:
+            self.assertEqual(light[:, :, :, 1, 2].min(), 4)
+        self.assertEqual(found[0][1, :, :, 1].reshape(-1, 4).max(0).tolist(), [0, 0, 4, 0])
+
     def test_a_picture_on_the_paint(self):
         """The picture has the colours. The table keeps the finish, and adds what the second colour of a pearl has more."""
         same = dict(level=1, shine=[128]*3, sheen=[128]*3, strength=128)
@@ -275,8 +284,12 @@ class Mixer(unittest.TestCase):
             self.assertTrue((light[spoiler] == start[1]).all())
         self.assertGreater((own[spoiler, :, :, 0, 1]-own[spoiler, :, :, 0, 3]).min(), 0)  # Orange,
         self.assertTrue((own[1] == start[1]).all())                                       # on a car that stays blue.
-        # Bare pipes are the metal of every car. Paint takes the other colours away, and a black one still gleams.
-        self.assertLessEqual(abs(start[pipe]-start[polygons.MATERIALS.index("metal")]).max(), 1)
+        # Bare pipes are grey and gleam in the colours of the lights. Rims gleam too, but nearly in white, since they are flat.
+        # Paint takes the other colours away, and a black one still gleams.
+        metal = start[polygons.MATERIALS.index("metal")]
+        self.assertEqual(np.ptp(start[pipe][:, :, 0, 1:], axis=-1).max(), 0)
+        self.assertLess(3*np.ptp(metal[:, :, 1, 1:], axis=-1).max(), np.ptp(start[pipe][:, :, 1, 1:], axis=-1).max())
+        self.assertLess(abs(metal[:, :, 1, 1:].mean()-start[pipe][:, :, 1, 1:].mean()), 2)
         self.assertEqual(own[pipe, :, :, 0, 2:].max(), 0)
         self.assertGreater(own[pipe, :, :, 0, 1].min(), 90)
         self.assertGreater(own[pipe, :, :, 1, 1].max(), 2*own[pipe, :, :, 1, 2].max())

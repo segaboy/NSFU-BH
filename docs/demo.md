@@ -16,7 +16,8 @@ a few seconds.
 
 `garage.py --demo` adds two more circuits, a drift yard, a drag strip, a second
 car and three levels of tuning to such a package, a [career](career.md) with
-ten events and a borrowed coupe for the first one, eight [movies](movies.md), and for each car 23 [body parts](bodywork.md) to exchange, 20 [vinyls](vinyls.md)
+ten events, four of them with a [prize](career.md#prizes), and a borrowed coupe for the first one, eight
+[movies](movies.md), and for each car 28 [body parts](bodywork.md) to exchange, 22 [vinyls](vinyls.md)
 and the [decals](decals.md) of seven makers. It is enough for the [in-game menu](menu.md).
 If the package has recorded drives, a lap of the drift yard is recorded too.
 
@@ -42,7 +43,7 @@ ffmpeg -ss 35.8 -t 6.2 -i "$local\paint-film\NSFU-BH.mp4" -filter_complex "scale
 | Track stream | `Street` puts rounded corners on a closed plan, one sample every 8 m. The drag strip is straight and open. `_blocks` lines it with facades, shops, signs and trees in the layout of `city._route_cards` |
 | Cars | A coupe and a hatchback for the player in plain paint, and the coupe in four colours for the field |
 | Rivals and traffic | `scripts/demo_cast.py` puts other parts, stripes and neon lights on both cars for eight rivals, and builds a taxi, a van and a pickup |
-| Body parts | `scripts/demo_car.py` cuts both cars into a shell, bumpers, skirts and so on, and invents other ones for each place |
+| Body parts | `scripts/demo_car.py` cuts both cars into a shell, bumpers, skirts and so on, and invents other ones for each place, and two wide bodies |
 | Vinyls | `scripts/demo_vinyls.py` draws stripes, flames, stars and so on onto the unfolded skins of both cars |
 | Sounds and songs | `scripts/demo_sounds.py` calculates engines, tyres and all the other [sounds](sounds.md), and `scripts/demo_songs.py` plays five invented [songs](songs.md) |
 | Movies | `scripts/demo_movies.py` draws eight invented [movies](movies.md) of three to six seconds, with the instruments of the songs |

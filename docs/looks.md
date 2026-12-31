@@ -64,6 +64,10 @@ becomes four colours: seen from the front, seen from above, its highlight and it
 reflection. White gloss paint gets all the light, and every other paint is measured
 against it.
 
+The board shows the street where a pixel of a car is black. So every highlight in the
+table has the least of green that the picture can hold, 4 of 255, and a black car stays
+solid.
+
 ## How it works
 
 The table of light used to hold four paints that `scripts/polygons.py` had worked out,

@@ -75,7 +75,7 @@ static int livery_find(unsigned number) {
 static void livery_arrived(int good) {
     volatile HubVinyls *list=(volatile HubVinyls *)HUB_VINYLS;
     if(!good || list->magic!=VINYLS_MAGIC) {
-        list->lines=list->count=0;
+        list->lines[0]=list->lines[1]=list->count=0;
         list->stickers=list->pane[0]=list->pane[1]=0;
     }
     livery.list=front_want+1;
@@ -95,8 +95,8 @@ static void livery_lose(unsigned file) {
     if(livery.step==MIX_FILES && livery.at==livery.layers) livery.step=MIX_REST;
     if(livery.step==MIX_STICKERS && livery.at==livery.files) livery.step=MIX_WEAR;
 }
-static LiveryFile *livery_add(unsigned lba,unsigned sectors) {
-    unsigned file=lba<<8|sectors;
+/* Another file: its first sector, and in the lowest eight bits how many there are. */
+static LiveryFile *livery_add(unsigned file) {
     for(int i=0;i<livery.losses;i++) if(livery.broken[i]==file) return 0;
     livery.file[livery.files].file=file;
     return livery.file+livery.files++;
@@ -169,6 +169,8 @@ static int sticker_touch(int place,int all) {
     }
     return found;
 }
+/* The wide body that the picture is for, counted from one. */
+static int livery_wide(void) { return (int)(livery.key[0]>>8); }
 /* Mark what has to change in the place for the picture. With the same car, paint and vinyls, these are only the
  * tiles below stickers. One that has a mark on it is painted as a whole, for it cannot go on twice. */
 static void sticker_compare(void) {
@@ -187,13 +189,13 @@ static void sticker_compare(void) {
     for(int zone=STICKER_ON_PAINT;zone<ZONES;zone++) for(int layout=0;layout<2;layout++)
         for(int i=0;i<sticker_zone[zone].count[layout];i++)
             if(sticker_at(livery.base,zone,layout,i)!=sticker_at(livery.key,zone,layout,i))
-                sticker_touch(sticker_zone[zone].place[layout]+i,1);
+                sticker_touch(sticker_place(zone,layout,i,livery_wide()),1);
     while(more) {
         more=0;
         for(int zone=STICKER_ON_PAINT;zone<ZONES;zone++) {
             int layout=sticker_layout(livery.key+LIVERY_STICKERS,zone);
             for(int i=0;i<sticker_zone[zone].count[layout];i++) {
-                int place=sticker_zone[zone].place[layout]+i;
+                int place=sticker_place(zone,layout,i,livery_wide());
                 if(sticker_at(livery.key,zone,layout,i) && sticker_touch(place,0)) more|=sticker_touch(place,1);
             }
         }
@@ -204,13 +206,13 @@ static void sticker_files(void) {
     for(int zone=STICKER_ON_PAINT;zone<ZONES && VINYLS->stickers;zone++) {
         int layout=sticker_layout(livery.key+LIVERY_STICKERS,zone);
         for(int i=0;i<sticker_zone[zone].count[layout];i++) {
-            int place=sticker_zone[zone].place[layout]+i;
+            int place=sticker_place(zone,layout,i,livery_wide());
             unsigned value=sticker_at(livery.key,zone,layout,i), bytes=VINYLS->place[place].bytes, at, start;
             LiveryFile *file;
             if(!value || !bytes || !sticker_touch(place,0)) continue;
             at=VINYLS->place[place].at+sticker_row(value)*bytes;
             start=at&2047;
-            file=livery_add(VINYLS->stickers+(at>>11),(start+bytes+2047)>>11);
+            file=livery_add((VINYLS->stickers+(at>>11))<<8|(start+bytes+2047)>>11);
             if(!file) continue;
             file->start=(uint16_t)start;
             file->place=(uint16_t)place;
@@ -226,7 +228,7 @@ static void livery_plan(void) {
     uint32_t key[LIVERY_KEYS];
     int some=0, same=1;
     for(int i=LIVERY_LAYERS;i<LIVERY_KEYS;i++) key[i]=0;
-    key[0]=HUB->car+1;
+    key[0]=(HUB->car+1)|(coat_here() && coat_listed()?(unsigned)front_part(BLOCK_BODY)<<8:0);
     key[1]=(unsigned)JOB->style;
     for(int i=0;i<SKIN_LAYERS && livery_here();i++) if(livery_number(livery_view[i])) {
         key[LIVERY_LAYERS+i]=livery_view[i];
@@ -253,14 +255,14 @@ static void livery_plan(void) {
     livery.files=0;
     for(int i=SKIN_LAYERS-1;i>=0;i--) {
         int at=livery_find(livery_number(key[LIVERY_LAYERS+i]));
-        LiveryFile *file=at<0?0:livery_add(VINYLS->vinyl[at].lba,VINYLS->vinyl[at].sectors);
+        LiveryFile *file=at<0?0:livery_add(VINYLS->vinyl[at].lba<<8|VINYLS->vinyl[at].sectors);
         for(int k=0;k<SKIN_INKS && file;k++) {
             unsigned ink=livery_ink(key[LIVERY_LAYERS+i],k);
             file->ink[k]=ink<LOOKS->inks?livery_rgb(LOOKS->ink[ink].color):0xffffff;
         }
     }
     if(!livery.files && !VINYLS->stickers) return;
-    if(VINYLS->lines) livery_add(VINYLS->lines,VINYLS->sectors);
+    if(VINYLS->lines[0]) livery_add(VINYLS->lines[livery_wide() && VINYLS->lines[1]]);
     livery.layers=livery.files;
     livery.picture=1;
     /* The mesh that the board starts with reaches into the first place. */
@@ -275,7 +277,7 @@ static void livery_plan(void) {
 
 /* Start to read the list of the car's vinyls or a file of its picture. While one is in work, the next one can come. */
 static int livery_lacks(const HubCar *entry) {
-    int page=front_page==PAGE_VINYLS || front_page==PAGE_DECALS;
+    int page=front_page==PAGE_VINYLS || front_page==PAGE_DECALS || front_page==PAGE_PRIZE;
     if(!livery_listed() && (livery.step==MIX_LIST || pane_waits() || (page && livery_here()))) {
         livery.list=0;
         front_reading=READ_VINYLS;

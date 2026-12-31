@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0
  * The pages of the career in the menu: the open events, a briefing, the
- * first car, the shop and the result of a race. Part of front.h. */
+ * first car, the shop and the result of a race. prize_menu.h has the one
+ * with the prizes. Part of front.h. */
 #pragma once
 enum { EVENT_LEVEL, EVENT_START, EVENT_ROWS };
 enum { BEGIN_CAR, BEGIN_GO, BEGIN_ROWS };
@@ -9,6 +10,7 @@ _Static_assert(CAREER_LAYERS==SKIN_LAYERS && CAREER_STICKERS==STICKER_WORDS,"the
 static uint8_t career_list[CAREER_OPEN]; /* The events on the map. */
 static int career_count;
 static int career_answer;                /* What the shop said last. */
+static unsigned prize_event;             /* The event that owes the player one of its prizes, on their page. */
 static const char *const career_levels[]={"EASY","MEDIUM","HARD"};
 
 /* ------------------------------------------------------------- moving ---- */
@@ -18,7 +20,7 @@ static void career_car(void) {
     unsigned car=career_ride(CAREER,SAVE);
     if(car) HUB->car=car-1;
     HUB->tune=HUB_OWN;
-    career_mix=SAVE->fitted;
+    career_mix=career_worn();
     career_sure=0;
     career_answer=CAREER_FINE;
 }
@@ -30,7 +32,8 @@ static void career_page(int page,int row) {
     unsaved=1;
 }
 static void career_shop(int row) { career_page(PAGE_SHOP,row); }
-static void coat_trade(void);
+static void coat_trade(void), prize_take(void), front_draw_prizes(void);
+static int prize_count(void), prize_list(int x,int y,int right,uint32_t all,unsigned ink);
 /* The next car that the player may have, to either side. The first one has to be paid for in cash. */
 static unsigned career_showroom(unsigned car,int step) {
     do car=(unsigned)front_wrap((int)car+step,(int)HUB_DISC->cars);
@@ -48,10 +51,12 @@ static void career_dress(const CareerLoan *l) {
     EXTRAS->own_accent=l?l->accent:0;
     for(int i=0;i<CAREER_LOOKS;i++) RECORDS->dress.owned[i]=0;
 }
-/* Where the career goes on. That is the first event in the car on loan, then the choice of a car, and behind that the map. */
+/* Where the career goes on. That is the first event in the car on loan, then the choice of a car, and behind that the map.
+ * Whoever has won a prize picks it first. */
 static void career_open_page(void) {
     if(SAVE->car) {
-        career_page(PAGE_CAREER,0);
+        prize_event=career_owes(CAREER,SAVE,&EXTRAS->prizes);
+        career_page(prize_event?PAGE_PRIZE:PAGE_CAREER,0);
     } else if(career_won(SAVE,0)) {
         career_dress(0);
         career_page(PAGE_BEGIN,BEGIN_CAR);
@@ -75,7 +80,7 @@ static void career_ends(void) {
 }
 static void career_new(int level) {
     career_begin(SAVE,level);
-    EXTRAS->seen=0;
+    EXTRAS->seen=EXTRAS->prizes.taken=EXTRAS->prizes.gained=0;
     career_open_page();
 }
 static void career_enter(void) {
@@ -105,7 +110,11 @@ static void career_launch(void) {
 }
 static void career_update(int down) {
     int step=front_change(down), space=down&512;
-    if(front_page==PAGE_BEGIN) {
+    if(front_page==PAGE_PRIZE) {
+        int count=prize_count();
+        if(space) prize_take();
+        else if(step && count) front_row=front_wrap(front_row+step,count);
+    } else if(front_page==PAGE_BEGIN) {
         if(space && front_row==BEGIN_GO) {
             if(career_trade(CAREER,SAVE,HUB->car)==CAREER_FINE) career_page(PAGE_CAREER,0);
         } else if(front_row==BEGIN_CAR && (step || space)) HUB->car=career_showroom(HUB->car,step?step:1);
@@ -149,7 +158,7 @@ static void career_update(int down) {
             }
         } else {
             int level=(int)part_level(career_mix,part);
-            if(step) career_mix=part_set(SAVE->fitted,part,(unsigned)front_wrap(level+step,4));
+            if(step) career_mix=part_set(career_worn(),part,(unsigned)front_wrap(level+step,4));
             if(space) career_answer=career_buy(CAREER,SAVE,part,level);
         }
         if(space) unsaved=1;
@@ -158,14 +167,14 @@ static void career_update(int down) {
 static int career_refused(void) { return career_answer!=CAREER_FINE; }
 /* The rows of a page, and what happens to a preview when the player leaves its row. */
 static int career_rows(void) {
-    return front_page==PAGE_BEGIN?BEGIN_ROWS:front_page==PAGE_CAREER?career_count+2:front_page==PAGE_EVENT?EVENT_ROWS:
+    return front_page==PAGE_PRIZE?prize_count()+!prize_count():front_page==PAGE_BEGIN?BEGIN_ROWS:front_page==PAGE_CAREER?career_count+2:front_page==PAGE_EVENT?EVENT_ROWS:
            decal_here()?SHOP_DECALS+1:livery_here()?SHOP_VINYLS+1:SHOP_LOOKS+look_here();
 }
 static void career_moved(void) {
     if(front_page!=PAGE_BEGIN) career_car();
 }
 static void career_back(void) {
-    if(front_page==PAGE_CAREER || !SAVE->car) { career_leave(); return; }
+    if(front_page==PAGE_CAREER || front_page==PAGE_PRIZE || !SAVE->car) { career_leave(); return; }
     int row=0;
     if(front_page==PAGE_SHOP) row=career_count;
     else while(row<career_count-1 && career_list[row]!=RUN->event) ++row;
@@ -293,6 +302,11 @@ static void career_draw_event(void) {
         }
     }
     y+=4;
+    if(career_prizes(e)) {
+        const uint32_t all=career_prizes(e);
+        h_text(46,y,all>>PRIZE_VINYLS?"WIN WHAT NOBODY SELLS":all&(all-1)?"WIN ONE OF THESE UNIQUE PARTS":"WIN A UNIQUE PART",H_COOL);
+        y=prize_list(46,y+18,312,all,H_GOLD);
+    }
     for(int i=0,x=46;i<e->rivals;i++) {
         h_text(x,y,e->name[i],H_COOL);
         x+=front_width(e->name[i])+14;
@@ -314,7 +328,7 @@ static void career_draw_shop(void) {
     int part=front_row-SHOP_PARTS, level=part<0 || part>=PARTS?0:(int)part_level(career_mix,part), kind;
     unsigned price;
     front_line(SHOP_CAR,"CAR",HUB_DISC->car[HUB->car].name,0);
-    for(int i=0;i<PARTS;i++) front_line(SHOP_PARTS+i,front_parts[i],front_levels[part_level(career_mix,i)],0);
+    for(int i=0;i<PARTS;i++) front_line(SHOP_PARTS+i,front_parts[i],front_tuned(career_mix,i),0);
     front_line(SHOP_COAT,"BODY AND RIMS",coat_here()?0:"NOT ON THIS DISC",1);
     if(look_here()) front_line(SHOP_LOOKS,"PAINT AND LIGHTS",0,0);
     if(livery_here()) front_line(SHOP_VINYLS,"VINYLS",0,0);
@@ -397,7 +411,7 @@ static void career_draw_result(void) {
         career_money(482,y,RUN->paid,H_GOLD);
         int x=192;
         y+=20;
-        for(int i=0;i<CAREER_REWARDS && e->reward[i]!=CAREER_NEVER;i++) {
+        for(int i=0;i<CAREER_REWARDS && e->reward[i]<CAREER_PRIZE;i++) {
             int what=e->reward[i], part=what/3, coat=what-96;
             const char *name=what>=CAREER_ZONES?what==CAREER_ZONES?"SIDE DECALS":"HOOD DECALS":coat>=0?coats[coat/3]:
                              what<3*PARTS?front_parts[part]:what<64?looks[(what-32)/3]:HUB_DISC->car[what-64].name;
@@ -409,14 +423,15 @@ static void career_draw_result(void) {
     } else if(!next) h_text(192,y,"ONLY A WIN PAYS",H_COOL);
     h_line(190,258,296,1,0x43617c);
     h_text(192,265,"SPACE",H_GOLD);
-    h_text(252,265,next?"NEXT STAGE":"CONTINUE",H_WHITE);
+    h_text(252,265,next?"NEXT STAGE":won && career_prizes(e)?"PICK YOUR PRIZE":"CONTINUE",H_WHITE);
     if(RUN->state==RUN_LOST && e->kind!=KIND_SAFETY) {
         h_text(368,265,"R",H_GOLD);
         h_text(384,265,"TRY AGAIN",H_WHITE);
     }
 }
 static void career_draw(void) {
-    if(front_page==PAGE_BEGIN) career_draw_begin();
+    if(front_page==PAGE_PRIZE) front_draw_prizes();
+    else if(front_page==PAGE_BEGIN) career_draw_begin();
     else if(front_page==PAGE_CAREER) career_draw_events();
     else if(front_page==PAGE_EVENT) career_draw_event();
     else career_draw_shop();

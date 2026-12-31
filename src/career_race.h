@@ -6,12 +6,15 @@
 #define CAREER ((const CareerTable *)HUB_CAREER)
 #define RUN ((volatile CareerRun *)HUB_RUN)
 #define SAVE (&RECORDS->career)
+#define GAINED (&EXTRAS->prizes)
 #endif
 /* The disc has a career, and the player is in it and not in a quick race. */
 #define career_here() (hub_live() && CAREER->magic==CAREER_MAGIC)
 #define career_live() (career_here() && RUN->live)
 
 static const CareerEvent *career_event(void) { return CAREER->event+RUN->event; }
+/* What drives the player's car. */
+static inline unsigned career_worn(void) { return career_parts(SAVE,GAINED); }
 static const CareerStars *career_stars(void); /* Of style_menu.h. */
 
 /* In place of the field of a quick race. */

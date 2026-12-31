@@ -440,7 +440,8 @@ def block(model, page, uv, neon=(0, 0, 0)):
     r, g, b = neon
     raw = grid.listed(model.xyz, model.faces, uv, colours, MODE, TEXTURE, (r << 16 | g << 8 | b, 0), LIMITS)
     require(len(raw) <= cast.LIST_BYTES, "a car has too many triangles")
-    texels = mesh._encode(page.reshape(-1, 3), np.ones(PAGE*PAGE, bool)).tobytes()
+    # The board shows the street where a pixel of a car is black, so nothing on the page is.
+    texels = mesh._encode(np.maximum(page, 8).reshape(-1, 3), np.ones(PAGE*PAGE, bool)).tobytes()
     return texels+raw.ljust(cast.LIST_BYTES, b"\0")
 
 
@@ -732,8 +733,12 @@ class Ride:
             rgb, shown = self.street.tint(self.pick(SPOILER_PAINT, PAINT))
             skin = np.clip(rgb*shown, 0, 255)[None, None]
         pictures = {} if self.tuned else {key(f"{self.car}_SKIN1"): self.picture(f"{self.car}_SKIN{self.number}")}
-        return Coat(self.street, self.textures, self.images(), lights, skin, self.tinted(),
+        look = Coat(self.street, self.textures, self.images(), lights, skin, self.tinted(),
                     self.decals(slot) if slot in range(HOOD_DECAL, 30) else None, pictures)
+        for solid in map(self.solid, (13, 14)):
+            if solid is not None:
+                look.house(solid)
+        return look
 
     def solid(self, slot):
         part = self.slots.get(slot)

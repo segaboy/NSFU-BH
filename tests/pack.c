@@ -30,9 +30,11 @@ static int attack,solo,elimination;
 static CareerTable table;
 static CareerRun event;
 static Career me;
+static CareerPrizes gained;
 #define CAREER (&table)
 #define RUN (&event)
 #define SAVE (&me)
+#define GAINED (&gained)
 #include "career_race.h"
 static const CareerStars *career_stars(void) {
     static const CareerStars none; // No event of this test asks for a good-looking car.

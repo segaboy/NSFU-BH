@@ -3,8 +3,9 @@
 
 The events, prices and texts come from the player's own game data. How they are stored and what they
 mean follows Michael Malura's re-nfsu, engine/assets/track_data.cpp and engine/game/career.cpp. See
-NOTICE. Changed for NSFU-BH: magazines and wide bodies are left out, and the stars of the events belong
-to style.py. For its first event the game lends the player a car. loan.py finds what that one wears.
+NOTICE. Changed for NSFU-BH: magazines are left out, and the stars of the events belong to style.py. Some
+events let the player keep one of several unique parts, which upstream does not have. For its first event the
+game lends the player a car. loan.py finds what that one wears.
 src/career.h has the rules for the guest. Career below has them once more, for the tests.
 """
 import json
@@ -13,13 +14,13 @@ import struct
 
 if __package__:
     from . import convert, instruments, powertrain, presets
-    from .chassis import Levels
+    from .chassis import UNIQUE, Levels
     from .convert import require
 else:
     import convert
     import instruments
     import powertrain
-    from chassis import Levels
+    from chassis import UNIQUE, Levels
     from convert import require
     import presets
 
@@ -36,6 +37,11 @@ CATEGORIES = 16, 21, 18, 22, 24, 23, 19, 20, 17
 LOOKS = 0, 4, 14              # The same for the paints, tints and lights of looks.py. A paint is free once it is unlocked.
 COATS = 9, 11, 5, 12, 13, 8, 6, 10, 3, 2  # And for the parts of the body, in the order of src/shape.h.
 ZONES = 1                     # And for the places of stickers. Its second level is for the sides of a car, and the third for the hood.
+WIDE, VINYLS = 15, 7          # Of these two, the game only has prizes. The fourth level of any category is one, too.
+PRIZE = 4
+KINDS = dict(body=(0, 1+len(COATS)), part=(16, len(CATEGORIES)), vinyls=(31, 1))  # The first bit of each in a save, and how many there are.
+CODES = 8                     # What an event unlocks and its prizes, a byte each. Those of the prizes are 128 and their bit.
+CHOICES = 32                  # Events with prizes. A save has a bit for each.
 POINTS = 8, 6, 4, 2
 OPEN = 12
 # What a safety race pays on each difficulty, until the first open event reaches the given number.
@@ -86,6 +92,16 @@ def headline(title):
     return " ".join(words)+"..."
 
 
+def prizes(event):
+    """Unique parts that no shop has. The player keeps one of them. The careers of older packages have none."""
+    return event.get("prizes", [])
+
+
+def bit(prize):
+    kind, number = prize
+    return KINDS[kind][0]+number
+
+
 def _event(raw, at, language, cars):
     number, kind, mode = struct.unpack_from("<3I", raw, at)
     counts = opponents, stages, needs, rewards = [struct.unpack_from(form, raw, at+offset)[0] for form, offset in
@@ -96,7 +112,7 @@ def _event(raw, at, language, cars):
     event = dict(id=number, kind=kind, mode=MODES[mode], stars=struct.unpack_from("<I", raw, at+0x18)[0],
                  title=clean(instruments.string(language, f"EVENT_{number}_TITLE", 256) or ""),
                  text=(instruments.string(language, f"EVENT_{number}_DESCRIPTION", 1024) or "").replace("^", " "),
-                 stages=[], rivals=[], rewards=[], any=struct.unpack_from("<H", raw, at+0xa8)[0] == 1,
+                 stages=[], rivals=[], rewards=[], prizes=[], any=struct.unpack_from("<H", raw, at+0xa8)[0] == 1,
                  needs=list(struct.unpack_from(f"<{needs}h", raw, at+0x9c)),
                  traffic=struct.unpack_from("<I", raw, at+0x134)[0], band=struct.unpack_from("<f", raw, at+0x12c)[0])
     for name, offset in (("limit", 0x1c), ("purse", 0x28), ("factor", 0x13c)):
@@ -118,6 +134,14 @@ def _event(raw, at, language, cars):
             event["rewards"].append(["coat", COATS.index(value), level])
         elif what == 0 and value == ZONES and 2 <= level <= 3:
             event["rewards"].append(["zone", 0, level-1])
+        elif what == 0 and value in CATEGORIES and level == PRIZE:
+            part = CATEGORIES.index(value)
+            if Levels._fields[part] in UNIQUE:  # One of them changes nothing about any car.
+                event["prizes"].append(["part", part])
+        elif what == 0 and value in (WIDE, *COATS) and level == PRIZE:
+            event["prizes"].append(["body", (WIDE, *COATS).index(value)])
+        elif what == 0 and value == VINYLS and level == PRIZE:
+            event["prizes"].append(["vinyls", 0])
         elif what == 2:
             require(value in cars, f"event {number} unlocks an unknown car")
             event["rewards"].append(["car", cars[value]])
@@ -181,7 +205,10 @@ def check(career):
         require(0 <= event["traffic"] <= 3 and all(0 <= purse < 1e6 for purse in event["purse"]), f"{where}: purse")
         require(0 <= event.get("stars", 0) <= 5, f"{where} asks for too many stars")
         require(event["mode"] != "trial" or all(10 < limit < 1800 for limit in event["limit"]), f"{where}: time limit")
+        require(len(event["rewards"])+len(prizes(event)) <= CODES and all(0 <= n < KINDS[kind][1] for kind, n in prizes(event)),
+                f"{where}: prizes")
         require(len(event["title"]) < TITLE and len(wrap(event["text"])) <= LINES, f"{where} has a long text")
+    require(not prizes(known[0]) and sum(bool(prizes(event)) for event in known.values()) <= CHOICES, "too many events with prizes")
 
 
 def _coats(career):
@@ -221,7 +248,7 @@ def pack(career, courses, cars, rides=(), lent=None):
     for event in career["events"]:
         names = b"".join(rival["name"].encode("ascii").ljust(12, b"\0") for rival in event["rivals"])
         rewards = [64+cars.index(row[1]) if row[0] == "car" else dict(part=0, look=32, coat=96, zone=126)[row[0]]+3*row[1]+row[2]-1
-                   for row in event["rewards"]]
+                   for row in event["rewards"]]+[128+bit(prize) for prize in prizes(event)]
         stages = event["stages"]
         slots[event["id"]] = EVENT.pack(
             headline(event["title"]).encode("ascii"), names, event["kind"], EVENTS[event["mode"]], len(stages), len(event["rivals"]),
@@ -231,7 +258,7 @@ def pack(career, courses, cars, rides=(), lent=None):
             *(event["rivals"][i]["skill"][level] if i < len(event["rivals"]) else 0 for level in range(3) for i in range(RIVALS)),
             *(rides.index(rival["car"]) if rival.get("car") in rides else NEVER for rival in event["rivals"]),
             *[NEVER]*(RIVALS-len(event["rivals"])),
-            *rewards, *[NEVER]*(8-len(rewards)), *map(round, event["purse"]),
+            *rewards, *[NEVER]*(CODES-len(rewards)), *map(round, event["purse"]),
             *(round(60*limit) if event["mode"] == "trial" else 0 for limit in event["limit"]),
             *(round(256*factor) for factor in event["factor"]), round(256*event["band"]))
         text = "\n".join(wrap(event["text"])).encode("ascii")
@@ -257,9 +284,11 @@ class Career:
         self.cash = self.earned = 0
         self.car, self.bought, self.fitted, self.looks = None, set(), [0]*len(CATEGORIES), set()
         self.coat, self.coats = [(0, 0)]*len(COATS), set()  # The number and level of each part of the body, and all that are paid for.
+        self.body = 0                     # The number of the wide body.
         self.color = [(0, 0)]*len(LOOKS)  # The same for its paint, its tint and its light. They are paid for in self.looks.
         self.asked, self.look_worth, self.steps = dict(asked), worth, steps
         self.won, self.used = set(), set()
+        self.taken, self.gained = set(), set()  # The events whose prize the player has, and the bits of these prizes.
 
     def begin(self, level):
         """Win the first event, in the car on loan."""
@@ -290,11 +319,13 @@ class Career:
     def stars(self):
         """The whole stars of the car, and the price of the cheapest look that brings it closer to the next one."""
         levels, best = [level for _, level in self.coat+self.color], None
+        if self.body:
+            levels[:3] = [PRIZE]*3  # It has the bumpers and the skirts in it.
         points = [row[level-1] if level else 0 for row, level in zip(self.look_worth, levels)]
         for i, row in enumerate(self.look_worth):
             kind = i-len(COATS)
             prices, by = (self.coat_prices[i], self.by_coat[3*i:3*i+3]) if kind < 0 else (self.look_prices[kind], self.by_look[3*kind:3*kind+3])
-            for level in (1, 2, 3):
+            for level in (1, 2, 3):  # Nobody sells the fourth one.
                 if row[level-1] > points[i] and (self.free(by[level-1]) or (kind == 0 and (level == 1 or (level == 2 and self.free(by[2]))))):
                     best = prices[level-1] if best is None else min(best, prices[level-1])
         return sum(sum(points) >= step for step in self.steps), best or 0
@@ -377,10 +408,11 @@ class Career:
         return None
 
     def dress(self, kind, number, level):
-        """Fit a part of the body, and pay for it the first time."""
-        if level and not self.free(self.by_coat[3*kind+level-1]):
+        """Fit a part of the body, and pay for it the first time. Nobody sells the unique ones."""
+        owned = (kind, number) in self.coats
+        if level and not (owned if level == PRIZE else self.free(self.by_coat[3*kind+level-1])):
             return "locked"
-        cost = self.coat_prices[kind][level-1] if level and (kind, number) not in self.coats else 0
+        cost = self.coat_prices[kind][level-1] if level and not owned else 0
         if cost > self.cash:
             return "money"
         self.cash -= cost
@@ -409,6 +441,27 @@ class Career:
         self.cash -= cost
         self.car = car
         return None
+
+    def owes(self):
+        """The first event that the player has won and whose prize nobody has taken yet."""
+        return next((number for number in sorted(self.won-self.taken) if prizes(self.events[number])), None)
+
+    def take(self, prize=None, number=0):
+        """Keep a prize of the event that owes one, and put it on the car at once. number is the place of a part of the body among
+        those of its kind. Without a prize the car has no such part, and the next one gets its own."""
+        event = self.owes()
+        require(event is not None, "nobody owes a prize")
+        offered = prizes(self.events[event])
+        require(prize is None or list(prize) in offered, "another event has this prize")
+        self.taken.add(event)
+        self.gained.update(map(bit, offered if prize is None else [prize]))
+        if prize and prize[0] == "body":
+            kind = prize[1]
+            self.coats.add((kind-1, number))
+            if kind < 4:
+                self.body = 0 if kind else number  # Whoever puts on a bumper or skirts takes the wide body off.
+            if kind:
+                self.coat[kind-1] = number, PRIZE
 
     def finish(self, number, level, won):
         """A win pays and unlocks. A lost event can be raced again."""

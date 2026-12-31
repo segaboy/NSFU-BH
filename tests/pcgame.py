@@ -187,13 +187,13 @@ def marker(place):
 
 
 def wheel(spokes, radius):
-    """A wheel around the origin. Its outer side is at y = 0 and faces to -y."""
+    """A wheel around the origin. Its outer side is at y = 0 and faces to -y. The black disc behind it is larger than the tyre."""
     turn, middle = np.linspace(0, 2*np.pi, 25), (0, .09, 0)
 
     def circle(r, y):
         return [(r*np.cos(a), y, r*np.sin(a)) for a in turn]
     pieces = [demo_car.patch([circle(radius, .184), circle(radius, .02)], art.TIRE, middle), demo_car.patch([circle(radius, .02), circle(.7*radius, 0)], art.TIRE, middle),
-              demo_car.patch([circle(.7*radius, 0), circle(.6*radius, .01)], art.RIM, middle), demo_car.patch([circle(.99*radius, .17), circle(.01, .17)], art.WHEEL_BACK, middle)]
+              demo_car.patch([circle(.7*radius, 0), circle(.6*radius, .01)], art.RIM, middle), demo_car.patch([circle(1.4*radius, .17), circle(.01, .17)], art.WHEEL_BACK, middle)]
     for i in range(spokes):
         a, wide = 2*np.pi*i/spokes, .05*radius
         out, side = np.array([np.cos(a), 0, np.sin(a)]), np.array([-np.sin(a), 0, np.cos(a)])*wide
@@ -358,6 +358,14 @@ def write(folder):
                     pieces += [demo_car.mesh.Surface(here.xyz, here.faces, here.mat*0+20+number, here.uv, here.normals), glass]
                     dressed[20+number] = (word, key(f"{name}_{side}"))
                     dressed[10+number] = (word+"GLASS", key(f"{name}_GLASS_{side}"))
+                    if kind == "taillights" and i:  # Behind the lamp is a dark frame that names the lamp's own picture.
+                        x, y, z = car.brakes()[number]
+                        pieces.append(demo_car.patch([[(x+.02, across, up) for up in (z-.07, z+.07)] for across in (y-.24, y+.24)], 30+number, (0, 0, .7)))
+                        dressed[30+number] = ("CARBONFIBER", key(f"{name}_{side}"))
+                if kind == "taillights" and i:      # The third brake light is a thin strip on its own.
+                    x, _, z = car.brakes()[0]
+                    pieces.append(demo_car.patch([[(x-.01, across, z+up) for across in np.linspace(-.2, .2, 9)] for up in (.1, .115)], 29, (0, 0, .7)))
+                    dressed[29] = (word, key(f"{name}_CENTRE"))
                 whole = demo_car.join(*pieces)
                 more["TEXTURE_NAME"] = key(name)
                 lit = car.brakes() if kind == "taillights" else car.beams(style)
@@ -408,11 +416,16 @@ def write(folder):
         slot, words, form = ZONES[zone]
         for word, rows in list(zip(words, layouts, strict=True))[::-1]:
             area(word, slot, rows, form)
-    door = demo_car.patch([[(x, 1.01*car.b, z) for z in (.42, .62)] for x in (-.4, .1)], art.PAINT, (0, 0, .5))
-    area("WIDE1_LEFT_QUARTER", 27, [door, door], "RECT")
-    wide = [*map(car.dress, (car.bumper(1, 3), car.bumper(-1, 2), car.skirts(2))), only(body, ~(shell | roof | mirrors | plate))]
-    wide = demo_car.join(*(demo_car.mesh.Surface(s.xyz*np.where(s.xyz[:, 2:] < car.deck-.02, [1, 1.08, 1], 1), s.faces, s.mat, s.uv, s.normals) for s in wide))
-    part("WIDE BODY", 6, 4, 1, solid(CAR+"_WIDE1_A", wide, markers=[("REAR_LICENSE_PLATE", marker((tail, 0, .52)))]))
+    # A wide body is the sides, the bumpers and the skirts in one. It has its own places for stickers, and more room for its wheels.
+    sides = [*map(car.dress, (car.bumper(1, 3), car.bumper(-1, 2), car.skirts(1))), only(body, ~(shell | roof | mirrors | plate))]
+    wide = demo_car.join(*(demo_car.mesh.Surface(car.flared(s.xyz, 1), s.faces, s.mat, s.uv, s.normals) for s in sides))
+    part("WIDE BODY", 6, 4, 1, solid(CAR+"_WIDE1_A", wide, markers=[
+        *((side+"_EXHAUST", marker(place)) for side, place in zip(("LEFT", "RIGHT"), car.pipes(2))), ("REAR_LICENSE_PLATE", marker((tail, 0, .52)))]))
+    for zone, layouts in places(car).items():
+        if zone.endswith(("door", "panel")):
+            slot, words, form = ZONES[zone]
+            rows = [demo_car.mesh.Surface(car.flared(row.xyz, 1)+[0, .002*np.sign(row.xyz[0, 1]), 0], row.faces, row.mat, row.uv, row.normals) for row in layouts[-1]]
+            area(f"WIDE1_DECAL_{words[0].removesuffix('_MEDIUM')}_RECT_MEDIUM", slot+4, rows, form)
     street, (hull, tyre) = Geometry(), van()
     street.add("VAN_BASE_A", named(hull, {art.PAINT: ("TRAFFIC", "VAN_SKIN1"), art.GLASS: ("TRAFFICWINDOWS", "WINDOW_REAR"), art.LAMP: ("BRAKELIGHT", key("VAN_BRAKELIGHT_LEFT"))}))
     street.add("VAN_TIRE_A", named(tyre, {art.TIRE: ("RUBBER", "VAN_TIRE"), art.RIM: ("MAGSILVER", "VAN_TIRE"), art.WHEEL_BACK: ("PLAINNOTHING", "TIREBACK")}))
@@ -429,7 +442,7 @@ def write(folder):
     metal = np.full((16, 16, 4), 210, np.uint8)
     metal[:, :, 3] = 255
     empty = np.zeros((16, 16, 4), np.uint8)
-    own = {CAR+"_DOORLINE": car.lines(), CAR+"_TIRE": stock[art.TIRE], CAR+"_BADGING": (empty, 0, 1), **lit}
+    own = {CAR+"_DOORLINE": car.lines(), CAR+"_DOORLINE_WIDEBODY": car.lines(True), CAR+"_TIRE": stock[art.TIRE], CAR+"_BADGING": (empty, 0, 1), **lit}
     everywhere, white = {"CARBOTTOM": stock[art.UNDER], "LICENSE_PLATE": stock[art.PLATE]}, np.full((8, 8, 4), 235, np.uint8)
     yellow = white*np.array([1, .8, .1, 1])
     pictures = {part: painted(*pair) for part, pair in vinyls(car).items()}
@@ -453,7 +466,8 @@ def write(folder):
     files = {"Global/GLOBALB.BUN": globalb(parts, [("OTHER", 25, mounts), (CAR, TYRE, mounts), ("VAN", 0, corners, (30., (1, 2, 3))),
                                                    ("BUS", 0, corners, (0., (1,)))],
                                            [*(material(name) for name in ("CARSKIN", "REGPAINTBLUE", "CHROME", "MAGSILVER", "EXHAUST_TIP", "PIPE_INSIDE", "HEADLIGHTGLASS")),
-                                            material("GREENGLASS", high=(.2, .8, .4))], everywhere),
+                                            material("GREENGLASS", high=(.2, .8, .4)), material("BRAKELIGHT"), material("HEADLIGHT"),
+                                            material("CARBONFIBER", .02, (.04, .04, .04))], everywhere),
              "FrontEnd/FrontB.lzc": presets(rides), "Cars/VAN/GEOMETRY.BIN": bytes(street.raw), "Cars/VAN/TEXTURES.BIN": textures({"VAN_TIRE": stock[art.TIRE]}),
              f"Cars/{CAR}/VINYLS.BIN": textures(layers, paletted=True), "Cars/TEXTURES.BIN": textures(common), f"Cars/{CAR}/GEOMETRY.BIN": bytes(geometry.raw),
              f"Cars/{CAR}/TEXTURES.BIN": textures(own),

@@ -5,6 +5,7 @@ Changed to validate a bounded BUN, apply selected upgrade paths, precompute
 fixed-point wheel force and shift tables, and leave the live lookup to ARM.
 """
 import argparse
+from functools import lru_cache
 from hashlib import sha256
 import json
 import math
@@ -14,10 +15,10 @@ import tempfile
 from typing import NamedTuple
 
 if __package__:
-    from .chassis import compile_chassis, defines, levels
+    from .chassis import UNIQUE, compile_chassis, defines, levels
     from .convert import chunks, unpack, require
 else:
-    from chassis import compile_chassis, defines, levels
+    from chassis import UNIQUE, compile_chassis, defines, levels
     from convert import chunks, unpack, require
 
 
@@ -63,16 +64,17 @@ class Driveline(NamedTuple):
     idle: float
     redline: float
     maximum: float
-    torque: list      # Of the engine and its turbo, from idle to the maximum.
+    torque: tuple     # Of the engine and its turbo, from idle to the maximum.
     nitro: float
+    boost: float      # What a unique bottle adds to that.
     launch: float     # The way from idle to the redline at which a drag race starts best.
 
     def curve(self, rpm):
         return uniform(self.torque, (rpm-self.idle)/(self.maximum-self.idle))
 
 
-def driveline(record, tune=0):
-    """physics/car_info.cpp parse_record and upgraded."""
+def driveline(record, tune=0, unique=()):
+    """physics/car_info.cpp parse_record and upgraded. unique has the names of the unique parts, see chassis.py."""
     require(len(record) == 0xc90, "bad record")
     require(struct.unpack_from("<I", record, 0xc54)[0] == 0, "traffic car cannot be tuned")
     fitted = levels(tune)
@@ -90,10 +92,13 @@ def driveline(record, tune=0):
                 value += val(base + level * 0x40 + offset)
         return value
 
-    mass = val(0x110) * (val((fitted.weight + 0x2a) * 16) if fitted.weight else 1)
+    def extra(part, place=0):
+        return val(UNIQUE[part] + 4*place) if part in unique else 0
+
+    mass = val(0x110) * ((val((fitted.weight + 0x2a) * 16) if fitted.weight else 1) - extra("weight"))
     steering = val(0x270)
     trans = 0x2a0 + fitted.gearbox * 0x40 if fitted.gearbox else 0x1b0
-    launch, split = val(trans), val(trans + 0x10)
+    launch, split = val(trans), val(UNIQUE["gearbox"] if "gearbox" in unique else trans + 0x10)
     radius = (1 - split)*val(0x20) + split*val(0x80)
     final = (1 - split)*val(trans + 8) + split*val(trans + 12)
     ratios = [val(trans + 0x28 + 4*i) for i in range(6)]
@@ -108,19 +113,24 @@ def driveline(record, tune=0):
     require(100 <= idle < redline <= maximum < 30000 and redline - idle >= 1000,
             "invalid engine rpm range")
     turbo = 0x4f0 + 0x30*fitted.turbo if fitted.turbo else 0x224
-    torque = [engine(16 + 4*i) + val(turbo + 4*i) for i in range(9)]
+    torque = tuple(engine(16 + 4*i) + val(turbo + 4*i) + sum(extra(part, i) for part in ("engine", "ecu", "turbo")) for i in range(9))
     require(all(0 <= x <= 10 for x in torque) and any(torque), "invalid torque")
     drag = val(0x260)
     require(0 <= drag/mass <= .005, "invalid drag")
     # This quick race includes one nitrous kit even at stock power.
-    nitro = val((0x66 + max(fitted.nitrous, 1))*16 + 12)
-    require(0 <= nitro <= 5, "invalid nitrous strength")
+    nitro, boost = val((0x66 + max(fitted.nitrous, 1))*16 + 12), extra("nitrous")
+    require(0 <= nitro <= 5 and 0 <= boost <= 5, "invalid nitrous strength")
     return Driveline(mass, drag, steering, split, final/radius, tuple(ratios[:count]), idle, redline, maximum,
-                     torque, nitro, launch)
+                     torque, nitro, boost, launch)
 
 
 def upshifts(car):
-    """The engine speed at which every gear but the last gives way to the next (0x46d1c0)."""
+    """The engine speed at which every gear but the last gives way to the next (0x46d1c0). The weight does not matter."""
+    return _upshifts(car._replace(mass=1., drag=0., nitro=0., boost=0.))
+
+
+@lru_cache(4096)
+def _upshifts(car):
     points = []
     for low, high in zip(car.ratios, car.ratios[1:]):
         step = high / low
@@ -128,7 +138,7 @@ def upshifts(car):
         while rpm < car.redline and car.curve(rpm) >= car.curve(rpm*step) * step:
             rpm += 50
         points.append(rpm if rpm < car.redline else car.redline - 100)
-    return points
+    return tuple(points)
 
 
 def performance_class(car, limits):
@@ -170,9 +180,9 @@ def launch_rpm(car):
     return (car.idle + (car.redline - car.idle) * car.launch) * factor
 
 
-def compile_record(record, tune=0):
-    """The guest's header for one car and tune, and the km/h of its automatic upshifts."""
-    car = driveline(record, tune)
+def compile_record(record, tune=0, unique=()):
+    """The guest's header for one car and tune, and the km/h of its automatic upshifts. unique has the names of its unique parts."""
+    car = driveline(record, tune, unique)
     spin = [ratio * car.drive * 9.5493 for ratio in car.ratios]
     require(all(1 <= x <= 1024 for x in spin), "rpm conversion overflow")
     points = upshifts(car)
@@ -181,7 +191,7 @@ def compile_record(record, tune=0):
 
     # Use the same wheel force per unit mass as compute_performance_class.
     power = [ratio * car.drive / car.mass for ratio in car.ratios]
-    require(max(power) * max(max(car.torque), car.nitro) <= 128, "wheel force overflow")
+    require(max(power) * max(max(car.torque), car.nitro+car.boost) <= 128, "wheel force overflow")
     limits = [*points, car.redline]
     values = dict(GEARS=len(car.ratios), IDLE=round(car.idle), REDLINE=round(car.redline),
                   RPM_SCALE=round(2**24/(car.maximum-car.idle)),
@@ -197,11 +207,11 @@ def compile_record(record, tune=0):
     table("shift_kmh", shifts + [1024])
     table("spin_q5", [32*x for x in spin])
     table("force_q8", [pwr*x*256 for pwr in power for x in car.torque])
-    table("nitro_q8", [pwr*car.nitro*256 for pwr in power])
+    table("nitro_q8", [round(pwr*car.nitro*256)+round(pwr*car.boost*256) for pwr in power])  # The guest adds the two.
     table("target_rpm", [launch_rpm(car), *limits])
     # What an old package does not have comes last. converted.py compares the beginning with its header.
     lines.append(f"#define NSFU_DRAG_CLASS {performance_class(car, limits)}")
-    lines.extend(defines(compile_chassis(record, tune)))
+    lines.extend(defines(compile_chassis(record, tune, unique)))
     return "\n".join(lines) + "\n", shifts
 
 

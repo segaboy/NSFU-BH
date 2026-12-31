@@ -365,6 +365,10 @@ def record(car=CAR):
             write(tyre+64*level, 12, .5, .42+.02*level, hold+.07*level, slide+.06*level)
         write(0x66c+16*level, .2+.04*(level-1))                                 # Nitrous.
         write(0x6f0+16*level, .5+.08*level)                                     # Brakes.
+    # What the unique parts add, in the order of chassis.UNIQUE. With the gearbox, all wheels drive.
+    write(0x820, .05, .7 if coupe else .3, .03, .08, .05, .05, .04, .04)
+    for torque, offset in ((.02, 0x840), (.012, 0x864), (.016, 0x888)):
+        write(offset, *([torque]*9))
     return bytes(raw)
 
 
@@ -514,14 +518,15 @@ class Source:
 
 
 def career():
-    """A made-up career on the made-up courses: a race in the car on loan, two ways to begin, a tournament and a last race."""
+    """A made-up career on the made-up courses: a race in the car on loan, two ways to begin, a tournament and a last race.
+    Four events have unique parts to choose from."""
     def event(number, mode, stages, needs, purse, *rewards, title, text, rivals=3, skill=2, **more):
         names = "ANVIL", "BIRCH", "COMET"
         return dict(dict(id=number, kind=0, stars=0, mode=mode, title=title, text=text, stages=stages, needs=needs, any=False,
                          rivals=[dict(name=name, car=convert.solid_key(name.encode()), skill=[max(0, skill-i), skill, skill+2]) for i, name in
                                  enumerate(names[:rivals])],
                          traffic=2, band=1., limit=[0., 0., 0.], purse=[purse, 1.5*purse, 2*purse], factor=[1.]*3,
-                         rewards=[list(reward) for reward in rewards]), **more)
+                         rewards=[list(reward) for reward in rewards], prizes=[]), **more)
 
     return dict(final=9, cars=dict(COUPE=6000, HATCH=4500), prices=[[200+50*part, 400+50*part, 800+50*part] for part in range(9)],
                 looks=[[0, 0, 0], [60, 90, 120], [150, 250, 350]],
@@ -531,24 +536,24 @@ def career():
         event(1, "circuit", [[1001, 2]], [], 400, ("part", 2, 1), ("part", 7, 1), ("look", 1, 1), ("coat", 0, 1),
               ("coat", 8, 1), title="LUNCH BREAK",
               text="Two laps around the block. Three drivers from the noodle bar think they own South Loop!"),
-        event(2, "sprint", [[1102, 1]], [], 500, ("part", 6, 1), ("coat", 5, 1), ("coat", 1, 1), ("coat", 7, 1),
+        event(2, "sprint", [[1102, 1]], [], 500, ("part", 6, 1), ("coat", 5, 1), ("coat", 1, 1), ("coat", 7, 1), ("coat", 2, 1),
               title="DOWN THE RIVER",
               text="From the bridge to the harbor, as fast as you can. What could go wrong?"),
         event(3, "drag", [[1201, 1]], [1], 600, ("part", 4, 2), ("look", 2, 1), ("look", 0, 3), ("coat", 3, 1), ("coat", 4, 1),
               title="A MILE IS A MILE", rivals=1,
               text="One rival, four lanes. Shift in the green."),
-        event(4, "trial", [[1102, 1]], [2], 500, ("part", 1, 1), ("zone", 0, 1), title="THE LAST FERRY", rivals=0,
-              limit=[48., 44., 40.], text="It leaves in %s. Nobody waits for you."),
+        event(4, "trial", [[1102, 1]], [2], 500, ("part", 1, 1), ("zone", 0, 1), title="THE LAST FERRY", kind=2, rivals=0,
+              limit=[48., 44., 40.], prizes=[["part", 2], ["part", 6], ["part", 7]], text="It leaves in %s. Nobody waits for you."),
         event(5, "knockout", [[1001, 3]], [1, 2], 700, ("part", 5, 1), ("look", 0, 2), ("coat", 0, 2), ("coat", 8, 2),
-              title="ONE LESS EACH LAP", any=True,
+              title="ONE LESS EACH LAP", any=True, prizes=[["vinyls", 0]],
               text="The last car of each lap goes home."),
-        event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), ("coat", 5, 2), ("coat", 2, 1), ("zone", 0, 2),
-              title="YARD WORK", any=True, factor=[.5, 1., 1.],
+        event(6, "drift", [[1302, 2]], [3, 4], 600, ("part", 7, 2), ("coat", 5, 2), ("zone", 0, 2),
+              title="YARD WORK", kind=3, any=True, factor=[.5, 1., 1.], prizes=[["body", 4], ["body", 9]],
               text="Slide through all zones of the yard."),
         event(7, "circuit", [[1003, 2], [2001, 1], [1002, 1]], [3, 4, 5, 6], 2000, ("part", 2, 2), ("part", 2, 3),
               title="THREE STREETS CUP", kind=1, skill=4, stars=1,
               text="Three races in a row. Points count, and all your parts have to be fitted."),
-        event(9, "circuit", [[1002, 2]], [7], 5000, title="NIGHT SHIFT", skill=6, traffic=3,
+        event(9, "circuit", [[1002, 2]], [7], 5000, title="NIGHT SHIFT", kind=4, skill=6, traffic=3, prizes=[["body", 0]],
               text="The last race. Win it and every part and car in town is yours to buy."),
         event(12, "circuit", [[1003, 1]], [], 200, title="PIZZA RUN", kind=8, skill=0, traffic=0,
               text="Short of money? One lap pays the bill.")], loan=dict(car="COUPE", parts=tuned("COUPE")))
@@ -558,9 +563,8 @@ def tuned(car):
     """What the car on loan wears, as the slots and keys of a preset: a part of each kind, colours, two vinyls and names of makers."""
     import decals  # These import this module or the builders of the real cars.
     import kits
-    shell = {"front bumper": 3, "rear bumper": 3, "skirts": 2, "hood": 2, "roof scoop": 1, "spoiler": 4, "headlights": 1, "taillights": 1,
-             "rims": 4, "exhaust": 2}
-    parts = {kits.SLOTS[kind]: presets.named(car, kind, number) for kind, number in shell.items()}
+    shell = {"body": 1, "hood": 3, "roof scoop": 1, "spoiler": 4, "headlights": 1, "taillights": 1, "rims": 4, "exhaust": 2}
+    parts = {kits.SLOTS.get(kind, presets.WIDE): presets.named(car, kind, number) for kind, number in shell.items()}
     parts.update({presets.PAINT: presets.named("paints", 31), presets.TINT: presets.named("tints", 4), presets.NEON: presets.named("neons", 4),
                   presets.SPOILER_PAINT: presets.named("paints", 3), presets.RIM_PAINT: presets.named("rims", 2),
                   presets.PIPE_PAINT: presets.named("pipes", 2), presets.BRAKE_PAINT: presets.named("brakes", 0)})
@@ -590,7 +594,7 @@ def style():
              points.START: item(points.DRAG, 120., most=1), points.WRECK: item(points.DRAG, -1.), points.ENGINE: item(points.DRAG, -1.)}
     found.update({points.LONG+i: item(points.DRIFT, 70.*2**i, least=600.*2**i) for i in range(7)})
     return dict(items=[found.get(i, item(0, 0.)) for i in range(points.ITEMS)],
-                worth=[[8+2*(i % 5), 20+4*(i % 5), 45+6*(i % 5)] for i in range(len(points.LOOKS))])
+                worth=[[8+2*(i % 5), 20+4*(i % 5), 45+6*(i % 5), 60+8*(i % 5)] for i in range(len(points.LOOKS))])
 
 
 def looks():
@@ -649,6 +653,7 @@ def garage(package, boothush):
     streets = {row[0]: Source(row[0]) for row in STREETS}
     bodies = {car: g.body_image(car, convert.fixture()[1]) for car in CARS}
     tunes = {(car, level): powertrain.compile_record(record(car), level) for car in CARS for level in g.TUNES}
+    mixes = parts.every({car: record(car) for car in CARS})
 
     def program(number, tmp, *extra):
         tmp.mkdir(exist_ok=True)
@@ -668,7 +673,7 @@ def garage(package, boothush):
         index = dict(version=2, board=manifest["board_id"], base_sha256=g.digest(base), cars=list(CARS),
                      tracks=list(CIRCUITS), tunes=list(g.TUNES), courses={}, views=views, profiles={},
                      titles={str(number): streets[number].street.name for number in CIRCUITS},
-                     parts={car: store.put(parts.tables(record(car))) for car in CARS})
+                     parts={car: store.put(raw) for car, raw in mixes.items()})
         for number in CIRCUITS:
             race = store.put(programs[number].result())
             layers = {name: store.put(raw) for name, raw in streets[number].scenery().items()}

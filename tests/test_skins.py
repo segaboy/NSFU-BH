@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Vinyls: how they are packed, listed and kept, and the guest's mixer on the PC."""
+import collections
 from pathlib import Path
 import re
 import shutil
@@ -143,9 +144,11 @@ class Lists(unittest.TestCase):
         return dict(name=name, group=group, level=level, raw=self.layers[layer])
 
     def kept(self, **cars):
+        """Every car has the last layer for its doors, and the HATCH has other ones for a wide body."""
         with TemporaryDirectory() as tmp:
-            skins.keep(tmp, "base", {car: (self.layers[3], rows) for car, rows in cars.items()})
-            self.assertEqual(len(list((Path(tmp)/skins.FOLDER).glob("*.bin"))), len({row["raw"] for rows in cars.values() for row in rows}|{self.layers[3]}))
+            skins.keep(tmp, "base", {car: (self.layers[3], self.layers[1] if car == "HATCH" else None, rows) for car, rows in cars.items()})
+            files = {row["raw"] for rows in cars.values() for row in rows}|{self.layers[3]}|({self.layers[1]} if "HATCH" in cars else set())
+            self.assertEqual(len(list((Path(tmp)/skins.FOLDER).glob("*.bin"))), len(files))
             with self.assertRaises(ValueError):
                 skins.load(tmp, "another")
             return skins.load(tmp, "base")
@@ -160,7 +163,10 @@ class Lists(unittest.TestCase):
         places[found["COUPE"]["lines"]] = 90, 2
         raw = skins.listed(found["COUPE"], numbers, places, 9, lambda row: 7 if row["group"] == 17 else 0)
         self.assertEqual(len(raw), skins.LIST.size+skins.MOST*skins.VINYL.size)
-        self.assertEqual(skins.LIST.unpack_from(raw), (b"NHV1", 9, 90, 2, 3))
+        self.assertEqual(skins.LIST.unpack_from(raw), (b"NHV1", 9, 90 << 8 | 2, 0, 3))
+        self.assertEqual((found["COUPE"]["wide"], found["HATCH"]["wide"]), (None, found["HATCH"]["vinyls"][2]["sha256"]))
+        self.assertEqual(skins.LIST.unpack_from(skins.listed(found["HATCH"], numbers, collections.defaultdict(lambda: (70, 4), places), 9))[2:],
+                         (90 << 8 | 2, 101 << 8 | 3, 5))
         rows = [skins.VINYL.unpack_from(raw, skins.LIST.size+i*skins.VINYL.size) for i in range(4)]
         self.assertEqual([(row[0].rstrip(b"\0").decode(), *row[1:]) for row in rows],
                          [("TEAR 1", 1, 100, 3, 0, 0, 0), ("TEAR 9", 3, 101, 3, 1, 0, 0), ("BODY 1", 5, 102, 3, 2, 17, 7), ("",)+(0,)*6])

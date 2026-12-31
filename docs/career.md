@@ -15,6 +15,7 @@ and part free.
 | Briefing | The story of an event, its map, laps and rivals. Every event can be easy, medium or hard. That changes the purse, the rivals' skill and the time limit |
 | Shop | Another car for the difference in price, and three levels for each of the nine parts. **A** and **D** show a level and what it does to the car. **Space** buys it, or fits it if it is already the player's. The last four rows open the [body parts and rims](bodywork.md), the [paints, window tints and neon lights](looks.md), the [vinyls](vinyls.md) and the [decals](decals.md) |
 | Result | The places, the points of a tournament, the purse and what is new in the shop, or why the race is lost |
+| Prize | What a won event has beside its purse and no shop sells. See [the prizes](#prizes) |
 
 Only a win pays and opens the next events. A lost event can be tried again at
 once. The last row of the [pause](menu.md#the-pause) gives the event up. The first race has to be
@@ -41,6 +42,26 @@ ends one. See [the movies](movies.md).
 **Money.** A player who is left with tournaments and cannot pay for the parts or the
 looks that they ask for gets a safety race.
 
+### Prizes
+
+Some events give a unique part away, or vinyls. Their briefing names them, and after the
+win the page **Prize** opens before the map does. The car wears the one under the cursor.
+**Space** keeps it, and with **E** the choice waits until the career opens again. An event
+gives one prize, and the choice is for good.
+
+| Prize | What it does |
+| --- | --- |
+| A unique weight, engine, turbo, nitrous, ECU, gearbox, set of tires or brakes | It comes on top of any level from the shop, now and later. The page shows what the car gains. The bottle of nitrous only adds to one from the shop |
+| A unique part of the [body](bodywork.md), or a wide body | The car wears it at once, and it can come off and go on again for nothing. If a car has several, the player picks one of them. For the [stars](style.md#play) it is a fourth level |
+| Vinyls | The [vinyls](vinyls.md) that no style points unlock. All of them are open from then on |
+
+Prizes belong to the player and not to the car. The next car gets its own part of the same
+kind, or the first one that has such a part does. A career from before 0.28.0 has not
+missed anything: the page opens for each of its wins.
+
+In the quick races nobody has to win them. The unique performance parts are the fifth choice
+on the page of the garage, and those of the body and the vinyls stand among the others.
+
 ## Data
 
 `scripts/career.py` reads the events, prices, purses and texts from the player's
@@ -63,11 +84,12 @@ for. The car wears the stock part there.
 | `0x1c4000` | The sector with the briefing on display |
 | `0x1b1100` | The event on its way: stage, places and points. It outlives the race programs of its stages |
 | `0x1a0000` | The end of the save page: cash, car, parts, colours, and the events that are won |
+| `0x1a0400` | The last two words of its second part: which events have given their prize, and which kinds of prizes those were |
 
 `src/career.h` has the rules. It touches no hardware, so `tests/career.c` plays 60
 random careers with it and compares every step with `scripts/career.py`.
-`src/career_race.h` sets up a race and settles it, and `src/career_menu.h` draws
-the pages.
+`src/career_race.h` sets up a race and settles it, `src/career_menu.h` draws
+the pages, and `src/prize_menu.h` the one with the prizes.
 
 ## Races
 
@@ -99,10 +121,10 @@ These points differ.
 | re-nfsu | Here |
 | --- | --- |
 | Who loses the first race sees the main menu, and next time the welcome page again | Its briefing opens again right away. It takes the place of the welcome page too |
-| The car on loan can have a wide body | The menu has none yet, so it wears the usual bumpers |
+| Unique parts have their effect on the car, but no event gives them to the player yet | They are [prizes](#prizes), as in the PC game. A unique suspension changes nothing about a car, so there is none |
 | Magazines | Left out |
 | [Style points](style.md) and stars | The same rules on the guest, with [a few limits](style.md#differences-from-re-nfsu) |
-| Visual parts | [Body parts, rims](bodywork.md), paint for the car and for [single parts](looks.md#a-part-in-a-colour-of-its-own), window tints, neon lights, [vinyls](vinyls.md) and [decals](decals.md). The prizes among the parts are not there yet |
+| Visual parts | [Body parts, rims](bodywork.md), paint for the car and for [single parts](looks.md#a-part-in-a-colour-of-its-own), window tints, neon lights, [vinyls](vinyls.md) and [decals](decals.md). |
 | The player starts first | The player starts last, as in the quick race |
 | Up to twelve civilian cars | Up to three, one for each level of traffic |
 | Rivals close gaps along a curve | Each event's factor scales how hard they pursue |

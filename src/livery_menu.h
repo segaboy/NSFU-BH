@@ -7,6 +7,7 @@
 
 enum { VINYL_LAYER, VINYL_KIND, VINYL_PICK, VINYL_INK };
 enum { VINYL_UNIQUE=15, VINYL_MAKERS };  /* Among the groups of scripts/skins.py. */
+enum { VINYL_PRIZE=254 };                /* In place of the points: an event of the career has it. */
 enum { VINYL_FRONT=36500 };              /* The plate shows the hood from the front and a little from the side. */
 enum { INK_COLUMNS=16, INK_WIDE=16, INK_HIGH=12, INK_BOARD=0x24384f };
 static int vinyl_layer;                  /* The one on display. Zero is on top. */
@@ -24,6 +25,7 @@ static void livery_dress(void) {
     for(int i=0;i<SKIN_LAYERS;i++) livery_view[i]=none?0:livery_kept()[i];
     for(int i=0;i<STICKER_WORDS;i++) sticker_view[i]=none?0:decal_kept()[i];
     if(front_page==PAGE_VINYLS) livery_view[vinyl_layer]=vinyl_new;
+    if(front_page==PAGE_PRIZE) prize_paint();
     if(front_page==PAGE_DECALS) decal_dress();
 }
 static void livery_open(void) {
@@ -45,6 +47,7 @@ static unsigned vinyl_needs(int at) {
 static int vinyl_free(int at) {
     unsigned points;
     if(!career_live() || !VINYLS->vinyl[at].unlock) return 1;
+    if(VINYLS->vinyl[at].unlock==VINYL_PRIZE) return (int)(EXTRAS->prizes.gained>>PRIZE_VINYLS);
     points=vinyl_needs(at);
     return points && EXTRAS->style>=points;
 }

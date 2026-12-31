@@ -16,10 +16,16 @@ enum { PANE_WIDE=256, PANE_HIGH=32 };         /* A window. */
 enum { ZONE_FRONT, ZONE_REAR, ZONE_LEFT_DOOR, ZONE_RIGHT_DOOR, ZONE_LEFT_PANEL, ZONE_RIGHT_PANEL, ZONE_HOOD, ZONES };
 enum { STICKER_WORDS=7, STICKER_BYTES=4*STICKER_WORDS, STICKER_LAYOUT=26 };
 enum { STICKER_BLACK=128, STICKER_MARK=126, STICKER_NONE=127 }; /* A frame that shows an empty place, and a bare window. */
-/* The places on the paint have a number of their own. Panels and the hood have two layouts, so a car has at most 24 stickers there. */
-enum { STICKER_PLACES=30, STICKER_ON_PAINT=2, STICKER_MOST=24 };
+/* The places on the paint have a number of their own. Panels and the hood have two layouts, so a car has at most 24 stickers there.
+ * Those on its sides come again for each wide body. */
+enum { STICKER_USUAL=30, STICKER_SIDES=18, STICKER_PLACES=84, STICKER_ON_PAINT=2, STICKER_MOST=24 };
 static const struct { uint8_t byte, count[2], place[2]; } sticker_zone[ZONES]={
     {0,{1,0},{0,0}},{1,{1,0},{0,0}},{2,{6,0},{0,0}},{8,{6,0},{6,0}},{14,{1,2},{12,13}},{16,{1,2},{15,16}},{18,{4,8},{18,22}}};
+
+static inline int sticker_place(int zone,int layout,int i,int wide) {
+    int place=sticker_zone[zone].place[layout]+i;
+    return wide && place<STICKER_SIDES?STICKER_USUAL+STICKER_SIDES*(wide-1)+place:place;
+}
 
 static inline unsigned sticker_get(const volatile uint32_t *s,int at) { return s[at>>2]>>8*(at&3)&255; }
 static inline void sticker_set(volatile uint32_t *s,int at,unsigned value) {

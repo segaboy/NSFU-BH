@@ -21,11 +21,12 @@ import presets
 import style
 
 COURSES = [str(row[0]) for row in demo.STREETS]
+PRIZES = [[kind, number] for kind, (_, count) in career.KINDS.items() for number in range(count)]
 
 
 def looks_of(draw, events):
     """What the looks of a car are worth, and the stars that some of the events ask for."""
-    worth = [sorted(draw.sample(range(1, 90), 3)) for _ in style.LOOKS]
+    worth = [sorted(draw.sample(range(1, 90), style.LEVELS)) for _ in style.LOOKS]
     asked = {event["id"]: draw.randint(1, 4) for event in events["events"]
              if event["id"] and event["kind"] != career.SAFETY and draw.random() < (.6 if event["kind"] == career.TOURNAMENT else .1)}
     return worth, asked
@@ -50,8 +51,9 @@ def made_up(draw):
             rewards=[draw.choice((["part", draw.randrange(9), draw.randint(1, 3)], ["part", draw.randrange(9), draw.randint(1, 3)],
                                   ["look", draw.randrange(3), draw.randint(1, 3)], ["coat", draw.randrange(10), draw.randint(1, 3)],
                                   ["zone", 0, draw.randint(1, 2)], ["car", draw.choice(list(cars))]))
-                     for _ in range(draw.randint(0, 5))]))
-    first = dict(events[0], id=0, kind=0, needs=[], stages=events[0]["stages"][:1], purse=[20000]*3, rewards=[["car", "CAR0"]])
+                     for _ in range(draw.randint(0, 5))],
+            prizes=draw.sample(PRIZES, draw.randint(1, 3)) if kind != career.SAFETY and draw.random() < .4 else []))
+    first = dict(events[0], id=0, kind=0, needs=[], stages=events[0]["stages"][:1], purse=[20000]*3, rewards=[["car", "CAR0"]], prizes=[])
     dear = draw.choice((1, 1, 30))  # Some players can hardly pay for the looks of their car.
     return dict(events=[first, *events], final=events[-1]["id"], cars=cars,
                 prices=[[draw.randrange(100, 3000) for _ in range(3)] for _ in range(9)],
@@ -84,6 +86,7 @@ class Rules(unittest.TestCase):
         cars, (worth, asked) = list(events["cars"]), looks_of(draw, events)
         me = career.Career(events, asked, worth, style.stars(worth))
         safety = [event["id"] for event in events["events"] if event["kind"] == career.SAFETY]
+        chances = [event["id"] for event in events["events"] if event["prizes"]]
         codes = {None: "0", "locked": "1", "money": "2", "safety": "3", "parts": "4", "stars": "5"}
         car = draw.choice(me.by_car and [car for car, by in me.by_car.items() if by in (0, career.NEVER)])
         level = draw.randrange(3)
@@ -93,10 +96,12 @@ class Rules(unittest.TestCase):
 
         def note(answer):
             opened = me.opened()
+            unique = sum(1 << part+2 for part in me.gained if part in range(16, 25))  # Behind the two bits of each level.
             expected.append([answer, *map(str, (me.cash, me.earned, cars.index(me.car),
-                                                sum(level << 2*part for part, level in enumerate(me.fitted)),
+                                                sum(level << 2*part for part, level in enumerate(me.fitted))+unique,
                                                 len(me.missing()), sum(1 << safety.index(number) for number in me.used), *me.stars(),
-                                                *(int(me.free(event)) for event in me.by_zone))),
+                                                *(int(me.free(event)) for event in me.by_zone), me.owes() or 0,
+                                                sum(1 << chances.index(number) for number in me.taken), sum(1 << i for i in me.gained))),
                              *(f"{number}:{codes[me.lock(number)]}" for number in opened)])
         note("0")
         def look(kind, number, level):
@@ -104,6 +109,12 @@ class Rules(unittest.TestCase):
             moves.append(("look", kind, number, level))
         for _ in range(steps):
             opened = [number for number in me.opened() if me.lock(number) is None]
+            if me.owes() is not None and draw.random() < .4:
+                event = me.owes()
+                prize = draw.choice([None, *me.events[event]["prizes"]])
+                me.take(prize, draw.randint(1, 3))
+                note(str(event))
+                moves.append(("take", -1 if prize is None else career.bit(prize), 0, 0))
             what = draw.random()
             if what < .05:
                 # All that a tournament asks for but stars, and the free looks.
@@ -220,6 +231,37 @@ class Rules(unittest.TestCase):
         me.choose("COUPE")
         self.assertEqual([me.free(event) for event in me.by_zone], [True, True])  # Nothing would unlock them.
 
+    def test_one_prize_of_each_event(self):
+        """A player who was away when an event got its prizes still has the choice."""
+        me = career.Career(demo.career())
+        me.begin(0)
+        me.choose("COUPE")
+        self.assertIsNone(me.owes())
+        hood, rims = 3, 8
+        for number in (2, 4, 3, 6):
+            me.finish(number, 0, True)
+        self.assertEqual(me.owes(), 4)
+        with self.assertRaisesRegex(ValueError, "another event"):
+            me.take(["body", 0], 1)
+        me.take(["part", 6])
+        self.assertEqual((me.owes(), me.gained, me.dress(hood, 5, career.PRIZE)), (6, {22}, "locked"))
+        me.take(["body", 4], 5)
+        self.assertEqual((me.owes(), me.gained, me.coat[hood], me.dress(rims, 3, career.PRIZE)), (None, {22, 4}, (5, 4), "locked"))
+        self.assertEqual([me.dress(hood, *pick) for pick in ((0, 0), (5, career.PRIZE))], [None, None])  # It is the player's now.
+        with self.assertRaisesRegex(ValueError, "nobody owes"):
+            me.take()
+        me.finish(5, 0, True)
+        me.take()                         # This car has none of the parts. The next one gets its own.
+        self.assertEqual((me.owes(), me.gained, me.taken), (None, {22, 4, 31}, {4, 5, 6}))
+
+    def test_a_wide_body_counts_for_three(self):
+        points = demo.style()
+        me = career.Career(demo.career(), (), points["worth"], [0])
+        me.finish(9, 0, True)
+        me.take(["body", 0], 2)
+        me.steps = [sum(row[career.PRIZE-1] for row in points["worth"][:3])]
+        self.assertEqual((me.body, me.stars()[0]), (2, 1))
+
     def test_poor_player_gets_a_safety_race(self):
         events = demo.career()
         me = career.Career(events)
@@ -316,11 +358,16 @@ class Table(unittest.TestCase):
         self.assertLessEqual(sum(map(career.advance, title)), career.COLUMN)
 
     def test_bad_tables_are_refused(self):
-        for change in (dict(needs=[50]), dict(stages=[]), dict(rivals=[]), dict(title="X"*60), dict(traffic=9)):
+        for change in (dict(needs=[50]), dict(stages=[]), dict(rivals=[]), dict(title="X"*60), dict(traffic=9), dict(prizes=[["part", 9]]),
+                       dict(prizes=[["body", kind] for kind in range(4)])):
             events = demo.career()
             events["events"][1].update(change)
             with self.subTest(change=change), self.assertRaises(ValueError):
                 career.check(events)
+        events = demo.career()
+        events["events"][0]["prizes"] = [["body", 0]]  # The first race is in somebody else's car.
+        with self.assertRaisesRegex(ValueError, "prizes"):
+            career.check(events)
         for name in ("prices", "looks", "coats"):
             events = demo.career()
             events[name].pop()
@@ -343,13 +390,16 @@ def stored(event, cars):
     put(0x18, "I", event["stars"])
     for name, offset in (("limit", 0x1c), ("purse", 0x28), ("factor", 0x13c)):
         put(offset, "3f", *event[name])
-    for i, (what, value, *level) in enumerate(event["rewards"]):
-        rows = dict(part=career.CATEGORIES, look=career.LOOKS, coat=career.COATS)
-        put(0x38+12*i, "3I", *((0, rows[what][value], *level) if what in rows else (0, career.ZONES, level[0]+1) if what == "zone" else
-                               (2, cars[value], 0)))
+    kinds = dict(part=career.CATEGORIES, look=career.LOOKS, coat=career.COATS, body=(career.WIDE, *career.COATS), vinyls=(career.VINYLS,))
+    rows = [(0, kinds[what][value], *level) if what in kinds else (0, career.ZONES, level[0]+1) if what == "zone" else (2, cars[value], 0)
+            for what, value, *level in event["rewards"]]+[(0, kinds[what][value], career.PRIZE) for what, value in event["prizes"]]
+    if len(rows) < 5:
+        rows.append((0, career.CATEGORIES[1], career.PRIZE))  # A unique suspension changes nothing about any car.
+    for i, row in enumerate(rows):
+        put(0x38+12*i, "3I", *row)
     for i, (track, laps) in enumerate(event["stages"]):
         put(0x78+4*i, "hBB", track%convert.BACKWARD+1000, laps, track >= 2000)
-    put(0x74, "I", len(event["rewards"]))
+    put(0x74, "I", len(rows))
     put(0x98, "I", len(event["stages"]))
     put(0x9c, f"{len(event['needs'])}h", *event["needs"])
     put(0xa8, "HH", event["any"], len(event["needs"]))

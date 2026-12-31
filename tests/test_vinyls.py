@@ -114,14 +114,15 @@ class Package(unittest.TestCase):
         wild = skins.unpack(self.layer(self.cars[CAR]["vinyls"][-1]["sha256"]))["index"]
         self.assertFalse(wild[row:, :column].any())
         self.assertTrue(pcgame.vinyls(self.car)[CAR+"_BODY_1"][1][row:, :column].any())
-        self.assertEqual(self.layer(self.cars[CAR]["lines"]), skins.doors(self.car.lines()))
+        for name, wide in (("lines", False), ("wide", True)):
+            self.assertEqual(self.layer(self.cars[CAR][name]), skins.doors(self.car.lines(wide)))
 
     def test_the_same_files_come_out_of_the_cache(self):
         library = self.root.parent/"art-cache"
         with mock.patch.object(skins, "pack", side_effect=AssertionError("made again")):
-            lines, rows, facts = vinyls.job(self.data, library, CAR)
-        self.assertEqual([kits.digest(raw) for raw in (lines, *(row["raw"] for row in rows))],
-                         [self.cars[CAR]["lines"], *(row["sha256"] for row in self.cars[CAR]["vinyls"])])
+            lines, wide, rows, facts = vinyls.job(self.data, library, CAR)
+        self.assertEqual([kits.digest(raw) for raw in (lines, wide, *(row["raw"] for row in rows))],
+                         [self.cars[CAR]["lines"], self.cars[CAR]["wide"], *(row["sha256"] for row in self.cars[CAR]["vinyls"])])
         self.assertEqual(facts, {name: self.facts[name] for name in facts})
 
     def test_other_packages_are_refused(self):

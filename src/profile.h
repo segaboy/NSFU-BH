@@ -28,7 +28,7 @@ typedef struct {
     // The strips behind 1201 and the drift tracks beside 1302.
     unsigned more_drag[RECORD_STRIPS-1][2];
     unsigned more_track[RECORD_YARDS-1][3];
-    // The player's own mix of parts for every car of the menu, two bits for each part.
+    // The player's own mix of parts for every car of the menu, as in parts.h.
     unsigned mix[24];
     Career career;
     unsigned options, keys; // Of options.h. The keys are those of the first eight actions.
@@ -59,6 +59,7 @@ typedef struct {
     Stats stats;           // All races so far.
     unsigned accent[24];   // The paint of single parts on every car of the menu, and on the one in the career. See looks.h.
     unsigned own_accent;
+    CareerPrizes prizes;   // The unique parts that the player has won in the career.
 } Extras;
 #define EXTRAS_MAGIC 0x3145484eU /* NHE1 */
 #define EXTRAS ((volatile Extras *)0x1a0400u)
@@ -155,7 +156,7 @@ static inline void record_open(volatile Records *p) {
     p->beaten &= 255;
     p->more_beaten &= (1u<<(RECORD_COURSES-RECORD_CIRCUITS))-1;
     if (p->menu_tune>4) p->menu_tune=0;
-    for (int i=0;i<24;i++) p->mix[i] &= 0x3ffff;
+    for (int i=0;i<24;i++) p->mix[i] &= 0x7ffffff;
     p->menu_pro &= 1;
     p->options &= OPTION_ALL;
     if (!p->laps || p->laps>3) p->laps=1;

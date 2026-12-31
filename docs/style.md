@@ -37,7 +37,8 @@ race is over, also for one that is lost. A race that is given up or started agai
 nothing, and a sum below zero takes nothing from the account.
 
 **Stars.** Every level of paint, window tint, neon light, rims and body parts is worth
-something, and a car has up to five stars for all of it together. The garage, the shop and
+something, and a car has up to five stars for all of it together. A unique part counts as a
+fourth level, and a wide body as both bumpers and the skirts of that level. The garage, the shop and
 the pages for its looks show them. Every whole star counts: a car with three stars gets
 three times the points.
 
@@ -100,7 +101,6 @@ The rules follow Michael Malura's re-nfsu, `engine/game/style_points.cpp` and
 | Jumps, full spins, shortcuts and bonus zones pay | The courses have none of them |
 | No Drift Attack | It counts like a circuit race without a winner |
 | Free Run is a race like the others | It pays nothing, because it can go on for hours |
-| Stars also count wide bodies | The port has none, and five stars take all the looks that it has |
 | A tournament asks for a fixed number of stars | Never for more than the looks bring that are open by then |
 | Without stars and money, the career can end for good | The player gets a safety race |
 | The vinyls of the quick race open with the points too | All of them are open |
