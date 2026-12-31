@@ -1647,8 +1647,8 @@ def retold(game, folder, mode, stages, purse, stars=0):
                  limit=[0.]*3, purse=[purse]*3, factor=[1/256]*3, rewards=[])
     told = dict(events=[dict(event, id=0, kind=0, stages=stages[:1], purse=[FIRST_PURSE]*3), event], final=1,
                 cars=dict.fromkeys(cars, 2*FIRST_PRICE) | {cars[0]: FIRST_PRICE}, prices=[[100]*3]*9, looks=[[0]*3]*3)
-    lent = Loan(game)
-    table, briefings = story.pack(told, courses, cars, lent=dict(vars(lent), car=cars[lent.car]))
+    # The recorded drive wins in the car that it was made with, so that one is on loan here, in the looks of the real one.
+    table, briefings = story.pack(told, courses, cars, lent=dict(vars(Loan(game)), car=cars[0]))
 
     def change(raw):
         for load, new in ((game.career, table), (game.briefings, briefings)):
