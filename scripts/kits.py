@@ -157,16 +157,26 @@ class Look:
     def __init__(self, shared, textures, images, lights=None):
         self.shared, self.textures, self.images = shared, textures, dict(images)
         self.lights, self.covers, self.lit, self.plain, self.stuff, self.ids = {}, set(), {}, {}, {}, {}
+        self.dark, self.housing = {}, set()
         for kind, base in (lights or {}).items():
             on = key_from("_ON", base)
             self.lights.update({key_from(side, base): on for side in ("_LEFT", "_RIGHT")})
             self.lights[key_from("_CENTRE", base)] = key_from("_OFF", base)
             self.covers |= {key_from("_GLASS"+side, base) for side in ("_LEFT", "_RIGHT", "_CENTRE")}
+            self.dark.update({key_from(side, base): key_from("_OFF", base) if kind == art.LAMP else on for side in ("_LEFT", "_RIGHT", "_CENTRE")})
             self.lit[on] = kind
             self.plain[key_from("_OFF", base)] = kind
             image = textures.get(on)
             if image is not None:
                 self.images[kind] = np.asarray(image)
+
+    def house(self, solid):
+        """What surrounds the lamps of some lights names their picture as well, with a dark material. That does not shine, unless
+        nothing on this light is a lamp by the name of its material."""
+        pairs = [(material, texture) for material, texture in np.unique(solid.faces[:, 3:], axis=0).tolist()
+                 if texture in self.lights or texture in self.plain or texture in self.lit]
+        lamps = {pair for pair in pairs if "LIGHT" in self.shared.materials.get(pair[0], {}).get("name", "")}
+        self.housing |= set(pairs)-lamps if lamps else set()
 
     def of(self, material, texture, cover=True):
         """The number of a material with a texture. With cover, glass before a light is left out."""
@@ -177,21 +187,21 @@ class Look:
 
     def _new(self, material, texture, cover):
         # Most lights name a side, and the game fills in the picture. A light that names the dark one itself has no other.
-        kind, image = self.plain.get(texture), self.textures.get(texture)
-        if kind is not None and image is not None and kind not in self.ids.values():
+        kind, image, around = self.plain.get(texture), self.textures.get(texture), (material, texture) in self.housing
+        if kind is not None and image is not None and kind not in self.ids.values() and not around:
             self.images[kind] = np.asarray(image)
             self.lit[texture] = kind
-        texture = self.lights.get(texture, texture)
+        texture = (self.dark if around else self.lights).get(texture, texture)
         name = self.shared.materials.get(material, {}).get("name", "")
         if texture in self.covers or texture in DUMMIES or "LIGHTGLASS" in name:
             return NOTHING
         if material == art.PAINT:
             return art.PAINT
-        if texture in self.lit and self.lit[texture] in self.images:
+        if texture in self.lit and self.lit[texture] in self.images and not around:
             return self.lit[texture]
         if material in (art.LENS, art.CLEAR):
             return NOTHING if cover else art.GLASS
-        if material in KNOWN and (material in (art.GLASS, art.CHROME, art.MIRROR, art.BORDER) or material in self.images):
+        if material in KNOWN and (material in (art.GLASS, art.CHROME, art.MIRROR, art.BORDER) or (material in self.images and not around)):
             return material
         number, facts = OTHER-len(self.stuff), self.shared.materials.get(material)
         tint = np.full(3, .5) if facts is None else np.clip((facts["side"]+facts["front"])/2*self.shared.gain, .04, 1.2)
@@ -273,7 +283,8 @@ def rim(solid, look):
     Returns the distances from the axle of the tyre, of the edge of the rim and of its middle, how deep each of
     them and the back of the tyre lie behind the outer side, and the page.
     """
-    points, mat = corners(solid, look)
+    # Behind it, a black disc closes the arch. That is larger than the tyre, and the car has its own dark there.
+    points, mat = corners(art.Solid(solid.vertices, solid.faces[solid.faces[:, 3] != art.WHEEL_BACK], solid.markers), look)
     require(len(mat), "a wheel without faces")
     middle = (points["p"].reshape(-1, 3).max(0)+points["p"].reshape(-1, 3).min(0))/2
     across = points["p"]-middle*[1, 0, 1]
@@ -309,7 +320,13 @@ def rim(solid, look):
     back = points["p"][:, :, 1][np.hypot(across[:, :, 0], across[:, :, 2]) > .8*radius]
     rings = [(radius, float(back.max()-points["p"][:, :, 1].min())), (radius, depth(.95, .995, rubber | ~rubber)),
              (edge*radius, depth(.9*edge, edge, ~rubber)), (.55*edge*radius, depth(.35*edge, .7*edge, spokes if spokes.any() else ~rubber))]
-    return rings, _page(x/edge, y/edge, away, edge, rgb)
+    # Where one can look through the rim, it is dark.
+    wide = art.WIDTH*art.SAMPLES
+    empty = np.setdiff1d(np.arange(wide*art.HEIGHT*art.SAMPLES), pixel[first])
+    u, v = (((at+.5)/art.SAMPLES-size/2)/(art.HEIGHT/2-1) for at, size in ((empty % wide, art.WIDTH), (empty//wide, art.HEIGHT)))
+    dark = np.hypot(u, v) < edge
+    x, y = np.r_[x, u[dark]], np.r_[y, v[dark]]
+    return rings, _page(x/edge, y/edge, np.hypot(x, y), edge, np.concatenate((rgb, np.zeros((np.count_nonzero(dark), 3)))))
 
 
 PAGE = shapes.PAGES["rims"][0]
@@ -370,6 +387,8 @@ def wheels(rings, mounts):
         place = np.array([[(hub[0]+r*np.cos(a), track-side*deep*width/WIDTH, hub[2]+r*np.sin(a)) for a in turn] for r, deep in rings])
         around = np.column_stack((np.cos(turn), np.zeros(RINGS), np.sin(turn)))
         out = np.array([0, side, 0])
+        # The metal leans outward a little, so that the lights run over it. A flat disc would take one of them as a whole.
+        dish = np.array([.5*r/edge*around+out for r, _ in rings])
         # The places of the corners on the page: the tread runs to and fro, so that it closes.
         wave = np.where(np.arange(RINGS) % 2, first, last)
         flat = np.stack([PAGE/2+(PAGE/2-2)*r/edge*np.column_stack((-side*np.cos(turn), -np.sin(turn))) for r, _ in rings])
@@ -378,8 +397,8 @@ def wheels(rings, mounts):
         tread = np.stack([np.column_stack((np.full(RINGS, x), wave)) for x in (last, first, last, last)])
         black = np.full((4, RINGS, 2), 6.5)
         rows = ((band(0, 1), art.TIRE, around[None]+0*place, True, tread), (band(1, 2), art.TIRE, .35*around+out+0*place, True, rubber),
-                (np.concatenate((band(2, 3), 3*RINGS+fan)), mesh.WHEEL_METAL, out+0*place, True, blur),
-                (np.concatenate((band(2, 3), 3*RINGS+fan)), mesh.WHEEL_METAL, out+0*place, False, flat),
+                (np.concatenate((band(2, 3), 3*RINGS+fan)), mesh.WHEEL_METAL, dish, True, blur),
+                (np.concatenate((band(2, 3), 3*RINGS+fan)), mesh.WHEEL_METAL, dish, False, flat),
                 (fan, art.TIRE, 0*place-out, False, black))
         for kind, (row, material, normal, race, spot) in enumerate(rows):
             points_before = number*4*RINGS
@@ -519,7 +538,11 @@ class Car:
             shown = part if at == kind else self.offers[at][0]
             own = key(f"{self.name}_{name}")
             lights[light] = own if shown is None else shown.more.get(TEXTURE, own)
-        return Look(self.shared, self.textures, self.images, lights)
+        look = Look(self.shared, self.textures, self.images, lights)
+        solid = self.models.of(part) if part is not None and kind.endswith("lights") else None
+        if solid is not None:
+            look.house(solid)
+        return look
 
     def _window(self, slot):
         """The corners of the triangles of the place for a decal on a window and its form, or None if the car has none."""

@@ -187,13 +187,13 @@ def marker(place):
 
 
 def wheel(spokes, radius):
-    """A wheel around the origin. Its outer side is at y = 0 and faces to -y."""
+    """A wheel around the origin. Its outer side is at y = 0 and faces to -y. The black disc behind it is larger than the tyre."""
     turn, middle = np.linspace(0, 2*np.pi, 25), (0, .09, 0)
 
     def circle(r, y):
         return [(r*np.cos(a), y, r*np.sin(a)) for a in turn]
     pieces = [demo_car.patch([circle(radius, .184), circle(radius, .02)], art.TIRE, middle), demo_car.patch([circle(radius, .02), circle(.7*radius, 0)], art.TIRE, middle),
-              demo_car.patch([circle(.7*radius, 0), circle(.6*radius, .01)], art.RIM, middle), demo_car.patch([circle(.99*radius, .17), circle(.01, .17)], art.WHEEL_BACK, middle)]
+              demo_car.patch([circle(.7*radius, 0), circle(.6*radius, .01)], art.RIM, middle), demo_car.patch([circle(1.4*radius, .17), circle(.01, .17)], art.WHEEL_BACK, middle)]
     for i in range(spokes):
         a, wide = 2*np.pi*i/spokes, .05*radius
         out, side = np.array([np.cos(a), 0, np.sin(a)]), np.array([-np.sin(a), 0, np.cos(a)])*wide
@@ -358,6 +358,10 @@ def write(folder):
                     pieces += [demo_car.mesh.Surface(here.xyz, here.faces, here.mat*0+20+number, here.uv, here.normals), glass]
                     dressed[20+number] = (word, key(f"{name}_{side}"))
                     dressed[10+number] = (word+"GLASS", key(f"{name}_GLASS_{side}"))
+                    if kind == "taillights" and i:  # Behind the lamp is a dark frame that names the lamp's own picture.
+                        x, y, z = car.brakes()[number]
+                        pieces.append(demo_car.patch([[(x+.02, across, up) for up in (z-.07, z+.07)] for across in (y-.24, y+.24)], 30+number, (0, 0, .7)))
+                        dressed[30+number] = ("CARBONFIBER", key(f"{name}_{side}"))
                 whole = demo_car.join(*pieces)
                 more["TEXTURE_NAME"] = key(name)
                 lit = car.brakes() if kind == "taillights" else car.beams(style)
@@ -453,7 +457,8 @@ def write(folder):
     files = {"Global/GLOBALB.BUN": globalb(parts, [("OTHER", 25, mounts), (CAR, TYRE, mounts), ("VAN", 0, corners, (30., (1, 2, 3))),
                                                    ("BUS", 0, corners, (0., (1,)))],
                                            [*(material(name) for name in ("CARSKIN", "REGPAINTBLUE", "CHROME", "MAGSILVER", "PIPE_INSIDE", "HEADLIGHTGLASS")),
-                                            material("GREENGLASS", high=(.2, .8, .4))], everywhere),
+                                            material("GREENGLASS", high=(.2, .8, .4)), material("BRAKELIGHT"), material("HEADLIGHT"),
+                                            material("CARBONFIBER", .02, (.04, .04, .04))], everywhere),
              "FrontEnd/FrontB.lzc": presets(rides), "Cars/VAN/GEOMETRY.BIN": bytes(street.raw), "Cars/VAN/TEXTURES.BIN": textures({"VAN_TIRE": stock[art.TIRE]}),
              f"Cars/{CAR}/VINYLS.BIN": textures(layers, paletted=True), "Cars/TEXTURES.BIN": textures(common), f"Cars/{CAR}/GEOMETRY.BIN": bytes(geometry.raw),
              f"Cars/{CAR}/TEXTURES.BIN": textures(own),

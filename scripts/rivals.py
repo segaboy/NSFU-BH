@@ -732,8 +732,12 @@ class Ride:
             rgb, shown = self.street.tint(self.pick(SPOILER_PAINT, PAINT))
             skin = np.clip(rgb*shown, 0, 255)[None, None]
         pictures = {} if self.tuned else {key(f"{self.car}_SKIN1"): self.picture(f"{self.car}_SKIN{self.number}")}
-        return Coat(self.street, self.textures, self.images(), lights, skin, self.tinted(),
+        look = Coat(self.street, self.textures, self.images(), lights, skin, self.tinted(),
                     self.decals(slot) if slot in range(HOOD_DECAL, 30) else None, pictures)
+        for solid in map(self.solid, (13, 14)):
+            if solid is not None:
+                look.house(solid)
+        return look
 
     def solid(self, slot):
         part = self.slots.get(slot)

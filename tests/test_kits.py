@@ -87,6 +87,25 @@ class Rows(unittest.TestCase):
         self.assertNotEqual(look.of(plain, dark), mesh.HEADLAMP)
         np.testing.assert_array_equal(look.images[mesh.HEADLAMP], demo_car.pictures(lamp=1)[mesh.HEADLAMP])
 
+    def test_the_frame_of_a_lamp_stays_dark(self):
+        """It names the picture of the lamp, but its material is no light. A light without any material of that name shines as a whole."""
+        car = kits.Car(self.shared, CAR)
+        part = car.offers["taillights"][1]
+        look, solid, left = car.look("taillights", part), car.models.of(part), kits.key_from("_LEFT", part.more[kits.TEXTURE])
+        lamp, frame = art.key("BRAKELIGHT"), art.key("CARBONFIBER")
+        self.assertEqual({*solid.faces[solid.faces[:, 4] == left, 3]}, {lamp, frame})
+        number = look.of(frame, left)
+        self.assertEqual(look.of(lamp, left), art.LAMP)
+        self.assertLess(number, kits.OTHER+1)
+        rgb, _ = look.colour(np.array([number, art.LAMP]), np.zeros((2, 3)), np.array([[-1., 0, 0]]*2), np.full((2, 2), .5))
+        self.assertLess(rgb[0].max(), 40)
+        self.assertGreater(rgb[1].max(), 120)
+        solid.faces = solid.faces[solid.faces[:, 3] == frame]
+        look = car.look()
+        look.lights, look.lit = dict.fromkeys((left,), 5), {5: art.LAMP}
+        look.house(solid)
+        self.assertEqual((look.housing, look.of(frame, left)), (set(), art.LAMP))
+
     def test_a_roof_with_its_pillars_gets_more_of_the_budget(self):
         def of(count):
             return mesh.Surface(np.zeros((3, 3)), np.zeros((count, 3), int), np.zeros(count), np.zeros((count, 3, 2)), np.zeros((count, 3, 3)))
