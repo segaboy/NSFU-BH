@@ -1,5 +1,49 @@
 # NSFU-BH engineering log
 
+## 2026-12-31 / 0.29.0
+
+### An engine that follows the pedal
+
+An engine of the PC game is four loops, and four more of its exhaust. Until 0.28.0 the port only
+looked at how fast each loop turned and played the two around the speed of the engine. On the
+throttle the exhaust grew louder, and that was all that the pedal did.
+
+The banks of the engines know more. A small program lies in front of their sounds, and it has
+eleven tables. No one has described them, but [their shape says what most of them are
+for](sounds.md#the-curves-of-an-engine): which loops belong to the throttle, how loud they are at each
+speed, when a fast one takes over from a slow one, and how fast they play.
+
+| Question | Answer |
+| --- | --- |
+| Is that how the PC game does it? | It is the reading that explains eight of the tables without a contradiction. Nobody has confirmed it. The port does not know what two others are for, and leaves them out |
+| Who blends the loops? | The ARM7 beside the sound chip, in steps of two milliseconds. The curves lie in the sound memory with the loops, 708 bytes for each engine |
+| How does the converter know the speed of a loop? | All 32 loops of an engine play one note, so it looks for the note that fits all of them. Before, each recording had to agree with itself first, and two of the 16 most likely came out an octave wrong |
+| Is the engine louder now? | About as loud as before near the redline, and up to 4 dB quieter between a third and half of it, where the curves say so |
+
+### Light on rims
+
+In the garage the rims of the real cars looked like brass from some angles. A rim is one picture on a
+disc that is nearly flat. When the reflection of a street light lay on it, the spokes and the dark
+between them had the same colour. [Most of the light only brightens the picture](looks.md#how-it-works)
+now, and the dark stays dark. This holds for the cars of the race as well, also on board v19.
+
+### Checks
+
+All of them ran on one build of the made-up game, without a display.
+
+| Check | Result |
+| --- | --- |
+| `check_hub.py`, 49 cases | All pass. The slowest frame takes 26.2 of 33.3 ms |
+| `check_courses.py --menu`, seven courses from the launchers and again from the menu | The same place, time, hits and points on both ways and as in 0.28.0, and no late frame. The slowest one takes 27.1 ms |
+| `causal.py --fixture` | 40 of 40 processors change what the player sees or hears when they stop |
+| Unit tests | 598 in 75 modules, all pass. 21 of them need game data or programs that this machine does not have, and skip |
+
+Two of the tests failed at first, because they asked for the old behaviour. One had engines without
+curves, and the other one wanted rims to gleam like bare pipes.
+
+Nobody has listened to the new engines on the PC yet, and the converter has seen the curves of the
+real ones only as printed tables.
+
 ## 2026-12-31 / 0.28.0
 
 ### Wide bodies

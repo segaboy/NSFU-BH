@@ -4,12 +4,12 @@
 The player's own game data has them in banks. How a bank stores its sounds follows Michael Malura's re-nfsu,
 engine/audio/sound_bank.cpp, pt_header.cpp and ea_xa.cpp, and which of them the game plays engine/audio/game_sounds.cpp
 and race_sounds.cpp. See NOTICE. Changed for NSFU-BH: the four loops of an engine play side by side instead of one alone.
-For that, this listens to them and finds the speed at which each one was recorded.
+For that, this listens to them and finds the speed at which each one was recorded, and it reads the curves of their bank.
 """
 import argparse
 from dataclasses import replace
-from itertools import product
 import json
+import math
 from pathlib import Path
 import struct
 
@@ -105,13 +105,8 @@ def once(clip):
 
 OCTAVE = 96                       # Steps of the scale on which this compares frequencies.
 LOWEST, SPAN = 10., 9*OCTAVE      # Hertz of its first step, and all of its steps.
-FIRING = 22., 480.                # Hertz between which the cylinders of a car ignite.
-CHOICES = 12                      # Candidates for each loop.
+FIRING = 40., 480.                # Hertz between which the cylinders of a car ignite in these loops.
 BETWEEN = 1/2, 1/3, 2/3, 1/4, 3/4, 1/5, 2/5, 3/5, 4/5  # Of the time from one ignition to the next.
-# What it costs a loop to lie an octave beside those of the other recordings, and what it brings if the loops at the same place
-# of both banks are equally fast. In an engine whose loops play one note each recording has octaves of its own.
-APART, TWINS = 1., 1.5
-APART_ON_A_NOTE, TWINS_ON_A_NOTE = .15, .3
 CYLINDERS = 4, 6, 8
 SLOWEST, FASTEST = 3400, 9500     # Turns per minute between which the fastest loop of an engine lies.
 USUAL = 8500                      # Few engines go beyond this one.
@@ -161,118 +156,26 @@ def repeats(clip):
     return fit
 
 
-def aside(steps):
-    """How many steps these are beside a whole number of octaves."""
-    return abs((steps+OCTAVE//2) % OCTAVE-OCTAVE//2)
+def ignitions(*recordings):
+    """For each recording of an engine the frequency of the ignitions in its loops and in those of the exhaust, and how sure this
+    is from 0 to 1.
 
-
-def listen(engine, exhaust):
-    """Which steps of the scale the loops of one recording may have, for its engine and for its exhaust, and how well each pair of
-    both fits.
-
-    Many frequencies fit a single loop, such as the half and the double of the right one. But all loops of an engine
-    show the same pattern of tones at different heights, and those at the same place of both banks mostly have the same speed.
-    This returns a function, because there are two kinds of engines: the loops play one note in several octaves, or all of them
-    have different speeds.
+    A recording is a list with the loops of the engine and one with those of the exhaust. All loops of an engine in the game
+    play one note: the first and the third one the same, and the second and the fourth one an octave higher, also in the
+    recordings of its other levels. A single loop often fits as well at the half or the double. All of them together do not.
     """
-    loops = [*engine, *exhaust]
-    lines = np.array(list(map(outline, loops)))
-    fits = 2*np.array([repeats(loop)(scale(np.arange(SPAN))) for loop in loops])
+    fits = [[[repeats(loop) for loop in side] for side in both] for both in recordings]
     first, last = (round(OCTAVE*np.log2(f/LOWEST)) for f in FIRING)
-    choices = []
-    for fit in fits:
-        peak = np.flatnonzero((fit[1:-1] >= fit[:-2]) & (fit[1:-1] > fit[2:]))+1
-        peak = peak[(peak >= first) & (peak <= last)]
-        choices.append(peak[np.argsort(-fit[peak])][:CHOICES])
-    pattern = np.arange(-OCTAVE, round(3.3*OCTAVE))  # From an octave below the ignitions to their tenth multiple.
-
-    def alike(i, j):
-        """How well the patterns of two loops lie on each other for all pairs of their candidates."""
-        a, b = ([lines[k][np.clip(at+pattern, 0, SPAN-1)] for at in choices[k]] for k in (i, j))
-        return np.array([[np.corrcoef(x, y)[0, 1] for y in b] for x in a])
-
-    def side(which):
-        """All sets for one bank, how well they fit, and what costs an engine of each kind: loops with the same speed, and
-        those beside the note of the others."""
-        sets = np.array(list(product(*(range(len(choices[i])) for i in which))))
-        score = sum(fits[i][choices[i][sets[:, n]]] for n, i in enumerate(which))
-        for n, i in enumerate(which):
-            for m in range(n):
-                score = score+alike(which[m], i)[sets[:, m], sets[:, n]]
-        steps = np.array([choices[i][sets[:, n]] for n, i in enumerate(which)])
-        at = np.sort(steps, 0)
-        gap = np.diff(at, axis=0)
-        # Nobody records them further apart than this.
-        score = score-3*np.sum(gap > 1.6*OCTAVE, 0)-np.square(at.mean(0)/OCTAVE-np.log2(110/LOWEST))
-        return steps, score, np.sum(gap < .1*OCTAVE, 0), len(steps)-(aside(steps[:, None]-steps) <= 2).sum(1).max(0)
-    half = len(engine)
-    banks = [side(which) for which in (range(half), range(half, len(loops)))]
-
-    def candidates(note, twins):
-        """The best sets for both banks of an engine whose loops play one note, or have different speeds."""
-        kept = []
-        for steps, score, same, beside in banks:
-            score = score-3*(beside if note else same)
-            best = np.argsort(-score)[:300]
-            kept.append((steps[:, best], score[best]))
-        (a, one), (b, two) = kept
-        fits = one[:, None]+two+twins*(abs(a[:, :, None]-b[:, None, :]) <= 2).sum(0)
-        if note:                      # Both banks play the same one.
-            fits -= 3*(aside(a[0][:, None]-b[0]) > 2)
-        return a, b, fits
-    return candidates
-
-
-def speeds(*recordings):
-    """For each recording of an engine the frequency of the ignitions in its loops, in those of the exhaust, and how sure this is
-    from 0 to 1.
-
-    A recording is a list with the loops of the engine and one with those of the exhaust. Whoever records an engine again after
-    every change to it does that at about the same speeds. So one that lies apart from the others has to fit better there.
-    """
-    heard = [listen(*both) for both in recordings]
-
-    def agree(note, twins, cost):
-        """The best pairs of sets if all recordings are of one kind: the sum of their scores, the sets, and which of them."""
-        found = [candidates(note, twins) for candidates in heard]
-
-        def choose(middle):
-            """The best pair for each recording if this is where they all should lie, and its score with those of all others."""
-            def apart(steps, at):
-                return cost*np.minimum(abs(np.sort(steps, 0)-at[:, None])/OCTAVE, 1).sum(0)
-            picked = []
-            for a, b, fits in found:
-                fits = fits-apart(a, middle[0])[:, None]-apart(b, middle[1]) if len(found) > 1 else fits
-                picked.append((*np.unravel_index(np.argmax(fits), fits.shape), fits))
-            return picked
-
-        def between(picked):
-            return [np.median([np.sort(sets[side][:, pick[side]]) for sets, pick in zip(found, picked)], 0) for side in (0, 1)]
-        tries = []
-        for a, b, fits in found:  # Each of them may be the one that is right.
-            n, m = np.unravel_index(np.argmax(fits), fits.shape)
-            picked = choose([np.sort(a[:, n]), np.sort(b[:, m])])
-            for _ in range(8):
-                picked = choose(between(picked))
-            tries.append((sum(fits[n, m] for n, m, fits in picked), picked))
-        best, picked = max(tries, key=lambda row: row[0])
-        return best, found, picked
-    several, one = (agree(note, TWINS, APART) for note in (False, True))
-    _, found, picked = several if several[0] >= one[0] else agree(True, TWINS_ON_A_NOTE, APART_ON_A_NOTE)
-    result = []
-    for loops, (a, b, _), (n, m, fits) in zip(recordings, found, picked):
-        # The best set in which the engine has another speed somewhere says how clear this one is.
-        other = fits[(abs(a-a[:, [n]]) > 3).any(0)]
-        sure = float(np.clip((fits[n, m]-other.max())/3, 0, 1)) if len(other) else 1.
-        # The last search takes smaller steps.
-        near = [[float(max(scale(at+np.linspace(-1, 1, 41)), key=repeats(loop))) for loop, at in zip(bank, steps)]
-                for bank, steps in zip(loops, (a[:, n], b[:, m]))]
-        result.append((*near, sure))
-    return result
+    at = np.arange(first, last-OCTAVE+1)
+    total = np.mean([fit(scale(at+OCTAVE*(i % 2))) for both in fits for side in both for i, fit in enumerate(side)], 0)
+    note = at[np.argmax(total)]
+    sure = float(np.clip((total.max()-total[abs(at-note) > 3].max())/.3, 0, 1))
+    # The last search takes smaller steps, and each loop for itself.
+    return [(*([float(max(scale(note+OCTAVE*(i % 2)+np.linspace(-2, 2, 81)), key=fit)) for i, fit in enumerate(side)] for side in both), sure) for both in fits]
 
 
 def cylinders(recordings, often):
-    """How many cylinders an engine has, and how well each number fits. often is what speeds() returns.
+    """How many cylinders an engine has, and how well each number fits. often is what ignitions() returns.
 
     No two cylinders sound the same, so a loop is most like itself when all of them have ignited once. In many engines
     they sit in two rows that ignite in turns, so only even numbers of ignitions compare.
@@ -304,32 +207,77 @@ def read(data, name, places):
     return bank(local(data, BANK.format(name)).read_bytes(), places)
 
 
-def ladder(loops, ignitions, count):
-    """The loops of an engine in the order of their speeds, and of those that are equally fast the loudest one."""
-    found = []
-    for often, loop in sorted(zip(ignitions, loops), key=lambda pair: pair[0]):
-        loop = replace(loop, speed=120*often/count)   # Each cylinder ignites once in two turns.
-        if not found or loop.speed > 1.06*found[-1].speed:
-            found.append(loop)
-        elif soundbank.loudness(loop) > soundbank.loudness(found[-1]):
-            found[-1] = loop
+# The program that plays the sounds of an engine lies in front of them, and has its curves as tables. Nobody has described
+# them. These are the number of their values and the largest input. In their order: how loud each loop is, how loud its first
+# and its last two loops are at each speed, two that say when the fast one of these two takes over, two of which nobody knows
+# anything, the speed itself, a quarter of a cosine, one that is on without the pedal, and one that is on with it. So the
+# first two loops should be those of a car that coasts, and the last two those on the throttle.
+TABLES = [(4, 3), *[(128, 1024)]*6, (1024, 1024), (1024, 1023), *[(128, 32767)]*2]
+RECORDED = 4096                   # As fast as recorded, in the table for the speed.
+REDLINE = 8000                    # Of a car like those in the game, in turns per minute.
+
+
+def tables(raw):
+    """All tables in front of the sounds of a bank, as pairs of the largest input and the values.
+
+    A table starts with the bytes of a value, the number of values, the largest input, and how many values one step of it is.
+    """
+    end, found, at = struct.unpack_from("<I", raw, 0x20)[0], [], 0x30
+    while at+16 <= end:
+        size, count, zero, most, step = struct.unpack_from("<2H2If", raw, at)
+        if size in (1, 2) and count > 1 and not zero and most and math.isclose(step*most, count-1, rel_tol=1e-5) and at+16+size*count <= end:
+            found.append((most, np.frombuffer(raw, f"<u{size}", count, at+16)))
+            at += 16+(size*count+3 & ~3)
+        else:
+            at += 4
     return found
 
 
+def balance(values):
+    """How loud the four loops are beside each other. This is a guess about their table, so none gets below a quarter."""
+    if not values.max() or sorted(values.tolist()) in ([0, 1, 2, 3], [1, 2, 3, 4]):
+        return np.ones(4)             # It only counts them.
+    return np.clip(values/values.max(), .25, 1)
+
+
+def blend(sides, heard):
+    """The Curves of an engine from the tables of its two sides, how loud each loop is, and how fast it was recorded.
+
+    heard has the speeds that this heard. The first loop says what the table for the speed means. An engine sounds
+    the same if all speeds are an octave higher, so the redline tells which one is right.
+    """
+    if any([(len(values), most) for most, values in side] != TABLES for side in sides):
+        return None, np.ones((2, 4)), heard
+
+    def along(values):
+        return np.interp(np.linspace(0, 1, soundbank.POINTS), np.linspace(0, 1, len(values)), values)
+    speed = along(sides[0][7][1])/RECORDED*heard[0][0]
+    octave = 2.**np.round(np.log2(REDLINE/max(speed[-1], 1)))
+    loud, slow = (np.array([[along(values)/max(1, *(row.max() for _, row in side[1:5])) for _, values in side[first:first+2]] for side in sides])
+                  for first in (1, 3))
+    return soundbank.Curves(np.maximum.accumulate(np.maximum(speed*octave, 1)), loud, slow), \
+        np.array([balance(side[0][1]) for side in sides]), heard*octave
+
+
 def engines(data):
-    """All engines for soundbank.BANKS, and how sure their speeds are."""
+    """All engines for soundbank.BANKS, and what this found out about them."""
     found, sure = {}, {}
     for family in range(soundbank.FAMILIES):
         folders = [f"CAR_{family}/ENG_UG_{level}/" for level in range(soundbank.LEVELS)]
-        loops = [[list(map(looped, read(data, f"{folder}C{family}U{level}_M0_{side}", (1, 2, 3, 4)))) for side in ("ENG", "EXH")]
-                 for level, folder in enumerate(folders)]
-        often = speeds(*loops)
+        names = [[f"{folder}C{family}U{level}_M0_{side}" for side in ("ENG", "EXH")] for level, folder in enumerate(folders)]
+        loops = [[list(map(looped, read(data, name, (1, 2, 3, 4)))) for name in both] for both in names]
+        often = ignitions(*loops)
         count, fits = cylinders(loops, often)
         for level, folder in enumerate(folders):
             name = f"engine {family} {level}"
-            sides = [ladder(loops[level][side], often[level][side], count) for side in (0, 1)]
-            found[name] = soundbank.engine(*sides, list(map(once, read(data, folder+f"SHIFTING_{SHIFTS[level]}", (1, 2)))))
-            sure[name] = dict(cylinders=count, fits={other: round(fit, 2) for other, fit in fits.items()}, sure=round(often[level][2], 2))
+            # Each cylinder ignites once in two turns.
+            curves, loud, turns = blend([tables(local(data, BANK.format(side)).read_bytes()) for side in names[level]],
+                                        120*np.array(often[level][:2])/count)
+            sides = [[replace(loop, speed=float(speed), level=float(share)) for loop, speed, share in zip(*side)] for side in zip(loops[level], turns, loud)]
+            gears = list(map(once, read(data, folder+f"SHIFTING_{SHIFTS[level]}", (1, 2))))
+            found[name] = soundbank.engine(*sides, gears, curves or soundbank.usual(REDLINE))
+            sure[name] = dict(cylinders=count, fits={other: round(fit, 2) for other, fit in fits.items()}, sure=round(often[level][2], 2),
+                              curves=bool(curves), redline=round(float(found[name].curves.speed[-1])), balance=np.round(loud, 2).tolist())
     return found, sure
 
 

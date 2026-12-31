@@ -5,6 +5,7 @@ The game has groups of sounds: what every race needs, the engines of the rivals,
 the tyres and the nitrous of the player's car, of which the menu loads the ones that fit the car. src/voices.h says
 what lies in a group. A group has its place in the 2 MB of sound memory and so a budget. Its sounds stay as they are
 while they fit. After that the longest ones take four bits for each sample, and at last fewer samples.
+The group of an engine also has the curves that blend its loops, as src/blend.h does it.
 Nothing in here knows a file of the PC game, so demo.py uses it too.
 """
 from dataclasses import dataclass, replace
@@ -27,13 +28,15 @@ FOLDER = "sounds"
 HEADER = (g.SRC/"voices.h").read_text("utf-8")
 AT = {name: int(value, 16) for name, value in re.findall(r"#define SOUND_(\w+) (0x[0-9a-f]+)u", HEADER)}
 FAMILIES = LEVELS = LOOPS = 4     # Of the engines, and the loops of each.
+POINTS = 65                       # The curves of an engine have so many, from standstill to its redline.
 GROUPS = "common", "rivals", "engine", "tyres", "nitrous"
 SOUNDS = dict(common=15, rivals=FAMILIES, engine=2*LOOPS+2, tyres=2, nitrous=3)
 BUDGET = dict(common=400 << 10, rivals=200 << 10, engine=640 << 10, tyres=200 << 10, nitrous=160 << 10)
 # The groups to choose from, in the order of HubSounds in src/hub.h.
 BANKS = {"common": "common", "rivals": "rivals", **{f"engine {family} {level}": "engine" for family in range(FAMILIES) for level in range(LEVELS)},
          "tyres": "tyres", "tyres 2": "tyres", "drift tyres": "tyres", "drift tyres 2": "tyres", "nitrous": "nitrous", "nitrous 2": "nitrous"}
-GROUP, SOUND = struct.Struct("<4sI8x"), struct.Struct("<I3H2BI")
+GROUP, SOUND = struct.Struct("<4s2I4x"), struct.Struct("<I3H2BI")
+BLEND = struct.Struct(f"<{2*LOOPS}I{POINTS+1}H{8*(POINTS+3)}B")
 LISTED = struct.Struct(f"<4sI{len(GROUPS)}I{2*len(BANKS)}I24B")
 SECTOR = 2048
 PLAIN, PACKED = 0, 2              # Formats of the chip: 16 bits, and the four bits of Yamaha's ADPCM.
@@ -51,6 +54,25 @@ class Clip:
     loop: tuple = None
     level: float = 1.             # How loud it is beside the others.
     speed: float = 0.             # Of the engine in a loop, in turns per minute.
+
+
+@dataclass
+class Curves:
+    """How an engine changes from standstill to its redline, in even steps.
+
+    The engine and its exhaust have two pairs of loops each, a slow and a fast one: the first pair while the car coasts,
+    the second one on the throttle.
+    """
+    speed: np.ndarray             # How fast it sounds, in turns per minute.
+    loud: np.ndarray              # Of each pair for each side, from 0 to 1.
+    slow: np.ndarray              # The share of its slow loop. 0 is silent, 1 leaves nothing to the fast one.
+
+
+class Engine(list):
+    """The sounds of an engine in the order of src/voices.h, and the curves that blend its loops."""
+    def __init__(self, sounds, curves):
+        super().__init__(sounds)
+        self.curves = curves
 
 
 # -------------------------------------------------------------- recordings
@@ -137,9 +159,9 @@ def leveled(clips, loud):
 
     The samples stay as they are for less. For more they grow, but only until the highest one reaches its limit.
     """
-    gain = loud/max(1, *map(loudness, clips))
+    gain = loud/max(1, *(clip.level*loudness(clip) for clip in clips))
     if gain <= 1:
-        return [replace(clip, level=gain) for clip in clips]
+        return [replace(clip, level=gain*clip.level) for clip in clips]
     gain = min(gain, 32000/max(1, *(abs(np.asarray(clip.pcm, float)).max() for clip in clips)))
     return [replace(clip, pcm=np.asarray(clip.pcm, float)*gain) for clip in clips]
 
@@ -154,12 +176,24 @@ def common(tones, wind, scrape, hits):
     return [*leveled(tones, LOUD["tones"]), *leveled([wind], LOUD["wind"]), *leveled([scrape], LOUD["scrape"]), *leveled(hits, LOUD["hits"])]
 
 
-def engine(loops, exhaust, gears):
-    """The loops come in the order of their speeds. One at twice the speed of another is three decibels louder."""
-    found = []
-    for side in (loops, exhaust):
-        found += [*(leveled([loop], LOUD["engine"]*(loop.speed/side[-1].speed)**.5)[0] for loop in side), *[None]*(LOOPS-len(side))]
-    return found+leveled(gears, LOUD["gears"])
+def usual(redline, exhaust=.1):
+    """Curves for an engine of which nobody knows them. Coasting it grows a little louder with its speed. On the throttle its
+    power does that, and the exhaust comes later than the engine by this share of all speeds."""
+    at = np.linspace(0, 1, POINTS)
+
+    def power(late):
+        return .35+.65*np.sin(np.pi/2*np.clip((at-late)/(.85-late), 0, 1))**2
+    return Curves(np.maximum(at, .02)*redline,
+                  np.array([[.45+.3*at, power(.05)], [.5+.1*at, power(.05+exhaust)]]),
+                  np.array([[np.clip((.62+late-at)/.36, 0, 1)]*2 for late in (0, exhaust)]))
+
+
+def engine(loops, exhaust, gears, curves):
+    """Both sides have a slow and a fast loop while the car coasts, and the same two on the throttle.
+
+    They keep the loudness that they have beside each other. The loudest one of each side is as loud as the other side's.
+    """
+    return Engine([*leveled(loops, LOUD["engine"]), *leveled(exhaust, LOUD["engine"]), *leveled(gears, LOUD["gears"])], curves)
 
 
 def tyres(side, spin):
@@ -171,12 +205,22 @@ def nitrous(burn, burnt, ignite):
 
 
 def rivals(banks):
-    """What is heard of the engines of other cars. From a distance the exhaust is what is left of one, here at a high speed."""
-    return [[loop for loop in banks[f"engine {family} 1"][LOOPS:2*LOOPS] if loop][:3][-1] for family in range(FAMILIES)]
+    """What is heard of the engines of other cars. From a distance the exhaust is what is left of one, here on the throttle and fast."""
+    return [banks[f"engine {family} 1"][2*LOOPS-1] for family in range(FAMILIES)]
+
+
+def blended(curves, loops):
+    """The EngineCurves of src/voices.h for these loops."""
+    speed = np.rint(4*np.append(curves.speed, curves.speed[-1])).astype(int)
+    parts = [np.pad(np.rint(255*np.asarray(part, float)).astype(int), ((0, 0), (0, 0), (0, 3)), "edge") for part in (curves.loud, curves.slow)]
+    require(len(speed) == POINTS+1 and all(part.shape == (2, 2, POINTS+3) and part.min() >= 0 and part.max() <= 255 for part in parts)
+            and speed[0] > 0 and speed[-1] < 1 << 16 and (np.diff(speed) >= 0).all(), "the curves of an engine are out of range")
+    return BLEND.pack(*(round(2**28/loop.speed) for loop in loops), *speed.tolist(), *(value for part in parts for value in part.ravel().tolist()))
 
 
 def pack(clips, budget):
     """A SoundGroup of these clips, and how each of them is stored. None is a sound that the player's data lacks."""
+    curves = blended(clips.curves, clips[:2*LOOPS]) if isinstance(clips, Engine) else b""
     clips = [clip and shortened(clip, LONGEST) for clip in clips]
     forms = [PLAIN if clip else None for clip in clips]
 
@@ -187,7 +231,7 @@ def pack(clips, budget):
     def most(i):
         # The loops of an engine are heard all the time, so they come last.
         return forms[i] == PLAIN and not clips[i].speed, forms[i] == PLAIN, size(i)
-    while GROUP.size+SOUND.size*len(clips)+sum(map(size, range(len(clips)))) > budget:
+    while GROUP.size+SOUND.size*len(clips)+len(curves)+sum(map(size, range(len(clips)))) > budget:
         i = max((i for i in range(len(clips)) if clips[i]), key=most)
         if forms[i] == PLAIN:
             forms[i] = PACKED
@@ -199,7 +243,7 @@ def pack(clips, budget):
     raws = {i: values.tobytes() for i, values in enumerate(pcm) if values is not None}
     if small:
         raws.update(zip(small, adpcm([pcm[i] for i in small])))
-    rows, data, at = b"", b"", GROUP.size+SOUND.size*len(clips)
+    rows, data, at = b"", b"", GROUP.size+SOUND.size*len(clips)+len(curves)
     for i, clip in enumerate(clips):
         if not clip:
             rows += bytes(SOUND.size)
@@ -208,7 +252,7 @@ def pack(clips, budget):
         require(0 < end <= LONGEST and 0 <= clip.level <= 1 and clip.rate < 2*CHIP, "a bad sound")
         rows += SOUND.pack(at+len(data), start, end, round(32768*clip.rate/CHIP), forms[i], round(255*clip.level), round(4*clip.speed))
         data += raws[i]+bytes(-len(raws[i]) % 4)
-    return GROUP.pack(b"NSG1", len(clips))+rows+data, \
+    return GROUP.pack(b"NSG1", len(clips), curves and at-len(curves) or 0)+rows+curves+data, \
         [clip and dict(rate=round(clip.rate), seconds=round(len(clip.pcm)/clip.rate, 2), bits=4 if form == PACKED else 16, level=round(clip.level, 2),
                        loud=round(20*np.log10(max(clip.level*loudness(clip), 1)/32768), 1), **({"speed": round(clip.speed)} if clip.speed else {}))
          for clip, form in zip(clips, forms)]
@@ -216,15 +260,23 @@ def pack(clips, budget):
 
 def about(raw):
     """The rows of a group. Every sound has to lie inside of it."""
-    magic, count = GROUP.unpack_from(raw)
-    require(magic == b"NSG1" and GROUP.size+SOUND.size*count <= len(raw), "not a group of sounds")
+    magic, count, curves = GROUP.unpack_from(raw)
+    first = GROUP.size+SOUND.size*count+(BLEND.size if curves else 0)
+    require(magic == b"NSG1" and first <= len(raw) and curves in (0, first-BLEND.size), "not a group of sounds")
     rows = [dict(zip(("at", "start", "end", "rate", "format", "level", "speed"), row))
             for row in SOUND.iter_unpack(raw[GROUP.size:GROUP.size+SOUND.size*count])]
     for row in rows:
         size = (row["end"]+1)//2 if row["format"] == PACKED else 2*row["end"]
         require(row["start"] <= row["end"] and row["format"] in (PLAIN, PACKED) and row["at"] % 4 == 0 and row["at"]+size <= len(raw)
-                and (not size or row["at"] >= GROUP.size+SOUND.size*count and row["rate"]), "a bad row in a group of sounds")
+                and (not size or row["at"] >= first and row["rate"]), "a bad row in a group of sounds")
     return rows
+
+
+def curves(raw):
+    """The curves in the group of an engine."""
+    values = np.array(BLEND.unpack_from(raw, GROUP.unpack_from(raw)[2])[2*LOOPS:])
+    loud, slow = (part.reshape(2, 2, -1)[:, :, :POINTS]/255 for part in np.split(values[POINTS+1:], 2))
+    return Curves(values[:POINTS]/4, loud, slow)
 
 
 def heard(raw, row):
@@ -241,12 +293,11 @@ def keep(package, base, banks, families):
     require(set(banks) == set(BANKS) and all(0 <= family < FAMILIES for family in families.values()), "some sounds are missing")
     folder, notes = Path(package)/FOLDER, {}
     folder.mkdir()
-    index = dict(version=1, base_sha256=base, families=families, banks={})
+    index = dict(version=2, base_sha256=base, families=families, banks={})
     for name, group in BANKS.items():
         require(len(banks[name]) == SOUNDS[group], f"{name} has another number of sounds")
-        speeds = [[clip.speed for clip in part if clip] for part in (banks[name][:LOOPS], banks[name][LOOPS:2*LOOPS])]
-        require(group != "engine" or all(part and part[0] > 0 and all(a < b for a, b in zip(part, part[1:])) for part in speeds),
-                f"the loops of {name} need the order of their speeds")
+        require(group != "engine" or isinstance(banks[name], Engine) and all(clip and clip.speed > 0 for clip in banks[name][:2*LOOPS]),
+                f"{name} needs its curves, and the speed of each loop")
         raw, notes[name] = pack(banks[name], BUDGET[group])
         about(raw)
         index["banks"][name] = g.digest(raw)
@@ -263,7 +314,7 @@ def load(package, base):
     if not path.is_file():
         return {}
     index = json.loads(path.read_text("utf-8"))
-    require(index["version"] == 1 and index["base_sha256"] == base and set(index["banks"]) == set(BANKS), "the sounds belong to another package")
+    require(index["version"] == 2 and index["base_sha256"] == base and set(index["banks"]) == set(BANKS), "the sounds belong to another package")
     return index
 
 

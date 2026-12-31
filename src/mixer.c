@@ -4,7 +4,7 @@
  * from the disc, and plays the bass of music.py on the clock of the 68000.
  * Levels and pitches move in steps of two milliseconds, so that a new picture
  * does not click. */
-#include "voices.h"
+#include "blend.h"
 #include "xa.h"
 
 #define WORD(a) (*(volatile uint32_t *)(a))
@@ -23,6 +23,7 @@ enum { BASS, MUSIC=2, LOOPS=4, ENGINE=LOOPS+SOUND_LOOPS, RIVALS=ENGINE+2*ENGINE_
        SHOTS=32, SHOT_CHANNELS=16 };
 enum { STEP=88, GLIDE=16 };        /* Samples in a step, and the steps from one picture to the next. */
 enum { RISE=1046, FALL=784 };      /* In a step, where 65,536 is full. Eight and six times in a second. */
+enum { ENGINE_LOUD=90 };           /* Of 256, for each side of an engine beside all other sounds. */
 enum { KEY=0x8000, KEY_ON=0xc000, READY=0x4000, LOOP=0x200, OPEN=0x20, SILENT=255 };
 
 typedef struct {
@@ -110,25 +111,13 @@ static void play(unsigned channel,const SoundGroup *group,unsigned index,unsigne
     if(pan!=v->pan) CHANNEL(channel,0x24)=15<<8|(v->pan=pan);
 }
 
-/* The loops of an engine were recorded at several speeds. The two around its speed share the sound. */
 static void engine(void) {
-    static const uint8_t part[17]={0,25,50,74,98,121,142,162,181,198,213,226,237,245,251,255,255}; /* A quarter of a sine. */
     const SoundGroup *group=group_of(GROUP_ENGINE);
-    unsigned word=DESK->engine, speed=word&0xffff, gas=word>>16&255, level=word>>24;
-    for(unsigned side=0;side<2;side++) {
-        /* On the throttle the exhaust comes to the front. */
-        unsigned loud=(side?38+(gas*44>>8):51+(gas*31>>8))*level>>8;
-        const Sound *sound=group?group->sound+side*ENGINE_LOOPS:0;
-        unsigned above=0, share=0;
-        while(sound && above<ENGINE_LOOPS && sound[above].speed && sound[above].speed<=speed) ++above;
-        if(above && above<ENGINE_LOOPS && sound[above].speed)
-            share=divide((speed-sound[above-1].speed)<<4,sound[above].speed-sound[above-1].speed);
-        else if(!above) share=16;
-        for(unsigned i=0;i<ENGINE_LOOPS;i++) {
-            unsigned heard=i==above?part[share]:i+1==above?part[16-share]:0;
-            play(ENGINE+side*ENGINE_LOOPS+i,group,side*ENGINE_LOOPS+i,loud*heard>>8,VOLUME_ENGINE,
-                 heard?divide(speed<<14,sound[i].speed):0,0);
-        }
+    unsigned word=DESK->engine;
+    for(unsigned i=0;i<2*ENGINE_LOOPS;i++) {
+        Blend now={0,0};
+        if(group && group->curves) now=engine_blend((const volatile EngineCurves *)((unsigned)group+group->curves),word,i);
+        play(ENGINE+i,group,i,now.level*ENGINE_LOUD>>16,VOLUME_ENGINE,now.pitch,0);
     }
 }
 /* Read the desk. The race program writes all of it before it counts the picture. */

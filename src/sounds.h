@@ -106,7 +106,9 @@ static unsigned sound_engine(int gas) {
     if(shifts && !--heard.pause) sound_shot(GROUP_ENGINE,SOUND_ENGAGE,102,0);
     /* Without the wheels, the revs take longer to rise and to fall. */
     heard.turns+=(turns-heard.turns)*(free?2:shifts?4:6)>>3;
-    return (unsigned)bound(heard.turns,0,65535)|(gas && !shifts?(unsigned)(gas-1)<<16:0)|255u<<24;
+    /* The chip gets a share of the redline: the ratio is 60/65,536 of it, and 273/65,536 is a part of 240. */
+    unsigned share=(((unsigned)bound(heard.turns,0,65535)*NSFU_RPM_RATIO>>8)*273)>>8;
+    return (share>65535?65535:share)|(gas && !shifts?(unsigned)(gas-1)<<16:0)|255u<<24;
 }
 /* The tyres: how fast they slip to the side, and whether power or the brakes take their grip. */
 static void sound_tyres(int gas,int brake) {

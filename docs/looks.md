@@ -76,6 +76,11 @@ from the weights of each slope. A frame of the menu has time for eleven slopes, 
 takes two frames. The first paint is still the one from the converter, bit for bit, and the
 other three of the v19 package differ from their old tables by one step of 255 at most.
 
+The rims have a material of their own. A rim is one picture on a disc that is nearly flat, so
+a strong reflection lies on all of it at once and makes the spokes and the dark between them
+look the same. Most of the light only brightens the picture instead, and the reflection adds a
+third at most.
+
 The windows have always been a material of their own, so a tint only adds its colour there
 and lets less of the glass through. The spoiler and the tip of the exhaust are the other two
 materials that change on their own. The spoiler has the weights of the paint, and a painted

@@ -509,8 +509,28 @@ def tags(**values):
     return raw+b"\xff"
 
 
-def sound_bank(clips, small=()):
-    """A .abk with a clip at each place from the first on, or None. The places in small are packed."""
+def engine_code(curves, slow, loud, small=(), room=0):
+    """A program for the sounds of one side of an engine, with its curves as the game stores them. Nobody here runs it.
+
+    loud says how loud each of its loops is, small which of the two tables that nobody knows have bytes, and room where the tables begin.
+    """
+    def along(values, count):
+        return np.interp(np.linspace(0, 1, count), np.linspace(0, 1, len(values)), values)
+    at = np.arange(1024)/1023
+    half, full = np.linspace(200, 40, 128), 24000      # What is full, only the tables know.
+    parts = [(3, 2, np.array(loud)), *((1024, 2, full*along(values, 128)) for values in (*curves.loud, *curves.slow)),
+             *((1024, 1 if i in small else 2, half) for i in range(2)), (1024, 2, sounds.RECORDED*along(curves.speed, 1024)/slow),
+             (1023, 2, full*np.cos(np.pi/2*at)), (32767, 1, np.arange(128) == 0), (32767, 1, np.arange(128) > 0)]
+    # Some of its bytes look a little like the head of a table.
+    raw = np.random.default_rng(room).integers(0, 256, 0x400+4*room, np.uint8).tobytes()+struct.pack("<2H2If", 2, 128, 0, 1024, .5)
+    for most, size, values in parts:
+        raw += struct.pack("<2H2If", size, len(values), 0, most, (len(values)-1)/most)+np.rint(values).astype(f"<u{size}").tobytes()
+    return raw+bytes(12)
+
+
+def sound_bank(clips, small=(), code=bytes(0x5c)):
+    """A .abk with a clip at each place from the first on, or None. The places in small are packed. code is the program that
+    plays the sounds of a bank."""
     table, heads, data, size = [0], b"", b"", 0x14+4*(len(clips)+1)
     room = size+64*len(clips)     # The samples begin behind all headers.
     for place, clip in enumerate(clips, 1):
@@ -525,20 +545,20 @@ def sound_bank(clips, small=()):
         data += bytes(-len(data) % 4)
     assert len(heads) <= room-size
     raw = struct.pack("<4s2HI8x", b"BNKl", 5, len(table), room+len(data))+struct.pack(f"<{len(table)}I", *table)+heads.ljust(room-size, b"\0")+data
-    code = bytes(0x5c)            # The module that plays the sounds of a bank. Nobody here runs it.
     return struct.pack("<4s12xII8xII8x", b"ABKC", 1, 0x30+len(code)+len(raw), 0x30+len(code), len(raw))+code+raw
 
 
-TUNED = 6, 2300                   # Cylinders of the last family, and the speed of its slow loops.
+TUNED = 6, 1900                   # Cylinders of the last family, and the speed of its slow loops.
+LOUD = 30000, 21000, 24000, 6000  # The table for the loudness of its loops.
 
 
-def tuned(random, level, exhaust, octaves=(1, 2, 1, 2)):
+def tuned(random, level, exhaust):
     """Four loops as the engines of the game have them: all play one note, some of them an octave higher.
 
     Somebody recorded them at other speeds and changed their rates. The second and the third are louder than the others.
     """
     found, (cylinders, turns) = [], TUNED
-    for octave, other, loud in zip(octaves, (1.3, .8, .85, 1.2), (.7, 1., 1., .7), strict=True):
+    for octave, other, loud in ((1, 1.3, .7), (2, .8, 1.), (1, .85, 1.), (2, 1.2, .7)):
         loop = demo_sounds.motor(random, cylinders, .15, octave*turns*other, level, exhaust)
         rate = round(loop.rate*octave*turns/loop.speed)
         found.append(replace(loop, pcm=np.rint(loop.pcm*loud), rate=rate, speed=loop.speed*rate/loop.rate))
@@ -546,30 +566,37 @@ def tuned(random, level, exhaust, octaves=(1, 2, 1, 2)):
 
 
 def write_sounds(folder):
-    """The banks of the game with the made-up sounds of demo_sounds.py, and one family of engines as the game has them.
+    """The banks of the game with the made-up sounds of demo_sounds.py, and one family of engines that somebody changed as in the game.
 
     Returns what the converter should make of them, for soundbank.BANKS.
     """
     found, random = demo_sounds.banks(), np.random.default_rng(21)
-    engines = {name: [[loops[n] for n in (2, 0, 1, 3)], loops[4:8]]        # They need not be in the order of their speeds.
-               for name, loops in found.items() if name.startswith("engine")}
+    engines = {name: [loops[:4], loops[4:8]] for name, loops in found.items() if name.startswith("engine")}
+    loud = dict.fromkeys(engines, (0, 1, 2, 3))        # These numbers only count the loops.
     for level in range(4):
         name = f"engine 3 {level}"
-        engines[name] = [tuned(random, level, exhaust) for exhaust in (False, True)]
-        found[name] = soundbank.engine(*([slow, fast] for _, fast, slow, _ in engines[name]), found[name][8:])
+        engines[name], loud[name] = [tuned(random, level, exhaust) for exhaust in (False, True)], LOUD
+        shares = [max(value/max(LOUD), .25) for value in LOUD]
+        found[name] = soundbank.engine(*([replace(loop, level=share) for loop, share in zip(side, shares)] for side in engines[name]), found[name][8:],
+                                       found[name].curves)
     found["rivals"] = soundbank.rivals(found)
+    programs = {}
     common, another = found["common"], found["nitrous"][1]
     files = {"GLOBAL/FE_COMMON": [*common[:6], *[another]*4, common[6], another], "IG_GLOBAL/WIND_00": common[7:8], "IG_GLOBAL/SCRAPE": common[8:9],
              "IG_GLOBAL/IMPACT": [*common[9:], another], **{"SKIDS/"+file: found[name] for name, file in sounds.TYRES.items()},
              **{"NOS/"+file: found[name] for name, file in sounds.NITROUS.items()}}
     for family, level in product(range(4), range(4)):
         path, name = f"CAR_{family}/ENG_UG_{level}/", f"engine {family} {level}"
-        files.update({path+f"C{family}U{level}_M0_{side}": loops for side, loops in zip(("ENG", "EXH"), engines[name])})
+        for number, (side, loops) in enumerate(zip(("ENG", "EXH"), engines[name])):
+            curves, bank = found[name].curves, path+f"C{family}U{level}_M0_{side}"
+            files[bank] = loops
+            programs[bank] = engine_code(replace(curves, loud=curves.loud[number], slow=curves.slow[number]), loops[0].speed, loud[name],
+                                         [(), (0,), (1,), (0, 1)][level], family+4*number)
         files[path+"SHIFTING_"+sounds.SHIFTS[level]] = found[name][8:]
     for name, clips in files.items():
         path = Path(folder)/sounds.BANK.format(name)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(sound_bank(clips, (3, 11) if "FE_COMMON" in name else ()))
+        path.write_bytes(sound_bank(clips, (3, 11) if "FE_COMMON" in name else (), programs.get(name, bytes(0x5c))))
     return found
 
 

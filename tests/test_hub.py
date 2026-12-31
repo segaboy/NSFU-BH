@@ -365,7 +365,8 @@ class Layout(unittest.TestCase):
             """An engine here sounds the same on all levels, and both kinds of nitrous and all tyres are alike."""
             count, family = soundbank.SOUNDS[soundbank.BANKS[name]], int(name.split()[1]) if name.startswith("engine") else 0
             size = 300+2000*family
-            return [soundbank.Clip(np.arange(size), 22050, (0, size), 1, 1000*(i % soundbank.LOOPS+1)) for i in range(count)]
+            clips = [soundbank.Clip(np.arange(size), 22050, (0, size), 1, 1000*(i % soundbank.LOOPS+1)) for i in range(count)]
+            return soundbank.Engine(clips, soundbank.usual(8000)) if name.startswith("engine") else clips
 
         with TemporaryDirectory() as tmp:
             package, disc = Fake(Path(tmp)), hub.Disc(targets)
