@@ -11,7 +11,7 @@ the options.
 | --- | --- |
 | Rankings, below the shop on the map of the career | Ten places each for circuits, sprints, drag strips and drift tracks. Some events bring the player a place. Everybody else stands where the last event that was won has put them. **A** and **D** turn the pages, and **Space** opens the page for the name |
 | Magazines, below that | A line for each one, with a text and whether it is new, or how to get it. **Space** opens one with its cover, and there **A** and **D** turn to the others that the player has |
-| Your name, in the options | Up to eight letters. They stand in the rankings, on the leader board and in the results. Without a name it says YOU |
+| Your name, for the [player](menu.md#players) in the options | Up to eight letters. They stand in the rankings, on the leader board and in the results. Without a name it says YOU |
 | Credits, in the options | Who made this port, what it is built on, and the lines of the PC game. **S** rolls them faster and **W** back |
 
 A magazine comes for each of these:
@@ -89,7 +89,7 @@ page. If nobody can read the mask, the car is in front of everything.
 | PowerVR2 `0x380000` | The mask of the cover on display |
 | Save page `0x1a0400`, last words | The name, a bit for each magazine, and another one for each that is new |
 
-`src/papers.h` has the rules and `src/name.h` the keyboard. Both touch no hardware.
+`src/papers.h` has the rules and `src/name.h` the letters of a name. Both touch no hardware.
 `src/papers_menu.h` has the pages.
 
 ## Checks
@@ -117,4 +117,3 @@ The files are named in the head of each script.
 | A magazine throws dice for its look when it comes, and keeps the car as it was then | Each one always has the same look and shows the present car. The save file has no room for a car on every cover |
 | The game's own shadow below the car | A soft one of this port |
 | A thin shade in front of the car darkens it a bit | It darkens the picture around the car but not the car itself |
-| Several players, each with a name | One player |

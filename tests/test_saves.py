@@ -14,6 +14,7 @@ import saves
 
 RECORDS = saves.MAGIC+bytes(range(1, 253))*4+b"last word is"
 VINYLS = b"NHE1"+bytes(range(256))*11
+MENU = dict(saves.PLACE, length=4096)  # The save of the menu packages from 0.21.0 to 0.30.0.
 
 
 class Saves(unittest.TestCase):
@@ -32,13 +33,23 @@ class Saves(unittest.TestCase):
         """From v19 to the menu, and from there back again. The vinyls have no room on v19."""
         self.old.write_bytes(saves.pack(saves.PLACE, RECORDS[:1024]))
         new, lost = saves.carry(self.old, self.package("menu", hub.SAVE))
-        place, page = saves.unpack(new.read_bytes())
-        self.assertEqual((new.name, lost, place), ("Circuit.sav", False, hub.SAVE))
-        self.assertEqual(page, RECORDS[:1024]+bytes(hub.SAVE["length"]-1024))
-        new.write_bytes(saves.pack(hub.SAVE, (page[:1024]+VINYLS).ljust(hub.SAVE["length"], b"\0")))
+        self.assertEqual((new.name, lost, saves.unpack(new.read_bytes())[0]), ("Circuit.sav", False, hub.SAVE))
+        self.assertEqual(saves.page_of(new.read_bytes()), RECORDS[:1024]+bytes(saves.PAGE-1024))
+        new.write_bytes(saves.placed(hub.SAVE, RECORDS[:1024]+VINYLS))
         again, lost = saves.carry(new, self.package("race"))
         self.assertTrue(lost)
         self.assertEqual(again.read_bytes(), self.old.read_bytes())
+
+    def test_a_save_of_the_time_with_one_player(self):
+        """They get the first place among all, and lose nothing. On the way back the others stay behind."""
+        page = (RECORDS[:1024]+VINYLS).ljust(saves.PAGE, b"\0")
+        self.old.write_bytes(saves.pack(MENU, page))
+        new, lost = saves.carry(self.old, self.package("menu", hub.SAVE))
+        self.assertEqual((lost, saves.unpack(new.read_bytes())[1]), (False, bytes(hub.SAVE["length"]-saves.PAGE)+page))
+        for others in (), [(3, RECORDS[:1024])]:
+            new.write_bytes(saves.placed(hub.SAVE, page, others))
+            back, lost = saves.carry(new, self.package(f"before-{len(others)}", MENU))
+            self.assertEqual((lost, back.read_bytes()), (bool(others), self.old.read_bytes()))
 
     def test_a_save_file_is_never_replaced(self):
         package = self.package("menu", hub.SAVE)
@@ -62,7 +73,7 @@ class Saves(unittest.TestCase):
         source = (ROOT/"src/profile.h").read_text("utf-8")
         magic, = re.findall(r"#define RECORD_MAGIC (0x[0-9a-f]{8})", source)
         self.assertEqual(int(magic, 16).to_bytes(4, "little"), saves.MAGIC)
-        self.assertEqual((hub.SAVE["target_id"], hub.SAVE["offset"]), (saves.PLACE["target_id"], saves.PLACE["offset"]))
+        self.assertEqual(hub.SAVE["target_id"], saves.PLACE["target_id"])
         self.assertIn("0x1a0400", source)
 
 

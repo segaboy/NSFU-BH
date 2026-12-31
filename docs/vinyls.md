@@ -95,8 +95,9 @@ A layer in the save page is one word, with the number of its vinyl and three col
 vinyl has the same number on every car. The car goes without a layer that cannot be read,
 and the menu shows the error.
 
-The save page has grown from 1 KiB to 4 KiB for this. The board refuses a file of another
-size, so `saves.py` carries an old one over:
+The save page has grown from 1 KiB to 4 KiB for this, and the file has one for each
+[player](menu.md#players) since 0.31.0. The board refuses a file of another size, so `saves.py`
+carries an old one over:
 
 ```powershell
 python -B scripts/saves.py "$old\Circuit.sav" --package "$local\menu-01"

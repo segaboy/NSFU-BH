@@ -164,29 +164,47 @@ static void front_looks(int down) {
 
 /* ------------------------------------------------------------- drawing --- */
 
-static unsigned look_color(const LookSpot *s) {
-    const uint8_t *c=s->field==LOOK_PAINT?LOOKS->paint[s->number-1].facing:!s->number?0:
-                     s->field==LOOK_TINT?LOOKS->tint[s->number-1].glass:s->field==LOOK_NEON?LOOKS->neon[s->number-1].light:
-                     look_part-1==ACCENT_SPOILER?LOOKS->paint[s->number-1].facing:LOOKS->accent[look_part-2][s->number-1].color;
-    unsigned rgb=c?(unsigned)c[0]<<16|(unsigned)c[1]<<8|c[2]:0x101c2c;
-    return look_locked(s)?rgb>>2&0x3f3f3f:rgb;
+/* The colors of a group and their levels, with so many bytes from each to the next. */
+typedef struct { const uint8_t *color, *level; int next; } LookInks;
+static LookInks look_inks(int group) {
+    const int part=look_part-1;
+    if(look_part?part==ACCENT_SPOILER:group<LOOK_WINDOWS) {
+        const LookPaint *p=LOOKS->paint;
+        for(int g=0;!look_part && g<group;g++) p+=LOOKS->count[g];
+        return (LookInks){p->facing,&p->level,sizeof(LookPaint)};
+    }
+    if(look_part) return (LookInks){LOOKS->accent[part-1]->color,&LOOKS->accent[part-1]->level,sizeof(LookInk)};
+    if(group==LOOK_WINDOWS) return (LookInks){LOOKS->tint->glass,&LOOKS->tint->level,sizeof(LookTint)};
+    return (LookInks){LOOKS->neon->light,&LOOKS->neon->level,sizeof(LookNeon)};
 }
-/* The cells of a group from its first row on, which begins at x and y. Each takes wide by high pixels, and the gaps two. */
+/* The cells of a group from its first row on, which begins at x and y. Each takes wide by high pixels, and the gaps two.
+ * A page can have 192 of them, so this works out only once what is the same for all. */
 static void look_draw_cells(int group,int row,int x,int y,int wide,int high) {
-    const LookSpot here=look_cursor();
-    const int columns=look_columns();
-    for(int i=0;i<look_lines(group);i++,row++,y+=high+2) {
-        const LookSpot last=look_spot(row,columns-1);
-        for(int column=0;column<=look_along(&last);column++) {
-            const LookSpot s=look_spot(row,column);
-            const int at=x+(wide+2)*column;
-            if(front_row && s.group==here.group && s.cell==here.cell) h_line(at-2,y-2,wide+4,high+4,0xffffff);
-            h_line(at,y,wide,high,look_color(&s));
-            if(!s.number) h_line(at+wide/2-5,y+high/2-1,10,2,0x7f97ad);
-            if((unsigned)s.number==look_number(&s)) {
-                h_line(at+wide/2-3,y+high/2-3,6,6,0x02091a);
-                h_line(at+wide/2-2,y+high/2-2,4,4,0xffffff);
-            }
+    const LookSpot here=look_cursor(), one=look_spot(row,0);
+    const int columns=look_columns(), cells=look_cells(group), none=!one.number; /* The first cell can stand for no color. */
+    const int worn=(int)look_number(&one)-one.number, cursor=front_row && here.group==group?here.cell:-1;
+    LookInks ink=look_inks(group);
+    int locked[4], at=x;
+    for(int level=0;level<4;level++) {
+        LookSpot s=one;
+        s.level=level;
+        locked[level]=look_locked(&s);
+    }
+    for(int cell=0,column=0;cell<cells;cell++,column++,at+=wide+2) {
+        unsigned rgb=0x101c2c;
+        if(column==columns) { column=0; at=x; y+=high+2; }
+        if(cell || !none) {
+            rgb=(unsigned)ink.color[0]<<16|(unsigned)ink.color[1]<<8|ink.color[2];
+            if(locked[*ink.level&3]) rgb=rgb>>2&0x3f3f3f;
+            ink.color+=ink.next;
+            ink.level+=ink.next;
+        }
+        if(cell==cursor) h_line(at-2,y-2,wide+4,high+4,0xffffff);
+        h_line(at,y,wide,high,rgb);
+        if(!cell && none) h_line(at+wide/2-5,y+high/2-1,10,2,0x7f97ad);
+        if(cell==worn) {
+            h_line(at+wide/2-3,y+high/2-3,6,6,0x02091a);
+            h_line(at+wide/2-2,y+high/2-2,4,4,0xffffff);
         }
     }
 }

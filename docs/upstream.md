@@ -101,6 +101,7 @@ Useful source identifiers at this revision include the following Git blobs.
 | audio/stream_bank.cpp, scdl.cpp, ea_xa.cpp, playlist.cpp, music_player.cpp, song_titles.cpp, frontend/song_chyron | scripts/songs.py, scripts/songbank.py, src/songs.h, src/songs_menu.h and src/xa.h | The game's songs, packed again in sectors that can be unpacked alone. The list, the places and the names are the same. The menu and the races each have their own turn, and the order is fixed. See [songs](songs.md). | A made-up file like the game's, sample by sample, the sound memory against the disc |
 | media/movie_names.cpp, assets/track_data.cpp, app/post_race.cpp | scripts/movies.py, scripts/moviebank.py, src/movie.py, src/movies.h and src/movies_menu.h | What the names of the movies mean, where the career names them, and when they play. FFmpeg reads the files, and the PlayStation's motion decoder plays them. The garage and the two lessons play too. See [movies](movies.md). | Made-up movies in the PC game's own format, the picture on the screen against an exact decoder, and FFmpeg's decoder for PlayStation pictures |
 | engine/config/bindings.cpp, scene/camera_cubic_mover.cpp, fx/lamp_flares.h | src/options.h, src/motion.h, src/pictures.h and src/blocks.h | The keys for the hand brake, the look back, the camera and the instruments, on other places of the keyboard. While the look back is held, the camera and the point that it looks at are mirrored in the car, without a way in between. The ST018 has a [program of its own](city.md#the-look-back) for it. All cars have lit headlights then. | The view back on a made-up road against the view ahead on the same road the other way, writing on walls and boards, and the race against v19 |
+| fx/car_effects.cpp | src/sparks.h | When sparks fly: the closing speeds along a wall and the impulses of a hit, from the table of the surface effects. Number, flight and light are the port's own. See [the sparks](handling.md#sparks). | Speeds and hits at both ends of the table, places, flight and limits, and the dots in the picture of the board |
 | game/race_stats.h, frontend/options_screens.cpp, frontend/pause_menu, hud/hud_model.cpp | src/quick.h, src/quick_race.h, src/stats.h, src/options.h and src/front.h | The options of the quick race, a word for each kind of event, with three levels of skill and four of traffic. Counting up to three rivals and nine laps is the port's own. The statistics follow the same rules: once for each race, a knockout with the circuits, whole percents. The switches of the instruments are the original's, and one more for the style points. Free Run, which re-nfsu leaves out, has the port's own rules. | All words against the rules, two races with half of the instruments each, picture by picture |
 | gfx, scene, fx, hud, audio | src/streets.c, src/display.h, workers and music | Board-native geometry, HUD and synthesized sound. Missing original shader passes and many frontend details. | Guest image and audio comparisons |
 
@@ -140,12 +141,13 @@ and all 640 car, tuning and circuit combinations remain unverified.
 
 The pinned [progress report](https://github.com/maluramichael/re-nfsu/blob/7587ed4545e868df5ebd21ecae57d0c695b1506e/docs/progress.md)
 counts 58 of 68 upstream features passing. Its open entries include the
-rear-view mirror, time-trial records, scrape effects, split screen, some
+rear-view mirror, time-trial records, sparks, split screen, some
 career movies, unique rewards, statistics and covers, commentary,
 installer qualification, and online play. Those counts belong to upstream.
-The port has a [mirror](machine.md) of its own, all 26 songs, the [movies](movies.md), the options of the
-quick race, Free Run, and the [unique rewards](career.md#prizes), [rankings, magazines and covers](papers.md) of the career. It lacks
-more than one player, paint for the engine, which nobody sees here, and compatibility with PC saves.
+The port has a [mirror](machine.md) and [sparks](handling.md#sparks) of its own, all 26 songs, the [movies](movies.md), the options of the
+quick race, Free Run, and the [unique rewards](career.md#prizes), [rankings, magazines and covers](papers.md) of the career. Its
+save file has room for eight [players](menu.md#players), where the PC game has 30. It lacks paint for the engine, which nobody
+sees here, and does not read the save files of the PC game.
 
 ## Additions on the board
 
