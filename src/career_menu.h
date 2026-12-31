@@ -27,6 +27,7 @@ static void career_car(void) {
 static void career_page(int page,int row) {
     career_car();
     career_count=career_open(CAREER,SAVE,career_stars(),career_list);
+    papers_due=page==PAGE_CAREER;
     front_page=page;
     front_row=row;
     unsaved=1;
@@ -34,6 +35,8 @@ static void career_page(int page,int row) {
 static void career_shop(int row) { career_page(PAGE_SHOP,row); }
 static void coat_trade(void), prize_take(void), front_draw_prizes(void);
 static int prize_count(void), prize_list(int x,int y,int right,uint32_t all,unsigned ink);
+static void ranks_open(void), issues_open(void), front_draw_ranks(void), front_draw_issues(void);
+static int paper_beaten;                 /* The race that is over has broken the record of its track. See papers_menu.h. */
 /* The next car that the player may have, to either side. The first one has to be paid for in cash. */
 static unsigned career_showroom(unsigned car,int step) {
     do car=(unsigned)front_wrap((int)car+step,(int)HUB_DISC->cars);
@@ -80,7 +83,7 @@ static void career_ends(void) {
 }
 static void career_new(int level) {
     career_begin(SAVE,level);
-    EXTRAS->seen=EXTRAS->prizes.taken=EXTRAS->prizes.gained=0;
+    EXTRAS->seen=EXTRAS->prizes.taken=EXTRAS->prizes.gained=EXTRAS->issues=EXTRAS->fresh=0;
     career_open_page();
 }
 static void career_enter(void) {
@@ -108,9 +111,13 @@ static void career_launch(void) {
     front_pick=e->course[RUN->stage];
     front_launch=LAUNCH_FITTING;
 }
+/* The row to start over with. Above it are the shop and, if the disc has them, the rankings and the magazines. */
+static int career_last(void) { return career_count+1+2*papers_here(); }
 static void career_update(int down) {
     int step=front_change(down), space=down&512;
-    if(front_page==PAGE_PRIZE) {
+    if(front_page>PAGE_PRIZE) {
+        papers_update(down);
+    } else if(front_page==PAGE_PRIZE) {
         int count=prize_count();
         if(space) prize_take();
         else if(step && count) front_row=front_wrap(front_row+step,count);
@@ -128,6 +135,9 @@ static void career_update(int down) {
         } else if(front_row==career_count) {
             career_shop(SHOP_PARTS);
             movies_first(FIRST_SHOP);
+        } else if(front_row<career_last()) {
+            if(front_row==career_count+1) ranks_open();
+            else issues_open();
         } else if(!career_sure) career_sure=1;
         else career_new((int)SAVE->level);
     } else if(front_page==PAGE_EVENT) {
@@ -167,7 +177,8 @@ static void career_update(int down) {
 static int career_refused(void) { return career_answer!=CAREER_FINE; }
 /* The rows of a page, and what happens to a preview when the player leaves its row. */
 static int career_rows(void) {
-    return front_page==PAGE_PRIZE?prize_count()+!prize_count():front_page==PAGE_BEGIN?BEGIN_ROWS:front_page==PAGE_CAREER?career_count+2:front_page==PAGE_EVENT?EVENT_ROWS:
+    return front_page==PAGE_RANKS?1:front_page==PAGE_ISSUES || front_page==PAGE_COVER?ISSUES:
+           front_page==PAGE_PRIZE?prize_count()+!prize_count():front_page==PAGE_BEGIN?BEGIN_ROWS:front_page==PAGE_CAREER?1+career_last():front_page==PAGE_EVENT?EVENT_ROWS:
            decal_here()?SHOP_DECALS+1:livery_here()?SHOP_VINYLS+1:SHOP_LOOKS+look_here();
 }
 static void career_moved(void) {
@@ -177,6 +188,8 @@ static void career_back(void) {
     if(front_page==PAGE_CAREER || front_page==PAGE_PRIZE || !SAVE->car) { career_leave(); return; }
     int row=0;
     if(front_page==PAGE_SHOP) row=career_count;
+    else if(front_page==PAGE_RANKS) row=career_count+1;
+    else if(front_page==PAGE_ISSUES) row=career_count+2;
     else while(row<career_count-1 && career_list[row]!=RUN->event) ++row;
     career_page(PAGE_CAREER,row);
 }
@@ -236,9 +249,9 @@ static void career_draw_begin(void) {
     front_draw_facts();
 }
 static void career_draw_events(void) {
-    int y=112;
-    h_shade(24,104,592,16+20*(career_count+(career_count?2:3)));
-    for(int i=0;i<career_count+2;i++,y+=20) {
+    int y=112, last=career_last();
+    h_shade(24,104,592,16+20*(last+(career_count?1:2)));
+    for(int i=0;i<=last;i++,y+=20) {
         int on=i==front_row;
         unsigned ink=on?H_WHITE:H_COOL;
         if(on) h_slash(28,y-2,584,20,0x123f58);
@@ -247,8 +260,11 @@ static void career_draw_events(void) {
             h_text(46,y,e->title,ink);
             h_text(440,y,career_kind(e),e->kind==KIND_TOURNAMENT?H_GOLD:ink);
             career_money(606,y,career_pays(e),on?H_GOLD:H_COOL);
-        } else if(i==career_count) h_text(46,y,"PARTS AND CARS",ink);
-        else h_text(46,y,career_sure?"START A NEW CAREER   PRESS SPACE AGAIN":"START OVER",career_sure?H_HOT:ink);
+        } else if(i==last) h_text(46,y,career_sure?"START A NEW CAREER   PRESS SPACE AGAIN":"START OVER",career_sure?H_HOT:ink);
+        else {
+            h_text(46,y,i==career_count?"PARTS AND CARS":i==career_count+1?"RANKINGS":"MAGAZINES",ink);
+            if(i==career_count+2 && EXTRAS->fresh) h_text(440,y,"NEW",H_GOLD);
+        }
     }
     if(!career_count) h_text(46,y,"YOU HAVE WON EVERY EVENT",H_GOLD);
     career_cash();
@@ -396,7 +412,7 @@ static void career_draw_result(void) {
         unsigned ink=i==3?H_WHITE:H_COOL;
         if(i==3) h_line(186,y,304,17,0x124563);
         h_char(192,y,'0'+(int)place,ink);
-        h_text(212,y,i==3?"YOU":lineup.name[i],ink);
+        h_text(212,y,i==3?player_name:lineup.name[i],ink);
 #ifdef NSFU_DRIFT_COURSE
         h_number(cup?416:482,y,(unsigned)(i==3?slide.score:points[i]),6,ink);
 #else
@@ -411,7 +427,11 @@ static void career_draw_result(void) {
         career_money(482,y,RUN->paid,H_GOLD);
         int x=192;
         y+=20;
-        for(int i=0;i<CAREER_REWARDS && e->reward[i]<CAREER_PRIZE;i++) {
+        if(papers_here() && PAPERS->issue[RUN->event]<ISSUE_PARTS) {
+            h_text(x,y,"A MAGAZINE",H_GOLD);
+            x=342;
+        }
+        for(int i=0;i<CAREER_REWARDS && e->reward[i]<CAREER_PRIZE && y<258;i++) {
             int what=e->reward[i], part=what/3, coat=what-96;
             const char *name=what>=CAREER_ZONES?what==CAREER_ZONES?"SIDE DECALS":"HOOD DECALS":coat>=0?coats[coat/3]:
                              what<3*PARTS?front_parts[part]:what<64?looks[(what-32)/3]:HUB_DISC->car[what-64].name;
@@ -421,6 +441,7 @@ static void career_draw_result(void) {
             if(x>192) { x=192; y+=17; } else x=342;
         }
     } else if(!next) h_text(192,y,"ONLY A WIN PAYS",H_COOL);
+    if(paper_beaten) h_text(won?266:367,178,"TRACK RECORD",H_GOLD);
     h_line(190,258,296,1,0x43617c);
     h_text(192,265,"SPACE",H_GOLD);
     h_text(252,265,next?"NEXT STAGE":won && career_prizes(e)?"PICK YOUR PRIZE":"CONTINUE",H_WHITE);
@@ -430,7 +451,9 @@ static void career_draw_result(void) {
     }
 }
 static void career_draw(void) {
-    if(front_page==PAGE_PRIZE) front_draw_prizes();
+    if(front_page==PAGE_RANKS) front_draw_ranks();
+    else if(front_page==PAGE_ISSUES) front_draw_issues();
+    else if(front_page==PAGE_PRIZE) front_draw_prizes();
     else if(front_page==PAGE_BEGIN) career_draw_begin();
     else if(front_page==PAGE_CAREER) career_draw_events();
     else if(front_page==PAGE_EVENT) career_draw_event();

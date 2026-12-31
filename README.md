@@ -22,7 +22,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.29.0
+## Play 0.30.0
 
 **One menu for the whole garage.** The package for board v22 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -63,6 +63,11 @@ and time trials put parts and cars in the shop. See [the career](docs/career.md)
 turbo or a gearbox on top of any level, a hood, a set of rims, a whole wide body, or new
 vinyls. The car shows each of them while you choose. See [the prizes](docs/career.md#prizes).
 
+**Get on the cover.** The magazines of the PC game write about you: after certain races, for
+parts, looks and stars, and when you beat the record of a track on the hardest level. Your own car
+stands on every cover, with the paint, vinyls and decals that it has now. Type your name, and the
+rankings put it between those of the city's racers. See [the papers of the career](docs/papers.md).
+
 | Pick a track, an event and a car | Win a career race for its purse and new parts |
 | --- | --- |
 | ![The page of the race with a map of the course](docs/images/menu.png) | ![The result of a won career race with its purse and what it unlocks](docs/images/career.png) |
@@ -70,6 +75,8 @@ vinyls. The car shows each of them while you choose. See [the prizes](docs/caree
 | ![The car on loan turns in the showroom beside the page of the first race](docs/images/loan.gif) | ![The first car to buy with its price, your cash and what it can do](docs/images/first-car.png) |
 | **Win what nobody sells** | **A wide body, one of the prizes** |
 | ![The car shows its new vinyls one after the other, then a unique hood and a unique set of rims, and keeps one of the two](docs/images/prizes.gif) | ![The car changes its exhaust, then gets a wide body, and the wheels stand further out](docs/images/wide-body.gif) |
+| **Your own car on the covers** | **Your name in the rankings** |
+| ![Three magazines open one after the other, each with the player's car on its cover](docs/images/magazines.gif) | ![Ten racers of the circuits, with the player in the fifth place](docs/images/rankings.png) |
 
 **Change the body.** The garage is a showroom now. The car turns in it and wears every
 bumper, skirt, hood, roof scoop, spoiler, light, rim and exhaust that the PC game has
@@ -330,6 +337,7 @@ python -B scripts/decals.py --package $pkg --data $data
 python -B scripts/sounds.py --package $pkg --data $data
 python -B scripts/songs.py --package $pkg --data $data
 python -B scripts/movies.py --package $pkg --data $data
+python -B scripts/papers.py --package $pkg --data $data
 python -B scripts/hub.py --package $pkg --out "$local\menu-01" --boothush $bh --exe $exe
 python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 python -B scripts/check_courses.py $pkg --menu "$local\menu-01" --jobs 4

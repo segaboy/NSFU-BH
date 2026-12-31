@@ -48,7 +48,8 @@ typedef struct {
 } Pose;
 enum { SHOW_CHASE,                 /* What the camera behind the car sees in a race. */
        SHOW_ROOM,                  /* Everything, through the lens of the showroom. */
-       SHOW_ROUND };               /* Everything in a race, for the camera in front of the car. */
+       SHOW_ROUND,                 /* Everything in a race, for the camera in front of the car. */
+       SHOW_COVER };               /* Everything on the cover of a magazine. See shape_aim(). */
 
 /* Where a point shows, and its row in the table of the lens. */
 static inline int shape_look(const Pose *p,int x,int y,int z,int *sx,int *sy) {
@@ -83,6 +84,32 @@ static inline void shape_place(const int32_t *at,unsigned count,uint32_t *out,co
         out+=3;
     }
 }
+/* The same for the cover of a magazine, whose camera may stand anywhere and lean. The six numbers of the pose from cs to eye are twelve
+ * of 16 bits there. They say how far a point is to the right, down and ahead of the lens: for each of these its three parts in Q12, and
+ * Q10 metres that are added. Nothing moves on a cover, so this is only done once. It also knows places outside the screen. */
+static inline uint32_t shape_pixel(int v) {
+    const uint32_t sign=v<0?0x80000000u:0;
+    if(v<0) v=-v;
+    return sign|(v<10240?pixels[v]:pixels[bound(v>>2,0,10239)]+(2u<<23));
+}
+__attribute__((noinline))
+static void shape_aim(const int32_t *at,unsigned count,uint32_t *out,const Pose *p,const int32_t *shift) {
+    enum { ROWS=10240 };
+    const int *word=&p->cs;
+    int m[12];
+    for(int i=0;i<12;i++) m[i]=(int16_t)(word[i>>1]>>((i&1)<<4));
+    for(;count;count--,at+=3,out+=3) {
+        const int x=at[0]+shift[0], y=at[1]+shift[1], z=at[2]+shift[2];
+        const int side=((m[0]*x+m[1]*y+m[2]*z)>>12)+m[3], down=((m[4]*x+m[5]*y+m[6]*z)>>12)+m[7], ahead=((m[8]*x+m[9]*y+m[10]*z)>>12)+m[11];
+        /* Behind the last row of the lens a car looks like one of half the size at half the distance. */
+        const int twice=ahead>=3072+ROWS;
+        const unsigned *d=lens+2*bound((ahead>>twice)-3072,0,ROWS-1);
+        const int scale=(int)d[0]>>twice;
+        out[0]=shape_pixel(320*16+((side*scale)>>16));
+        out[1]=shape_pixel(240*16+((down*scale)>>16));
+        out[2]=d[1]-((unsigned)twice<<23);
+    }
+}
 /* Give the records of some points their place and their light. All of these points have as many uses. */
 __attribute__((always_inline))
 static inline const uint32_t *shape_light(uint32_t *list,unsigned turn,const uint32_t **place,const uint32_t *use,unsigned count,int uses) {
@@ -114,7 +141,8 @@ static void shape_draw(const Shape *b,uint32_t *list,const Pose *p,const int32_t
     const int away=p->away-3072+((p->cs*shift[0]+p->sn*shift[1])>>14), aside=(p->sn*shift[0]-p->cs*shift[1])>>12;
     const int eye=p->eye-shift[2]-((p->tilt*shift[0]+p->roll*shift[1])>>14);
     if(p->all) at+=3*(points&65535)+(records&65535);
-    if(p->all==SHOW_ROOM) shape_place(at,count,places,p,away,aside,eye,1);
+    if(p->all==SHOW_COVER) shape_aim(at,count,places,p,shift);
+    else if(p->all==SHOW_ROOM) shape_place(at,count,places,p,away,aside,eye,1);
     else shape_place(at,count,places,p,away,aside,eye,0);
     const uint32_t *place=places, *use=(const uint32_t *)at+3*count;
     /* The number of uses is a constant in each of these, so nothing counts them. */

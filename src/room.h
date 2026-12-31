@@ -2,7 +2,8 @@
  * The showroom behind the car on the garage pages of board v22. The PVR2
  * shows a picture of it from the disc, in the place of the sky. On that the
  * PS1 GPU draws the round plate with the car's shadow and its neon light. The
- * plate turns, the camera stays. JOB->room is the camera plus one. */
+ * plate turns, the camera stays. JOB->room is the camera plus one. Behind
+ * these come the covers of the magazines, which have no plate. */
 #pragma once
 
 enum { ROOM_ASIDE, ROOM_CLOSE, ROOM_ABOVE, ROOMS };
@@ -12,6 +13,7 @@ typedef struct { short x, y, away, eye, zoom; } RoomCamera;
 static const RoomCamera room_camera[ROOMS]={{450,232,6758,1587,256},{320,132,7680,1280,544},{320,-30,7680,2662,480}};
 static unsigned room_angle;        /* How far the plate is turned, 65536 to the circle. At zero one sees the car from behind. */
 static int room_speed;             /* How far it turns with every picture. */
+static const uint32_t *room_shot;  /* The camera of a cover: six words for shape_aim(), and from where the light comes. */
 
 #ifdef NSFU_HUB
 /* The player finds the car seen from the front and a side. */
@@ -31,6 +33,14 @@ static void room_turn(int side) {
 
 static void room_pose(Pose *p) {
     const RoomCamera *c=room_camera+JOB->room-1;
+    if(JOB->room>ROOMS) {
+        int *word=&p->cs;
+        for(int i=0;i<6;i++) word[i]=(int)room_shot[i];
+        p->tilt=p->roll=0; p->zoom=256;
+        p->phase=(int)room_shot[6];
+        p->all=SHOW_COVER;
+        return;
+    }
     p->cs=shape_sine(room_angle+0x4000); p->sn=shape_sine(room_angle);
     p->x=c->x*16; p->y=c->y*16; p->away=c->away; p->eye=c->eye; p->zoom=c->zoom;
     p->tilt=p->roll=0;
@@ -60,6 +70,7 @@ static void room_draw(void) {
     static int drawn;
     const RoomCamera *c=room_camera+JOB->room-1;
     Pose p;
+    if(JOB->room>ROOMS) return;
     room_pose(&p);
     if(drawn!=JOB->room) {
         drawn=JOB->room;

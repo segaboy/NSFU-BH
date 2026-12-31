@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
@@ -20,12 +21,15 @@ import career
 import cast
 import check_courses
 import check_hub
+import covers
 import demo
+import demo_papers
 import hub
 import line
 import looks
 import movie
 import moviebank
+import papers
 import replay
 import skins
 import songbank
@@ -44,6 +48,7 @@ LAYOUT = r'''
 #define FENCE()
 #define IDLE()
 #include "hub.h"
+#include "papers.h"
 #include "movie.h"
 int main(void) {
     printf("{\"course\":[%zu,%zu,%zu,%zu,%zu],", sizeof(HubCourse), offsetof(HubCourse, title),
@@ -59,10 +64,11 @@ int main(void) {
     printf("\"makers\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d],", sizeof(HubMakers), offsetof(HubMakers, target), offsetof(HubMakers, count),
            offsetof(HubMakers, maker), offsetof(HubMakers, maker[0].row), offsetof(HubMakers, maker[0].cars),
            offsetof(HubMakers, maker[0].color), offsetof(HubMakers, maker[1]), HUB_MAKERS_MOST);
-    printf("\"disc\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car),
+    printf("\"disc\":[%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCatalogue), offsetof(HubCatalogue, course), offsetof(HubCatalogue, car),
            offsetof(HubCatalogue, career), offsetof(HubCatalogue, looks), offsetof(HubCatalogue, room), offsetof(HubCatalogue, cast),
            offsetof(HubCatalogue, style), offsetof(HubCatalogue, makers), offsetof(HubCatalogue, sounds),
-           offsetof(HubCatalogue, songs), offsetof(HubCatalogue, movies));
+           offsetof(HubCatalogue, songs), offsetof(HubCatalogue, movies), offsetof(HubCatalogue, papers));
+    printf("\"papers\":[%zu,%d,%d,%d,%d],", sizeof(PaperTable), PAPER_ROLL, ISSUES, PAPER_COURSES, HUB_COURSES);
     printf("\"cast\":[%zu,%zu,%zu,%zu,%zu,%zu],", sizeof(HubCast), offsetof(HubCast, target), offsetof(HubCast, rivals),
            offsetof(HubCast, weight), offsetof(HubCast, ride), sizeof(HubRide));
     printf("\"shapes\":[%zu,%zu,%zu,%zu],", sizeof(HubShapes), offsetof(HubShapes, first), offsetof(HubShapes, brand),
@@ -106,7 +112,7 @@ class Fake:
     circuit and two cars."""
     def __init__(self, root, tracks=(1001, 1002)):
         self.root, self.images, self.blocks, self.vinyls, self.rides = root, {}, {}, {}, dict(rivals=[], traffic=[])
-        self.prizes, self.stickers, self.sounds, self.songs, self.movies, self.colors = [], {}, {}, [], {}, {}
+        self.prizes, self.stickers, self.sounds, self.songs, self.movies, self.papers, self.colors = [], {}, {}, [], {}, None, {}
         self.index = dict(cars=["COUPE", "HATCH"], tracks=list(tracks), tunes=[0, 1], titles={"1001": "SOUTH LOOP"},
                           parts={})
         for car in self.index["cars"]:
@@ -171,7 +177,8 @@ class Layout(unittest.TestCase):
                       tail+stickers.TAIL.size+stickers.PIECE.size, stickers.PLACES, stickers.PIECES],
             makers=[stickers.MAKERS.size+stickers.MOST*stickers.MAKER.size, 4, 8, stickers.MAKERS.size, stickers.MAKERS.size+14,
                     stickers.MAKERS.size+16, stickers.MAKERS.size+20, stickers.MAKERS.size+stickers.MAKER.size, stickers.MOST],
-            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size, end, *map(hub.behind, ("looks", "room", "cast", "style", "makers", "sounds", "songs", "movies"))],
+            disc=[hub.INDEX, 16, 16+most["COURSES"]*hub.COURSE.size, end, *map(hub.behind, ("looks", "room", "cast", "style", "makers", "sounds", "songs", "movies", "papers"))],
+            papers=[len(papers.pack(demo_papers.read(), [], (0, 0))), papers.MOST, papers.ISSUES, papers.COURSES, papers.COURSES],
             sounds=[soundbank.LISTED.size, 4, 8, choices, choices+4, choices+8, choices+8*len(soundbank.BANKS), soundbank.GROUP.size,
                     soundbank.SOUND.size, 4, 8, 10, 12],
             songs=[songbank.LISTED.size+songbank.MOST*songbank.SONG.size, 4, 8, 10, songbank.LISTED.size, songbank.LISTED.size+4,
@@ -283,7 +290,7 @@ class Layout(unittest.TestCase):
 
         with TemporaryDirectory() as tmp:
             package, disc = Fake(Path(tmp)), hub.Disc(targets)
-            skins.keep(tmp, "base", dict(COUPE=(layers[0], None, [row("TEAR 1", 0, 1), row("BLAZE 1", 7, 2), row("BODY 1", 17, 3)]),
+            skins.keep(tmp, "base", dict(COUPE=(layers[0], None, [row("TEAR 1", 0, 1), row("BLAZE 1", 7, 2), row("COMET 1", 15, 3), row("BODY 1", 17, 3)]),
                                          HATCH=(layers[0], layers[3], [row("TEAR 1", 0, 1), row("TEAR 2", 0, 2), row("BODY 1", 17, 2)])))
             package.vinyls = skins.load(tmp, "base")
             hub.fill(disc, package)
@@ -294,14 +301,14 @@ class Layout(unittest.TestCase):
             self.assertFalse(any(raw[lba*2048+skins.LIST.size+skins.MOST*skins.VINYL.size:][:stickers.TAIL.size]))
             table = raw[lba*2048:][:count*2048]
             magic, drive, *lines, most = skins.LIST.unpack_from(table)
-            self.assertEqual((magic, targets[drive], most), (b"NHV1", hub.VIDEO, 3))
+            self.assertEqual((magic, targets[drive], most), (b"NHV1", hub.VIDEO, 4 if car == "COUPE" else 3))
             self.assertEqual([skins.trimmed(raw[(place >> 8)*2048:][:(place & 255)*2048]) if place else None for place in lines],
                              [layers[0], layers[3] if car == "HATCH" else None])
             found[car] = [skins.VINYL.unpack_from(table, skins.LIST.size+k*skins.VINYL.size) for k in range(most)]
-        self.assertEqual([(name.rstrip(b"\0"), number, inks, group) for name, number, _, _, inks, group, _ in found["COUPE"]],
-                         [(b"TEAR 1", 1, 1, 0), (b"BLAZE 1", 3, 3, 7), (b"BODY 1", 4, 0, 17)])
-        self.assertEqual([row[1] for row in found["HATCH"]], [1, 2, 4])
-        for car, wanted in dict(COUPE=(1, 2, 3), HATCH=(1, 2, 2)).items():
+        self.assertEqual([(name.rstrip(b"\0"), number, *divmod(inks, 16), group) for name, number, _, _, inks, group, _ in found["COUPE"]],
+                         [(b"TEAR 1", 1, 1, 1, 0), (b"BLAZE 1", 3, 1, 3, 7), (b"COMET 1", 4, 4, 0, 15), (b"BODY 1", 5, 1, 0, 17)])
+        self.assertEqual([row[1] for row in found["HATCH"]], [1, 2, 5])
+        for car, wanted in dict(COUPE=(1, 2, 3, 3), HATCH=(1, 2, 2)).items():
             self.assertEqual([skins.trimmed(raw[lba*2048:][:sectors*2048]) for _, _, lba, sectors, *_ in found[car]], [layers[i] for i in wanted])
         self.assertEqual((found["COUPE"][0], found["COUPE"][1][2]), (found["HATCH"][0], found["HATCH"][1][2]))
 
@@ -409,6 +416,41 @@ class Layout(unittest.TestCase):
             self.assertEqual(raw[first*2048:(first+sectors)*2048], songbank.packed(song.pcm))
             self.assertAlmostEqual(level/255*songbank.loudness(song.pcm), min(songbank.LOUD, songbank.loudness(song.pcm)), delta=30)
         self.assertTrue(rows[0][0] == rows[2][0] != rows[1][0])
+
+    def test_the_papers_lie_on_the_disc(self):
+        """The table names the sectors of the credits. These begin with the lines of the port, and both have a place in memory."""
+        with TemporaryDirectory() as tmp:
+            package, disc = Fake(Path(tmp)), hub.Disc(self.targets)
+            papers.keep(tmp, "", demo_papers.read())
+            package.papers = papers.load(tmp, "")
+            hub.fill(disc, package)
+        raw = bytes(disc.data)
+        lba, count, target, offset = struct.unpack_from("<4I", raw, hub.behind("papers"))
+        self.assertEqual((disc.targets[target], offset), (hub.g.DRAM, hub.AT["PAPERS"]))
+        table = papers.table_of(raw[lba*2048:][:count*2048])
+        first, sectors = table["credits"]
+        self.assertEqual(raw[first*2048:][:sectors*2048], papers.rolled([*papers.OWN, *package.papers["credits"]]))
+        # The courses are in the order of the disc.
+        self.assertEqual(table["records"][:6], [package.papers["records"].get(name, 0) for name in ("1001", "1002", "1102", "1201", "1302", "2001")])
+        self.assertLessEqual(hub.AT["PAPERS"]+count*2048, hub.AT["CREDITS"])
+        self.assertLessEqual(hub.AT["CREDITS"]+papers.MOST*2048, 0x1f0000)
+
+    def test_the_covers_lie_on_the_disc(self):
+        """Each magazine has the first sector of its cover, and equal ones share it. A car without blocks cannot stand on one."""
+        raws = [bytes([n])*covers.BYTES for n in (7, 9)]
+        rows = [dict(raw=raws[n % 2], turn=[n]*12, light=n) if n in (0, 5, 8) else None for n in range(papers.ISSUES)]
+        with TemporaryDirectory() as tmp:
+            papers.keep(tmp, "", demo_papers.read(), rows)
+            package = SimpleNamespace(root=Path(tmp), papers=papers.load(tmp, ""), blocks=True)
+            for blocks in True, False:
+                package.blocks, disc = blocks, hub.Disc([*self.targets, hub.VIDEO])
+                lba, count, _, _ = struct.unpack("<4I", hub.papers(disc, package, ["1001"]))
+                raw = bytes(disc.data)
+                found = papers.table_of(raw[lba*2048:][:count*2048])["covers"]
+                self.assertEqual([n for n, cover in enumerate(found) if cover], [0, 5, 8]*blocks)
+                for n in [0, 5, 8]*blocks:
+                    self.assertEqual((found[n]["turn"], found[n]["light"]), ([n]*12, n))
+                    self.assertEqual(raw[found[n]["sector"]*2048:][:covers.BYTES], raws[n % 2])
 
     def test_the_movies_lie_on_the_disc_once(self):
         """The list names the sectors of the pictures and of the sound. Two movies with the same sound share it."""
@@ -561,7 +603,7 @@ class Menu(unittest.TestCase):
         names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "race options", "pause", "save file", "options",
                  "instruments", "damaged disc", "camera", "hand brake", "look back", "other cars", "car on loan", "first event", "lost event",
                  "locked vinyl", "sounds", "stick", "music", "sound page", "movies", "story movies", "part paints", "locked paint", "wide body",
-                 "unique parts"]
+                 "unique parts", "rankings", "magazines", "covers"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
@@ -579,6 +621,8 @@ class Menu(unittest.TestCase):
         self.assertEqual((results["first event"]["event"], results["first event"]["cash"]), (1, 500))
         self.assertEqual(results["locked vinyl"], dict(vinyl="TEAR 1", points=900, unique="COMET 1"))
         self.assertEqual(results["unique parts"]["prizes"], [("part", 6, 0), ("body", 9, 5)])  # The second choice of both events.
+        self.assertEqual((results["rankings"]["places"], results["covers"]["magazines"]), ([5, 6, 0, 9], [1, 3]))
+        self.assertEqual((results["magazines"]["parts"], results["magazines"]["looks"]), (1, 1))
         self.assertEqual(results["sounds"]["car"], "HATCH")
         self.assertEqual((results["music"]["songs"], results["sound page"]["song"]), (5, "SLOW LANE"))
         self.assertEqual(results["movies"]["movies"], 8)

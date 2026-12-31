@@ -169,7 +169,7 @@ class Lists(unittest.TestCase):
                          (90 << 8 | 2, 101 << 8 | 3, 5))
         rows = [skins.VINYL.unpack_from(raw, skins.LIST.size+i*skins.VINYL.size) for i in range(4)]
         self.assertEqual([(row[0].rstrip(b"\0").decode(), *row[1:]) for row in rows],
-                         [("TEAR 1", 1, 100, 3, 0, 0, 0), ("TEAR 9", 3, 101, 3, 1, 0, 0), ("BODY 1", 5, 102, 3, 2, 17, 7), ("",)+(0,)*6])
+                         [("TEAR 1", 1, 100, 3, 16, 0, 0), ("TEAR 9", 3, 101, 3, 17, 0, 0), ("BODY 1", 5, 102, 3, 18, 17, 7), ("",)+(0,)*6])  # Of level 1.
 
     def test_what_the_menu_cannot_show(self):
         good = self.row("TEAR 1", 0)

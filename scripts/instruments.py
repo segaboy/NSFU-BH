@@ -207,22 +207,29 @@ def _radar(idx, nodes, span, track, finish):
     return im
 
 
-def string(language, name, longest=64):
-    """A text of the game by its name, or None."""
-    key = solid_key(name.encode("ascii"))
+def texts(language):
+    """The place of every text of the game by its key: where it starts, and where all of them end."""
+    found = {}
     for tag, start, end in chunks(language):
         if tag != 0x39000:
             continue
         require(start+16 <= end, "missing PC language header")
         count, table, text = struct.unpack_from("<III", language, start+4)
         require(16 <= table <= table+8*count <= text <= end-start, "bad PC string table")
-        for entry, offset in struct.iter_unpack("<II", language[start+table:start+table+8*count]):
-            if entry == key:
-                p = start + text + offset
-                stop = language.find(b"\0", p, min(end, p+longest))
-                require(p < stop, f"bad PC text {name}")
-                return language[p:stop].decode("cp1252", "replace")
-    return None
+        for key, offset in struct.iter_unpack("<II", language[start+table:start+table+8*count]):
+            found.setdefault(key, (start+text+offset, end))
+    return found
+
+
+def string(language, name, longest=64, among=None):
+    """A text of the game by its name or its key, or None. Whoever needs many of them passes texts() as among."""
+    key = name if isinstance(name, int) else solid_key(name.encode("ascii"))
+    p, end = (texts(language) if among is None else among).get(key, (0, 0))
+    if not end:
+        return None
+    stop = language.find(b"\0", p, min(end, p+longest))
+    require(p <= stop, f"bad PC text {name}")
+    return language[p:stop].decode("cp1252", "replace")
 
 
 def _track_name(language, track):

@@ -515,6 +515,12 @@ def about(raw):
     return dict(found, width=width, height=height)
 
 
+def alone(raw):
+    """A block from a disc without the rest of its last sector."""
+    texture, surface, more = (HEAD.unpack_from(raw)[at] for at in (7, 8, 17))
+    return raw[:texture+(2+(more >> 18 & 1) << 6+(surface & 7)+(surface >> 3 & 7))]
+
+
 def unpack(raw):
     """The triangles of a block as the guest draws them: places, texture coordinates, and rows and directions of the table of light.
     skin has the coordinates on the picture of the whole car, for the corners that paint names. shares are None without colours

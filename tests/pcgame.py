@@ -12,13 +12,18 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
 import car_art as art
+import career
 import convert
+import covers
 import demo_car
+import demo_covers
 import demo_decals
 import demo_sounds
 import demo_vinyls
 import kits
 import looks
+import papers
+import screens
 import songs
 import soundbank
 import sounds
@@ -30,6 +35,12 @@ RECORD, TYPE = 0x30, 3216
 
 def chunk(tag, raw):
     return struct.pack("<2I", tag, len(raw))+raw
+
+
+def squeezed(raw):
+    """A file from the game's packer, which has found nothing that repeats."""
+    body = b"\0\0"+b"\0".join(raw[at:at+8] for at in range(0, len(raw), 8))
+    return struct.pack("<4s3I", b"JDLZ", 0x1002, len(raw), 16+len(body))+body
 
 
 class Geometry:
@@ -722,6 +733,125 @@ def write_movies(data, root):
     titles = {0: "THE FIRST ONE", 7: "", 9: "NOODLES & NEON"}
     (root/"career.json").write_text(json.dumps(dict(events=[dict(id=number, title=title) for number, title in titles.items()])))
     return films
+
+
+def write_papers(data, made):
+    """The rankings, magazines, records and credits of scripts/papers.py in the files of the game. made is what papers.read()
+    returns. The language has other texts too, and so has every table rows for something else."""
+    names = b"".join(struct.pack("<I8s", i, name.lower().encode("ascii")) for i, name in enumerate(made["racers"]))
+    maps = b""
+    for event, row in enumerate(made["lists"]):
+        cells = bytearray(40)
+        for first, page in zip(papers.LISTS, row):
+            cells[first:first+papers.PLACES] = bytes(page[::-1])
+        maps += struct.pack("<I", event)+cells
+    events = b""
+    for event in range(career.SLOTS):
+        raw = bytearray(career.RECORD)
+        page, place = made["ranks"].get(str(event), (0, 0))
+        # The kind of race of a page comes from its events, and an event of another kind gives no place.
+        struct.pack_into("<3I", raw, 0, event, papers.RANKED if place else 0, career.MODES.index(made["modes"][page] if place else "drag"))
+        struct.pack_into("<2h", raw, 0x34, page, place or 3)
+        rewards = [(0, _key("SOMETHING"))]
+        if str(event) in made["issues"]:
+            rewards.append((1, _key(f"MAGAZINE_RACE_{made['issues'][str(event)]+1}")))
+        struct.pack_into("<I", raw, 0x74, len(rewards))
+        for i, row in enumerate(rewards):
+            struct.pack_into("<2I", raw, 0x38+12*i, *row)
+        events += raw
+    tracks = b""
+    for track in sorted({1000+int(course) % 1000 for course in made["records"]}):
+        raw, drift = bytearray(0xfc), 1300 < track < 1400
+        struct.pack_into("<h", raw, 0x6c, track)
+        for back in (0, 1):
+            goal = made["records"].get(str(track+convert.BACKWARD*back), 0)
+            struct.pack_into("<i" if drift else "<f", raw, (0x88 if drift else 0x80)-4*back, 4*goal if drift else goal/.06-1)
+        tracks += raw
+    texts = {_key("EVENT_1_TITLE"): "Something else"}
+    for issue, row in enumerate(made["magazines"]):
+        name, about, number = (papers.NAME, papers.TEXT, issue+1) if issue < papers.RACES else (papers.TASK_NAME, papers.TASK_TEXT, issue-papers.RACES+1)
+        texts[papers.numbered(*papers.SWAPPED.get(issue, (name, number)))] = row["title"].title()
+        texts[papers.numbered(about, number)] = " ".join(row["text"]).capitalize()
+    heads = {size: head for head, size in papers.HEADS.items()}
+    for number, (size, line) in enumerate(made["credits"]):
+        texts[_key(f"CREDITS_LINE_{number:05}")] = heads.get(size, "")+line
+    texts[_key("CREDITS_LINE_00770")] = "Left out by the game"
+    table, words = b"", b""
+    for key, text in texts.items():
+        table += struct.pack("<II", key, len(words))
+        words += text.encode("cp1252")+b"\0"
+    for name, raw in {"FrontEnd/FrontB.lzc": chunk(0x80034a00, chunk(0x34a02, events)+chunk(0x34a03, names+maps)), "Global/GLOBALB.BUN": chunk(0x34201, tracks),
+                      "Languages/English.bin": chunk(0x39000, struct.pack("<IIII", 16, len(texts), 16, 16+len(table))+table+words)}.items():
+        path = Path(data)/name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+
+
+def screen(name, things, files):
+    """A screen of the menu with these objects, as screens.parse() returns them. files has the paths of the pictures that it asks for."""
+    def field(tag, raw):
+        return struct.pack("<2sH", tag, len(raw))+raw
+
+    def part(tag, raw):
+        return tag+struct.pack("<I", len(raw))+raw
+
+    names, wanted, spots = b"", b"", {}
+    for number, file in enumerate(files):
+        spots[screens.key(file.rpartition("\\")[2].partition(".")[0])] = number
+        wanted += struct.pack("<4x2I12x", len(names), 1)
+        names += file.encode("ascii")+b"\0"
+    objects = b""
+    for thing in things:
+        raw = field(b"Ot", struct.pack("<I", thing.kind))+field(b"On", thing.name.encode("ascii")+b"\0") + \
+            field(b"OP", struct.pack("<3Ih", thing.number, thing.key, thing.flags, spots.get(thing.texture, -1))) + \
+            (field(b"PA", struct.pack("<I", thing.parent)) if thing.parent else b"")+field(b"SA", thing.words.rstrip(b"\0"))
+        raw = part(b"ObjD", raw)
+        for key_, (length, then, tracks) in thing.scripts.items():
+            body = field(b"Sh", struct.pack("<2I", key_, 0))+field(b"Sl", struct.pack("<I", length))+(field(b"Sc", struct.pack("<I", then)) if then else b"")
+            for kind, at, size, ((time, base), *others) in tracks:
+                body += field(b"FI", bytes([kind, size]))+field(b"To", struct.pack("<I", at))+field(b"Tb", struct.pack("<i", time)+base)
+                if others:
+                    body += field(b"Kd", b"".join(struct.pack("<i", time)+value for time, value in [(time, base), *others]))
+            raw += part(b"Scrp", body)
+        objects += part(b"FOb\xea", raw)
+    body = part(b"PkHd", bytes(0x18)+name.encode("ascii")+b"\0")+part(b"Res\xcc", part(b"RsNm", names)+part(b"RsRq", struct.pack("<I", len(files))+wanted)) + \
+        part(b"Obj\xcc", objects)
+    return screens.MAGIC+struct.pack("<I", len(body))+body
+
+
+def cover_tables(heads, models, backs, poses, variants, places):
+    """The list of the covers. The first three have the keys of textures. A variant has the numbers of the heads, headlines, models, backgrounds and
+    poses that it may have, and a place has those of its variants."""
+    def options(row):
+        return struct.pack("<16i", *row, *[-1]*(16-len(row)))
+
+    rows = [[bytes(0xc)]*2, [struct.pack("<12xI", key_) for key_ in heads], [bytes(0xa8)], [struct.pack("<12xI", key_) for key_ in models],
+            [struct.pack("<12xI4x", key_) for key_ in backs], [struct.pack("<12x11f", *pose) for pose in poses],
+            [struct.pack("<16x5i4x", *map(len, lists))+b"".join(map(options, lists)) for lists in variants],
+            [struct.pack("<12xi", len(row))+options(row) for row in places]]
+    for table, size in zip(rows, covers.RECORDS, strict=True):
+        assert all(len(row) == size for row in table)
+    return chunk(covers.TABLES, struct.pack("<8I", *map(len, rows))+b"".join(b"".join(table) for table in rows))
+
+
+def write_covers(data):
+    """The covers of demo_covers.py in the files of the game, which write_papers() has made before, but each texture is only a small one.
+    Returns what they are made of. One of the screens is packed."""
+    random, (back, front), looks_ = np.random.default_rng(9), demo_covers.objects(), demo_covers.looks()
+    pictures = {name: random.integers(0, 256, (16, 16, 4), np.uint8) for name in demo_covers.pictures()}
+    pictures["SOLID"][:] = 255
+    numbers = {screens.key(name): name for name in pictures}
+    heads, models, backs = (list(dict.fromkeys(getattr(look, part) for look in looks_ if getattr(look, part))) for part in ("head", "model", "back"))
+    variants = [[[heads.index(look.head)], [], [models.index(look.model) if look.model else -1], [backs.index(look.back)], [demo_covers.POSES.index(look.pose)]]
+                for look in looks_]
+    table = cover_tables(heads, models, backs, demo_covers.POSES, variants, [[number] for number in range(len(variants))])
+    files = ["C:\\menu\\Solid.tga", "D:\\more\\blank.TGA"]
+    root = Path(data)
+    for name, raw in {"FrontEnd/FrontB.lzc": chunk(0x30203, screen("Other.fng", back[:1], files))+chunk(0x30203, screen(covers.BACK, back, files)) +
+                      chunk(0x30210, bytes(4)+squeezed(screen(covers.FRONT, front, files))), "Global/GLOBALB.BUN": table}.items():
+        (root/name).write_bytes((root/name).read_bytes()+raw)
+    (root/covers.TEXTURES).write_bytes(textures(pictures))
+    return covers.Design(back, front, lambda key_: pictures[numbers[key_]] if key_ in numbers else None, looks_)
 
 
 def package(folder):

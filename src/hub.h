@@ -28,6 +28,8 @@
 #define HUB_STREETS 0x1c7000u      /* Both programs of the ST018, for the street ahead and for the look back. */
 #define HUB_STREETS_END 0x1cea00u
 #define HUB_RIMS 0x1d0000u         /* The rims of the player's car without their paint. See rims.h. */
+#define HUB_PAPERS 0x1e0000u       /* The rankings and magazines of the career, and the records of the tracks. See papers.h. */
+#define HUB_CREDITS 0x1e3000u      /* The credits, once the player has asked for them. */
 #define HUB_STATE_END 0x18f000u    /* Race state that a new program expects to be zero. */
 #define HUB_STACK 0x1ffff0u
 #define HUB_MAGIC 0x3142484eu      /* "NHB1" */
@@ -80,7 +82,7 @@ typedef struct {
         char name[14];
         uint16_t number;           /* The same one on every car, counted from one. */
         unsigned lba;
-        uint8_t sectors, inks;     /* How many colors it takes. */
+        uint8_t sectors, inks:4, level:4; /* How many colors it takes, and its level as a look of the career. */
         uint8_t group, unlock;     /* Its kind, and the row of the career that unlocks it, or zero. */
     } vinyl[HUB_VINYLS_MOST];
     unsigned pane[2];              /* The first sector of the pictures for its windshield and its rear window, or zero without one. */
@@ -183,6 +185,7 @@ typedef struct {
     HubLoad sounds;                /* Without them, the sound chips go on as on board v19. */
     HubLoad songs;                 /* Without them, the port's own tune is the only music. */
     HubLoad movies;                /* Without them, there are none. */
+    HubLoad papers;                /* The same for these. */
 } HubCatalogue;
 enum { HUB_INDEX_SECTORS=(sizeof(HubCatalogue)+2047)/2048 };
 typedef struct {

@@ -202,7 +202,7 @@ static void h_drift_board(int x,int y) {
         if(id==3) h_line(x,y,176,17,0x124563);
         unsigned ink=id==3?H_WHITE:H_COOL;
         h_char(x+3,y,'1'+i,id==3?H_GOLD:ink);
-        h_text(x+21,y,id==3?"YOU":lineup.name[id],ink);
+        h_text(x+21,y,id==3?player_name:lineup.name[id],ink);
         h_number(x+169,y,totals[id],6,ink);
     }
 }
