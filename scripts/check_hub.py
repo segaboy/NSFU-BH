@@ -1267,22 +1267,31 @@ def halted(game, folder, seconds):
     """A pause and its options. The race goes on behind them as if nothing had been. A gear lever from there works at once, and a
     lap starts again when the player is sure."""
     save, way, on = folder/"Test.sav", BOOT+OPEN_RACE+start()+[(GAS, 150)], [(0, 2), (GAS, 90)]
-    options, back = tap(PAUSE)+tap(DOWN, 2)+tap(SPACE), tap(PAUSE)+[(PAUSE, 3), (GAS, 90)]
+    options, back = tap(PAUSE)+tap(DOWN, 2)+tap(SPACE), tap(PAUSE)+[(PAUSE, 3)]
     # The speed in mph, and the first of the volumes.
     wander = tap(DOWN)+step(1)+tap(UP, 4)+tap(SPACE)+tap(DOWN, 2)+step(-2)+tap(PAUSE)
-    plain, run, lever = (play(game, way+steps, folder/name, game.scenery(0), save if name == "run" else None) for name, steps in
-                         (("plain", on), ("run", options+wander+back), ("lever", options+tap(SPACE)+back)))
+    plain, run = (play(game, way+steps, folder/name, game.scenery(0), save if name == "run" else None) for name, steps in
+                  (("plain", on), ("run", options+wander+back+on[1:])))
     result = on_course(game, run, 0, CIRCUIT)
     moves = [f"{prefix}{name}" for prefix in ("", *(f"{car}_" for car in FIELD_NAMES)) for name in ("distance", "lateral", "speed")]
     wrong = {k: (run.state[k], plain.state[k]) for k in (*moves, "elapsed", "gear", "hits") if run.state[k] != plain.state[k]}
     require(not wrong, f"the pause changes the race: {wrong}")
     require(run.records[OPTIONS] == 2 and run.tuned[2] != plain.tuned[2], f"options {run.records[OPTIONS]}, volumes {run.tuned[2]:#x}")
-    require(lever.records[OPTIONS] == 1 and lever.state["gear"] < plain.state["gear"], f"gear {lever.state['gear']} with a lever")
+    # Not every car changes up so soon. Drive on until this one does without the lever.
+    held = play(game, way, folder/"held").state["gear"]
+    for frames in (90, 180, 300, 450):
+        free = play(game, way+[(0, 2), (GAS, frames)], folder/f"free-{frames}")
+        if free.state["gear"] > held:
+            break
+    else:
+        raise ValueError(f"the car stays in gear {held}")
+    lever = play(game, way+options+tap(SPACE)+back+[(GAS, frames)], folder/"lever")
+    require((lever.records[OPTIONS], lever.state["gear"]) == (1, held), f"gear {lever.state['gear']} with a lever, not {held}")
     asked = play(game, way+tap(PAUSE)+tap(DOWN)+tap(SPACE)+tap(DOWN)+tap(UP)+tap(SPACE), folder/"asked")
     require(asked.state["phase"] == PAUSED and asked.state["elapsed"], "a lap starts again before the player is sure")
     again = play(game, way+tap(PAUSE)+tap(DOWN)+tap(SPACE, 2)+[(GAS, 30)], folder/"again")
     require((again.state["phase"], again.state["elapsed"]) == (1, 0), f"the race did not start again: phase {again.state['phase']}")
-    return dict(result, gear=plain.state["gear"], lever=lever.state["gear"], worst_paused_us=max(asked.costs))
+    return dict(result, gear=free.state["gear"], lever=lever.state["gear"], worst_paused_us=max(asked.costs))
 
 
 def kept(game, folder, seconds):
@@ -1806,13 +1815,18 @@ def save_career(game, path, me, level=0, races=0, score=0, off=0xffffffff):
     path.write_bytes(saves.pack(at, (struct.pack(f"<{RECORDS}I", *page)+more).ljust(at["length"], b"\0")))
 
 
-def next_win(me, offers):
-    """Win the next event of a career, with every part and as many stars as it takes. offers are the looks for the car. If the event has
-    unique parts, the player keeps the first one that drives the car. Those of the body count as if this car had none."""
+def prepare(me, offers):
+    """Buy every part, and as many stars as the next event of a career takes. offers are the looks for the car."""
     for part, step in me.missing():
         me.buy(part, step)
     if all(me.lock(number) for number in me.opened()):
         me.groom(offers, min(me.asked.get(number, 0) for number in me.opened()))
+
+
+def next_win(me, offers):
+    """Win the next event of a career, after prepare(). If the event has unique parts, the player keeps the first one that drives the
+    car. Those of the body count as if this car had none."""
+    prepare(me, offers)
     me.finish(next(number for number in me.opened() if not me.lock(number)), 0, True)
     if me.owes() is not None:
         me.take(next((prize for prize in story.prizes(me.events[me.owes()]) if prize[0] == "part"), None))

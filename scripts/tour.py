@@ -38,7 +38,7 @@ import subprocess
 import career as story
 from check_hub import (BEHIND, BOOT, CAMERA, CIRCUIT, COUNTDOWN, DISPLAY, DOWN, DRIFT, FIRST, GAS, HAND, LEAD, LEFT, LOOK, NEON,
                        OPTIONS, PAUSE, RESULTS, RIGHT, RIM, RUN_WON, SPACE, SPRINT, UP, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner,
-                       car_and_cash, chauffeur, dump, gifts, moment, new_career, owing, quiet, reach, recorded, require, save_career, schedule,
+                       car_and_cash, chauffeur, dump, gifts, moment, new_career, owing, prepare, quiet, reach, recorded, require, save_career, schedule,
                        started)
 import line
 import looks
@@ -572,6 +572,7 @@ def evening(game, folder, tries=3):
 def rewarded(game, folder):
     """Write prizes.json and prizes.sav. Returns the length of the tour in seconds."""
     (me, car), save = owing(game, ("part", "body", "vinyls")), folder/"prizes.sav"
+    prepare(me, game.offers(car))  # The race behind the prizes can ask for stars.
     save_career(game, save, me, level=1, races=len(me.won))
     steps = BOOT+[(0, 30)]+press(SPACE, rest=70)
     while me.owes() is not None:

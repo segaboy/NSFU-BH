@@ -14,6 +14,7 @@ import check_hub
 import demo
 import hub
 import line
+import style
 import tour
 
 
@@ -44,6 +45,23 @@ class Tours(unittest.TestCase):
         pressed = [value for value, _ in steps if value]
         self.assertEqual(pressed, [tour.DOWN]*2+[tour.RIGHT, tour.SPACE]+[tour.DOWN]*5+[tour.RIGHT, tour.SPACE])
         self.assertEqual(tour.shopping(self.me), [])
+
+    def test_a_bare_car_gets_the_stars_that_the_next_event_asks_for(self):
+        events, points = demo.career(), demo.style()
+        offers = [[0, 1, 2, 3]]*(len(career.COATS)+len(career.LOOKS))
+        me = career.Career(events, style.asked(events, points, offers), points["worth"], style.stars(points["worth"]))
+        me.begin(0)
+        me.choose("COUPE")
+        for number in (1, 2, 3, 4, 5, 6):
+            me.finish(number, 0, True)
+        me.cash = 100000
+        self.assertTrue(all(me.lock(number) for number in me.opened()))
+        check_hub.prepare(me, offers)
+        self.assertEqual((me.opened(), me.lock(7)), ([7], None))
+        self.assertFalse(me.missing())
+        cash = me.cash
+        check_hub.prepare(me, offers)  # Nothing more to buy.
+        self.assertEqual(me.cash, cash)
 
     def test_no_cash_no_parts(self):
         self.me.finish(1, 0, True)
