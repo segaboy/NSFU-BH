@@ -216,9 +216,9 @@ def vinyls(disc, package, car):
         return bytes(16)
 
     def unlock(row):
-        return points.prize(package.prizes, row["points"]) if package.prizes else 0
+        return points.prize(package.prizes, row["points"], row["group"]) if package.prizes else 0
     places = {}
-    for name in dict.fromkeys([found["lines"], *(row["sha256"] for row in found["vinyls"])]):
+    for name in filter(None, dict.fromkeys([found["lines"], found["wide"], *(row["sha256"] for row in found["vinyls"])])):
         raw = read(dict(sha256=name, path=local(package.root, f"{skins.FOLDER}/{name}.bin")))
         places[name] = struct.unpack("<2I8x", disc.load(raw, VIDEO, 0))
     raw, index = skins.listed(found, skins.numbered(package.vinyls), places, disc.targets.index(VIDEO), unlock), package.stickers
@@ -373,8 +373,8 @@ def fill(disc, package):
 def session(sectors, intro=False):
     """The first HubSession: the first course and car, which the images hold. intro starts the game with its movies."""
     mesh = 0x100000
-    return struct.pack(f"<4s{71+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
-                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5), intro, *[0]*3)
+    return struct.pack(f"<4s{73+MOST['PARTS']}I", b"NHB1", *[0]*10, mesh, 0, MOST["ANY"], 0, 0, *sectors,
+                       0, 0, MOST["ANY"], *[0]*(2*MOST["KINDS"]+2*MOST["RIDERS"]+5+len(soundbank.GROUPS)+5), intro, *[0]*5)
 
 
 def views(tmp, flags, ahead):

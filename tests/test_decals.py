@@ -127,13 +127,17 @@ class Package(unittest.TestCase):
             return np.mean([np.roll(picture, (y, x), (0, 1)) for y in (-1, 0, 1) for x in (-1, 0, 1)], axis=0)
 
         forms = [pcgame.ZONES[zone][2] for zone, layouts in stickers.LAYOUTS.items() for count, _ in layouts for _ in range(count)]
-        exact = {number: (place, forms[number]) for number, (place, _) in demo_decals.places(self.car).items()}
+        there = demo_decals.places(self.car)
+        exact = {number: (there[number][0], forms[number]) for number in range(stickers.USUAL)}
+        # The panels of its wide body have the smaller places only. The first one of them stands for the layout with a single one.
+        exact.update({stickers.numbered(number, 1): exact[{12: 13, 15: 16}.get(number, number)] for number in range(stickers.SIDES)})
         makers, _ = decals.makers(self.shared, [CAR])
         want, places = stickers.fitted(exact, makers)
         of = self.index["cars"][CAR]
         raw, plain = self.file(of["sha256"]), np.full((SIDE, SIDE), 0x4208, np.uint16)
-        self.assertEqual((self.facts["places"], of["windows"], len(exact)), (30, ["WIDE", "WIDE"], 30))
-        for number, (mine, other) in enumerate(zip(of["places"], places)):
+        self.assertEqual((self.facts["places"], self.facts["wide"], self.facts["lost"], of["windows"]), (30, 18, [], ["WIDE", "WIDE"]))
+        self.assertEqual([bool(row["bytes"]) for row in of["places"]], [number in exact for number in range(stickers.PLACES)])
+        for number, (mine, other) in enumerate(zip(of["places"][:max(exact)+1], places)):
             texels = np.zeros((SIDE, SIDE), bool)
             for x, y, width, height in other["pieces"]:
                 texels[y:y+height, x:x+width] = True
@@ -144,14 +148,14 @@ class Package(unittest.TestCase):
                 with self.subTest(place=number, maker=maker):
                     shown = abs(pictures[1][texels]-pictures[1][0, 0]).mean()
                     self.assertGreater(shown, 6)
-                    self.assertLess(abs(pictures[0]-pictures[1])[texels].mean(), (.55 if 12 <= number < 18 else .25)*shown)
+                    self.assertLess(abs(pictures[0]-pictures[1])[texels].mean(), (.55 if 12 <= (number-stickers.USUAL if number >= stickers.USUAL else number) < 18 else .25)*shown)
         self.assertLess(self.facts["twice"], 12)
 
     def test_only_the_hood_that_the_car_comes_with_has_stickers(self):
         """What lies below the hood would shine through on the skin otherwise."""
         it = kits.Car(self.shared, CAR)
         hood = decals.Paint([it.model(it.offers["hood"][0])])
-        for n, place in enumerate(self.index["cars"][CAR]["places"][18:]):
+        for n, place in enumerate(self.index["cars"][CAR]["places"][18:stickers.USUAL]):
             covered = np.zeros((SIDE, SIDE), bool)
             for x, y, width, height in place["pieces"]:
                 covered[y:y+height, x:x+width] = True

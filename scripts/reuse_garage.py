@@ -193,6 +193,7 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
         import instruments
         index["titles"] = {str(track): instruments.title(data, track) for track in tracks}
         index["parts"] = {}
+    mixes = parts.every({car: powertrain.find_record(engine,car) for car in cars} if engine else {})
     with tempfile.TemporaryDirectory(dir=package) as scratch:
         tmp = Path(scratch)
         folder = tmp/"garage"
@@ -217,7 +218,7 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
             index["views"][car] = mesh
             record = engine and powertrain.find_record(engine,car)
             if record:
-                index["parts"][car] = store.put(parts.tables(record))
+                index["parts"][car] = store.put(mixes[car])
             for tune in tunes:
                 old_images = src.profile(car,1001,tune)
                 body, gear = [store.put(src.read(old_images[i])) for i in (-2,src.slots.index("gear.bin"))]

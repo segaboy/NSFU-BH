@@ -289,17 +289,20 @@ class DemoCar(unittest.TestCase):
         self.assertEqual(tuple(found), shapes.BLOCKS)
         for kind, raws in found.items():
             self.assertEqual(len(raws), 1+len(demo_car.OFFERS.get(kind, ())))
-            for raw in raws:
+            for number, raw in enumerate(raws):
+                wide = kind == "body" and number > 0  # It has the pipes in its rear, and the places of its wheels.
                 if raw is None:
                     self.assertIn(kind, ("roof scoop", "spoiler"))
                     continue
                 facts = shapes.about(raw)
                 self.assertLessEqual(len(raw), shapes.ROOM[kind], kind)
                 self.assertEqual(facts["copies"], 2 if kind == "exhaust" else 1)
-                self.assertEqual(facts["mounts"], 2 if kind.endswith("lights") else 1 if kind == "exhaust" else 0)
-                self.assertEqual(bool(facts["pipes"]), kind == "rear bumper")
-        race = sum(shapes.about(raws[-1])["near_records"] for raws in found.values())
-        self.assertLess(race, 2200)
+                self.assertEqual(facts["mounts"], 2 if kind.endswith("lights") else 1 if kind == "exhaust" or wide else 0)
+                self.assertEqual(bool(facts["pipes"]), kind == "rear bumper" or wide)
+        race = {kind: [shapes.about(raw)["near_records"] for raw in (raws[0], raws[-1]) if raw] for kind, raws in found.items()}
+        others = sum(row[-1] for kind, row in race.items() if kind != "body" and kind not in shapes.OWN)
+        self.assertLess(race["body"][0]+sum(race[kind][-1] for kind in shapes.OWN)+others, 2200)
+        self.assertLess(race["body"][1]+others, 2200)
 
 
 if __name__ == "__main__":

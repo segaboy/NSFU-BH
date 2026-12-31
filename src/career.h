@@ -12,6 +12,9 @@ enum { CAREER_SLOTS=128, CAREER_STAGES=4, CAREER_RIVALS=3, CAREER_NEEDS=6, CAREE
        CAREER_PARTS=9, CAREER_LOOKS=3, CAREER_COATS=COAT_KINDS-1, CAREER_ZONES=126, CAREER_CARS=24, CAREER_TEXT=512, CAREER_NEVER=255, CAREER_RICHEST=999999,
        CAREER_LAYERS=4, CAREER_STICKERS=7 };
 enum { KIND_TOURNAMENT=1, KIND_SAFETY=8 };
+/* Among the rewards of an event, a prize: 128 plus its bit in CareerPrizes. First come the unique parts of the body by
+ * their kind of shape.h, from PRIZE_PART on those of parts.h, and the last one stands for the vinyls that nobody sells. */
+enum { CAREER_PRIZE=128, PRIZE_PART=16, PRIZE_VINYLS=31 };
 enum { CAREER_FINE, CAREER_LOCKED, CAREER_POOR, CAREER_SAFETY_FIRST, CAREER_PARTS_FIRST, CAREER_STARS_FIRST };
 
 typedef struct {
@@ -22,7 +25,7 @@ typedef struct {
     uint8_t skill[3][CAREER_RIVALS];                /* 0 to 9 by difficulty and rival. */
     uint8_t ride[CAREER_RIVALS];                    /* The places of their cars in HubCast, or CAREER_NEVER for any. */
     /* Three levels of nine parts, from 32 on of three looks, cars from 64 on, and from 96 on of ten parts of the body.
-     * The last two are the places for stickers on the sides and on the hood. */
+     * The next two are the places for stickers on the sides and on the hood. Behind them come the prizes. */
     uint8_t reward[CAREER_REWARDS];
     uint32_t purse[3], limit[3], factor[3], band;   /* Limits in 1/60 s, for a race against the clock. */
 } CareerEvent;
@@ -60,6 +63,12 @@ typedef struct {
     uint32_t worn;           /* A look of looks.h. */
     uint32_t owned[CAREER_LOOKS]; /* A bit for each tint and each neon light. Paint needs none. */
 } CareerLooks;
+
+/* What the player has won beyond the purses. It lies in another place of the save, which older ones have empty. */
+typedef struct {
+    uint32_t taken;          /* A bit for each event that has prizes, in their order: the player took one of them. */
+    uint32_t gained;         /* What it was, a bit for each kind of prize. */
+} CareerPrizes;
 
 static inline int career_won(const volatile Career *c,unsigned event) { return c->won[event>>5]>>(event&31)&1; }
 /* Something that an event unlocks. */
@@ -175,17 +184,17 @@ static inline int career_look_buy(const CareerTable *t,volatile Career *c,volati
     if(look && number) l->owned[look]|=1u<<(number&31);
     return CAREER_FINE;
 }
-/* The same for a part of the body. place is its row in the list of the car. */
+/* The same for a part of the body. place is its bit from coat_place(). Nobody sells the prizes. */
 static inline int career_coat_free(const CareerTable *t,const volatile Career *c,int kind,int level) {
-    return !level || career_free(t,c,t->coat_by[3*(kind-1)+level-1]);
+    return !level || (level<COAT_PRIZE && career_free(t,c,t->coat_by[3*(kind-1)+level-1]));
 }
 static inline unsigned career_coat_cost(const CareerTable *t,const volatile CareerCoat *l,int kind,unsigned place,int level) {
-    return level && !coat_owned(l,place)?t->coat_price[kind-1][level-1]:0;
+    return level && level<COAT_PRIZE && !coat_owned(l,place)?t->coat_price[kind-1][level-1]:0;
 }
 static inline int career_coat_buy(const CareerTable *t,volatile Career *c,volatile CareerCoat *l,int kind,unsigned number,
                                   unsigned place,int level) {
     unsigned cost=career_coat_cost(t,l,kind,place,level);
-    if(!career_coat_free(t,c,kind,level)) return CAREER_LOCKED;
+    if(!career_coat_free(t,c,kind,level) && !coat_owned(l,place)) return CAREER_LOCKED;
     if(cost>c->cash) return CAREER_POOR;
     c->cash-=cost;
     coat_wear(l,kind,number,place,level);
@@ -246,6 +255,33 @@ static inline void career_finish(const CareerTable *t,volatile Career *c,unsigne
     c->cash=c->cash+purse>CAREER_RICHEST?CAREER_RICHEST:c->cash+purse;
     c->earned=c->earned+purse>CAREER_RICHEST?CAREER_RICHEST:c->earned+purse;
     ++c->wins;
+}
+
+/* The prizes of an event, a bit for each kind. */
+static inline uint32_t career_prizes(const CareerEvent *e) {
+    uint32_t all=0;
+    for(int i=0;i<CAREER_REWARDS;i++) if(e->reward[i]>=CAREER_PRIZE && e->reward[i]!=CAREER_NEVER) all|=1u<<(e->reward[i]-CAREER_PRIZE);
+    return all;
+}
+/* The first event that the player has won without taking one of its prizes, or zero. */
+static inline unsigned career_owes(const CareerTable *t,const volatile Career *c,const volatile CareerPrizes *p) {
+    unsigned bit=0;
+    for(unsigned i=1;i<CAREER_SLOTS;i++) {
+        if(!career_prizes(t->event+i)) continue;
+        if(career_won(c,i) && !(p->taken>>bit&1)) return i;
+        ++bit;
+    }
+    return 0;
+}
+static inline void career_take(const CareerTable *t,volatile CareerPrizes *p,unsigned event,uint32_t prizes) {
+    unsigned bit=0;
+    for(unsigned i=1;i<event;i++) bit+=career_prizes(t->event+i)!=0;
+    p->taken|=1u<<bit;
+    p->gained|=prizes;
+}
+/* The player's car as a mix of parts.h. The unique parts come on top of what the shop has fitted. */
+static inline unsigned career_parts(const volatile Career *c,const volatile CareerPrizes *p) {
+    return c->fitted|(p->gained>>PRIZE_PART&((1u<<CAREER_PARTS)-1))<<(2*CAREER_PARTS);
 }
 
 /* One event on its way. It outlives the race programs of its stages. */

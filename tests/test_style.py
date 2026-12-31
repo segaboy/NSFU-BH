@@ -40,7 +40,7 @@ def made_up(draw):
             least=300*3**(i-style.LONG) if style.LONG <= i <= style.LONGEST else draw.uniform(0, 1.2) if lasting else 0.,
             pause=draw.uniform(.05, .8), limit=draw.uniform(0, .3)*rate, cap=draw.choice((0, 0, 0, 3))*rate,
             top=draw.randint(1, 5), climb=draw.randint(0, 2), most=draw.choice((-1, -1, -1, 1, 4))))
-    return dict(items=items, worth=[sorted(draw.randrange(1, 200) for _ in range(3)) for _ in style.LOOKS])
+    return dict(items=items, worth=[sorted(draw.randrange(1, 200) for _ in range(style.LEVELS)) for _ in style.LOOKS])
 
 
 def drive(draw, steps, countdown=162):
@@ -187,13 +187,13 @@ class Rules(unittest.TestCase):
     def test_the_stars_of_a_car(self):
         draw = random.Random(3)
         for table in (demo.style(), made_up(draw), made_up(draw)):
-            levels = [[draw.choice((0, 0, 1, 2, 3)) for _ in style.LOOKS] for _ in range(200)]+[[level]*len(style.LOOKS) for level in range(4)]
+            levels = [[draw.choice((0, 0, 1, 2, 3, 4)) for _ in style.LOOKS] for _ in range(200)]+[[level]*len(style.LOOKS) for level in range(5)]
             rows = self.guest(table, "stars", data=" ".join(str(level) for row in levels for level in row).encode())
             for row, (stars, paid) in zip(levels, rows, strict=True):
                 wanted = style.reputation(table, row)
                 self.assertAlmostEqual(stars/256, wanted, delta=.01)
                 self.assertEqual(paid, 100*max(1, stars >> 8))
-            self.assertEqual([rows[-4][0], rows[-1][0]], [0, 5*256])
+            self.assertEqual([rows[i][0] for i in (-5, -2, -1)], [0, 5*256, 5*256])
 
     def test_the_prizes_come_one_after_the_other(self):
         vinyls = [dict(points=points, group=group, level=level, name=name) for points, group, level, name in
@@ -226,7 +226,7 @@ def rewards(rows):
 class Files(unittest.TestCase):
     def read(self, worth, more=b""):
         """What style.py makes of files like those of the PC game, with these points for looks."""
-        rows = b"".join(struct.pack("<8i", category, 1, 2, 3, *row, 0) for (category, _), row in zip(style.LOOKS, worth))
+        rows = b"".join(struct.pack("<8i", category, 1, 2, 3, *row) for (category, _), row in zip(style.LOOKS, worth))
         first = chunk(0x34600, bytes(20))
         with TemporaryDirectory() as folder:
             for name, raw in {"FrontEnd/FrontB.lzc": chunk(0x1234, bytes(8))+chunk(0x80034a00, chunk(0x34a01, rows)),
@@ -258,6 +258,8 @@ class Files(unittest.TestCase):
                   ("COUPE", group("BODY"), 0, style.key("COUPE_BODY_3")): None, ("COUPE", group("UNIQUE"), 0, style.key("MOON")): 800,
                   ("COUPE", group("MAKERS"), 0, style.key("SUN")): None}
         self.assertEqual({what: style.unlocked(found, *what) for what in wanted}, wanted)
+        self.assertEqual([style.prize([(300, "A"), (700, "B")], *vinyl) for vinyl in ((0,), (300,), (700, group("UNIQUE")), (None,), (None, group("UNIQUE")))],
+                         [0, 1, 2, 255, 254])
         self.assertEqual(style.thresholds(b""), {})
         self.assertEqual(len(style.GROUPS), group("UNIQUE"))
 
@@ -270,8 +272,9 @@ class Files(unittest.TestCase):
             table["items"][i].update(change)
             with self.subTest(item=i, change=change), self.assertRaises(ValueError):
                 style.check(table)
-        for change in (dict(items=demo.style()["items"][1:]), dict(worth=demo.style()["worth"][1:]), dict(worth=[[0]*3]*len(style.LOOKS)),
-                       dict(worth=[[1, 2, 9000]]*len(style.LOOKS)), dict(worth=[[9, 5, 1]]*len(style.LOOKS))):
+        for change in (dict(items=demo.style()["items"][1:]), dict(worth=demo.style()["worth"][1:]), dict(worth=[[0]*4]*len(style.LOOKS)),
+                       dict(worth=[[1, 2, 9000, 9000]]*len(style.LOOKS)), dict(worth=[[9, 5, 1, 1]]*len(style.LOOKS)),
+                       dict(worth=[[1, 2, 3]]*len(style.LOOKS))):
             with self.subTest(change=list(change)), self.assertRaises(ValueError):
                 style.check(dict(demo.style(), **change))
 
@@ -304,7 +307,7 @@ class Stars(unittest.TestCase):
 
     def test_what_each_star_takes(self):
         """The first two count the kinds with a first level, the next two those with a second one, and the last one all third levels."""
-        worth = [[1, 10, 100] for _ in style.LOOKS]
+        worth = [[1, 10, 100, 1000] for _ in style.LOOKS]
         first, second = (sum(bits >> i & 1 for _, bits in style.LOOKS) for i in (0, 1))
         self.assertEqual(style.stars(worth), [(first+1)//2, first, first+(10*second-first+1)//2, 10*second, 100*len(style.LOOKS)])
 

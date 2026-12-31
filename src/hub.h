@@ -70,11 +70,12 @@ typedef struct {
 #define SHAPES_MAGIC 0x3153484eu   /* "NHS1" */
 /* The vinyls to choose from, in the order of their numbers and so of their groups. Each is one layer of skin.h.
  * Behind them come the places for the stickers of sticker.h. Each has a picture for every row of a maker. */
-enum { HUB_VINYLS_MOST=512, HUB_VINYL_GROUPS=18, HUB_PLACES=30, HUB_PIECES=220, HUB_PANE_SECTORS=2 };
+enum { HUB_VINYLS_MOST=512, HUB_VINYL_GROUPS=18, HUB_PLACES=84, HUB_PIECES=512, HUB_PANE_SECTORS=2 };
 typedef struct {
     unsigned magic, target;        /* The drive's number for the memory of the PVR2. */
-    unsigned lines;                /* The lines of the doors, which lie on all layers: their first sector, */
-    uint16_t sectors, count;       /* how many these are, and how many vinyls follow. */
+    unsigned lines[2];             /* The lines of the doors, which lie on all layers, and the ones of a wide body if it has others:
+                                    * the first sector, and in the lowest eight bits how many there are. */
+    unsigned count;                /* How many vinyls follow. */
     struct {
         char name[14];
         uint16_t number;           /* The same one on every car, counted from one. */
@@ -84,7 +85,7 @@ typedef struct {
     } vinyl[HUB_VINYLS_MOST];
     unsigned pane[2];              /* The first sector of the pictures for its windshield and its rear window, or zero without one. */
     unsigned stickers;             /* The same for the pictures of all places on its paint. */
-    uint8_t first[HUB_PLACES+2];   /* Where the pieces of each place start. The number behind the last one is the end of all. */
+    uint16_t first[HUB_PLACES+2];  /* Where the pieces of each place start. The number behind the last one is the end of all. */
     struct { unsigned at, bytes; } place[HUB_PLACES]; /* Where its pictures start behind that sector, and how long each is. */
     struct {
         unsigned at;               /* The first word in the picture of skin.h. */
@@ -212,11 +213,12 @@ typedef struct {
     unsigned intro;                /* The first program begins with the movies for the start of the game. */
     unsigned bare;                 /* The player has put the instruments away with the display key. */
     unsigned rims[2];              /* The paint of the rims and of the calipers behind them in each row of blocks. See rims.h. */
+    unsigned track[2];             /* How much further out than usual the wheels in each row stand, for a wide body: those in front, and above bit 16 the rear ones. */
 } HubSession;
 
 #define HUB ((volatile HubSession *)HUB_SESSION)
 #define HUB_DISC ((const HubCatalogue *)HUB_CATALOGUE)
-_Static_assert(sizeof(HubCourse)==332 && sizeof(HubCar)==96 && sizeof(HubShapes)==4096 && sizeof(HubVinyls)==14348 && sizeof(HubMakers)==14224,"catalogue layout");
+_Static_assert(sizeof(HubCourse)==332 && sizeof(HubCar)==96 && sizeof(HubShapes)==4096 && sizeof(HubVinyls)==17260 && sizeof(HubMakers)==14224,"catalogue layout");
 _Static_assert(HUB_VINYLS+sizeof(HubVinyls)<=HUB_LOADER,"the vinyls reach the loader");
 _Static_assert(HUB_MAKERS+sizeof(HubMakers)<=HUB_VINYLS,"the makers reach the vinyls");
 _Static_assert(HUB_SHAPES+sizeof(HubShapes)<=HUB_CAST && HUB_CAST+sizeof(HubCast)<=HUB_KIT,"the blocks or the other cars reach the kit");

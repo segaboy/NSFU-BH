@@ -11,7 +11,16 @@ static StyleTable points;
 static Career me;
 static CareerLooks dress;
 static CareerCoat shell;
+static CareerPrizes prizes;
 static uint8_t level[STYLE_LOOKS]; /* What the car wears: ten parts of the body, paint, tint and neon. */
+static int wide;                   /* A wide body has the first three of them in it, and hides others. */
+
+static void shine(CareerStars *stars) {
+    uint8_t seen[STYLE_LOOKS];
+    memcpy(seen,level,sizeof seen);
+    for(int i=0;wide && i<3;i++) seen[i]=COAT_PRIZE;
+    career_shine(&table,&points,&me,seen,stars);
+}
 
 int main(int count,char **args) {
     FILE *file=fopen(args[1],"rb");
@@ -22,7 +31,7 @@ int main(int count,char **args) {
     while(scanf("%15s %d %d %d",move,&a,&b,&d)==4) {
         uint8_t list[CAREER_OPEN];
         CareerStars stars;
-        career_shine(&table,&points,&me,level,&stars);
+        shine(&stars);
         int answer=0, open=career_open(&table,&me,&stars,list), missing;
         if(!strcmp(move,"begin")) {
             /* The first event is in the car on loan. Its purse pays for the player's own, and nothing else is left of it. */
@@ -40,6 +49,15 @@ int main(int count,char **args) {
             answer=career_coat_buy(&table,&me,&shell,a+1,(unsigned)b,(unsigned)(8*a+b),d);
             if(answer==CAREER_FINE && (coat_get(shell.worn,a+1)!=(unsigned)b || (int)(shell.levels>>2*(a+1)&3)!=d)) return 3;
             if(answer==CAREER_FINE) level[a]=(uint8_t)d;
+        } else if(!strcmp(move,"take")) {
+            /* One of the prizes, or all kinds if the car has none of these parts. */
+            unsigned event=career_owes(&table,&me,&prizes);
+            career_take(&table,&prizes,event,a<0?career_prizes(table.event+event):1u<<a);
+            if(a>=0 && a<COAT_KINDS) {
+                if(a) level[a-1]=COAT_PRIZE;
+                if(a<4) wide=!a;
+            }
+            answer=(int)event;
         } else if(!strcmp(move,"trade")) answer=career_trade(&table,&me,(unsigned)a);
         else if(!strcmp(move,"finish")) {
             unsigned purse=career_purse(&table,list,open,(unsigned)a,b);
@@ -64,11 +82,12 @@ int main(int count,char **args) {
             answer=(int)(run.state*1000+run.stage*100+run.points[3]);
         } else return 2;
         career_check(&table,&me,CAREER_CARS);
-        career_shine(&table,&points,&me,level,&stars);
+        shine(&stars);
         open=career_open(&table,&me,&stars,list);
         career_missing(&table,&me,&missing);
-        printf("%d %u %u %u %u %d %u %d %u %d %d",answer,me.cash,me.earned,me.car-1,me.fitted,missing,me.used,stars.stars>>8,stars.next,
-               career_zone_free(&table,&me,0),career_zone_free(&table,&me,1));
+        printf("%d %u %u %u %u %d %u %d %u %d %d %u %u %u",answer,me.cash,me.earned,me.car-1,career_parts(&me,&prizes),missing,me.used,
+               stars.stars>>8,stars.next,career_zone_free(&table,&me,0),career_zone_free(&table,&me,1),
+               career_owes(&table,&me,&prizes),prizes.taken,prizes.gained);
         for(int i=0;i<open;i++) printf(" %d:%d",list[i],career_lock(&table,&me,&stars,list,open,list[i]));
         printf("\n");
     }

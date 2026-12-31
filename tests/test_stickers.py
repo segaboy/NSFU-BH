@@ -180,7 +180,8 @@ class Drawing(unittest.TestCase):
 
 class Keeping(unittest.TestCase):
     def package(self, folder):
-        places = {0: (flat(100, 200, 48, 24), "RECT"), 13: (flat(40, 300, 90, 30, 0, (70, 90)), "SQUARE"), 29: (flat(10, 20, 24, 12), "WIDE")}
+        places = {0: (flat(100, 200, 48, 24), "RECT"), 13: (flat(40, 300, 90, 30, 0, (70, 90)), "SQUARE"), 29: (flat(10, 20, 24, 12), "WIDE"),
+                  stickers.numbered(4, 2): (flat(60, 100, 24, 12), "RECT")}
         made = makers()
         stickers.keep(folder, "base", made, {"COUPE": (*stickers.fitted(places, made), ("WIDE", "RECT")), "HATCH": (b"", stickers.fitted({}, made)[1], (None, None))})
         return places, made, stickers.load(folder, "base")
@@ -197,7 +198,7 @@ class Keeping(unittest.TestCase):
             place, form = places[13]
             row = car["places"][13]
             self.assertEqual(files[car["sha256"]][row["at"]+3*row["bytes"]:][:row["bytes"]], stickers.images(place, form, made)[3])
-            self.assertEqual([i for i, row in enumerate(car["places"]) if row["bytes"]], [0, 13, 29])
+            self.assertEqual([i for i, row in enumerate(car["places"]) if row["bytes"]], [0, 13, 29, 52])
 
             raw = stickers.listed(index, ["HATCH", "COUPE"], 7)
             self.assertEqual(len(raw), stickers.MAKERS.size+stickers.MAKER.size*stickers.MOST)
@@ -210,8 +211,8 @@ class Keeping(unittest.TestCase):
             tail = stickers.tail(index, "COUPE", 1000, 5000)
             wind, rear, sector, *rest = stickers.TAIL.unpack_from(tail)
             self.assertEqual((wind, rear, sector), (5000+2*5, 5000, 1000))  # The pictures of RECT come first.
-            first, where = rest[:32], rest[32:]
-            self.assertEqual((first[0], first[1], first[13], first[14], first[29], first[30], first[31]), (0, 1, 1, 3, 3, 4, 4))
+            first, where = rest[:stickers.PLACES+2], rest[stickers.PLACES+2:]
+            self.assertEqual([first[i] for i in (0, 1, 13, 14, 29, 30, 52, 53, 84, 85)], [0, 1, 1, 3, 3, 4, 4, 5, 5, 5])
             self.assertEqual(where[26:28], [row["at"], row["bytes"]])
             at, wide, high = stickers.PIECE.unpack_from(tail, stickers.TAIL.size)
             self.assertEqual((at, wide, high), (200*256+50, 6, 24))

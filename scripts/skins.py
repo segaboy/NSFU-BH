@@ -29,7 +29,7 @@ FIRST = HEAD.size+4*ENTRIES+2*ROW*ROW            # Its first tile.
 BYTES = FIRST+128*ROW*ROW                        # The most that a layer can have.
 LAYERS, INKS = 4, 3
 MOST = 512                                       # Vinyls of a car: HubVinyls of src/hub.h has room for these.
-LIST = struct.Struct("<4s2I2H")
+LIST = struct.Struct("<4s4I")
 VINYL = struct.Struct("<14sHI4B")
 NUMBERS = 1023                                   # Of all cars together. A layer in the save has ten bits for one.
 # In the order of the original's shop. The last three are single pieces, the names of makers, and ones made for one car.
@@ -190,7 +190,7 @@ def colours(picture):
 # ----------------------------------------------------------------- package
 
 def keep(package, base, cars):
-    """Write the layers of all cars. Each car has the lines of its doors and a list of its vinyls.
+    """Write the layers of all cars. Each car has the lines of its doors, the ones of its wide bodies or None, and a list of its vinyls.
 
     A vinyl has its raw layer, its name, the number of its group, its level and the key by which the game knows it. The
     same name in the same group is the same vinyl on every car.
@@ -206,7 +206,7 @@ def keep(package, base, cars):
         return path.stem
 
     index = dict(version=1, base_sha256=base, cars={})
-    for car, (lines, vinyls) in cars.items():
+    for car, (lines, wide, vinyls) in cars.items():
         require(0 < len(vinyls) <= MOST, f"{car} has no vinyls or too many")
         require([row["group"] for row in vinyls] == sorted(row["group"] for row in vinyls), f"the vinyls of {car} need the order of their groups")
         require(len({(row["group"], row["name"]) for row in vinyls}) == len(vinyls), f"{car} has two vinyls with one name")
@@ -218,7 +218,7 @@ def keep(package, base, cars):
             require(points is None or 0 <= points < 1 << 31, f"a bad prize of {car}")
             rows.append(dict(name=row["name"], group=row["group"], level=row["level"], points=points, inks=about(row["raw"])["inks"],
                              key=row.get("key", 0), sha256=file(row["raw"])))
-        index["cars"][car] = dict(lines=file(lines), vinyls=rows)
+        index["cars"][car] = dict(lines=file(lines), wide=None if wide is None else file(wide), vinyls=rows)
     (folder/"index.json").write_text(json.dumps(index, indent=1)+"\n", encoding="utf-8")
 
 
@@ -249,9 +249,9 @@ def listed(car, numbers, places, target, unlock=lambda row: 0):
 
     unlock tells which prize of style.py a vinyl is, counted from one. Zero is a free one.
     """
-    lba, sectors = places[car["lines"]]
+    lines = [places[car[name]] if car[name] else (0, 0) for name in ("lines", "wide")]
     rows = []
     for row in sorted(car["vinyls"], key=lambda row: numbers[row["group"], row["name"]]):
         first, count = places[row["sha256"]]
         rows.append(VINYL.pack(row["name"].encode("ascii"), numbers[row["group"], row["name"]], first, count, row["inks"], row["group"], unlock(row)))
-    return (LIST.pack(b"NHV1", target, lba, sectors, len(rows))+b"".join(rows)).ljust(LIST.size+VINYL.size*MOST, b"\0")
+    return (LIST.pack(b"NHV1", target, *(lba << 8 | sectors for lba, sectors in lines), len(rows))+b"".join(rows)).ljust(LIST.size+VINYL.size*MOST, b"\0")

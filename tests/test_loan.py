@@ -32,7 +32,13 @@ def package(**more):
         colors=dict(inks=INKS, **{kind+"s": [dict(level=1, key=named(kind, i)) for i in range(5)] for kind in (*looks.KINDS, *looks.ACCENTS)}),
         vinyls={"COUPE": dict(vinyls=vinyls)},
         stickers=dict(makers=[dict(name=name, keys=[named(name, "white"), named(name, "black")]) for name in ("NOVA", "OAK")],
-                      cars={"COUPE": dict(layouts=layouts)})), **more))
+                      cars={"COUPE": dict(layouts=layouts, places=places())})), **more))
+
+
+def places():
+    """All of the usual ones. The first wide body has all as well, and the second one lacks those on its left door and has one on its right panel."""
+    lacks = {stickers.numbered(place, 2) for place in (*range(6), 16, 17)}
+    return [dict(bytes=int(place < stickers.numbered(0, 3) and place not in lacks)) for place in range(stickers.PLACES)]
 
 
 def lend(*parts, **more):
@@ -85,6 +91,19 @@ class LoanTests(unittest.TestCase):
                                                           ("left door", 5): 2 | stickers.BLACK, ("left panel", 1): 1 | stickers.BLACK}, {"left panel"}))
         named_too, _ = lend((place("rear window", 0), ("NOVA", "white")))
         self.assertEqual(named_too["stickers"], stickers.words({("rear window", 0): 1}))
+
+    def test_a_wide_body(self):
+        """It has its own places on the doors and panels, and as many on a panel as there is room for."""
+        names = ((place("left door", 5), ("OAK", "black")), *((place("right panel", i), ("NOVA", "white")) for i in (0, 1)))
+        for number, level in enumerate((1, 3), 1):
+            got, lost = lend((presets.WIDE, ("body", level)), *names)
+            self.assertEqual((got["coat"], lost), (bodywork.words([number]+[0]*10, [level]+[0]*10), []))
+            wanted = {("left door", 5): 2 | stickers.BLACK, ("right panel", 0): 1, ("right panel", 1): 1}, {"left panel", "right panel"}
+            if number == 2:
+                wanted = {("right panel", 0): 1}, {"left panel"}
+            self.assertEqual(got["stickers"], stickers.words({("rear window", 0): stickers.BARE, **wanted[0]}, wanted[1]))
+        got, lost = lend((presets.WIDE, ("body", 3)), (decals.SLOTS["left door"]+decals.BEYOND, "AREA"))
+        self.assertEqual(lost, ["decals on the left door"])
 
     def test_what_the_disc_lacks(self):
         got, lost = lend((kits.SLOTS["hood"], "UNKNOWN"), (presets.WIDE, "BODY"), (presets.RIM_PAINT, "RED"), (presets.PAINT, "UNKNOWN"),

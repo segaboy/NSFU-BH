@@ -119,6 +119,16 @@ def flag(along, across, part, i):
     return np.repeat(np.where(square, 236., 18.)[:, :, None], 3, 2), away
 
 
+def comet(along, across, part, i):
+    """A star with a tail, on the doors or over the whole car."""
+    x, y = along-(.7, 1.25)[i], abs(across)-DOOR if i == 0 else across
+    here = (part != 1) if i == 0 else part == 1
+    point = abs(np.arctan2(y, x)*2.5/np.pi % 1*2-1)
+    star = np.hypot(x, y) < (.21+.08*i)*(.4+.6*point**1.5)
+    tail = abs(y-.05*np.sin(4*x)*np.minimum(-x, 1)) < (.13+.1*i)*np.clip(1+x/(2.2+.4*i), 0, 1)
+    return two(here & (star | tail & (x < 0)), here & star)
+
+
 def maker(along, across, part, i):
     """The name of a shop that nobody knows, on both sides."""
     font = ImageFont.load_default(56)
@@ -137,12 +147,13 @@ def maker(along, across, part, i):
 VINYLS = ((0, "TEAR", tear, (1, 2), 2), (1, "HOOD TEAR", tear_hood, (1,), 2), (2, "STRIPES", stripes, (1, 1, 3), 3),
           (3, "HOOD LINES", stripes_hood, (1, 2), 2), (5, "ARROWS", modern, (1, 2), 3), (7, "FLAMES", flames, (1, 3), 3),
           (8, "HOOD FLAMES", flames_hood, (2,), 3), (9, "BOLT", lightning, (2,), 2), (11, "CHEQUERS", flag, (1,), 0),
-          (12, "CLAWS", tribal, (1, 3), 1), (14, "PATCHES", wild, (3,), 3), (16, "GRIDLIGHT", maker, (1,), 0), (17, "BODY", body, (1,), 2))
+          (12, "CLAWS", tribal, (1, 3), 1), (14, "PATCHES", wild, (3,), 3), (15, "COMET", comet, (1, 1), 2), (16, "GRIDLIGHT", maker, (1,), 0),
+          (17, "BODY", body, (1,), 2))
 
 
 @functools.lru_cache(2)
 def layers(name):
-    """The lines of a car's doors and all of its vinyls, as skins.keep() takes them."""
+    """The lines of a car's doors with and without a wide body and all of its vinyls, as skins.keep() takes them."""
     car = demo_car.Car(name)
     along, across, part = car.unfolded(FINE)
     found = []
@@ -150,6 +161,6 @@ def layers(name):
         for i, level in enumerate(levels):
             share, cover = rule(along, across, part, i)
             cover = np.where(part < 0, 0, cover)
-            found.append(dict(raw=skins.pack(share, cover, inks), name=f"{title} {i+1}", group=group, level=level,
-                              points=900+300*group+6000*(level-1), key=named(name, title, i+1)))
-    return skins.doors(car.lines()), found
+            found.append(dict(raw=skins.pack(share, cover, inks), name=f"{title} {i+1}", group=group, level=level, key=named(name, title, i+1),
+                              points=None if skins.GROUPS[group] == "UNIQUE" else 900+300*group+6000*(level-1)))  # An event has these.
+    return skins.doors(car.lines()), skins.doors(car.lines(True)), found

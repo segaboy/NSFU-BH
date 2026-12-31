@@ -21,10 +21,10 @@ MEASURES = dict(COUPE=(-2.2, 2.2, .9, 1.26, (1.3, -1.35), (.1, -.7), (.8, -1.35)
                 HATCH=(-2.15, 1.95, .87, 1.44, (1.2, -1.35), (.2, -1.45), (.95, -1.95), .96))
 RADIUS = .32
 BEND = (0, 1), (.4, .985), (.72, .9), (.9, .55), (1, 0)  # The curve of both bumpers, from the middle to the side.
-# How many of each part a car has besides its own one, and the level of each.
-OFFERS = {"front bumper": (1, 2, 3), "rear bumper": (1, 2, 3), "skirts": (1, 2), "hood": (1, 2), "roof scoop": (1,),
-          "spoiler": (1, 1, 2, 3), "headlights": (2,), "taillights": (2,), "rims": (1, 1, 2, 3), "exhaust": (1, 2)}
-BRANDS = {"rims": ("", "NOVA", "NOVA", "KITE", "KITE")}
+# How many of each part a car has besides its own one, and the level of each. Those of the fourth level are prizes.
+OFFERS = {"body": (4, 4), "front bumper": (1, 2, 3), "rear bumper": (1, 2, 3), "skirts": (1, 2), "hood": (1, 2, 4), "roof scoop": (1,),
+          "spoiler": (1, 1, 2, 3, 4), "headlights": (2,), "taillights": (2,), "rims": (1, 1, 2, 3, 4), "exhaust": (1, 2)}
+BRANDS = {"rims": ("", "NOVA", "NOVA", "KITE", "KITE", "NOVA")}
 
 
 def patch(grid, mat, inside=(0, 0, .5)):
@@ -143,15 +143,16 @@ class Car:
             across[here], part[here] = value[here], i
         return along, across, part
 
-    def lines(self):
-        """The lines of the doors on the picture, with a transparency of their own, as in the PC game."""
+    def lines(self, wide=False):
+        """The lines of the doors on the picture, with a transparency of their own, as in the PC game. A wide body has others."""
         im = Image.new("RGBA", (4*SIDE, 4*SIDE), (0, 0, 0, 0))
         pen, (a, b) = ImageDraw.Draw(im), self.between()
         a, b, belt = a+.28, b-.05, self.deck-.15
         for row in (lambda z: LEFT+(z-FLOOR)*SCALE, lambda z: RIGHT+(CEILING-z)*SCALE):
             def spot(x, z):
                 return 4*(START+(x-self.tail+.75)*SCALE), 4*row(z)
-            pen.line([spot(*p) for p in ((a, belt), (a-.06, .55), (a+.1, .28), (b-.04, .28), (b, .5), (b-.02, belt))], (12, 14, 20, 255), 6)
+            sill = .4 if wide else .28
+            pen.line([spot(*p) for p in ((a, belt), (a-.06, .55), (a+.1, sill), (b-.04, sill), (b, .5), (b-.02, belt))], (12, 14, 20, 255), 6)
             pen.line([spot(a+.1, belt-.1), spot(a+.26, belt-.1)], (12, 14, 20, 255), 12)
         return np.asarray(im.resize((SIDE, SIDE), Image.BOX))
 
@@ -268,27 +269,46 @@ class Car:
         low, high = self.top(self.nose), self.top(self.front)-.1*np.interp(s, (.9, 1), (0, 1))
         return self.front+x*(1-t), self.b*.97*s, low+(high-low)*t
 
+    def flared(self, xyz, style):
+        """These points on a wide body. Its sides stand out, most of all over the wheels."""
+        x, y, z = np.moveaxis(np.asarray(xyz, float), -1, 0)
+        near = np.max([np.cos(np.pi/2*np.clip((x-axle)/.62, -1, 1))**2 for axle in self.axles], 0)
+        low = np.clip((self.deck-.05-z)/.12, 0, 1)
+        return np.stack((x, y*(1+low*(.02*style+(.1-.03*style)*near)), z), -1)
+
+    def wide(self, style):
+        """A body with both bumpers and the skirts in it."""
+        whole = join(self.body(), self.bumper(1, 4-style), self.bumper(-1, 4-style), self.skirts(3-style, self.stations(*self.between())))
+        return mesh.Surface(self.flared(whole.xyz, style), whole.faces, whole.mat, whole.uv, whole.normals)
+
+    def further(self, style):
+        """How much further out the wheels in front and at the rear stand under a wide body."""
+        return tuple(self.flared((axle, .94*self.b, RADIUS), style)[1]-.94*self.b for axle in self.axles)
+
     def pipes(self, style=0):
         """Where the rear bumper of a style has its exhausts."""
         z = .235-.02*(style > 1)
         places = [(self.tail-.03, side*.5*self.b, z) for side in ((1, -1) if style in (0, 2) else (1,))]
         return places if style < 3 else [(self.tail-.08, 0., z+.03)]
 
-    def skirts(self, style=0):
+    def skirts(self, style=0, along=None):
+        """Both of them, with a cut at some places along the car."""
         a, b = self.between()
-        out, low = .035*style, .2-.03*style
-        grid = [[(x, .8*self.b, low), *self.ring(x, slice(0, 2), low, out*(1-.5*abs(2*(x-a)/(b-a)-1)))] for x in np.linspace(a, b, 6)]
+        out, low, grid = .035*style, .2-.03*style, []
+        for x in np.linspace(a, b, 6) if along is None else along:
+            (_, y, z), (_, wide, _) = self.ring(x, slice(0, 2), low, out*(1-.5*abs(2*(x-a)/(b-a)-1)))
+            grid.append([(x, .8*self.b, low), (x, y, z), (x, wide, self.ring(x)[1][2])])
         half = patch(grid, art.PAINT)
         return join(half, flip(half))
 
     def hood(self, style=0):
         def bulge(x, y):
             t = (x-self.glass[0])/(self.front-self.glass[0])
-            return .05*style*np.exp(-(y/.3)**4)*np.sin(np.pi*np.clip(t*1.1, 0, 1))
+            return .05*min(style, 2)*np.exp(-(y/.3)**4)*np.sin(np.pi*np.clip(t*1.1, 0, 1))
         grid = [[(x, y, z+bulge(x, y)) for x, y, z in self.ring(x, slice(3, 7))] for x in np.linspace(self.glass[0], self.front, 5)]
         half = [patch(grid, art.PAINT)]
-        if style == 2:
-            half.append(patch([[(x, y, self.top(x)+.012+bulge(x, y)) for y in (.1, .26)] for x in (self.glass[0]+.35, self.glass[0]+.5)], DARK))
+        for back in (.35, .65)[:style-1] if style > 1 else ():
+            half.append(patch([[(x, y, self.top(x)+.012+bulge(x, y)) for y in (.1, .26)] for x in (self.glass[0]+back, self.glass[0]+back+.15)], DARK))
         half = join(*half)
         return join(half, flip(half))
 
@@ -299,12 +319,12 @@ class Car:
         return join(cowl, mouth)
 
     def spoiler(self, style):
-        """A lip, a wing on two posts, a higher one and one with two levels."""
+        """A lip, a wing on two posts, a higher one and two with more levels."""
         x, z = self.tail+.08, self.top(self.tail)
-        span, rise = .74*self.b, (.05, .17, .26, .3)[style]
+        span, rise = .74*self.b, (.05, .17, .26, .3, .38)[style]
         if style == 0:
             return patch([[(x+.2*t, y*span, z+rise*(1-t)) for y in (-1, -.5, 0, .5, 1)] for t in (0, .5, 1)], art.PAINT)
-        wings = [box((x-.06, -span, z+high), (x+.18, span, z+high+.028), art.PAINT) for high in ((rise,) if style < 3 else (rise, rise*.55))]
+        wings = [box((x-.06, -span, z+high), (x+.18, span, z+high+.028), art.PAINT) for high in (rise, .7*rise, .4*rise)[:max(1, style-1)]]
         posts = [box((x+.02, side*.42-.02, z-.02), (x+.12, side*.42+.02, z+rise), DARK) for side in (1, -1)]
         ends = [box((x-.08, side*span-.012, z+rise-.05), (x+.2, side*span+.012, z+rise+.07), art.PAINT) for side in (1, -1)]
         return join(*wings, *posts, *ends)
@@ -390,11 +410,11 @@ def pictures(rim=0, lamp=0, car=None):
 
 def spokes(pen, rim, edge, arm, cap):
     """Draw a rim: its edge, its arms and the cap in the middle."""
-    count = (5, 7, 10, 3, 6)[rim % 5]
+    count, thick = ((5, 12), (7, 8), (10, 5), (3, 26), (6, 14), (4, 18))[rim % 6]
     pen.ellipse((2, 2, 125, 125), None, edge, 5)
     for i in range(count):
         a = 2*np.pi*i/count
-        pen.line((64, 64, 64+58*np.cos(a), 64+58*np.sin(a)), arm, (12, 8, 5, 26, 14)[rim % 5])
+        pen.line((64, 64, 64+58*np.cos(a), 64+58*np.sin(a)), arm, thick)
     pen.ellipse((52, 52, 76, 76), cap)
 
 
@@ -425,7 +445,7 @@ def blocks(name):
         return range(len(OFFERS[kind])+1)
 
     parts = {
-        "body": [car.body()],
+        "body": [car.body(), *(car.wide(i) for i in styles("body") if i)],
         "front bumper": [car.bumper(1, i) for i in styles("front bumper")],
         "rear bumper": [car.bumper(-1, i) for i in styles("rear bumper")],
         "skirts": [car.skirts(i) for i in styles("skirts")],
@@ -439,7 +459,8 @@ def blocks(name):
     }
     parts = {kind: [None if surface is None else car.dress(surface, kind == "spoiler") for surface in row] for kind, row in parts.items()}
     pipes = parts.pop("exhaust")  # They have no place before a bumper gives them one.
-    race, turning = (shapes.visible(parts, views) for views in (shapes.CHASE, shapes.CHASE+shapes.ROUND))
+    groups = {"body": [0]}, {"body": [1, 2], **{kind: [] for kind in shapes.OWN}}
+    race, turning = (shapes.visible(parts, views, groups=groups) for views in (shapes.CHASE, shapes.CHASE+shapes.ROUND))
     everywhere = [np.ones(len(pipe.faces), bool) for pipe in pipes]
     parts["rims"] *= len(styles("rims"))
     for shown in race, turning:
@@ -453,6 +474,8 @@ def blocks(name):
         table, surface = pictures(rim=i if kind == "rims" else 0, lamp=i if kind.endswith("lights") else 0, car=car), shapes.only(surface, keep)
         if kind == "body":
             more["panes"] = car.panes(surface, demo_decals.own(name))
+            if i:
+                more.update(mounts=[(*car.further(i), 0)], pipes=car.pipes(4-i))
         role = mesh._roles(surface.mat)
         if kind == "spoiler":
             role[role == shapes.PAINT] = kits.SPOILER

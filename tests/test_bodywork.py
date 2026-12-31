@@ -19,7 +19,8 @@ import career
 import demo_car
 import shapes
 
-KINDS = range(1, bodywork.KINDS)
+KINDS = range(bodywork.KINDS)
+PRIZE = bodywork.SPECIAL
 
 
 def grey(mat, points, normals, uv):
@@ -27,13 +28,10 @@ def grey(mat, points, normals, uv):
 
 
 def made_up(draw):
-    """The levels of all parts of a car. The first one of each kind is the stock part."""
-    return [[0]]+[[0, *(draw.randint(1, 3) for _ in range(draw.choice((0, 1, 5, 12, most-1))))]
-                  for most in (40, 40, 40, 40, 40, 90, 20, 20, 120, 30)]
-
-
-def place(levels, kind, number):
-    return sum(map(len, levels[:kind]))+number
+    """The levels of all parts of a car. The first one of each kind is the stock part, and the last ones can be prizes."""
+    return [[0]+[PRIZE]*draw.randrange(4)]+[
+        [0, *(draw.randint(1, 3) for _ in range(draw.choice((0, 1, 5, 12, most-4)))), *[PRIZE]*draw.randrange(4)]
+        for most in (40, 40, 40, 40, 40, 90, 20, 20, 120, 30)]
 
 
 class Coat(unittest.TestCase):
@@ -53,8 +51,8 @@ class Coat(unittest.TestCase):
         return [line.split() for line in out.stdout.splitlines()]
 
     @staticmethod
-    def listed(name, levels):
-        return " ".join([name, *(str(len(row)) for row in levels), *(str(level) for row in levels for level in row)])
+    def listed(name, levels, gained=0):
+        return " ".join([name, str(gained), *(str(len(row)) for row in levels), *(str(level) for row in levels for level in row)])
 
     def test_every_kind_keeps_its_own_number(self):
         draw = random.Random(3)
@@ -67,34 +65,40 @@ class Coat(unittest.TestCase):
                 number = draw.randrange(len(levels[kind]))
                 worn[kind] = number, levels[kind][number]
                 if levels[kind][number]:
-                    owned.add(place(levels, kind, number))
+                    owned.add(bodywork.place(levels, kind, number))
                 moves.append(f"wear {kind} {number} {levels[kind][number]}")
                 expected.append(self.row(worn, owned))
             self.assertEqual(self.play(moves), expected)
 
     @staticmethod
     def row(worn, owned):
-        return [f"{number}:{level}" for number, level in worn.values()]+[f"+{at}" for at in sorted(owned)]
+        numbers, levels = zip(*(worn[kind] for kind in KINDS))
+        return [*(f"{number}:{level}" for number, level in zip(numbers, levels)), *(f"+{at}" for at in sorted(owned)),
+                *map(str, bodywork.words(numbers, levels))]
 
     def test_another_car_gets_parts_of_the_same_level(self):
         draw = random.Random(4)
         for _ in range(40):
             old, new = made_up(draw), made_up(draw)
-            picks = {kind: draw.randrange(len(old[kind])) for kind in KINDS}
+            picks, gained = {kind: draw.randrange(len(old[kind])) for kind in KINDS}, draw.randrange(1 << bodywork.KINDS)
             found = self.play([self.listed("list", old), *(f"wear {kind} {number} {old[kind][number]}" for kind, number in picks.items()),
-                               self.listed("move", new)])[-1]
+                               self.listed("move", new, gained)])[-1]
             worn, owned = {}, set()
             for kind in KINDS:
                 most = max([level for level in new[kind] if level <= old[kind][picks[kind]]])
                 worn[kind] = new[kind].index(most), most
                 if most:
-                    owned.add(place(new, kind, worn[kind][0]))
+                    owned.add(bodywork.place(new, kind, worn[kind][0]))
+                if gained >> kind & 1 and PRIZE in new[kind]:
+                    owned.add(bodywork.place(new, kind, new[kind].index(PRIZE)))
             self.assertEqual(found, self.row(worn, owned))
 
     def test_the_sizes_agree(self):
         source, hub = ((ROOT/f"src/{name}.h").read_text("utf-8") for name in ("bodywork", "hub"))
-        bits = [int(row[2]) for row in re.findall(r"\{(\d+),(\d+),(\d+)\}", source)]
-        self.assertEqual([1 << count for count in bits], list(bodywork.CHOICES))
+        rows = [tuple(map(int, row)) for row in re.findall(r"\{(\d+),(\d+),(\d+)\}", source)]
+        self.assertEqual([1 << bits for _, _, bits in rows], list(bodywork.CHOICES))
+        self.assertEqual([(word, shift, (1 << bits)-1) for word, shift, bits in rows], bodywork.fields())
+        self.assertIn(f"COAT_OWNED={bodywork.OWNED}, COAT_PRIZE={bodywork.SPECIAL}", source)
         self.assertIn(f"HUB_KINDS={bodywork.KINDS}, HUB_BRANDS={bodywork.BRANDS}, HUB_SHAPES_MOST={bodywork.MOST}", hub)
         self.assertEqual(bodywork.HEAD.size+bodywork.MOST*bodywork.SHAPE.size, 4096)
         self.assertEqual(len(career.COATS), bodywork.KINDS-1)
@@ -134,9 +138,18 @@ class Package(unittest.TestCase):
         self.assertEqual(rows[first[2]:first[3]], [(300, 5, 0, 0), (400, 7, 2, 1)])
         self.assertEqual(rows[first[6]:first[7]], [(0, 0, 0, 0), (400, 7, 1, 2), (300, 5, 3, 1)])
 
+    def test_an_older_save_still_fits_a_list_with_prizes(self):
+        """Before 0.28.0 a list had no prizes, and the bit of a part was its row."""
+        draw = random.Random(5)
+        levels = made_up(draw)
+        older = [[level for level in row if level != PRIZE] for row in levels]
+        rows = [(kind, number) for kind, row in enumerate(older) for number in range(len(row))]
+        self.assertEqual([bodywork.place(levels, kind, number) for kind, number in rows], list(range(len(rows))))
+
     def test_nothing_is_left_out_silently(self):
         for name, spoil in dict(body=lambda kinds: kinds.__setitem__(0, [dict(raw=None)]),
                                 parts=lambda kinds: kinds.__setitem__(9, [dict(raw=self.raw[0])]*257),
+                                wide=lambda kinds: kinds[0].append(dict(raw=self.raw[0], level=3)),
                                 none=lambda kinds: kinds.__setitem__(4, []), kind=lambda kinds: kinds.pop()).items():
             kinds = self.kinds()
             spoil(kinds)

@@ -60,7 +60,7 @@ without any picture, the ones that lack one, and the cars that no maker has buil
 
 | Step | What happens |
 | --- | --- |
-| Places | The PC game has a flat model above the paint for every place. For each texel of the car's skin below it, the converter looks for the spot of the decal that lies above. A place ends with its decal, and it can cross the edge between two parts |
+| Places | The PC game has a flat model above the paint for every place. For each texel of the car's skin below it, the converter looks for the spot of the decal that lies above. A place ends with its decal, and it can cross the edge between two parts. A [wide body](bodywork.md) has models of its own for its sides, so a decal there moves with the body |
 | Makers | Each has a square, a wide and a very wide decal in white, and the same in black. The converter cuts the right one for every place, with four samples along each side of a texel |
 | Packing | A decal has four bits for each texel. One of a single colour, as most are, needs them for how much of the paint a texel covers, and white and black then share their pictures. One with more colours has the 15 that lose least |
 | Windows | The car's body has a thin patch over each window. Both show a field of 256 × 32 texels at the end of the body's own texture |

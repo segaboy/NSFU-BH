@@ -88,9 +88,10 @@ def layer(picture, mask, own, inks):
 
 
 def convert_car(shared, car):
-    """The lines of its doors, its vinyls as skins.keep() takes them, and what they are like."""
+    """The lines of its doors, the ones of a wide body or None, its vinyls as skins.keep() takes them, and what they are like."""
     textures, pictures = kits._textures(shared.data, car), TextureIndex(shared.data, [f"Cars/{car}/VINYLS.BIN"])
-    lines, own, rows, off, lost = textures.get(car+"_DOORLINE"), corner(textures), [], [], []
+    own, rows, off, lost = corner(textures), [], [], []
+    lines, wide = (None if found is None else skins.doors(np.asarray(found)) for found in map(textures.get, (car+"_DOORLINE", car+"_DOORLINE_WIDEBODY")))
     require(lines is not None, f"nobody knows where the doors of {car} are")
     for name, part in offers(shared.parts, car):
         pair = [pictures.get(f"{car}_{shared.text(part.more[PICTURE])}{end}") for end in ("", "_MASK")]
@@ -102,7 +103,7 @@ def convert_car(shared, car):
         rows.append(dict(raw=raw, name=name, group=part.number, level=part.level, key=part.key))
         off.append(away)
     require(rows, f"{car} has no vinyls")
-    return skins.doors(np.asarray(lines)), rows, dict(off=[round(float(value), 1) for value in (np.mean(off), max(off))], lost=lost)
+    return lines, wide, rows, dict(off=[round(float(value), 1) for value in (np.mean(off), max(off))], lost=lost)
 
 
 # ----------------------------------------------------------------- package
@@ -115,10 +116,12 @@ def job(data, cache, car):
     library = visuals.Library(data, cache)
 
     def make():
-        lines, rows, facts = convert_car(kits.Shared(library.root), car)
-        return dict(facts=facts, vinyls=[[row[name] for name in ROW] for row in rows]), [lines, *(row["raw"] for row in rows)]
+        lines, wide, rows, facts = convert_car(kits.Shared(library.root), car)
+        return dict(facts=facts, wide=wide is not None, vinyls=[[row[name] for name in ROW] for row in rows]), \
+            [lines, *([] if wide is None else [wide]), *(row["raw"] for row in rows)]
     rows, (lines, *layers) = kits._kept(library, "vinyls-"+car, [car], make, [*SCRIPTS, f"Cars/{car}/VINYLS.BIN"])
-    return lines, [dict(zip(ROW, row), raw=raw) for row, raw in zip(rows["vinyls"], layers, strict=True)], rows["facts"]
+    wide = layers.pop(0) if rows["wide"] else None
+    return lines, wide, [dict(zip(ROW, row), raw=raw) for row, raw in zip(rows["vinyls"], layers, strict=True)], rows["facts"]
 
 
 def write(package, data, jobs=1):
@@ -135,11 +138,11 @@ def write(package, data, jobs=1):
         made = [pool.submit(job, data, root.parent/"art-cache", car) for car in cars]
         found = {car: work.result() for car, work in zip(cars, made)}
     prizes = style.thresholds(art.source(data, kits.GLOBAL))
-    skins.keep(root, base, {car: (lines, [dict(row, level=min(row["level"], 3), points=style.unlocked(prizes, car, row["group"], row["level"], row["key"]))
-                                          for row in rows]) for car, (lines, rows, _) in found.items()})
+    skins.keep(root, base, {car: (lines, wide, [dict(row, level=min(row["level"], 3), points=style.unlocked(prizes, car, row["group"], row["level"], row["key"]))
+                                                for row in rows]) for car, (lines, wide, rows, _) in found.items()})
     return {car: dict(vinyls=len(rows), inks=np.bincount([skins.about(row["raw"])["inks"] for row in rows], minlength=skins.INKS+1).tolist(),
                       largest=max(len(row["raw"]) for row in rows), megabytes=round(sum(len(row["raw"]) for row in rows)/1e6, 1), **facts)
-            for car, (_, rows, facts) in found.items()}
+            for car, (_, _, rows, facts) in found.items()}
 
 
 # ---------------------------------------------------------------- pictures
@@ -171,7 +174,7 @@ def flat(lines, rows, across=20):
 
 def draw(folder, data, package, car):
     """Write both sheets of a car, which the cache has already."""
-    lines, rows, _ = job(data, package.parent/"art-cache", car)
+    lines, _, rows, _ = job(data, package.parent/"art-cache", car)
     kinds, _ = bodywork.load(package, digest((package/"nsfu.images.json").read_bytes()))[car]
     blocks = [(package/bodywork.FOLDER/f"{parts[0]['sha256']}.bin").read_bytes() for parts in kinds if parts[0]["sha256"]]
     for name, picture in ((car, sheet(blocks, lines, rows)), (car+"-all", flat(lines, rows))):

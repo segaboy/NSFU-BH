@@ -47,7 +47,7 @@ whether it looks right.
 | Paint | The paint colour, then up to four vinyls on it. Some of them take three colours, and the picture has the share of each. A mask says where a vinyl covers what is below it |
 | Details | Stickers on doors, windows and wings, a rim and a spoiler in a colour of their own, tinted windows, lit lamps |
 | Shape | A program measures how wide the car is at each height and how high at each distance from its middle, in 80 slices. It then looks for the seven cuts with four corners each that follow those slices best. The arches are closed, and the four wheels, the wing and the ends are added |
-| Page | Five pictures of the car, from behind, from above, from the side, from the front and along its rear window, go to one page of 256 × 256 texels. They have the light of the street in them, and all lamps are lit |
+| Page | Five pictures of the car, from behind, from above, from the side, from the front and along its rear window, go to one page of 256 × 256 texels. They have the light of the street in them, and all lamps are lit. No texel is black, because the board would show the street there |
 
 A rival has up to 88 points and 145 triangles, like the cars of v19. The player sees most
 of them from behind at a distance of some metres or more, so most of the page belongs to

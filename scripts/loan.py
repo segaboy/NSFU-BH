@@ -49,8 +49,7 @@ def worn(given, package):
     for kind, slot in kits.SLOTS.items():
         i = shapes.BLOCKS.index(kind)
         coat[i] = find(kinds[i], slot, kind) or 0
-    if presets.WIDE in parts:
-        lost.append("wide body")  # The menu has none yet.
+    coat[0] = find(kinds[0], presets.WIDE, "wide body") or 0
     look = accent = 0
     for (kind, slot), shift in zip(looks.SLOTS.items(), SHIFTS, strict=True):
         at = find(package.colors.get(kind+"s", []), slot, kind)
@@ -70,11 +69,12 @@ def worn(given, package):
         dyes = [usual if dye is None else dye for dye, usual in zip(dyes, USUAL)]
         layers.insert(0, number | sum(dye << 10+7*n for n, dye in enumerate(dyes)))
     return dict(car=car, look=look, accent=accent, coat=bodywork.words(coat, [row[at]["level"] for row, at in zip(kinds, coat)]),
-                layers=layers+[0]*(LAYERS-len(layers)), stickers=_stuck(car, parts, package.stickers, lost)), lost
+                layers=layers+[0]*(LAYERS-len(layers)), stickers=_stuck(car, parts, package.stickers, lost, coat[0])), lost
 
 
-def _stuck(car, parts, index, lost):
-    """The words of its stickers. A car without any parts of its own is as it was built."""
+def _stuck(car, parts, index, lost, body=0):
+    """The words of its stickers. A car without any parts of its own is as it was built. body is the number of its wide body,
+    or zero: this one has another part for the places on each door and panel, and the same makers belong to them."""
     found, small = {}, set()
     if not parts or not index:
         return stickers.words(found)
@@ -84,6 +84,10 @@ def _stuck(car, parts, index, lost):
         # A zone has large places or more small ones. Without a word about it, they are the ones that the car was built with.
         area = parts.get(slot) or next((key for key, stock in layouts if stock), None)
         which = next((i for i, (key, _) in enumerate(layouts) if key == area), None)
+        if body and slot in decals.SIDES:
+            slot += decals.BEYOND
+            some = [i for i, (_, first) in enumerate(stickers.LAYOUTS[zone]) if index["cars"][car]["places"][stickers.numbered(first, body)]["bytes"]]
+            which = max(some, default=None)
         if which is None:
             if slot in parts:
                 lost.append(f"decals on the {zone}")
@@ -91,7 +95,7 @@ def _stuck(car, parts, index, lost):
         if which:
             small.add(zone)
         for n in range(stickers.LAYOUTS[zone][which][0] if zone in stickers.LAYOUTS else 1):
-            key = parts.get(presets.BRANDS+presets.PLACES*(slot-presets.HOOD_DECAL)+n)
+            key = parts.get(presets.BRANDS+presets.PLACES*(decals.SLOTS[zone]-presets.HOOD_DECAL)+n)
             if key in makers:
                 found[zone, n] = makers[key]
             elif zone == "rear window":

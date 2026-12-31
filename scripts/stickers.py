@@ -29,7 +29,9 @@ ZONES = "windshield", "rear window", "left door", "right door", "left panel", "r
 # The layouts of a zone on the paint: how many places it has, and the number of the first one among all of them.
 LAYOUTS = {"left door": ((6, 0),), "right door": ((6, 6),), "left panel": ((1, 12), (2, 13)), "right panel": ((1, 15), (2, 16)),
            "hood": ((4, 18), (8, 22))}
-PLACES = 30
+# The first ones, on the doors and panels, come again for each wide body behind the usual ones.
+USUAL, SIDES, BODIES = 30, 18, 3
+PLACES = USUAL+SIDES*BODIES
 SLOTS = dict(zip(ZONES, (0, 1, 2, 8, 14, 16, 18)))  # The first byte of each zone in the save. Both layouts share them.
 WORDS, SMALL = 7, 26              # Of a car in the save, and the byte with a bit for each zone that has its smaller places.
 BLACK, BARE = 128, 127            # Added to the number of a maker for its black sticker, and a rear window without the usual name.
@@ -38,11 +40,11 @@ WIDE, HIGH = 256, 32              # Texels of a window.
 PANE = WIDE*HIGH//2               # Bytes of one of its pictures.
 FINE = 4                          # Samples of a texel along each axis.
 GAP = 8                           # So many texels without a sticker split its picture.
-MOST, PIECES = 96, 220            # HubMakers and HubVinyls of src/hub.h have room for these.
+MOST, PIECES = 96, 512            # HubMakers and HubVinyls of src/hub.h have room for these.
 OFFERED = 1 << 31                 # Among the cars of a maker: a career has it from the start.
 MAKERS = struct.Struct("<4sI2H4x")
 MAKER = struct.Struct("<14s2BI128s")
-TAIL = struct.Struct(f"<2II32B{2*PLACES}I")
+TAIL = struct.Struct(f"<2II{PLACES+2}H{2*PLACES}I")
 PIECE = struct.Struct("<I2B2x")
 SPREAD, ROUND = 0x07e0f81f, 0x01004008
 
@@ -242,12 +244,21 @@ def panes(form, makers):
 
 # ----------------------------------------------------------------- package
 
+def numbered(place, body):
+    """The number of a place on a wide body. These count from one, and zero is the usual body."""
+    return USUAL+SIDES*(body-1)+place if body and place < SIDES else place
+
+
 def fitted(places, makers):
     """The stickers of a car: one file with the pictures of all its places, and where they are.
 
-    places has a Place and its form for each of the numbers from LAYOUTS. A car can lack some.
+    places has a Place and its form for each of the numbers from LAYOUTS and numbered(). A car can lack some. If all of
+    them have too many pieces, the last wide body goes without.
     """
     raw, found = [], []
+    while max(places, default=0) >= USUAL and sum(len(place.pieces) for place, _ in places.values()) > PIECES:
+        last = numbered(0, (max(places)-USUAL)//SIDES+1)
+        places = {number: row for number, row in places.items() if number < last}
     size = 0
     for number in range(PLACES):
         place, form = places.get(number, (None, None))
@@ -324,7 +335,7 @@ def tail(index, car, sector, windows):
     for row in of["places"]:
         first.append(len(pieces))
         pieces += [PIECE.pack(y*(SIDE//2)+x//2, width//8, height) for x, y, width, height in row["pieces"]]
-    first += [len(pieces)]*(32-len(first))
+    first += [len(pieces)]*(PLACES+2-len(first))
     head = TAIL.pack(*pane, sector if of["sha256"] else 0, *first, *(value for row in of["places"] for value in (row["at"], row["bytes"])))
     return head+b"".join(pieces).ljust(PIECE.size*PIECES, b"\0")
 
@@ -340,7 +351,7 @@ def makers_of(raw):
 def places_of(raw):
     """What tail() says: the first sector of the pictures for each window, that of the ones for the paint, and all places there."""
     *windows, sector = TAIL.unpack_from(raw)[:3]
-    first, where = (TAIL.unpack_from(raw)[a:b] for a, b in ((3, 35), (35, None)))
+    first, where = (TAIL.unpack_from(raw)[a:b] for a, b in ((3, PLACES+5), (PLACES+5, None)))
     pieces = [PIECE.unpack_from(raw, TAIL.size+i*PIECE.size) for i in range(PIECES)]
     pieces = [(2*(at % (SIDE//2)), at//(SIDE//2), 8*wide, high) for at, wide, high in pieces]
     return windows, sector, [dict(at=where[2*i], bytes=where[2*i+1], pieces=pieces[first[i]:first[i+1]]) for i in range(PLACES)]

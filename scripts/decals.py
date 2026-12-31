@@ -31,6 +31,8 @@ import visuals
 key = art.key
 SCRIPTS = "decals.py", "stickers.py", "vinyls.py", "skins.py"  # Besides those of kits.py.
 SLOTS = dict(zip(stickers.ZONES, (20, 21, 22, 23, 24, 25, 19)))
+# The areas on a side of the car. A wide body has its own ones, four slots further on.
+SIDES, BEYOND = {22: "LEFT_DOOR", 23: "RIGHT_DOOR", 24: "LEFT_QUARTER", 25: "RIGHT_QUARTER"}, 4
 HOOD, BRANDS = 8, 58
 SHAPE, NAME = key("SHAPE"), key("NAME")
 FORMS = {key(name): name for name in stickers.FORMS}
@@ -71,6 +73,17 @@ def zones(shared, car):
     for zone, slot in SLOTS.items():
         some = [part for part in shared.parts if part.slot == slot and part.car == mine and part.more.get(SHAPE) in FORMS]
         found[zone] = sorted(some, key=lambda part: "SMALL" in part.name.upper())
+    return found
+
+
+def wide(shared, car, number):
+    """The part with the places of each zone on the sides of a wide body, as the game picks it, or None."""
+    mine, found = key(car), {}
+    for zone, slot in SLOTS.items():
+        if slot in SIDES:
+            some = [part for part in shared.parts if part.slot == slot+BEYOND and part.car == mine and part.more.get(SHAPE) in FORMS]
+            name = f"WIDE{number}_DECAL_{SIDES[slot]}_RECT_MEDIUM"
+            found[zone] = next((part for part in some if part.key == key(f"{car}_{name}") or part.name.upper().endswith(name)), None)
     return found
 
 
@@ -188,7 +201,7 @@ def convert_car(shared, car, names):
     stock = {kind: it.model(row[0]) for kind, row in it.offers.items()}
     stock = {kind: solid for kind, solid in stock.items() if solid is not None and (solid.faces[:, 3] == art.PAINT).any()}
     whole = Paint([*it.shell(), *stock.values()])
-    places, twice = {}, [0.]
+    places, twice, lost = {}, [0.], []
     for zone, layouts in stickers.LAYOUTS.items():
         paint = whole
         if zone == "hood" and "hood" in stock:  # Its decals are only for the hood that the car comes with, and cover nothing else.
@@ -201,11 +214,25 @@ def convert_car(shared, car, names):
                 if place is not None:
                     places[first+number] = place, FORMS[part.more[SHAPE]]
                     twice.append(others)
+    for body, part in enumerate(it.offers["body"][1:], 1):
+        rest = [solid for kind, solid in stock.items() if kind not in shapes.OWN]
+        paint = Paint([*it.shell([slot for slot in kits.FIXED if slot != kits.SIDES]), it.model(part), *rest])
+        for zone, area in wide(shared, car, part.number).items():
+            solid = None if area is None else it.models.of(area)
+            there = [place for place, _ in (placed(paint, faces(solid, number)) for number in range(stickers.LAYOUTS[zone][-1][0]))
+                     if place is not None] if solid is not None else []
+            if not there:
+                lost.append(f"wide body {body}, {zone}")
+            # Its panels have one row of places. As in the other cars, the page can have one of them or two.
+            for count, first in stickers.LAYOUTS[zone]:
+                if count <= len(there) or first == stickers.LAYOUTS[zone][0][1]:
+                    places.update({stickers.numbered(first+n, body): (place, FORMS[area.more[SHAPE]]) for n, place in enumerate(there[:count])})
     windows = [next((FORMS[part.more[SHAPE]] for part in found[zone] if part.model in it.models.places), None) for zone in stickers.ZONES[:2]]
     raw, rows = stickers.fitted(places, names)
     texels = [len(place.texels) for place, _ in places.values()]
     layouts = {zone: [[part.key, part.level == part.number == 0] for part in some] for zone, some in found.items()}
-    return raw, rows, windows, layouts, dict(places=len(places), windows=windows, texels=[min(texels, default=0), max(texels, default=0)],
+    return raw, rows, windows, layouts, dict(places=sum(number < stickers.USUAL for number in places), wide=sum(number >= stickers.USUAL for number in places),
+                                             lost=lost, pieces=sum(len(row["pieces"]) for row in rows), windows=windows, texels=[min(texels, default=0), max(texels, default=0)],
                                              split=sum(len(place.pieces) > 1 for place, _ in places.values()), twice=round(100*max(twice), 1))
 
 

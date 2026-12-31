@@ -78,18 +78,19 @@ def own(name):
 
 
 def places(car):
-    """The places for stickers on the skin of a car, with their forms."""
+    """The places for stickers on the skin of a car, with their forms. Those on the sides of a wide body lie a little lower."""
     along, across, part = car.unfolded(stickers.FINE)
     column = np.arange(stickers.SIDE*stickers.FINE)//stickers.FINE
     texel, found = column[:, None]*stickers.SIDE+column, {}
     for zone, layouts in car.zones().items():
         side = {"left": 0, "hood": 1, "right": 2}[zone.split()[0]]
         x, y = (across, along) if side == 1 else (along, demo_car.WIDE+demo_car.CEILING-abs(across))
-        for form, (_, first), rows in zip(FORMS[zone], stickers.LAYOUTS[zone], layouts):
-            for i, (left, right, top, bottom) in enumerate(rows):
-                spots = np.stack(((x-left)/(right-left), (y-top)/(bottom-top)), -1)
-                inside = (part == side) & (spots >= 0).all(-1) & (spots <= 1).all(-1)
-                found[first+i] = stickers.Place(texel[inside], spots[inside], np.full(inside.sum(), stickers.FINE**-2)), form
+        for body in range(1+len(demo_car.OFFERS["body"]) if side != 1 else 1):
+            for form, (_, first), rows in zip(FORMS[zone], stickers.LAYOUTS[zone], layouts):
+                for i, (left, right, top, bottom) in enumerate(rows):
+                    spots = np.stack(((x-left)/(right-left), (y-top+.015*body)/(bottom-top)), -1)
+                    inside = (part == side) & (spots >= 0).all(-1) & (spots <= 1).all(-1)
+                    found[stickers.numbered(first+i, body)] = stickers.Place(texel[inside], spots[inside], np.full(inside.sum(), stickers.FINE**-2)), form
     return found
 
 

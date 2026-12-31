@@ -184,7 +184,9 @@ class Cars(unittest.TestCase):
             self.assertTrue(((shape["uv"] > 0) & (shape["uv"] < 1)).all(), name)
         np.testing.assert_allclose(reach["CEDAR_3"], (car.nose, .98*car.b, car.h), atol=.05)
         np.testing.assert_allclose(reach["VAN 1"], (2.6, .95, 2.05), atol=.02)
-        self.assertGreater(reach["BIRCH_COUPE_2"][1], reach["CEDAR_3"][1]+.05)   # A wide body.
+        # Of these two, the second one has a wide body. It stands out over the wheels, and those stand further out as well.
+        plain, wide = (abs(self.found[name]["xyz"][:, 1])[abs(self.found[name]["xyz"][:, 0]-car.axles[1]) < .3].max() for name in ("CEDAR_3", "BIRCH_COUPE_2"))
+        self.assertGreater(wide, plain+.05)
         # Only the first one has a wing.
         self.assertGreater(len(self.found["Anvil_Coupe_1"]["xyz"]), len(self.found["CEDAR_3"]["xyz"]))
 
@@ -198,6 +200,11 @@ class Cars(unittest.TestCase):
                 self.assertTrue(low <= share <= high, share)
         self.assertEqual([self.found[name]["neon"] for name in self.found], [0x00ff80, 0, 0, 0, 0, 0])
         self.assertEqual([row["mark"] for row in self.rows], [rivals.bright(RED), [80, 90, 150], rivals.bright(LIME), [235]*3, [118]*3, [235, 188, 23]])
+
+    def test_no_car_has_a_hole(self):
+        """The board shows the street where a pixel of a car is black."""
+        for name, car in self.found.items():
+            self.assertTrue((car["page"] & 0x7fff).all(), name)
 
     def test_smoke_colours_the_windows(self):
         (x, y, width, height), _, _ = rivals.CHARTS["slope"]

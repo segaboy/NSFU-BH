@@ -23,8 +23,10 @@ prologue.json     the first event of a career, in the car on loan: its movie, it
                   movie for a win and the cars that the player can choose from
 new-career.json   what comes behind it: the first car, the events, and the beginning of a race
 career-race.json  a drag race of a career that is under way, its purse, its style points and the parts shop
+prizes.json       the unique parts that three events of a career have: one that drives the car, a part of its body and new vinyls,
+                  then a race with them
 
-The last four and quick.json begin with a save file of the same name. In the first two of these four the movies are turned on.
+The last five and quick.json begin with a save file of the same name. In the first two of these five the movies are turned on.
 
 In the others the test driver races in a copy of the package. The tour repeats its buttons.
 """
@@ -36,7 +38,8 @@ import subprocess
 import career as story
 from check_hub import (BEHIND, BOOT, CAMERA, CIRCUIT, COUNTDOWN, DISPLAY, DOWN, DRIFT, FIRST, GAS, HAND, LEAD, LEFT, LOOK, NEON,
                        OPTIONS, PAUSE, RESULTS, RIGHT, RIM, RUN_WON, SPACE, SPRINT, UP, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner,
-                       car_and_cash, chauffeur, dump, moment, new_career, quiet, reach, recorded, require, save_career, schedule, started)
+                       car_and_cash, chauffeur, dump, gifts, moment, new_career, owing, quiet, reach, recorded, require, save_career, schedule,
+                       started)
 import line
 import looks
 import nsfu_machine as machine
@@ -58,6 +61,7 @@ PAINTED_S = 16            # The same for the race with a new paint, new parts or
 RIVALS_S, RIVALS = 10, 4  # Countdown and drive against other cars, and how often.
 HEARD_S = 18              # Countdown and drive of each race for its sounds.
 PLAYED_S = 25             # The same for the race behind the list of songs.
+WON_S = 16                # And for the one with unique parts.
 SEEN_S = 12, 6            # The most of a movie in the film: of one from the list, and in a career.
 LENT_S = 47               # The race in the car on loan may take that long with its countdown. The film leaves a longer one early.
 FIRST_S = 34              # Countdown and drive of the first race in a car of one's own.
@@ -274,18 +278,21 @@ def dressing(game, folder):
 
 def tailoring(game, folder):
     """Write body.json. Returns its length in seconds."""
-    rows, steps, picks = game.wardrobe(0), [], [0]
+    rows, steps = game.wardrobe(0), []
+    picks = [min(2, len(rows[0])-1)]
     for row in rows[1:]:
         # The plate turns until one sees the part. Try two of them and go back to the first one, or as many as there are.
         steps += [(0, 22)]+press(RIGHT, min(2, len(row)-1), 20)+press(LEFT, int(len(row) > 2), 16)+press(DOWN, rest=8)
         picks.append(min(1, len(row)-1))
+    # Below all of these the page has the wide bodies. The race shows the second one, or the only one.
+    steps += [(0, 22)]+press(RIGHT, picks[0], 40)
     steps = (BOOT+[(0, 30)]+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, 3, 6)+press(SPACE, rest=20)+hurried(steps)+[(0, 30)] +
              press(PAUSE, rest=25)+press(DOWN, 1+len(game.below()), 6)+press(SPACE, rest=20)+[(SPACE, 3), (0, 1)])
     keys, frame = schedule(steps)
     _, began = started(run(game, folder, "start", keys, moment(frame+COUNTDOWN+15)))
     keys += recorded(game.original/DRIVES[0], began, PAINTED_S)
     film = run(game, folder, "film", keys, began+1e6*PAINTED_S)
-    require(film.blocks == [row[pick][0] for row, pick in zip(rows, picks)], "the car has other parts")
+    require(film.blocks == game.shown(0, picks), "the car has other parts")
     return keep(game, "body", keys, film.until)
 
 
@@ -562,19 +569,41 @@ def evening(game, folder, tries=3):
     return keep_both(game, save, keys, until)
 
 
+def rewarded(game, folder):
+    """Write prizes.json and prizes.sav. Returns the length of the tour in seconds."""
+    (me, car), save = owing(game, ("part", "body", "vinyls")), folder/"prizes.sav"
+    save_career(game, save, me, level=1, races=len(me.won))
+    steps = BOOT+[(0, 30)]+press(SPACE, rest=70)
+    while me.owes() is not None:
+        # The player looks at up to three, and keeps the last one of them. The vinyls show up one after the other.
+        rows = gifts(game, me.events[me.owes()], car, me.coats)[:3]
+        prize, number = rows[-1]
+        steps += press(DOWN, len(rows)-1, 55)+[(0, 130 if prize[0] == "vinyls" else 10)]+press(SPACE, rest=70)
+        me.take(prize, number)
+    number = next(number for number in me.opened() if not me.lock(number))
+    steps += press(DOWN, me.opened().index(number), 10)+press(SPACE, rest=70)+[(SPACE, 3)]
+    keys, began, drive = race(game, folder, steps, me.events[number]["stages"][0][0], WON_S, save)
+    film = repeat(game, folder, keys, began+1e6*WON_S, drive, save)
+    require(film.career["event"] == number and film.prizes[1] == sum(1 << bit for bit in me.gained) and
+            film.blocks == game.shown(car, [me.body, *(number for number, _ in me.coat)]), f"the film shows another car: {film.prizes}")
+    return keep_both(game, save, keys, film.until)
+
+
 def record(package, original, folder):
     """Write every tour that the package has the pages for. Returns the seconds of each, or why it has none."""
     game = Game(package, original)
     if not all((game.original/name).is_file() for name in DRIVES):
         return {}  # It was built with --skip-drives.
     drivers = (game.original/line.DRIVERS).is_dir()
-    events = drivers and game.career["sectors"]
+    events, body = drivers and game.career["sectors"], game.cars[0]["shapes"]["sectors"]
+    unique = {kind for event in game.player().events.values() for kind, _ in story.prizes(event)} if events else ()
     jobs = {name: job for name, (job, possible) in zip(TOURS, (
         (write, True), (choices, drivers), (watching, drivers), (pressing, drivers), (choosing, drivers), (dressing, game.looks["sectors"]),
-        (tailoring, game.cars[0]["shapes"]["sectors"]), (detailing, drivers and game.looks["sectors"] and game.cars[0]["shapes"]["sectors"]),
+        (tailoring, body), (detailing, drivers and game.looks["sectors"] and body),
         (decorating, game.cars[0]["vinyls"]["sectors"]), (labelling, "decals" in game.below()),
         (visitors, game.cast["sectors"]), (listening, drivers and game.sounds["sectors"]), (playing, drivers and game.songs["sectors"]),
-        (screening, game.movies["sectors"]), (prologue, events), (beginning, events), (evening, events)),
+        (screening, game.movies["sectors"]), (prologue, events), (beginning, events), (evening, events),
+        (rewarded, body and len(unique) == 3)),
         strict=True) if possible}
 
     def tour(name):

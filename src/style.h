@@ -38,11 +38,11 @@ typedef struct {
         char name[16];
     } prize[STYLE_PRIZES];
     uint16_t star[5];               /* What a car needs for one to five stars. */
-    uint16_t worth[STYLE_LOOKS][3]; /* Points for each level: ten parts in the order of shape.h, paint, tint and neon. */
+    uint16_t worth[STYLE_LOOKS][4]; /* Points for each level: ten parts in the order of shape.h, paint, tint and neon. Prizes have the fourth one. */
     uint8_t asked[STYLE_EVENTS];    /* The stars that an event of the career asks for. */
 } StyleTable;
 #define STYLE_MAGIC 0x3153544eu     /* NTS1 */
-_Static_assert(sizeof(StyleItem)==24 && sizeof(StyleTable)==3368,"layout of the style points");
+_Static_assert(sizeof(StyleItem)==24 && sizeof(StyleTable)==3396,"layout of the style points");
 
 /* What happened to the player in one step. */
 typedef struct {

@@ -22,7 +22,7 @@ static int decal_side(void) { return decal_shot[decal_zone].side; }
 static volatile unsigned *decal_kept(void) { return career_live()?EXTRAS->own_sticker:EXTRAS->sticker[HUB->car]; }
 /* Whether the car has places there. A zone with two layouts can lack one of them. */
 static int decal_fits(int zone,int layout) {
-    int place=sticker_zone[zone].place[layout], count=sticker_zone[zone].count[layout];
+    int place=sticker_place(zone,layout,0,front_part(BLOCK_BODY)), count=sticker_zone[zone].count[layout];
     if(zone<STICKER_ON_PAINT) return !layout && VINYLS->pane[zone];
     return VINYLS->stickers && VINYLS->first[place+count]>VINYLS->first[place];
 }

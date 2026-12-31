@@ -6,7 +6,8 @@ that a race shows come first. The ones that only the showroom sees follow. Each 
 points that it needs, in the order of their uses. The paint is the first of the former and the last of the
 latter, and has a second set of coordinates. They belong to the picture that a car with vinyls has on all of
 its paint, see skins.py. The body also has a place for a sticker on either window. That is a strip of its own,
-with a part of the texture that the guest can draw again. src/shape.h draws the blocks.
+with a part of the texture that the guest can draw again. A wide body is another block for the body. It has its own
+bumpers and skirts, so those of the car are not drawn beside it. src/shape.h draws the blocks.
 Nothing in here knows a file of the PC game, so demo.py uses it too.
 """
 from math import log2
@@ -27,6 +28,7 @@ PAGES = {"body": (1024, 512), "front bumper": (256, 128), "rear bumper": (256, 1
 ROOM = {"body": 0x130000, "front bumper": 0x18000, "rear bumper": 0x18000, "skirts": 0x10000, "hood": 0x18000,
         "roof scoop": 0xc000, "spoiler": 0x10000, "headlights": 0x10000, "taillights": 0x10000, "rims": 0x14000, "exhaust": 0x6000}
 BLOCKS = tuple(PAGES)
+OWN = "front bumper", "rear bumper", "skirts"  # What a wide body has in its own block.
 MAGIC = 0x3242434e                # NCB2
 USES, POINTS = 8, 1024            # Uses of a point in one place of the list, and points of a block at most.
 HEAD = struct.Struct(f"<I4H5I6i2I{2*USES}H2HI")
@@ -65,35 +67,43 @@ def _camera(points, angle, height, distance):
     return lambda places: (look(places)-[*low, 0])*[scale, scale, 1]+[2, 2, 0]
 
 
-def visible(choices, views, least=1):
+def visible(choices, views, least=1, groups=({},)):
     """The faces of every part that show in at least one view with at least one choice of the other parts.
 
     choices has the surfaces to choose from for each kind of part. None is a choice too, and hides nothing.
-    A face needs so many samples, or a third of all that it has.
+    A face needs so many samples, or a third of all that it has. groups says what one car can have together: each
+    has the numbers of its choices for some kinds. A kind that it does not name has all of them.
     """
     art = mesh.art
-    parts = [(kind, surface) for kind, surfaces in choices.items() for surface in surfaces if surface is not None]
-    points = np.concatenate([surface.xyz for _, surface in parts])
+    parts = [(kind, number, surface) for kind, surfaces in choices.items() for number, surface in enumerate(surfaces) if surface is not None]
+    points = np.concatenate([surface.xyz for *_, surface in parts])
     # One can look through the holes of a badge and past the edge of a tyre.
-    solid = [~np.isin(surface.mat, (art.BADGE, art.TIRE, art.DECAL)) for _, surface in parts]
-    found = [np.zeros(len(surface.faces), bool) for _, surface in parts]
+    solid = [~np.isin(surface.mat, (art.BADGE, art.TIRE, art.DECAL)) for *_, surface in parts]
+    found = [np.zeros(len(surface.faces), bool) for *_, surface in parts]
+    groups = [{kind: list(group.get(kind, range(len(surfaces)))) for kind, surfaces in choices.items()} for group in groups]
     for view in views:
-        look, before, drawn = _camera(points, *view), {}, []
-        for (kind, surface), hides in zip(parts, solid):
+        look, drawn = _camera(points, *view), []
+        for (*_, surface), hides in zip(parts, solid):
             pixel, face, _, depth = art._fragments(look(surface.xyz), surface.faces)
             near = np.zeros(art.WIDTH*art.HEIGHT*art.SAMPLES**2, np.float32)
             np.maximum.at(near, pixel[hides[face]], depth[hides[face]])
-            before[kind] = np.minimum(before[kind], near) if kind in before else near
             drawn.append((pixel, face, depth, near))
-        for kind in before:
-            if None in choices[kind]:
-                before[kind] = np.zeros_like(before[kind])
-        for (kind, _), mine, (pixel, face, depth, near) in zip(parts, found, drawn):
-            for other, wall in before.items():
-                if other != kind:
-                    near = np.maximum(near, wall)
-            shown = np.bincount(face[depth+3e-5 >= near[pixel]], minlength=len(mine))
-            mine |= (shown > 0) & (shown >= np.minimum(least, np.bincount(face, minlength=len(mine))/3))
+        for group in groups:
+            # Each kind hides what lies behind all of its choices.
+            walls = {}
+            for (kind, number, _), (*_, near) in zip(parts, drawn):
+                if number in group[kind]:
+                    walls[kind] = np.minimum(walls[kind], near) if kind in walls else near
+            walls = {kind: wall for kind, wall in walls.items() if not any(choices[kind][number] is None for number in group[kind])}
+            before = {}
+            for kind in choices:
+                others = [wall for other, wall in walls.items() if other != kind]
+                before[kind] = np.maximum.reduce(others) if others else np.zeros_like(near)
+            for (kind, number, _), mine, (pixel, face, depth, near) in zip(parts, found, drawn):
+                if number not in group[kind]:
+                    continue
+                shown = np.bincount(face[depth+3e-5 >= np.maximum(near[pixel], before[kind][pixel])], minlength=len(mine))
+                mine |= (shown > 0) & (shown >= np.minimum(least, np.bincount(face, minlength=len(mine))/3))
     masks = iter(found)
     return {kind: [None if surface is None else next(masks) for surface in surfaces] for kind, surfaces in choices.items()}
 
@@ -416,8 +426,9 @@ def pack(surface, near, label, spots, texture, mounts=(), copies=1, pipes=(), gr
     """Pack one part whose texture is ready. Returns its bytes and what they hold.
 
     label has the chart of every face, and spots the place of its corners on the texture, in texels. mounts
-    are places that the guest needs in the picture, like the two brake lights. An exhaust has one copy of its
-    list for each pipe, and pipes says where a rear bumper has them. role says how each face takes the light,
+    are places that the guest needs in the picture, like the two brake lights. The only one of a wide body says how
+    much further out its front and its rear wheels stand. An exhaust has one copy of its list for each pipe, and pipes
+    says where a rear bumper or a wide body has them. role says how each face takes the light,
     if its material does not. The paint of a part with one copy can wear the picture of the whole car, where
     the surface itself says its places. panes says which windows have a place for a sticker, at the end of the texture.
     accents are the shares() of its texels, for rims.
@@ -527,6 +538,19 @@ def unpack(raw):
     skin[paint] = np.frombuffer(raw, "<f4", 2*paint.sum(), head["skin"]).reshape(-1, 2)
     return dict(head, place=place, light=light, uv=uv, faces=faces, page=page, shares=accents, paint=paint, skin=skin,
                 mount=[np.array(struct.unpack_from("<3i", raw, HEAD.size+12*i))/1024 for i in range(head["mounts"])])
+
+
+def worn(parts):
+    """The blocks that one sees of a car. parts has an unpacked one for each kind, or None. A wide body is there instead of
+    the bumpers and skirts, and its mount says how much further out the front and the rear wheels stand."""
+    body, rims = parts["body"], parts.get("rims")
+    if body["mount"]:
+        parts = {kind: part for kind, part in parts.items() if kind not in OWN}
+        if rims is not None:
+            place, (front, rear, _) = rims["place"].copy(), body["mount"][0]
+            place[:, 1] += np.sign(place[:, 1])*np.where(place[:, 0] > 0, front, rear)
+            parts["rims"] = dict(rims, place=place)
+    return [part for part in parts.values() if part is not None]
 
 
 def picture(raws, turn=0., size=(640, 360), eye=1.55, lens=6.6, zoom=1., paint=None, race=False, skin=None):

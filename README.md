@@ -22,7 +22,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.27.0
+## Play 0.28.0
 
 **One menu for the whole garage.** The package for board v22 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -55,19 +55,25 @@ points and kilometres. See [the statistics](docs/menu.md#statistics).
 | ![A sprint without rivals, with the time and the metres to go](docs/images/free-run.png) | ![Starts, wins and style points of each kind of race, and the distance](docs/images/statistics.png) |
 
 **The career.** The menu begins with the PC game's career. Its first race is in a car on
-loan that has it all: parts, paint, vinyls, decals and neon. Win it, and the purse pays for a
-car of your own, as it came from the factory. 115 more events with purses, tournaments and
-time trials put parts and cars in the shop. See [the career](docs/career.md).
+loan that has it all: a wide body, parts, paint, vinyls, decals and neon. Win it, and the purse
+pays for a car of your own, as it came from the factory. 115 more events with purses, tournaments
+and time trials put parts and cars in the shop. See [the career](docs/career.md).
+
+**Win what nobody sells.** Some events of the career give a unique part away: an engine, a
+turbo or a gearbox on top of any level, a hood, a set of rims, a whole wide body, or new
+vinyls. The car shows each of them while you choose. See [the prizes](docs/career.md#prizes).
 
 | Pick a track, an event and a car | Win a career race for its purse and new parts |
 | --- | --- |
 | ![The page of the race with a map of the course](docs/images/menu.png) | ![The result of a won career race with its purse and what it unlocks](docs/images/career.png) |
 | **Begin in a car on loan** | **Buy your own from the first purse** |
 | ![The car on loan turns in the showroom beside the page of the first race](docs/images/loan.gif) | ![The first car to buy with its price, your cash and what it can do](docs/images/first-car.png) |
+| **Win what nobody sells** | **A wide body, one of the prizes** |
+| ![The car shows its new vinyls one after the other, then a unique hood and a unique set of rims, and keeps one of the two](docs/images/prizes.gif) | ![The car changes its exhaust, then gets a wide body, and the wheels stand further out](docs/images/wide-body.gif) |
 
 **Change the body.** The garage is a showroom now. The car turns in it and wears every
-bumper, skirt, hood, roof scoop, spoiler, light, rim and exhaust that the PC game's shop
-has for it. It keeps them in the race. See [the body parts](docs/bodywork.md).
+bumper, skirt, hood, roof scoop, spoiler, light, rim and exhaust that the PC game has
+for it, or a wide body in one piece. It keeps them in the race. See [the body parts](docs/bodywork.md).
 
 **Paint your car.** The garage has every paint of the PC game in gloss, metallic and
 pearl, its window tints and its neon lights. The spoiler, the rims, the exhaust and the brake

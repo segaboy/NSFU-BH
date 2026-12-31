@@ -16,12 +16,15 @@ static void style_colors(uint8_t *level,unsigned look) {
     level[CAREER_COATS+LOOK_TINT]=tint?LOOKS->tint[tint-1].level:0;
     level[CAREER_COATS+LOOK_NEON]=neon?LOOKS->neon[neon-1].level:0;
 }
+/* A wide body counts as both bumpers and the skirts, each of the highest level. */
+static void style_coats(uint8_t *level,int wide) { if(wide) for(int i=0;i<BLOCK_SKIRTS;i++) level[i]=COAT_PRIZE; }
 /* The stars of the car on display in Q8, with what it only tries on. */
 static int style_shine(void) {
     uint8_t level[STYLE_LOOKS];
     int listed=coat_here() && coat_listed();
     if(!style_here()) return 0;
     for(int kind=1;kind<COAT_KINDS;kind++) level[kind-1]=listed?SHAPES->shape[SHAPES->first[kind]+front_part(kind)].level:0;
+    style_coats(level,listed && front_wide());
     style_colors(level,look_worn);
     return style_stars(STYLE,level);
 }
@@ -33,7 +36,8 @@ static const CareerStars *career_stars(void) {
     own.stars=0;
     own.next=0;
     if(!style_here()) return &own;
-    for(int kind=1;kind<COAT_KINDS;kind++) level[kind-1]=RECORDS->shell.levels>>2*kind&3;
+    for(int kind=1;kind<COAT_KINDS;kind++) level[kind-1]=(uint8_t)coat_level(&RECORDS->shell,kind);
+    style_coats(level,coat_level(&RECORDS->shell,BLOCK_BODY));
     style_colors(level,look_here()?look_check(LOOKS,RECORDS->dress.worn):0);
     career_shine(CAREER,STYLE,SAVE,level,&own);
     return &own;

@@ -86,6 +86,7 @@ static void look_row(unsigned *out,const short *weight,const uint8_t *facing,con
             base=base<<8|(unsigned)(b>255?255:b);
             add=add<<8|(unsigned)(a>255?255:a);
         }
+        if((add>>8&255)<4) add=(add&~0xff00u)|0x400u; /* The board shows the street where a pixel of a car is black. */
         out[0]=out[64]=base;
         out[1]=out[65]=add;
     }

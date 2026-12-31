@@ -65,4 +65,5 @@ class ModelLayout(unittest.TestCase):
         table = np.array([list(polygons.colours(paint)) for paint in polygons.PAINTS]).reshape(4,16*len(polygons.MATERIALS),64,2)
         self.assertTrue(np.array_equal(table[:,:,:32],table[:,:,32:]))
         self.assertTrue(np.all(table[:,:,:,0]>>24 == 255))
+        self.assertGreaterEqual((table[:,:,:,1]>>8 & 255).min(), 4)  # Black would be see-through.
         self.assertEqual(len(set(table[:,21,0,0])),4)

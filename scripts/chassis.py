@@ -28,6 +28,10 @@ TURNING = .56
 # Wheel::LateralForceCurve past its peak slip, over .8 of the load in kN.
 SIDE_FORCE = (0, 1.9, 3.8, 5.2, 6.3, 7.1)
 CORNER = 9.        # m/s² sideways, for what the suspension does to the grip.
+# Where a car's record has what a unique part adds to any level of the same part. The tyres have the grip of the front
+# and the rear ones, and then the same for sliding. The weight is a factor less, and the gearbox has another split
+# between the axles. A unique suspension changes nothing about a car.
+UNIQUE = dict(weight=0x820, gearbox=0x824, nitrous=0x828, brakes=0x82c, tyres=0x830, engine=0x840, ecu=0x864, turbo=0x888)
 
 
 class Levels(NamedTuple):
@@ -100,8 +104,8 @@ def _stance(val, level, mass, shares):
     return mass*height/stiff, [part/stiff*push/track for part, track, _ in axles]
 
 
-def compile_chassis(record, tune=0):
-    """car_info.cpp parse_record and upgraded: weight, tyres, driveline and brakes."""
+def compile_chassis(record, tune=0, unique=()):
+    """car_info.cpp parse_record and upgraded: weight, tyres, driveline and brakes. unique has the names of the unique parts."""
     require(len(record) == 0xc90, "bad record")
     fitted = levels(tune)
     p = memoryview(record)[0x110:]
@@ -111,8 +115,11 @@ def compile_chassis(record, tune=0):
         require(math.isfinite(value), f"invalid float at CarPhysicsInfo+{index:#x}")
         return value
 
+    def extra(part, place=0):
+        return val(UNIQUE[part]+4*place) if part in unique else 0
+
     weight = (fitted.weight+0x2a)*16
-    mass = val(0x110)*(val(weight) if fitted.weight else 1)
+    mass = val(0x110)*((val(weight) if fitted.weight else 1)-extra("weight"))
     centre = val(0) + (val(weight+4) if fitted.weight else 0)
     yaw = val(weight+8) if fitted.weight else val(0x160)
     front, rear = val(0x10)-centre, centre-val(0x70)
@@ -124,6 +131,7 @@ def compile_chassis(record, tune=0):
     tyres = (0x570+fitted.tyres*64, 0x590+fitted.tyres*64) if fitted.tyres else (0xd0, 0xf0)
     for axle, (share, tyre) in enumerate(zip(shares, tyres, strict=True)):
         scale, side, hold, sliding = (val(tyre+4*i) for i in range(1, 5))
+        hold, sliding = hold+extra("tyres", axle), sliding+extra("tyres", 2+axle)
         load = mass*GRAVITY*share/2
         # A few tuned tyres grip slightly better sliding than holding.
         require(.1 < scale < 10 and .1 < side < 10 and 0 < hold < 10 and 0 < sliding <= 1.25*hold and load > 0,
@@ -146,8 +154,8 @@ def compile_chassis(record, tune=0):
 
     length, width = val(0x114), val(0x118)
     turning = (length*length+width*width)/12*yaw*TURNING
-    drive = val((0x2a0+fitted.gearbox*0x40 if fitted.gearbox else 0x1b0)+0x10)
-    torque = val((fitted.brakes+0x6f)*16 if fitted.brakes else 0x274)
+    drive = val(UNIQUE["gearbox"] if "gearbox" in unique else (0x2a0+fitted.gearbox*0x40 if fitted.gearbox else 0x1b0)+0x10)
+    torque = val((fitted.brakes+0x6f)*16 if fitted.brakes else 0x274)+extra("brakes")
     radius = (val(0x20)+val(0x80))/2
     require(torque > 0 and .1 < radius < 1.5, "invalid brakes")
     brake = LOCKED*min(sum(slides), 16*torque/(radius*mass))

@@ -1,5 +1,59 @@
 # NSFU-BH engineering log
 
+## 2026-12-31 / 0.28.0
+
+### Wide bodies
+
+A wide body of the PC game is one model for the sides of a car, both bumpers and the skirts.
+0.27.0 had none, neither in the garage nor on the car on loan.
+
+| Question | Answer |
+| --- | --- |
+| Where does it lie? | In the place of the shell, which has [room for it](bodywork.md#from-the-pc-game-to-the-board). The places of the bumpers and the skirts stay empty as long |
+| What about the wheels? | They stand further out under it. Two numbers in the block say how far, one for each axle. The race itself does not change |
+| And vinyls and decals? | Both lie on it like on any car. A wide body can bring its own lines of the doors, and its sides have places of their own for the decals |
+| Do old saves still fit? | A save file has the number of each part, and new parts in the list would shift the others. So the parts that a shop sells count from the front, and the wide bodies and unique parts from the back |
+
+### Unique parts are prizes
+
+The PC game keeps its best parts out of the shop. Some events of the career give one away, and the
+player picks it. re-nfsu knows what these parts do to a car, but has no page for them yet.
+Here is [the page](career.md#prizes).
+
+| Question | Answer |
+| --- | --- |
+| Which event gives what? | The table of events in the player's own copy of the game names the parts and vinyls, next to the levels that the event puts into the shop |
+| What does a unique engine do? | It adds to the level that the car has, whatever that is. The disc has a tune for each mix of parts, so each part that can be unique doubles the mixes. For a car they grow from half a megabyte to 16. Fitting a tune still reads two sectors |
+| Where does the save keep them? | In two new words behind all others. An older save has zeros there. So its player still gets the prize of every event that is won, one after the other |
+| What if the player's car has no such part? | Then the prize counts for the next one that has it. The same holds for a new car: it brings its own part of each kind that the player has won |
+| How does one see vinyls that nobody has chosen yet? | They appear on the car one after the other, for three seconds each |
+
+### What the films of a real game showed
+
+A car of the made-up game has few parts and bright paint. The first films of the real cars showed four
+faults. The made-up files have what causes them now, and each has its test.
+
+| What one could see | Why | Now |
+| --- | --- | --- |
+| Lights of the street shone through small spots of dark cars | The PowerVR2 draws the cars into a layer above the street, and black is what one can see through there. A black paint in the shade came out as this black | No colour on a car is quite black any more, in the table of light and on the pictures of the parts |
+| Wheels were too large, and their tyres shone like metal | A black disc closes the arch behind the original's wheels. It is larger than the tyre, and the converter measured the wheel by it | The disc does not count |
+| Some taillights were one red bar | What surrounds the lamps names the same picture as the lamps do, but with a dark material | The dark material stays dark |
+| Third brake lights were missing | A small piece that touches nothing else costs little, so the simplification took it away first | It comes back [with four corners](bodywork.md#from-the-pc-game-to-the-board). Some small pieces inside headlights are still left out |
+
+### Checks
+
+All of them ran on one build of the made-up game, without a display.
+
+| Check | Result |
+| --- | --- |
+| `check_hub.py`, 49 cases | All pass. The slowest frame takes 26.2 of 33.3 ms |
+| `check_courses.py --menu`, seven courses from the launchers and again from the menu | The same place, time, hits and points on both ways and as in 0.27.0, and no late frame. The slowest one takes 27.1 ms |
+| `causal.py --fixture` | 40 of 40 processors change what the player sees or hears when they stop |
+| Unit tests | 590 in 75 modules, all pass. 21 of them need game data or programs that this machine does not have, and skip |
+
+One of the 75 modules did not compile at first. It tests the rules of a race without a save file, and the
+unique parts had no place in it.
+
 ## 2026-12-25 / 0.27.0
 
 ### A colour for single parts

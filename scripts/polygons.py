@@ -80,7 +80,7 @@ def surface(material):
     elif material == "glass":
         shine, sheen = .06+.19*sky+.15*rim, sky[:,None]*[1,5,11]
     elif material in ("metal", "pipe"):
-        own, shine = .67+.25*sky, .75+.26*sky
+        own, shine = (.67 if material == "pipe" else .75)+.25*sky, .75+.26*sky
     elif material == "lamp":
         sheen = sheen+[14,1,0]
     elif material == "tire":
@@ -97,16 +97,23 @@ def satin():
 
 def colours(paint=PAINTS[0], skin=False):
     """The colour and the highlight of every material, slope and direction. The directions come twice, so
-    one phase per frame moves the lamps along the car. With skin, the picture on the paint has its colour."""
+    one phase per frame moves the lamps along the car. With skin, the picture on the paint has its colour.
+
+    The board shows the street where a pixel of a car is black. So every highlight has the least of green that
+    a picture with six bits for it can show.
+    """
     def argb(a, rgb):
         r,g,b = np.clip(np.rint(rgb),0,255).astype(int).T
         return (a<<24)|(r<<16)|(g<<8)|b
-    bright, light = lamps()
+    bright, both = lamps()
+    grey = both.mean(1, keepdims=True)
     for material in MATERIALS:
         rows, painted = zip(*surface(material)), material == "spoiler" or (material == "paint" and not skin)
+        # A rim is nearly flat. With the full colour of a street light all of it would look like brass.
+        light = grey+.25*(both-grey) if material == "metal" else both
         for share, (own,glow,shine,sheen) in zip(satin() if skin and material == "paint" else np.ones(16), rows):
             base = np.multiply.outer(own+glow*bright, paint if painted else (255*share,)*3)
-            yield from [*zip(argb(255,base),argb(0,light*shine+sheen))]*2
+            yield from [*zip(argb(255,base),argb(0,np.maximum(light*shine+sheen,[0,4,0])))]*2
 
 
 def looks():

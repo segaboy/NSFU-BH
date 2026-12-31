@@ -45,17 +45,20 @@ class Rows(unittest.TestCase):
 
     def test_a_shop_has_own_parts_and_shared_ones_that_fit(self):
         found = kits.offers(self.shared.parts, CAR, 2, pcgame.TYRE)
-        self.assertEqual(levels(found["front bumper"]), [0, 1, 2, 1])  # The last one has lost its model.
+        self.assertEqual(levels(found["front bumper"]), [0, 1, 2, 1, 4])  # The one of level one at the end has lost its model.
+        self.assertEqual(levels(found["body"]), [None, 4])
         self.assertEqual(levels(found["spoiler"]), [0, 1, 2, 3])
-        self.assertEqual([part.name for part in found["rims"]], ["WHEEL", "KITE_STYLE01_23", "NOVA_STYLE00_23", "NOVA_STYLE02_23"])
+        self.assertEqual([part.name for part in found["rims"]], ["WHEEL", "KITE_STYLE01_23", "NOVA_STYLE00_23", "NOVA_STYLE02_23", "KITE_STYLE04_23"])
         self.assertEqual([part.name for part in found["exhaust"]], ["PIPE", "EXHAUST_STYLE00", "EXHAUST_STYLE01"])
-        self.assertNotIn(4, [level for row in found.values() for level in levels(row)])
+        # The prizes come last, so that a save from before they were here has the numbers of the same parts.
+        self.assertEqual({kind for kind, row in found.items() if 4 in levels(row)}, {"body", "front bumper", "rims"})
+        self.assertTrue(all(4 not in levels(row)[:-1] for row in found.values()))
 
     def test_a_short_car_and_another_size_of_tyres_get_less(self):
         self.assertEqual(levels(kits.offers(self.shared.parts, CAR, kits.HATCHBACKS[0], pcgame.TYRE)["spoiler"]), [0, 1, 2])
         self.assertEqual([part.name for part in kits.offers(self.shared.parts, CAR, 2, 25)["rims"]], ["WHEEL", "NOVA_STYLE03_25"])
         other = kits.offers(self.shared.parts, "OTHER", 2, 26)
-        self.assertEqual([len(row) for kind, row in other.items() if kind != "exhaust"], [1]*9)
+        self.assertEqual([len(row) for kind, row in other.items() if kind != "exhaust"], [1]*10)
 
     def test_lamps_shine_and_have_no_glass(self):
         car = kits.Car(self.shared, CAR)
@@ -86,6 +89,38 @@ class Rows(unittest.TestCase):
         self.assertEqual(look.of(plain, left), mesh.HEADLAMP)
         self.assertNotEqual(look.of(plain, dark), mesh.HEADLAMP)
         np.testing.assert_array_equal(look.images[mesh.HEADLAMP], demo_car.pictures(lamp=1)[mesh.HEADLAMP])
+
+    def test_the_frame_of_a_lamp_stays_dark(self):
+        """It names the picture of the lamp, but its material is no light. A light without any material of that name shines as a whole."""
+        car = kits.Car(self.shared, CAR)
+        part = car.offers["taillights"][1]
+        look, solid, left = car.look("taillights", part), car.models.of(part), kits.key_from("_LEFT", part.more[kits.TEXTURE])
+        lamp, frame = art.key("BRAKELIGHT"), art.key("CARBONFIBER")
+        self.assertEqual({*solid.faces[solid.faces[:, 4] == left, 3]}, {lamp, frame})
+        number = look.of(frame, left)
+        self.assertEqual(look.of(lamp, left), art.LAMP)
+        self.assertLess(number, kits.OTHER+1)
+        rgb, _ = look.colour(np.array([number, art.LAMP]), np.zeros((2, 3)), np.array([[-1., 0, 0]]*2), np.full((2, 2), .5))
+        self.assertLess(rgb[0].max(), 40)
+        self.assertGreater(rgb[1].max(), 120)
+        solid.faces = solid.faces[solid.faces[:, 3] == frame]
+        look = car.look()
+        look.lights, look.lit = dict.fromkeys((left,), 5), {5: art.LAMP}
+        look.house(solid)
+        self.assertEqual((look.housing, look.of(frame, left)), (set(), art.LAMP))
+
+    def test_a_third_brake_light_stays(self):
+        """It is a thin strip that touches nothing else, so the budget would take it away first."""
+        car = kits.Car(self.shared, CAR)
+        part = car.offers["taillights"][1]
+        look = car.look("taillights", part)
+        whole = kits.surface(kits.corners(car.model(part), look))
+        found = kits.reduced(whole, np.ones(len(whole.faces), bool), "taillights")
+        strip = found.faces[abs(found.xyz[found.faces][:, :, 1]).max(1) < .21]
+        self.assertEqual(len(strip), 4)
+        np.testing.assert_allclose(np.ptp(found.xyz[strip], axis=(0, 1)), (0, .4, .015), atol=1e-6)
+        self.assertLessEqual(len(found.xyz), kits.BUDGET["taillights"][0])
+        self.assertLessEqual(len(found.faces), kits.BUDGET["taillights"][1])
 
     def test_a_roof_with_its_pillars_gets_more_of_the_budget(self):
         def of(count):
@@ -245,11 +280,11 @@ class Package(unittest.TestCase):
     def test_every_offer_has_its_block(self):
         found = {kind: [(part["level"], part["sha256"] is not None) for part in row] for kind, row in self.parts.items()}
         self.assertEqual(found, {
-            "body": [(0, True)], "front bumper": [(0, True), (1, True), (2, True)], "rear bumper": [(0, True), (1, True), (3, True)],
+            "body": [(0, True), (4, True)], "front bumper": [(0, True), (1, True), (2, True), (4, True)], "rear bumper": [(0, True), (1, True), (3, True)],
             "skirts": [(0, True), (2, True)], "hood": [(0, True), (1, True), (3, True)], "roof scoop": [(0, True), (2, True)],
             "spoiler": [(0, False), (1, True), (2, True)], "headlights": [(0, True), (3, True)], "taillights": [(0, True), (2, True)],
-            "rims": [(0, True), (2, True), (1, True), (3, True)], "exhaust": [(0, True), (1, True), (3, True)]})
-        self.assertEqual([part["brand"] for part in self.parts["rims"]], ["", "KITE", "NOVA", "NOVA"])
+            "rims": [(0, True), (2, True), (1, True), (3, True), (4, True)], "exhaust": [(0, True), (1, True), (3, True)]})
+        self.assertEqual([part["brand"] for part in self.parts["rims"]], ["", "KITE", "NOVA", "NOVA", "KITE"])
         self.assertEqual(self.brands, ["", "KITE", "NOVA"])
 
     def test_no_part_is_larger_than_the_board_can_draw_in_time(self):
@@ -271,6 +306,21 @@ class Package(unittest.TestCase):
         self.assertAlmostEqual(rear.min(), 1.02*car.tail, 1)
         rims = self.block("rims")["place"]
         self.assertAlmostEqual(abs(rims[:, 1]).max(), .94*car.b, delta=.015)
+
+    def test_a_wide_body_is_the_sides_the_bumpers_and_the_skirts_in_one(self):
+        """All of it is wider than the car, with more room for the wheels, and it has the pipes of its own rear. The page of its paint is
+        the one of the whole car, so a vinyl lies on it as in the game."""
+        usual, wide = (self.block("body", number) for number in (0, 1))
+        self.assertGreater(abs(wide["place"][:, 1]).max(), abs(usual["place"][:, 1]).max()+.03)
+        front, rear = (self.block(kind)["place"][:, 0] for kind in ("front bumper", "rear bumper"))
+        self.assertGreater(wide["place"][:, 0].max(), front.max()-.03)
+        self.assertLess(wide["place"][:, 0].min(), rear.min()+.03)
+        self.assertLess(usual["place"][:, 0].max(), front.max()-.1)
+        self.assertEqual((len(usual["pipes"]), len(usual["mount"])), (0, 0))
+        np.testing.assert_allclose(sorted((np.array(wide["pipes"])/1024).tolist()), sorted(map(list, self.car.pipes(2))), atol=.002)
+        (front, rear, up), = wide["mount"]
+        self.assertTrue(.03 < front < .12 and .03 < rear < .12 and up == 0, wide["mount"])
+        self.assertEqual(self.facts["wide body"]["parts"], 1)
 
     def test_pipes_and_lights_have_their_places(self):
         for number, style in enumerate((0, 1, 2)):
