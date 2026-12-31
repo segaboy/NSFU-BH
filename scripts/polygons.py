@@ -79,8 +79,12 @@ def surface(material):
         sheen = rim[:,None]*[26,49,67]+sky[:,None]*[8,19,27]
     elif material == "glass":
         shine, sheen = .06+.19*sky+.15*rim, sky[:,None]*[1,5,11]
-    elif material in ("metal", "pipe"):
-        own, shine = (.67 if material == "pipe" else .75)+.25*sky, .75+.26*sky
+    elif material == "metal":
+        # A rim is one picture on a disc that is nearly flat. A strong reflection on top would make its spokes and the dark between
+        # them look the same, so most of the light only brightens the picture.
+        own, glow, shine = .65+.2*sky, none+.35, .25+.1*sky
+    elif material == "pipe":
+        own, shine = .67+.25*sky, .75+.26*sky
     elif material == "lamp":
         sheen = sheen+[14,1,0]
     elif material == "tire":
@@ -109,7 +113,7 @@ def colours(paint=PAINTS[0], skin=False):
     grey = both.mean(1, keepdims=True)
     for material in MATERIALS:
         rows, painted = zip(*surface(material)), material == "spoiler" or (material == "paint" and not skin)
-        # A rim is nearly flat. With the full colour of a street light all of it would look like brass.
+        # With the full colour of a street light a rim would look like brass.
         light = grey+.25*(both-grey) if material == "metal" else both
         for share, (own,glow,shine,sheen) in zip(satin() if skin and material == "paint" else np.ones(16), rows):
             base = np.multiply.outer(own+glow*bright, paint if painted else (255*share,)*3)

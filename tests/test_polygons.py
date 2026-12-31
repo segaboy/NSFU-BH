@@ -61,6 +61,15 @@ class ModelLayout(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.pack()
 
+    def test_the_dark_between_the_spokes_stays_dark(self):
+        """The light brightens the picture of a rim, but what it adds to a black texel is little and nearly grey."""
+        table = np.array(list(polygons.colours()), np.uint32).reshape(len(polygons.MATERIALS), 16, 64, 2)
+        base, more = ((table[polygons.MATERIALS.index("metal"), :, :, k][..., None] >> [16, 8, 0] & 255).astype(int) for k in (0, 1))
+        self.assertLess(more.max(), 50)
+        self.assertLess(np.ptp(more, axis=-1).max(), 12)
+        # A bright spoke still shows the lamps pass.
+        self.assertGreater(np.ptp(200*base/255+more, axis=1).min(), 60)
+
     def test_lighting_stride(self):
         table = np.array([list(polygons.colours(paint)) for paint in polygons.PAINTS]).reshape(4,16*len(polygons.MATERIALS),64,2)
         self.assertTrue(np.array_equal(table[:,:,:32],table[:,:,32:]))

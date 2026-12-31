@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The converter for the sounds of the PC game, with made-up ones in files like the game's."""
+from dataclasses import replace
 from pathlib import Path
 import struct
 import sys
@@ -66,26 +67,36 @@ class Speeds(unittest.TestCase):
     def test_engines_with_known_speeds(self):
         """The speed of each loop, within one percent, for engines whose cylinders are more or less alike."""
         random = np.random.default_rng(8)
-        for cylinders, unlike, turns in ((4, .05, (1000, 2300, 4100, 6900)), (4, .3, (1500, 2500, 3900, 5800)), (6, .1, (900, 1900, 3300, 5200))):
-            with self.subTest(cylinders=cylinders, unlike=unlike):
-                loops = [[demo_sounds.motor(random, cylinders, unlike, speed, 1, exhaust) for speed in turns] for exhaust in (False, True)]
-                (engine, exhaust, sure), = often = sounds.speeds(loops)
-                wanted = [loop.speed*cylinders/120 for loop in loops[0]]
-                np.testing.assert_allclose((engine, exhaust), (wanted, wanted), rtol=.01)
-                self.assertGreater(sure, 0)
-                count, fits = sounds.cylinders([loops], often)
+        for cylinders, unlike, slow in ((4, .05, 2300), (4, .3, 1900), (6, .08, 2450), (6, .2, 1800), (8, .2, 2100)):
+            with self.subTest(cylinders=cylinders, unlike=unlike), mock.patch.object(demo_sounds, "ENGINES", ((cylinders, unlike, slow, 8000),)):
+                recordings = [demo_sounds.motors(random, 0, level) for level in range(2)]
+                often = sounds.ignitions(*recordings)
+                for loops, (engine, exhaust, sure) in zip(recordings, often, strict=True):
+                    wanted = [loop.speed*cylinders/120 for loop in loops[0]]
+                    np.testing.assert_allclose((engine, exhaust), (wanted, wanted), rtol=.01)
+                    self.assertGreater(sure, .2)
+                count, fits = sounds.cylinders(recordings, often)
                 self.assertEqual((count, max(fits, key=fits.get)), (cylinders, cylinders))
 
-    def test_engines_on_one_note(self):
-        """The game has the loops of an engine on one note. Each of them keeps its octave, also beside other recordings with others."""
+    def test_loops_with_other_rates(self):
+        """The game has loops that somebody recorded at other speeds, until they played the same note."""
         random, (cylinders, turns) = np.random.default_rng(10), pcgame.TUNED
-        octaves = (1, 2, 1, 2), (1, 2, 2, 2)
-        recordings = [[pcgame.tuned(random, level, exhaust, which) for exhaust in (False, True)] for level, which in enumerate(octaves)]
-        often = sounds.speeds(*recordings)
-        for (engine, exhaust, sure), which in zip(often, octaves, strict=True):
-            np.testing.assert_allclose((engine, exhaust), [np.array(which)*turns*cylinders/120]*2, rtol=.01)
-            self.assertGreater(sure, 0)
+        recordings = [[pcgame.tuned(random, level, exhaust) for exhaust in (False, True)] for level in range(2)]
+        often = sounds.ignitions(*recordings)
+        for engine, exhaust, sure in often:
+            np.testing.assert_allclose((engine, exhaust), [np.array((1, 2, 1, 2))*turns*cylinders/120]*2, rtol=.01)
+            self.assertGreater(sure, .5)
         self.assertEqual(sounds.cylinders(recordings, often)[0], cylinders)
+
+    def test_the_loops_of_an_engine_agree(self):
+        """One that would fit better an octave higher follows the others."""
+        def near(*steps):
+            return lambda f: np.max([height-abs(sounds.OCTAVE*np.log2(f/sounds.scale(step)))/99 for step, height in steps], 0)
+        usual, lone = (near((200, 1.), (296, .9)), near((296, 1.))), (near((200, .5), (296, 1.)), near((296, 1.)))
+        with mock.patch.object(sounds, "repeats", side_effect=[*usual*3, *lone]):
+            (engine, exhaust, _), = sounds.ignitions([[None]*4]*2)
+        for side in (engine, exhaust):
+            np.testing.assert_allclose(side, sounds.scale([200, 296]*2), rtol=1e-3)
 
     def test_eight_cylinders(self):
         """The sound says it where every number would be likely by its speed. If a loop is too short for that, the speed decides."""
@@ -98,24 +109,57 @@ class Speeds(unittest.TestCase):
             with self.subTest(fastest=fastest):
                 self.assertEqual(sounds.cylinders([[[Clip(np.arange(50), RATE, (0, 50))], []]], [([fastest], [], 1.)])[0], expected)
 
-    def test_the_recordings_of_an_engine_agree(self):
-        """One that also fits with a loop at twice its speed follows the others. If it fits much better there, it stays."""
-        steps = np.array([(150, 246), (250, 250), (330, 330), (390, 390)])   # Two sets, the second with a loop an octave higher.
-        for better, stays in ((.5, 0), (4., 1)):
-            heard = [lambda note, twins, fit=fit: (steps, steps, fit-9*note) for fit in [np.diag((9., 5.))]*3+[np.diag((9., 9.+better))]]
-            with self.subTest(better=better), mock.patch.object(sounds, "listen", side_effect=heard), \
-                    mock.patch.object(sounds, "repeats", return_value=lambda often: 0):
-                found = sounds.speeds(*[[[None]*4]*2]*4)
-            for row, which in zip(found, (0, 0, 0, stays), strict=True):
-                np.testing.assert_allclose(row[:2], [sounds.scale(steps[:, which])]*2, rtol=.01)
 
-    def test_the_order_of_the_loops(self):
-        """The slowest one comes first. Of two with nearly the same speed the louder one is enough."""
-        loops = [Clip(np.ones(9)*i, RATE, (0, 9)) for i in range(4)]
-        for ignitions, expected in (((200, 50, 103, 100), [(1, 1500), (3, 3000), (0, 6000)]), ((200, 50, 100, 103), [(1, 1500), (3, 3090), (0, 6000)])):
-            with self.subTest(ignitions=ignitions):
-                found = sounds.ladder(loops, ignitions, 4)
-                self.assertEqual([(loop.pcm[0], loop.speed) for loop in found], expected)
+class Curves(unittest.TestCase):
+    """The tables in front of the sounds of an engine."""
+    curves = soundbank.usual(7600)
+
+    def side(self, number, slow=1900., loud=(9, 6, 9, 1), **more):
+        code = pcgame.engine_code(replace(self.curves, loud=self.curves.loud[number], slow=self.curves.slow[number]), slow, loud, **more)
+        return sounds.tables(pcgame.sound_bank([None], code=code))
+
+    def test_where_they_are(self):
+        """They describe themselves, so it does not matter what stands in front of them, or how many bytes a value has."""
+        plain = self.side(0)
+        self.assertEqual([(len(values), most) for most, values in plain], sounds.TABLES)
+        self.assertEqual(plain[0][1].tolist(), [9, 6, 9, 1])
+        for small, room in (((0,), 1), ((1,), 5), ((0, 1), 100)):
+            with self.subTest(small=small, room=room):
+                found = self.side(0, small=small, room=room)
+                self.assertEqual([values.itemsize for _, values in found], [2]*5+[1 if i in small else 2 for i in range(2)]+[2, 2, 1, 1])
+                for (_, values), (_, other) in zip(found, plain, strict=True):
+                    np.testing.assert_array_equal(values, other)
+        self.assertEqual(sounds.tables(pcgame.sound_bank([None])), [])
+
+    def test_what_they_say(self):
+        """The curves come back, each side with its own. The table for the speed counts from the first loop."""
+        curves, loud, speeds = sounds.blend([self.side(0), self.side(1)], np.array([[1900., 3800., 1900., 3800.]]*2))
+        np.testing.assert_allclose(curves.speed[1:], self.curves.speed[1:], rtol=.01)
+        np.testing.assert_allclose(curves.loud, self.curves.loud, atol=.01)
+        np.testing.assert_allclose(curves.slow, self.curves.slow, atol=.02)
+        np.testing.assert_allclose(loud, [[1, 6/9, 1, .25]]*2)
+        self.assertEqual(speeds.tolist(), [[1900, 3800, 1900, 3800]]*2)
+
+    def test_the_right_octave(self):
+        """Who hears the loops an octave too low or too high finds the same engine, because its redline is where that of a car is."""
+        sides = [self.side(0), self.side(1)]
+        for octave in (.5, 1., 2.):
+            with self.subTest(octave=octave):
+                curves, _, speeds = sounds.blend(sides, octave*np.array([[1900., 3800., 1900., 3800.]]*2))
+                self.assertAlmostEqual(curves.speed[-1], 7600, delta=5)
+                self.assertEqual(speeds[0].tolist(), [1900, 3800, 1900, 3800])
+
+    def test_a_bank_without_them(self):
+        heard = np.array([[1900., 3800., 1900., 3800.]]*2)
+        for sides in ([[], []], [self.side(0), self.side(1)[:-1]]):
+            curves, loud, speeds = sounds.blend(sides, heard)
+            self.assertIsNone(curves)
+            self.assertEqual((loud.tolist(), speeds.tolist()), ([[1]*4]*2, heard.tolist()))
+
+    def test_how_loud_the_loops_are(self):
+        for values, expected in (((0, 1, 2, 3), [1]*4), ((1, 2, 3, 4), [1]*4), ((0, 0, 0, 0), [1]*4), ((800, 400, 100, 0), [1, .5, .25, .25])):
+            with self.subTest(values=values):
+                self.assertEqual(sounds.balance(np.array(values)).tolist(), expected)
 
 
 class Package(unittest.TestCase):
@@ -148,15 +192,18 @@ class Package(unittest.TestCase):
         self.assertEqual(index["families"], {pcgame.CAR: sounds.ENGINES[1]})  # The second car of the list.
 
     def test_the_loops_of_an_engine(self):
-        """They are in the order of their speeds, which nobody wrote down. The last engine has only two of them for each side."""
+        """This finds their speeds, which nobody wrote down, and the curves that blend them."""
         for family, cylinders in enumerate([engine[0] for engine in demo_sounds.ENGINES[:3]]+[pcgame.TUNED[0]]):
             for level in range(4):
                 name = f"engine {family} {level}"
-                self.assertEqual(self.notes[name]["cylinders"], cylinders)
-                for side in (slice(0, 4), slice(4, 8)):
-                    found, made = ([clip.speed for clip in clips[name][side] if clip] for clips in (self.found, self.made))
-                    self.assertEqual(len(made), 4 if family < 3 else 2)
-                    np.testing.assert_allclose(found, made, rtol=.01)
+                found, made, notes = self.found[name], self.made[name], self.notes[name]
+                with self.subTest(name):
+                    self.assertEqual((notes["cylinders"], notes["curves"]), (cylinders, True))
+                    self.assertEqual(notes["balance"], [[1]*4 if family < 3 else [1, .7, .8, .25]]*2)
+                    np.testing.assert_allclose([clip.speed for clip in found[:8]], [clip.speed for clip in made[:8]], rtol=.01)
+                    np.testing.assert_allclose(found.curves.speed[1:], made.curves.speed[1:], rtol=.015)
+                    np.testing.assert_allclose(found.curves.loud, made.curves.loud, atol=.01)
+                    np.testing.assert_allclose(found.curves.slow, made.curves.slow, atol=.02)
 
     def test_pictures(self):
         loops = [(loop, 4) for loop in self.found["engine 0 0"][:8]]

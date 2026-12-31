@@ -7,8 +7,8 @@ from soundbank import Clip
 
 RATE = 22050
 FAMILY = {"COUPE": 1, "HATCH": 0}
-# The engines by their number: cylinders, how unlike each other they are, and the speeds of their loops.
-ENGINES = (4, .10, (1200, 2900, 4900, 7300)), (6, .08, (1100, 2700, 4700, 7000)), (4, .30, (1300, 3200, 5600, 8400)), (8, .22, (900, 2200, 4000, 6100))
+# The engines by their number: cylinders, how unlike each other they are, the speed of their slow loops, and the redline.
+ENGINES = (4, .10, 2000, 7400), (6, .08, 1800, 7000), (4, .30, 2400, 8600), (8, .22, 1750, 6200)
 
 
 def hill(f, *peaks):
@@ -29,14 +29,15 @@ def noise(random, seconds, shape):
     return np.fft.irfft(shape(f)*np.exp(2j*np.pi*random.random(len(f))), count)
 
 
-def motor(random, cylinders, unlike, speed, level, exhaust):
-    """A loop of an engine at one speed. Every ignition is a push on a body that rings, and no two are the same."""
+def motor(random, cylinders, unlike, speed, level, exhaust, power=1.):
+    """A loop of an engine at one speed. Every ignition is a push on a body that rings, and no two are the same. Without power
+    they are softer and less even, and less of the metal is heard."""
     count, fine = int(1.5*RATE), 8
     turns = round(speed/120*count/RATE)             # Each cylinder ignites once in two turns of the crankshaft.
     pushes = np.arange(turns*cylinders)
     late, strong = unlike*random.normal(0, .12, cylinders), 1+unlike*random.normal(0, 1.4, cylinders)
     at = (pushes+late[pushes % cylinders]+random.normal(0, .012, len(pushes)))*count*fine/len(pushes)
-    size = strong[pushes % cylinders]*(1+random.normal(0, .09, len(pushes)))
+    size = strong[pushes % cylinders]*(1+random.normal(0, .09+.2*(1-power), len(pushes)))
     train = np.zeros(count*fine)
     np.add.at(train, np.floor(at).astype(int) % len(train), size)
     f = np.fft.rfftfreq(count, 1/RATE)
@@ -44,12 +45,24 @@ def motor(random, cylinders, unlike, speed, level, exhaust):
         body = hill(f, (95, 60, 1.), (210+20*level, 110, .8), (520, 220, .28+.06*level), (1500, 700, .05+.03*level))
     else:
         body = hill(f, (180, 120, .7), (430, 160, .7), (980, 260, .45), (2300, 600, .22+.03*level), (4800, 1400, .06+.02*level))
+    body = body/(1+(1-power)*(f/900)**2)
     pcm = np.fft.irfft(np.fft.rfft(train)[:len(f)]*body*np.exp(-1j*f/700)*(f > 25)/fine, count)
     # The faster it turns, the more air and metal is heard beside the ignitions.
     hiss = noise(random, count/RATE, lambda f: hill(f, (1400, 900, 1.), (5200, 2500, .5)))
     beat = 1+.6*np.cos(2*np.pi*len(pushes)*np.arange(count)/count)
     pcm = pcm/np.std(pcm)+hiss/np.std(hiss)*beat*(.10+.10*speed/8000)*(.6 if exhaust else 1.)
-    return Clip(even(pcm, 7600), RATE, (0, count), speed=120*turns*RATE/count)
+    return Clip(even(pcm, 5200+2400*power), RATE, (0, count), speed=120*turns*RATE/count)
+
+
+def motors(random, family, level):
+    """The loops of an engine and those of its exhaust: a slow and a fast one while the car coasts, and the same two on the throttle."""
+    cylinders, unlike, slow, _ = ENGINES[family]
+    return [[motor(random, cylinders, unlike, speed, level, exhaust, power) for power in (.2, 1.) for speed in (slow, 2*slow)] for exhaust in (False, True)]
+
+
+def curves(family):
+    """How they change with the speed of the engine."""
+    return soundbank.usual(ENGINES[family][3], .05+.04*family)
 
 
 def fall(seconds, half):
@@ -122,10 +135,9 @@ def banks():
     """All groups of soundbank.BANKS."""
     random = np.random.default_rng(20)
     found = {"common": common(random)}
-    for family, (cylinders, unlike, speeds) in enumerate(ENGINES):
+    for family in range(len(ENGINES)):
         for level in range(soundbank.LEVELS):
-            loops = [[motor(random, cylinders, unlike, speed, level, exhaust) for speed in speeds] for exhaust in (False, True)]
-            found[f"engine {family} {level}"] = soundbank.engine(*loops, gears(random, level))
+            found[f"engine {family} {level}"] = soundbank.engine(*motors(random, family, level), gears(random, level), curves(family))
     found["rivals"] = soundbank.rivals(found)
     for name in ("tyres", "tyres 2", "drift tyres", "drift tyres 2"):
         found[name] = tyres(random, name.startswith("drift"), name.endswith("2"))

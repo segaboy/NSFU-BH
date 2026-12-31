@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """How sounds are packed for the sound chip of board v21, and how a package keeps them."""
+from dataclasses import replace
 import os
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -76,6 +78,9 @@ class Recordings(unittest.TestCase):
         grown = soundbank.leveled([quiet, Clip(tone(500, 4410, 500), RATE)], 7000)
         self.assertAlmostEqual(soundbank.loudness(grown[0]), 7000, delta=20)
         self.assertAlmostEqual(soundbank.loudness(grown[1]), 3500, delta=10)
+        # What should be quieter than the others stays so.
+        first, second = soundbank.leveled([loud, replace(loud, level=.5)], 7000)
+        self.assertAlmostEqual(second.level/first.level, .5)
         lower, = soundbank.leveled([loud], 7000)
         self.assertIs(lower.pcm, loud.pcm)
         self.assertAlmostEqual(lower.level*soundbank.loudness(lower), 7000, delta=20)
@@ -146,15 +151,15 @@ class Package(unittest.TestCase):
             soundbank.load(self.root, "another base")
 
     def test_what_a_package_refuses(self):
-        for name, clips, message in (("engine 0 0", self.banks["engine 0 0"][::-1], "the order of their speeds"), ("tyres", [None], "another number")):
+        engine = self.banks["engine 0 0"]
+        lost, late = (soundbank.Engine([*(replace(clip, speed=0.) if i == 7 and still else clip for i, clip in enumerate(engine))],
+                                       replace(engine.curves, speed=engine.curves.speed[::1 if still else -1])) for still in (True, False))
+        for name, clips, message in (("engine 0 0", list(engine), "needs its curves"), ("engine 0 0", lost, "the speed of each loop"),
+                                     ("engine 0 0", late, "out of range"), ("tyres", [None], "another number")):
             with self.subTest(name=name), TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, message):
                 soundbank.keep(tmp, "", dict(self.banks, **{name: clips}), {})
         with TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "missing"):
             soundbank.keep(tmp, "", self.banks, {"COUPE": 4})
-        # An engine may have fewer loops.
-        lone = self.banks["engine 0 0"]
-        with TemporaryDirectory() as tmp:
-            soundbank.keep(tmp, "", dict(self.banks, **{"engine 0 0": [*lone[1:3], None, None, *lone[4:]]}), {})
 
     def test_places_in_memory(self):
         """Every group has room for the largest one of its kind, in whole sectors."""
@@ -168,6 +173,62 @@ class Package(unittest.TestCase):
         magic, target, *words = soundbank.LISTED.unpack(soundbank.listed(dict(families={"COUPE": 2}), rows, dict(sizes, common=2048, rivals=2049), ["HATCH", "COUPE"], 4))
         self.assertEqual((magic, target, words[:5]), (b"NHA1", 4, places))
         self.assertEqual((words[5:9], words[53:]), ([100, 3, 101, 3], [0, 2, *[0]*22]))
+
+
+@unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")
+class Blend(unittest.TestCase):
+    """What the sound chip does with the eight loops of an engine. The word has its speed, the throttle and the level."""
+    @classmethod
+    def setUpClass(cls):
+        folder = TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.folder = Path(folder.name)
+        cls.curves = soundbank.usual(7600, .2)
+        cls.loops = [Clip(tone(200, 3000), RATE, (0, 3000), speed=speed) for speed in (1900, 3800, 1900, 3800, 1900, 3800, 950, 3700)]
+        (cls.folder/"curves").write_bytes(soundbank.blended(cls.curves, cls.loops))
+        cc = shutil.which("clang", path=os.environ.get("BOOTHUSH_ARM_LLVM_BIN")) or shutil.which("cc")
+        subprocess.run([cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", ROOT/"tests/voices.c", "-o", cls.folder/"voices"], check=True, timeout=60)
+
+    def blend(self, words):
+        """The level and the pitch of each loop, both 1 as recorded."""
+        run = subprocess.run([self.folder/"voices", self.folder/"curves"], input="\n".join(map(str, words)), capture_output=True, text=True, check=True, timeout=20)
+        found = np.array(run.stdout.split(), float).reshape(len(words), 8, 2)
+        return found[..., 0]/65535, found[..., 1]/16384
+
+    def test_the_curves(self):
+        """Every loop has the level that the curves and the pedal give it, and the pitch at which it turns as fast as the engine."""
+        speeds, pedals = np.arange(0, 65536, 257), (0, 40, 128, 255)
+        level, pitch = self.blend([speed | gas << 16 | 255 << 24 for gas in pedals for speed in speeds])
+        level, pitch = level.reshape(len(pedals), -1, 2, 2, 2), pitch.reshape(len(pedals), -1, 2, 2, 2)
+        at = np.linspace(0, 1, soundbank.POINTS)
+        turns = np.interp(speeds/65536, at, self.curves.speed)
+        for i, gas in enumerate(pedals):
+            for side in (0, 1):
+                for pair in (0, 1):
+                    loud, slow = (np.interp(speeds/65536, at, part[side, pair]) for part in (self.curves.loud, self.curves.slow))
+                    share = np.sin(np.pi/2*(gas if pair else 255-gas)/255)
+                    for fast, part in enumerate((np.sin(np.pi/2*slow), np.cos(np.pi/2*slow))):
+                        with self.subTest(gas=gas, side=side, pair=pair, fast=fast):
+                            np.testing.assert_allclose(level[i, :, side, pair, fast], loud*share*part, atol=.008)
+                            heard = level[i, :, side, pair, fast] > .02
+                            wanted = turns/self.loops[4*side+2*pair+fast].speed
+                            np.testing.assert_allclose(pitch[i, heard, side, pair, fast], wanted[heard], rtol=.006)
+
+    def test_the_whole_is_as_loud_as_its_parts(self):
+        """The pedal and the speed only move the sound from loop to loop. So the power of all of them is that of the curves."""
+        words = [speed | gas << 16 | 255 << 24 for gas in range(0, 256, 15) for speed in range(20000, 40000, 499)]
+        level, _ = self.blend(words)
+        speed, gas = np.array(words) & 0xffff, (np.array(words) >> 16 & 255)/255
+        for side in (0, 1):
+            first, second = (np.interp(speed/65536, np.linspace(0, 1, soundbank.POINTS), curve) for curve in self.curves.loud[side])
+            wanted = np.hypot(first*np.cos(np.pi/2*gas), second*np.sin(np.pi/2*gas))
+            np.testing.assert_allclose(np.sqrt(np.square(level[:, 4*side:4*side+4]).sum(1)), wanted, atol=.008)
+
+    def test_silence(self):
+        level, pitch = self.blend([30000 | 255 << 16, 30000 | 255 << 16 | 128 << 24, 30000 | 255 << 16 | 255 << 24])
+        self.assertFalse(level[0].any() or pitch[0].any())
+        np.testing.assert_allclose(level[1], level[2]*128/255, atol=.002)
+        np.testing.assert_array_equal(pitch[1], pitch[2])
 
 
 @unittest.skipUnless(ARM, "needs the ARM compiler")

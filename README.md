@@ -22,7 +22,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.28.0
+## Play 0.29.0
 
 **One menu for the whole garage.** The package for board v22 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -100,9 +100,9 @@ for the decals of the PC game's tuning makers, in white or black. See
 game, with their body parts, paint, vinyls and neon lights, and its taxis, vans and
 pickups share the road. Every race has others. See [rivals and traffic](docs/rivals.md).
 
-**Hear the engine.** The Dreamcast's sound chip plays the recordings of the PC game: every
-car has its engine, which changes with its parts, and tyres, wind, nitrous, crashes and the
-cars beside you sound from their side. See [the sounds](docs/sounds.md).
+**Hear the engine.** The Dreamcast's sound chip plays the recordings of the PC game. Every
+car has its engine, which follows the pedal and changes with its parts. Tyres, wind, nitrous,
+crashes and the cars beside you sound from their side. See [the sounds](docs/sounds.md).
 
 **Play the songs.** All 26 songs of the PC game come from the disc, some in the menu and some
 in the races, and each one shows its name. A page of the options says where each song plays

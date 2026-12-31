@@ -284,12 +284,13 @@ class Mixer(unittest.TestCase):
             self.assertTrue((light[spoiler] == start[1]).all())
         self.assertGreater((own[spoiler, :, :, 0, 1]-own[spoiler, :, :, 0, 3]).min(), 0)  # Orange,
         self.assertTrue((own[1] == start[1]).all())                                       # on a car that stays blue.
-        # Bare pipes are grey and gleam in the colours of the lights. Rims gleam too, but nearly in white, since they are flat.
+        # Bare pipes are grey and gleam in the colours of the lights. Rims are flat, so they gleam much less, and nearly in white.
         # Paint takes the other colours away, and a black one still gleams.
         metal = start[polygons.MATERIALS.index("metal")]
         self.assertEqual(np.ptp(start[pipe][:, :, 0, 1:], axis=-1).max(), 0)
         self.assertLess(3*np.ptp(metal[:, :, 1, 1:], axis=-1).max(), np.ptp(start[pipe][:, :, 1, 1:], axis=-1).max())
-        self.assertLess(abs(metal[:, :, 1, 1:].mean()-start[pipe][:, :, 1, 1:].mean()), 2)
+        self.assertLess(3, 2*metal[:, :, 1, 1:].mean())
+        self.assertLess(2*metal[:, :, 1, 1:].mean(), start[pipe][:, :, 1, 1:].mean())
         self.assertEqual(own[pipe, :, :, 0, 2:].max(), 0)
         self.assertGreater(own[pipe, :, :, 0, 1].min(), 90)
         self.assertGreater(own[pipe, :, :, 1, 1].max(), 2*own[pipe, :, :, 1, 2].max())
