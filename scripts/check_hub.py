@@ -95,8 +95,8 @@ CLOCKS = {"render_us", "max_us", "sim_us", "wind"}
 TOTALS = {"four_frames", "intersections", "wet_lights", "sidewalks", "returns", *(f"{name}_frames" for name in METRO_NAMES)}
 # These depend on the other cars. A long one is no longer drawn when it is a little farther from the camera.
 SIGHTS = {"visible", "four_frames", *(f"{name}_{count}" for name in METRO_NAMES for count in ("tri", "frames"))}
-# These depend on the camera.
-EYES = SIGHTS | {"view", "camera_x", "camera_y", "camera_z", "horizon", "intersections", "wet_lights", "sidewalks", "returns"}
+# These depend on the camera. The nose of the car is measured against the picture, which tips with the road.
+EYES = SIGHTS | {"view", "camera_x", "camera_y", "camera_z", "pitch", "horizon", "intersections", "wet_lights", "sidewalks", "returns"}
 FAR, CLOSE, BUMPER = (0, 0), (1, 32), (3, 256)  # The number of a view, and its bit among the options.
 JUMP = 4  # The view from the roadside has no such bit.
 # The rows of the page INSTRUMENTS: the bit that hides one, and where it is on the screen. The mirror is on another layer, and the
@@ -1401,7 +1401,9 @@ def halted(game, folder, seconds):
     wrong = {k: (run.state[k], plain.state[k]) for k in (*moves, "elapsed", "gear", "hits") if run.state[k] != plain.state[k]}
     require(not wrong, f"the pause changes the race: {wrong}")
     require(run.records[OPTIONS] == 2 and run.tuned[2] != plain.tuned[2], f"options {run.records[OPTIONS]}, volumes {run.tuned[2]:#x}")
-    # Not every car changes up so soon. Drive on until this one does without the lever.
+    # Not every car changes up soon, and on a steep street it may stay in its second gear. So this begins a second behind the start.
+    # Drive on until the car changes up without the lever.
+    way = BOOT+OPEN_RACE+start()+[(GAS, COUNTDOWN+30)]
     held = play(game, way, folder/"held").state["gear"]
     for frames in (90, 180, 300, 450):
         free = play(game, way+[(0, 2), (GAS, frames)], folder/f"free-{frames}")

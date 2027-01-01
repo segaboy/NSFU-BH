@@ -699,11 +699,12 @@ def smoking(game, folder):
 
 def rushing(game, folder):
     """Write blur.json. Returns its length in seconds."""
-    # On the first strip, or on the first course where there is none. The last switch of the instruments is the one for the blur.
+    # On the first strip, or on the first course where there is none. Behind the switch for the blur, the page of the instruments only
+    # has the row for the cameras at a jump.
     strips = game.forward(DRAG)
     steps = (BOOT+[(0, 30)]+press(UP, 4, 6)+press(SPACE, rest=35)+press(DOWN, rest=12)+press(RIGHT, DRAG if strips else 0, 12) +
              press(UP, rest=18)+[(SPACE, 3)])
-    switch = (press(PAUSE, rest=20)+press(DOWN, 2, 6)+press(SPACE, rest=16)+press(DOWN, 4, 4)+press(SPACE, rest=16)+press(UP, rest=20) +
+    switch = (press(PAUSE, rest=20)+press(DOWN, 2, 6)+press(SPACE, rest=16)+press(DOWN, 4, 4)+press(SPACE, rest=16)+press(UP, 2, 10) +
               press(SPACE, rest=45)+press(SPACE, rest=40)+press(PAUSE, 2, 10)+[(PAUSE, 3), (0, 1)])
     number = int(game.courses[strips[0] if strips else 0]["name"])
     keys, began, drive = race(game, folder, steps, number, RUSHED_S, during=[(SHARP_S, switch)])
