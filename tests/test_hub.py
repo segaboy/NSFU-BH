@@ -560,6 +560,15 @@ class Drives(unittest.TestCase):
         self.assertEqual((first, frame), ([(85000, 1), (185000, 0)], 5))
         self.assertEqual(check_hub.schedule([(2, 1)], frame), ([(check_hub.moment(5)-15000, 2)], 6))
 
+    def test_a_long_run_does_not_end_in_the_middle_of_a_frame(self):
+        """The board notes the times of its first 1,024 frames only. The end of a longer run once went unchecked."""
+        for frame in (900, 1334):
+            stamps = [round(check_hub.moment(i)) for i in range(min(frame+1, check_hub.STAMPS))]
+            for after, busy in ((2000, False), (3600, True), (15000, True), (25000, False)):
+                run = SimpleNamespace(stamps=stamps, costs=[17000], until=check_hub.moment(frame)+after)
+                self.assertEqual(check_hub.busy(run), busy, (frame, after))
+                self.assertAlmostEqual(check_hub.latest(run), check_hub.moment(frame), delta=1)
+
     def test_neighbours_share_a_view_of_the_memory(self):
         places = [("ram", 9000, 100), ("ram", 100, 8), ("vram", 104, 8), ("ram", 4192, 4), ("ram", 4192, 8), ("ram", 104, 4)]
         shown, found = check_hub.views(places)

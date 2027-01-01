@@ -109,6 +109,7 @@ HIDDEN = sum(bit for bit, *_ in SHOWN.values())
 STEPS = {"request", "reply", "frame", "tick"}
 FIRST = 100000  # The first frame of a program that boots the board, in microseconds.
 LEAD = 30000  # From the start of a program to its first frame.
+STAMPS = 1024  # So many frames of a program have their times in its memory.
 COUNTDOWN = 81  # Frames from a restart to GO.
 RACING, PAUSED, RESULTS = 2, 3, (4, 5)  # Phases.
 LOOKING = g.DRAM, 0x180000+4*(len(STATE)+3), 4  # Whether the player looks back, one of the words behind those of STATE.
@@ -833,11 +834,17 @@ def schedule(steps, frame=0):
     return events, frame
 
 
+def latest(run):
+    """When the last frame came, in microseconds. The board only notes the first 1,024 of a program, and none of the others is late."""
+    last = run.stamps[-1]
+    return last if len(run.stamps) < STAMPS else last+(run.until-last)//(1e5/3)*1e5/3
+
+
 def busy(run):
     """Whether the board was still at work on a frame when the run ended. Its memory then holds parts of two frames."""
     # A frame begins 33 ms after the one before, and that one waited LEAD for its place on the screen. What it costs is only known
     # when it is there, and it may be a little more than any frame before.
-    return 0 < run.until-(run.stamps[-1]-LEAD+1e5/3) < max(run.costs)+1000
+    return 0 < run.until-(latest(run)-LEAD+1e5/3) < max(run.costs)+1000
 
 
 def walls(game, run):
@@ -865,7 +872,7 @@ def play(game, steps, folder, expected=(), save=None, package=None, peek=(), man
             save.write_bytes(kept)
         elif save:
             save.unlink(missing_ok=True)
-        run = Run(package or game.root, manifest, events, run.stamps[-1]+1e5/3+1000, folder, expected, save, peek=peek)
+        run = Run(package or game.root, manifest, events, latest(run)+1e5/3+1000, folder, expected, save, peek=peek)
     state, session = run.state, run.session
     require(not state["fault"], f"guest fault {state['fault']}")
     if session["magic"]:
