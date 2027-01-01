@@ -319,6 +319,7 @@ on top of it. The other cars, the player's car and the sky come from other chips
 | --- | --- |
 | The chip mixes a texture only where its pixels have a mark | The ST018 turns the mark on in front of the street, and behind the pictures of the walls that it sends. The word for that comes from the ARM60 |
 | The chip draws from the top down and reads what it has just drawn. Over the sky a trail would never end, and it hid the skyline | Above the middle of the picture, each pixel comes from a line below that is still to be drawn. On the road the trails may get longer |
+| Beside the far end of the street, which stays sharp, a bridge broke: its ends moved up and its middle did not | Only the 126 lines above the middle of the picture stay sharp there. Higher up all columns move by the same number of lines |
 | Black pixels of a wall are see-through, and the sky behind them gives the city its color. With the mark they are black | Before the blur, two tables of colors go over the picture. They turn black into the color of the night sky |
 | An average drops a half at every other pixel, so the road got darker with each layer | The same tables add what the layers will drop |
 

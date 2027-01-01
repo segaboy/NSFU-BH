@@ -63,11 +63,12 @@ static void blur_table(unsigned upper,unsigned layers) {
  *
  * The chip draws from the top down and from the left, and a pixel that reads where it has just drawn gets that. On the
  * street this makes the trails longer. Over the sky they would never end. So whatever is above the middle of the picture
- * reads from a line below that is still to be drawn, and the far end of the street stays as it is. */
+ * reads from a line below that is still to be drawn, and the far end of the street stays as it is. Higher up the column in
+ * the middle goes along with those beside it, or a bridge over the street would break there. */
 static void blur_layer(int far) {
     static const int16_t side[]={0,128,256,384,512,640}, level[]={0,128,254,256,384,480};
-    static const uint8_t order[2][5]={{0,4,1,3,0},{2,1,3,0,4}};
-    const int middle=JOB->camera_x, top=JOB->camera_y;
+    static const uint8_t out[]={2,1,3,0,4};
+    const int middle=JOB->camera_x, top=JOB->camera_y, in=middle<256?1:middle<384?2:3; /* The column with the middle in it. */
     int u[6], from[5], to[5]; /* Texels at both sides of a column, and at the top and the bottom of a row. */
     for(int i=0;i<6;i++) u[i]=side[i]-(((side[i]-middle)*far*13+32768)>>16);
     from[0]=1+(far*10>>8); to[0]=from[1]=129; to[1]=255;
@@ -77,9 +78,11 @@ static void blur_layer(int far) {
     from[4]=to[3];
     for(int row=0;row<5;row++) {
         /* Above, a quad and the half of a quad come before those that they read from. Below it is the other way round. */
-        const int lower=row>2, count=lower?5:4;
-        for(int i=0;i<count;i++) {
-            const int c=order[lower][i], turn=lower==(c<2), page=u[c]>>6, a=u[c]-page*64, b=u[c+1]-page*64;
+        const int lower=row>2;
+        for(int i=0;i<5;i++) {
+            const int c=lower?out[i]:i<in?i:4+in-i, turn=lower?c<2:c>=in;
+            if(c==2 && (row==1 || row==2)) continue;
+            const int page=u[c]>>6, a=u[c]-page*64, b=u[c+1]-page*64;
             const int x=side[turn?c+1:c], z=side[turn?c:c+1], first=turn?b:a, last=turn?a:b;
             GP0=0x2f000000;
             GP0=rawxy(x,level[row]);   GP0=(unsigned)(from[row]<<8|first);
