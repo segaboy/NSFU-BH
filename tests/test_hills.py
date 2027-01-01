@@ -2,6 +2,7 @@
 """The height of made-up roads, and their gaps, as the converter finds them in the ground below."""
 import math
 from pathlib import Path
+import random
 import struct
 import sys
 import tempfile
@@ -110,6 +111,37 @@ class Heights(unittest.TestCase):
                 for way in pieces, turned(pieces):
                     self.assertEqual(survey(*way), ([0]*120, [], []))
 
+    def test_two_roads_up_a_hill(self):
+        """They end together. Who is on the upper one stays there, though the other one is in the middle. That begins with a step."""
+        pieces = ((0, 400, 0, 0, -9, 9), (400, 440, 0, 10, -9, -2.5), (400, 404, -2.2, -.6, -2, 6), (404, 440, -.6, 10, -2, 6), (440, 960, 10, 10, -9, 9))
+        for way in pieces, turned(pieces):
+            heights = survey(*way)[0]
+            heights = (heights if way is pieces else [0, *heights[::-1]])[50:56]
+            for low, high in zip(heights, heights[1:]):
+                self.assertAlmostEqual(high-low, 2.1, delta=.4)
+
+    def test_it_leaves_a_road_that_goes_away(self):
+        """On one side the road climbs away from the line, and the one to take begins on the other side, a little lower."""
+        for hole in 0, 4, 6:
+            for first in 405, 415, 425:
+                pieces = (0, 400, 1, 1, -9, 9), (400, 480, 1, 5, -14, -3), (400+hole, first, 0, 0, 3, 9), (first, 960, 0, 0, -2, 9)
+                for way in pieces, turned(pieces):
+                    self.assertLess(max(survey(*way)[0]), 1.6, (hole, first))
+
+    def test_roads_with_many_holes(self):
+        """Wherever the finder says that there is a road, the ground has one, in both directions."""
+        for seed in range(32):
+            draw, metre, height, pieces = random.Random(seed), 60, 0, [(0, 60, 0, 0)]
+            while metre < 400:
+                size, rise = draw.choice((6, 10, 24, 40)), draw.choice((-2, -1, 0, 0, 1, 2))
+                pieces.append((metre, metre+size, height, height+rise))
+                metre, height = metre+size+draw.choice((0, 2, 9, 15)), height+rise+draw.choice((-1.5, 0, 0, 1.5))
+            pieces.append((metre, 480, height, height))
+            for way in pieces, turned(pieces, 480):
+                ground = street(*way)
+                road, solid, _ = hills.follow(ground, 480, False)
+                self.assertLess(max(min(abs(there-height) for there in ground(metre, 0)) for metre, height in enumerate(road) if solid[metre]), .01, seed)
+
     def test_a_box_on_the_road(self):
         """Something flat that stands on the road is no part of it, whether its ends are upright or steep. One with a ramp in front is."""
         for front in range(7):
@@ -193,7 +225,8 @@ class Gaps(unittest.TestCase):
     def test_a_ramp_with_a_flat_end(self):
         """Cars fly from where it stops climbing. Its last metres can lie at one side only, if the edge runs across the road."""
         down = (470, 510, 8, 0), (510, 960, 0, 0)
-        for end in (), ((440, 443, 8, 8),), ((440, 443, 8, 8, 3.5, 14), (440, 444, 8, 1)), ((440, 443, 8, 8, 7.5, 14), (440, 444, 8, 1)):
+        for end in ((), ((440, 443, 8, 8),), ((440, 443, 8, 8, 3.5, 14), (440, 444, 8, 1)), ((440, 443, 8, 8, 7.5, 14), (440, 444, 8, 1)),
+                    [(440, 440+i, 8, 8+.2*i, 1.5*i-.1, 14) for i in range(1, 4)]):
             for way, row in ((*RAMP, *end, *down), [50, 55, 59]), (turned((*RAMP, *end, *down)), [56, 61, 65]):
                 heights, gaps, left = survey(*way)
                 self.assertEqual((gaps, left), ([row], []), end)

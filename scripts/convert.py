@@ -296,7 +296,18 @@ def road_heights(grid, points, meta):
         meta["jumps"] = [[sector - lead for sector in row] for row in gaps]
     meta["no_jumps"] = [dict(reason=row["reason"], sector=row["metre"] // 8 - lead) for row in more["left"]]
     meta["metres_without_ground"] = more["solid"].count(False)
-    return heights[lead:] + heights[:lead]
+    heights = heights[lead:] + heights[:lead]
+    meta["hill"] = hill(heights, meta)
+    return heights
+
+
+def hill(heights, meta):
+    """The steepest percent of a course between its lines and beside its gaps, and the first sector that is at least three quarters as
+    steep."""
+    rises = [abs(there - here) for here, there in zip(heights, heights[1:])][:meta.get("finish")]
+    for _, edge, land in meta.get("jumps", []):
+        rises[edge:land] = [0] * (land - edge)
+    return [round(100 * max(rises) / 8), next(i for i, rise in enumerate(rises) if rise >= .75 * max(rises))]
 
 
 def drift_zones(raw, points):

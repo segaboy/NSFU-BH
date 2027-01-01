@@ -8,6 +8,7 @@ anywhere. Every texture is painted here and every number is invented.
 from colorsys import hsv_to_rgb
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
+from itertools import accumulate
 import json
 import math
 from pathlib import Path
@@ -262,6 +263,8 @@ class Street:
             lamps = (3 if i % 4 == 1 else 0) | (4 if i % 3 == 0 else 0) | (8 if i % 5 == 0 else 0)
             self.road.append((round(1000*math.atan2(turn.imag, turn.real)),
                               rises.get(i, round(100*height[k])-round(100*height[i])+more.get(i, 0)), self.widths[i], lamps))
+        self.extras["hill"] = convert.hill([height/100 for height in accumulate((row[1] for row in self.road), initial=0)],
+                                           dict(self.extras, finish=self.finish))
 
 
 # The numbers are those of the game's streets, since the guest keeps its

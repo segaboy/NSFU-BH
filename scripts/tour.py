@@ -51,7 +51,7 @@ import career as story
 from check_hub import (BEHIND, BLUR, BOOT, BRAKE, CAMERA, CHOICE, CIRCUIT, COAT, COUNTDOWN, DISPLAY, DOWN, DRAG, DRESS, DRIFT, EXTRAS, FIRST, FREE,
                        FUMES, GAS, HAND, JUMPED, LEAD, LEFT, LOOK, NEON, NITRO, OPTIONS, PAUSE, RECORDS, RESULTS, RIGHT, RIM, RUN_WON, SHARP,
                        SHELL, SHOWN, SPACE, SPRINT, UP, WATCHING, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner, bits, car_and_cash,
-                       career_page, chauffeur, dump, famous, gifts, leaps, moment, new_career, next_win, owing, prepare, quiet, reach, recorded,
+                       career_page, chauffeur, climbs, dump, famous, gifts, leaps, moment, new_career, next_win, owing, prepare, quiet, reach, recorded,
                        require, save_career, schedule, started, typed)
 import hub
 import line
@@ -83,6 +83,7 @@ SCRAPES_S = 9, 15, 23     # When the car turns to one of them.
 SMOKED_S = 27             # Countdown and drive of the race with the smoke.
 RUSHED_S, SHARP_S = 36, 20  # Countdown and drive of the race with the blur, and when it stops to turn that off for a moment.
 BEFORE_S = 14             # A film of a far jump begins so long before it.
+HILL_M, HILL_S = 160, 6   # So much road belongs to a hill, and the time in slow motion and behind it.
 SEEN_S = 12, 6            # The most of a movie in the film: of one from the list, and in a career.
 LENT_S = 47               # The race in the car on loan may take that long with its countdown. The film leaves a longer one early.
 FIRST_S = 34              # Countdown and drive of the first race in a car of one's own.
@@ -711,16 +712,36 @@ def rushing(game, folder):
     return keep(game, "blur", keys, film.until)
 
 
-def flying(game, folder):
-    """Write jump.json. Returns its length in seconds."""
-    # The last row of the instruments has the cameras. Behind the event and the course, the race page has the other direction.
-    metres, number = leaps(game)[0]
+def heading(game, number):
+    """Steps on the race page that lead to this course and start the race."""
     event, first = hub.event_of(number), 1000+number % 1000
     place = [game.courses[i]["name"] for i in game.forward(event)].index(str(first))
+    return (press(DOWN, rest=10)+(press(RIGHT, event) if event < DRIFT else press(LEFT, FREE+1-event))+press(DOWN)+press(RIGHT, place) +
+            (press(DOWN)+press(RIGHT)+press(UP) if number != first else [])+press(UP, 2, 8)+[(0, 12), (SPACE, 3)])
+
+
+def climbing(game, folder):
+    """Write hills.json. Returns its length in seconds."""
+    # The nearest one of the steepest hills. A first drive that ends about there tells when the race comes to it.
+    rows = climbs(game)
+    metres, number = min((metres, number) for percent, metres, number in rows if 4*percent >= 3*max(rows)[0])
+    steps = BOOT+[(0, 30)]+press(UP, 4, 6)+press(SPACE, rest=35)+heading(game, number)
+    (folder/"way").mkdir()
+    seconds = 6+metres/40
+    *_, way = race(game, folder/"way", steps, number, seconds)
+    seconds += max(0, metres+HILL_M-way.state["distance"]/256)/max(25, way.state["speed"]/3.6)+HILL_S
+    keys, began, drive = race(game, folder, steps, number, seconds)
+    film = repeat(game, folder, keys, began+1e6*seconds, drive)
+    require(film.state["distance"] > 256*(metres+HILL_M), "the race does not come over the hill")
+    return keep(game, "hills", keys, film.until, began/1e6)
+
+
+def flying(game, folder):
+    """Write jump.json. Returns its length in seconds."""
+    # The last row of the instruments has the cameras.
+    metres, number = leaps(game)[0]
     steps = (BOOT+[(0, 30)]+press(UP, rest=20)+press(SPACE, rest=25)+press(DOWN, 4, 5)+press(SPACE, rest=20)+press(DOWN, len(SHOWN)+1, 4) +
-             press(RIGHT, rest=40)+press(PAUSE, 2, 12)+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, rest=10) +
-             (press(RIGHT, event) if event < DRIFT else press(LEFT, FREE+1-event))+press(DOWN)+press(RIGHT, place) +
-             (press(DOWN)+press(RIGHT)+press(UP) if number != first else [])+press(UP, 2, 8)+[(0, 12), (SPACE, 3)])
+             press(RIGHT, rest=40)+press(PAUSE, 2, 12)+press(UP, 3, 6)+press(SPACE, rest=30)+heading(game, number))
     seconds = metres//25+11
     keys, began, drive = race(game, folder, steps, number, seconds)
     film = repeat(game, folder, keys, began+1e6*seconds, drive, peek=[JUMPED])
@@ -747,7 +768,7 @@ def record(package, original, folder):
         (screening, game.movies["sectors"]), (prologue, events), (beginning, events), (evening, events),
         (rewarded, body and len(unique) == 3),
         (reading, events and many), (gathering, events and many), (scraping, drivers), (smoking, drivers), (rushing, drivers),
-        (flying, drivers and leaps(game))), strict=True) if possible}
+        (flying, drivers and leaps(game)), (climbing, drivers and climbs(game))), strict=True) if possible}
 
     def tour(name):
         (folder/name).mkdir()

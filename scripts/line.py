@@ -74,12 +74,12 @@ def keep(package, programs):
 
 def tell(package, courses):
     """Add courses to the list of jumps beside these programs. courses maps a number to what the converter says about the course. Each
-    has the rows of course_jumps, and the places that hills.py left out. Returns how many there are of each."""
+    has the rows of course_jumps, the places that hills.py left out, and its steepest hill. Returns how many there are of the first two."""
     path = Path(package)/JUMPS
     path.parent.mkdir(exist_ok=True)
     told = json.loads(path.read_bytes()) if path.exists() else {}
     for number, meta in courses.items():
-        told[str(number)] = dict(jumps=meta.get("jumps", []), left=meta.get("no_jumps", []))
+        told[str(number)] = dict(jumps=meta.get("jumps", []), left=meta.get("no_jumps", []), hill=meta.get("hill"))
     path.write_text(json.dumps(told, indent=2, sort_keys=True)+"\n", encoding="ascii")
     return dict(jumps=sum(len(meta.get("jumps", [])) for meta in courses.values()),
                 left=dict(Counter(row["reason"] for meta in courses.values() for row in meta.get("no_jumps", []))))

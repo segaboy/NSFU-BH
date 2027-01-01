@@ -1668,6 +1668,14 @@ def leaps(game):
     return sorted((min(edges[row["name"]]), int(row["name"])) for row in game.courses if edges.get(row["name"]))
 
 
+def climbs(game):
+    """The steepest hill of each circuit and sprint: how steep it is in percent, the metres to where it begins, and the course."""
+    path = game.original and game.original/line.JUMPS
+    told = machine.read(path) if path and path.is_file() else {}
+    rows = [(int(row["name"]), told.get(row["name"], {}).get("hill")) for row in game.courses if row["event"] in (CIRCUIT, SPRINT)]
+    return [(hill[0], 8*hill[1], number) for number, hill in rows if hill]
+
+
 def flown(game, folder, seconds):
     """A jump. The car of the test driver leaves the road, and cameras at the roadside show that in slow motion, if the options ask for
     short jumps too. Without these cameras it is the same race, to the last bit."""

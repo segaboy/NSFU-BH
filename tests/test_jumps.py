@@ -64,13 +64,20 @@ class Converter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             told = driver.tell(folder, {1102: dict(jumps=[[5, 10, 13], [30, 35, 38]], no_jumps=[dict(reason="at the line", sector=3)]), 1001: {}})
             self.assertEqual(told, dict(jumps=2, left={"at the line": 1}))
-            driver.tell(folder, {2102: dict(jumps=[[7, 9, 12]])})
+            driver.tell(folder, {2102: dict(jumps=[[7, 9, 12]], hill=[24, 31])})
             rows = json.loads((Path(folder)/driver.JUMPS).read_bytes())
             self.assertEqual((sorted(rows), rows["1102"]["left"]), (["1001", "1102", "2102"], [dict(reason="at the line", sector=3)]))
-            game = SimpleNamespace(original=Path(folder), courses=[dict(name=name) for name in ("1001", "1102", "1103", "2102")])
-            self.assertEqual(check_hub.leaps(game), [(72, 2102), (80, 1102)])
+            game = SimpleNamespace(original=Path(folder), courses=[dict(name=name, event=5) for name in ("1001", "1102", "1103", "2102")])
+            self.assertEqual((check_hub.leaps(game), check_hub.climbs(game)), ([(72, 2102), (80, 1102)], [(24, 248, 2102)]))
             game.original = Path(folder)/"older"
-            self.assertEqual(check_hub.leaps(game), [])
+            self.assertEqual((check_hub.leaps(game), check_hub.climbs(game)), ([], []))
+
+    def test_the_steepest_hill(self):
+        """What lies behind the finish line and the way across a gap do not count."""
+        heights = [0, 0, 1, 2.3, 3.9, 3.9, 9, 9, 6, 6]
+        self.assertEqual(convert.hill(heights, {}), [64, 5])
+        self.assertEqual(convert.hill(heights, dict(jumps=[[3, 5, 7]])), [38, 7])
+        self.assertEqual(convert.hill(heights, dict(jumps=[[3, 5, 7]], finish=7)), [20, 2])
 
 
 class Guest(unittest.TestCase):

@@ -41,7 +41,7 @@ METRO_FIELDS = (PACK_FIELDS[:20]
     +PACK_FIELDS[73:]+["beam","skyline_cut","intersections","wet_lights","sidewalks","returns"])
 assert len(FIELDS+METRO_FIELDS)==164
 COURSE_DRIVES = "sprint","lap","strip","slides"  # Of courses.py.
-TOURS = "menu","options","camera","controls","quick","paint","body","details","vinyls","decals","rivals","sounds","music","movies","prologue","new-career","career-race","prizes","papers","players","sparks","smoke","blur","jump"  # Of tour.py.
+TOURS = "menu","options","camera","controls","quick","paint","body","details","vinyls","decals","rivals","sounds","music","movies","prologue","new-career","career-race","prizes","papers","players","sparks","smoke","blur","jump","hills"  # Of tour.py.
 NO_WINDOW = getattr(subprocess,"CREATE_NO_WINDOW",0)
 
 
