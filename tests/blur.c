@@ -17,7 +17,7 @@ static uint32_t panorama[512*480];
 #undef JOB
 #undef GP0
 
-enum { W=640, H=480, LAYER=22, QUADS=40, MS=256, OPTION_SHARP=4 };
+enum { W=640, H=480, LAYER=23, QUADS=40, MS=256, OPTION_SHARP=4 };
 static RaceBus bus;
 static unsigned stream[4096], settings;
 static int sent;
@@ -53,7 +53,7 @@ static void half(const unsigned *q,int second) {
             } else {
                 assert(!drawn[y][i]);
                 /* Above the middle no trail goes on, but where the road bends, half of a column can read from the other half. */
-                if(y<256) assert(row>y && drawn[row][column]<2 && (i<256 || i>=384) && (!drawn[row][column] || bus.camera_x!=320));
+                if(y<256) assert(row>y && drawn[row][column]<2 && (y<128 || i<256 || i>=384) && (!drawn[row][column] || bus.camera_x!=320));
                 else assert(row<=y && row>=256);
                 assert(mag(column-bus.camera_x)<=mag(i-bus.camera_x)+1);
                 drawn[y][i]=(uint8_t)(y<256?1+drawn[row][column]:1);
@@ -95,7 +95,7 @@ static int chip(void) {
         half(q,0); half(q,1);
         i+=9; quads++;
         if(quads>QUADS && !((quads-QUADS)%LAYER))
-            for(int y=0;y<H;y++) for(int x=0;x<W;x++) assert(!!drawn[y][x]==(y>=256 || x<256 || x>=384));
+            for(int y=0;y<H;y++) for(int x=0;x<W;x++) assert(!!drawn[y][x]==(y>=256 || y<128 || x<256 || x>=384));
     }
     assert(i==sent && (!quads || (quads-QUADS)%LAYER==0));
     sent=0;
@@ -195,18 +195,35 @@ static void sky(void) {
         const int a=side?150:420, b=side?220:490;
         fill(0);
         for(int y=60;y<230;y++) for(int x=a;x<b;x++) video[y][x]=0xa108+(uint16_t)(x%7);
-        for(int y=100;y<230;y++) for(int x=300;x<310;x++) video[y][x]=0xffff;
+        for(int y=128;y<230;y++) for(int x=300;x<310;x++) video[y][x]=0xffff;
         int n=step(speed), outer=b, inner=a, high=60;
         for(int y=0;y<H;y++) for(int x=0;x<W;x++) if(video[y][x] && !(x>=256 && x<384)) {
             if(x>=outer) outer=x+1;
             if(x<inner) inner=x;
             if(y<high) high=y;
             assert(y<230);
-        } else if(x>=256 && x<384) assert(video[y][x]==before[y][x]);
+        } else if(x>=256 && x<384 && y>=128) assert(video[y][x]==before[y][x]);
         const int reach=2*blur_now*(side?320-a:b-320)/320/16+2*n+2; /* All layers together, for the whole wall. */
         assert(side?outer==b && inner<a+(blur_now<32) && inner>=a-reach-3:inner==a && outer>b-(blur_now<32) && outer<=b+reach+3);
         assert(high<60 && high>=60-n-2*blur_now*8/256-1);
     }
+}
+
+static void bridge(void) {
+    /* A bridge over the street stays in one piece, wherever the road bends: each of its lines looks the same from side to side. */
+    for(int high=10;high<90;high+=39) for(int speed=36*MS;speed<=100*MS;speed+=16*MS) for(int i=0;i<4;i++) {
+        bus.camera_x=(int[]){320,210,430,321}[i]; bus.camera_y=(int[]){207,216,190,225}[i];
+        fill(0);
+        for(int y=high;y<high+30;y++) for(int x=0;x<W;x++) video[y][x]=(uint16_t)(0xa108+y);
+        step(speed);
+        int lines=0;
+        for(int y=0;y<127;y++) {
+            lines+=!!video[y][0];
+            for(int x=1;x<W;x++) assert(video[y][x]==video[y][0]);
+        }
+        assert(lines>30 && lines<60);
+    }
+    bus.camera_x=320; bus.camera_y=207;
 }
 
 int main(void) {
@@ -215,5 +232,6 @@ int main(void) {
     rules();
     layers();
     sky();
+    bridge();
     return 0;
 }
