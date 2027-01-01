@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Let cars drive over a made-up road with hills, for tests/test_jumps.py. stdin has the number of sectors and of gaps, the rise of
  * each sector and the rows of course_jumps. Then each line is a car: its speed in Q8 m/s, where it starts and how many steps it goes.
- * Prints where it is after each step, what fly_step() says, how high it is in Q12 cm, and how fast it came down. */
+ * Prints where it is after each step, what fly_step() says, how high it is in Q12 cm, and how fast it came down.
+ * From every place in the air fly_ahead() has to tell the same flight as the steps themselves, or this ends with 3. */
 #include <stdint.h>
 #include <stdio.h>
 #define COURSE_HILLS 1
@@ -13,6 +14,19 @@ static struct { short bend,slope,width; unsigned short scenery; } course[512];
 static short course_jumps[16][3];
 static int section(int distance) { return (distance>>11)%sectors; }
 #include "flight.h"
+
+static int told(const Flight *from,int distance,int speed) {
+    Flight f=*from;
+    int there=distance,high,most=0,time=0,rest=0;
+    const int steps=fly_ahead(from,&there,speed,90,&high);
+    for(;time<240;time++) {
+        const int sum=speed+rest;
+        distance+=sum/60; rest=sum%60;
+        if(fly_step(&f,distance,speed)!=FLY_AIR) break;
+        if(f.air>>12>most && time<90) most=f.air>>12;
+    }
+    return steps==time && there==distance && high==most;
+}
 
 int main(void) {
     int speed,at,steps,n;
@@ -29,6 +43,7 @@ int main(void) {
             const int sum=speed+rest;
             at+=sum/60; rest=sum%60;
             printf("%d %d %d %d;",at,fly_step(f,at,speed),f->air,f->hit);
+            if(f->state==FLY_AIR && !told(f,at,speed)) return 3;
         }
         printf("\n");
     }

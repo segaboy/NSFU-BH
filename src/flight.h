@@ -91,6 +91,30 @@ static int fly_step(Flight *f,int distance,int speed) {
     f->rise=climb;
     return f->state;
 }
+/* How many steps of fly_step() a car stays in the air from here, 240 at most, when it keeps its speed. That is more than zero.
+ * distance becomes the place where it is then, and high how far it comes above the road in so many steps, in cm. All of it
+ * belongs to one picture, so this reads the road only where a sector begins. */
+static int fly_ahead(const Flight *from,int *distance,int speed,int ahead,int *high) {
+    int on=*distance, rise=from->rise, air=from->air, rem=0, most=0, time=0, cell=-1, sector=-1, gap=0, a=0, b=0;
+    const int pace=speed/60, rest=speed%60;
+    for(;time<240;time++) {
+        on+=pace; rem+=rest;
+        if(rem>=60) { rem-=60; ++on; }
+        const int at=on+1024, w=at&2047;
+        if(at>>11!=cell) {
+            cell=at>>11;
+            const int j=section(at);
+            a=course[j?j-1:COURSE_COUNT-1].slope; b=course[j].slope;
+        }
+        if(on>>11!=sector) { sector=on>>11; gap=fly_gap(section(on))>=0; }
+        rise-=FLY_WEIGHT;
+        air+=rise-fly_climb(a-b>FLY_EDGE?w<1024?a:b:a+(((b-a)*w)>>11),speed);
+        if(gap?air<FLY_LOW:air<=FLY_DROOP) break;
+        if(air>>12>most && time<ahead) most=air>>12;
+    }
+    *distance=on; *high=most;
+    return time;
+}
 /* A car that stands on the road. */
 static void fly_reset(Flight *f) { f->rise=f->air=f->hit=f->flew=f->state=0; }
 #endif

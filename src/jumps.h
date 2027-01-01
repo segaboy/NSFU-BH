@@ -95,17 +95,11 @@ static void watch_ask(void) {
     /* Half, a quarter and three quarters of the way along the curves of the PC game: Q8 m/s, steps, cm and steps again. */
     static const struct { short speed,time,high,ahead; } least[JUMPS_CHOICES]={{0,0,0,0},{9909,120,200,187},{7018,90,150,135},{4126,60,99,82}};
     const int choice=jumps_choice(RECORDS->options);
-    Flight f=player_flight;
-    int on=driver.distance, rem=0, high=0, time=0;
+    int on=driver.distance;
     watch.flight=1;
     if(!hub_live() || !HUB->worn || choice==JUMPS_NONE || watch.pause || driver.speed<=least[choice].speed) return;
-    for(;time<240;time++) {
-        on+=drive_integral(driver.speed,&rem);
-        if(fly_step(&f,on,driver.speed)!=FLY_AIR) break;
-        if(f.air>>12>high && time<least[choice].ahead) high=f.air>>12;
-    }
-    watch.high=high;
-    if(time<=least[choice].time || high<=least[choice].high) return;
+    const int time=fly_ahead(&player_flight,&on,driver.speed,least[choice].ahead,&watch.high);
+    if(time<=least[choice].time || watch.high<=least[choice].high) return;
     watch.end=on+WATCH_LAST;
     int first=driver.distance+WATCH_FIRST+(driver.speed>>1);
     /* It cannot stand in a gap. */
