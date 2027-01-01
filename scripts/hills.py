@@ -28,7 +28,7 @@ STEP, STEEP, LEVEL = 2, .45, 20  # From one metre to the next the road climbs so
 SLOPE, BRIDGE, SINK = .1, .3, 5  # Across a hole the first slope is free. Up to the second one each metre of height costs this, and beyond it LEVEL.
 LIFT, ROOM = 8, 4            # Each metre that it climbs more than the road would, if that went on as the last metres in front of its lower end.
 ASIDE, TURN, HIDDEN = .02, 1, .03  # A metre beside the middle, a metre to one side, and a surface with another one somewhere above it.
-VARY = 4                     # Each metre of height in a hole, or beside the middle if no road is close to it there. So nobody goes down a lane beside a hole.
+VARY = 4                     # Each metre of height beside the middle, if no road is close to it there. So nobody goes down a lane beside a hole.
 LEAVE = 5                    # A hole or a step costs that if the road in front of it goes on, and once more if the one behind it was there before.
 CLOSE, BELOW = 2, 30         # Cars stand on the higher one of two surfaces that are so close to each other. It costs that to be on the lower one,
 BOX = 64                     # but not where the higher one begins with a wall and is no longer than that.
@@ -66,7 +66,7 @@ def _places(ground, metre):
             covered = [above for above in heights[:i] if above-height > SAME]
             over = covered[-1] if covered and covered[-1]-height <= CLOSE else None
             for place in found:
-                if abs(place[0]-height) <= SAME and (place[4] is None) == (over is None):
+                if abs(place[0]-height) <= SAME and (place[4] is None) == (over is None) and any(abs(side-aside) <= BESIDE for side in place[3]):
                     place[3].append(aside)
                     break
             else:
@@ -121,13 +121,14 @@ def _settle(way, stations):
         """Move one end of a hole along its level, for as long as the way across does not get too steep. An end that pushes takes the
         other one along, if it is in the middle."""
         step, most = (1, -1)[end], ends[1]-ends[0]+BOX
-        floor = min(places[metre][0] for metre in ends)-SAME  # Nobody goes down a lane that begins there, to come up again at the other side.
+        floor, low = min(places[metre][0] for metre in ends)-SAME, 0  # Nobody goes down a lane that begins there, to come up again at the other side.
         fresh, near, far = {}, ends[end], ends[1-end]
-        place = places[near]
+        place, good = places[near], (near, far)
         while len(fresh) <= most:
             there = near+step
             place = _onward(stations[there], place) if 0 <= there < len(stations) else None
-            if place is None or place[0] < floor:
+            low = 0 if place and place[0] >= floor else low+1
+            if place is None or low > ROOM:  # The edge of a road that crosses at a slant is lower for a moment.
                 break
             beyond = far
             while not reaches(there, place[0], beyond, step*pushes):
@@ -139,11 +140,14 @@ def _settle(way, stations):
                 break
             near, far = there, beyond
             fresh[near] = place
+            if not low:
+                good = near, far
         if len(fresh) > most:  # That one leads to somewhere else.
             return
+        near, far = good
         for metre in range(ends[1-end], far, step):
             del places[metre]
-        places.update(fresh)
+        places.update((metre, place) for metre, place in fresh.items() if (near-metre)*step >= 0)
         ends[end], ends[1-end] = near, far
 
     for (here, (height, *_)), (there, (other, *_)) in zip(way, way[1:]):
@@ -199,7 +203,7 @@ def follow(ground, metres, closed):
                     break
                 for k, (other, _, beside, *_) in enumerate(stations[i-back]):
                     total = best[i-back][k][0]+back-1+_way(height-other, back)+TURN*abs(aside-beside)
-                    if back > 1 or alone[i][n] or alone[i-back][k]:
+                    if alone[i][n] or alone[i-back][k]:
                         total += VARY*abs(height-other)
                     if total < cost and (back > 1 or abs(height-other) > STEEP):  # Nobody gets up there from a level road.
                         ramp = lead(i-back, k, -1) if other < height else lead(i, n, 1)

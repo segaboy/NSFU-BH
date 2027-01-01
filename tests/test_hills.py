@@ -102,6 +102,31 @@ class Heights(unittest.TestCase):
             for way in pieces, turned(pieces):
                 self.assertLess(max(map(abs, survey(*way)[0])), .2, last)
 
+    def test_a_fork(self):
+        """The road goes on at one side of a hole. At the other side a lane begins as high as that, and the road comes down to it later."""
+        pieces = ((0, 400, 0, 0), (400, 460, .1, .1, -14, -7), (456, 464, 0, 0, -14, 3), (464, 494, 0, -2, -14, 3), (494, 960, -2, -2),
+                  (400, 416, 0, -2, 5, 14), (416, 496, -2, -2, 5, 14))
+        for way in pieces, turned(pieces):
+            heights = survey(*way)[0]
+            self.assertLess(max(map(abs, (heights if way is pieces else [0, *heights[::-1]])[49:58])), .2)
+
+    def test_a_long_hole_in_a_climb(self):
+        """Behind it lies the upper end of the climb, and a lower road comes up to that from one side. This begins a bit later."""
+        pieces = ((0, 360, 0, 0), (360, 392, 0, 4, -9, 2), (392, 400, 4, 5, -14, -6), (480, 500, 15, 15, -14, -11), (500, 512, 15, 15, -14, -5),
+                  (512, 528, 15, 15, -14, 2), (528, 540, 15, 15, -3, 7), (540, 556, 15, 15, 2, 14), (556, 960, 15, 15), (528, 556, 9, 15, -14, 1))
+        for way in pieces, turned(pieces):
+            heights = survey(*way)[0]
+            self.assertEqual((heights if way is pieces else [0, *heights[::-1]])[60:72], [15]*12)
+
+    def test_a_road_that_crosses_at_a_slant(self):
+        """It comes from one side and lies a little lower there. The hole in front of it ends where it begins, not where it is in the middle."""
+        def ground(metre, aside):
+            found = [20] if metre <= 400 and abs(aside) <= 9 else [12-.05*(metre-480)] if metre >= 510 and abs(aside) <= 9 else []
+            return found+[12-.1*(metre-480)+.11*aside]*(440 <= metre <= 530 and abs(aside-.4*(metre-480)) <= 5)
+        for way in ground, lambda metre, aside: ground(959-metre, -aside):
+            _, solid, _ = hills.follow(way, 960, False)
+            self.assertIn(solid.count(False), range(39, 46))
+
     def test_it_stays_on_a_road_that_goes_on(self):
         """Beside the road there is another one, a little higher, and for some metres one more below that. Cars stand on the upper
         one of these two. That is nothing for those who drive beside them."""
