@@ -142,6 +142,20 @@ a tenth to more than four times as loud as the engine. They are right in all eig
 all 288 recordings. The number of cylinders is right for 69 engines. In the other three all
 cylinders sound nearly the same.
 
+## Listen to the files
+
+`scripts/listen.py` lists every bank and every file of streams of the PC game, also those that nothing plays here yet. For
+each sound it says how long it is, whether it goes round, how loud it is, around how many hertz it lies and by how much
+its loudness goes up and down. So a steady hum of the city can be told from a passing car without hearing either. It
+writes nothing:
+
+```powershell
+python -B scripts/listen.py --data $data > "$local\sounds.jsonl"
+```
+
+Of a stream it listens to the first ten seconds, or to as many as `--seconds` says. `--banks` leaves the streams out. The
+list describes private files, so keep it on your PC.
+
 ## Differences from the PC game
 
 | PC game | Here |

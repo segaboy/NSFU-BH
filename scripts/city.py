@@ -132,7 +132,9 @@ def _instances(raw, p, q):
         yield slots[slot], complex(x0 + x1, y0 + y1) * .5, radius, transform
 
 
-def _mesh(raw, p, q, textures):
+def _mesh(raw, p, q, textures, lights=False):
+    """The corners with x, y, z, u and v, the triangles and the keys of their pictures. With lights each corner also has how bright the
+    game draws the red, green and blue of its picture there."""
     parts = {t: (a, b) for t, a, b in chunks(raw, p, q, recursive=True)}
     a, b = parts.get(0x134011, (0, 0))
     head = aligned(a, 16)
@@ -154,6 +156,9 @@ def _mesh(raw, p, q, textures):
         return None
     vertices = np.frombuffer(raw, dtype="<f4", offset=a, count=n * 6).reshape(n, 6)
     xyzuv = vertices[:, [0, 1, 2, 4, 5]]
+    if lights:
+        colour = np.frombuffer(raw, dtype="<u4", offset=a, count=n * 6).reshape(n, 6)[:, 3]
+        xyzuv = np.column_stack([xyzuv, *((colour >> shift & 255).astype("<f4") / 128 for shift in (16, 8, 0))])
     require(np.all(np.abs(xyzuv) < 32768), "invalid scenery vertex")
     a, b = parts.get(0x134b03, (0, 0))
     a = aligned(a, 16)
@@ -180,7 +185,7 @@ def _mesh(raw, p, q, textures):
     return xyzuv, np.concatenate(faces), np.concatenate(keys)
 
 
-def _world(raw, route, textures):
+def _world(raw, route, textures, lights=False):
     objects = {}
     placements = []
     for tag, p, q in chunks(raw, recursive=True):
@@ -213,12 +218,12 @@ def _world(raw, route, textures):
             continue
         seen.add((best, transform))
         if best not in cache:
-            cache[best] = _mesh(raw, p, q, textures)
+            cache[best] = _mesh(raw, p, q, textures, lights)
         if cache[best] is None:
             continue
         vertices, indices, materials = cache[best]
         total += len(indices)
-        require(total <= 2000000, "scenery triangle budget exceeded")
+        require(total <= 4000000, "scenery triangle budget exceeded")
         world = vertices.copy()
         matrix = np.array(transform[3:]).reshape(3, 3) / 8192
         world[:, :3] = vertices[:, :3] @ matrix + transform[:3]

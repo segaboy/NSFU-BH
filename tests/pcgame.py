@@ -611,15 +611,16 @@ def write_sounds(folder):
     return found
 
 
-def song(pcm, sizes, whole=()):
-    """A piece of the file with the music: samples with a column for each side, in blocks of these sizes. On the left side, the
-    frames with these numbers have their samples as they are. The second result is what somebody hears who plays it."""
+def song(pcm, sizes, whole=(), rate=songs.RATE):
+    """A piece of a file with streams, like the music: samples with a column for each side, in blocks of these sizes. On the left side,
+    the frames with these numbers have their samples as they are. The second result is what somebody hears who plays it."""
     pcm, blocks, start = np.rint(pcm).astype(int), b"", 0
-    raw, past, heard = [b"", b""], [(0., 0.)]*2, [[], []]
+    sides = pcm.shape[1]
+    raw, past, heard = [b""]*sides, [(0., 0.)]*sides, [[] for _ in range(sides)]
     assert sum(sizes) == len(pcm)
     for size in sizes:
-        begins = [len(raw[0]), len(raw[1])]
-        for side in (0, 1):
+        begins = [len(side) for side in raw]
+        for side in range(sides):
             for at in range(start, start+size, 28):
                 part = pcm[at:min(at+28, start+size), side]
                 if side == 0 and len(heard[0]) in whole:
@@ -630,13 +631,13 @@ def song(pcm, sizes, whole=()):
                     frame, *past[side] = packed(part, *past[side])
                 raw[side] += frame
                 heard[side].append(len(part))
-        left, right = (whole_side[begin:] for whole_side, begin in zip(raw, begins))
-        data = struct.pack("<3I", size | 1 << 31, 0, len(left))+left+right
+        parts = [whole_side[begin:] for whole_side, begin in zip(raw, begins)]
+        data = struct.pack(f"<{1+sides}I", size | 1 << 31, *(sum(map(len, parts[:side])) for side in range(sides)))+b"".join(parts)
         data += bytes(-len(data) % 4)
         blocks += struct.pack("<4sI", b"SCDl", 8+len(data))+data
         start += size
     # Half of the songs leave out their rate, which stands for this one.
-    head = tags(x80=2, x82=2, **({} if len(pcm) % 2 else dict(x84=songs.RATE)), x85=len(pcm))
+    head = tags(x80=2, **({} if sides == 1 else dict(x82=sides)), **({} if len(pcm) % 2 and rate == songs.RATE else dict(x84=rate)), x85=len(pcm))
     head += bytes(-len(head) % 4)
     piece = struct.pack("<4sI", b"SCHl", 8+len(head))+head+struct.pack("<4s2I", b"SCCl", 12, len(sizes))+blocks+struct.pack("<4sI", b"SCEl", 8)
     used = (np.arange(28) < np.array(heard[0])[:, None]).reshape(-1)

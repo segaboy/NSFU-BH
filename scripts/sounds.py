@@ -93,6 +93,12 @@ def bank(raw, places):
         raise ValueError("a sound bank is damaged") from error
 
 
+def filled(raw):
+    """The places of a bank that have a sound."""
+    start, = struct.unpack_from("<I", raw, 0x20)
+    return [place for place in range(struct.unpack_from("<H", raw, start+6)[0]) if struct.unpack_from("<I", raw, start+0x14+4*place)[0]]
+
+
 def looped(clip):
     return replace(clip, loop=clip.loop or (0, len(clip.pcm)))
 
