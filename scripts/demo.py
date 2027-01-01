@@ -8,6 +8,7 @@ anywhere. Every texture is painted here and every number is invented.
 from colorsys import hsv_to_rgb
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
+from itertools import accumulate
 import json
 import math
 from pathlib import Path
@@ -221,8 +222,9 @@ def _lanes(distance):
 
 
 class Street:
-    """One made-up street: its name, its plan and its height."""
-    def __init__(self, number, name, corners, radii, hill):
+    """One made-up street: its name, its plan and its height. jump has the first sector of a ramp, the centimetres that each of
+    its sectors rises, and those of the sectors behind it, where the road is gone. steep has such numbers for other hills."""
+    def __init__(self, number, name, corners, radii, hill, jump=(), steep=()):
         self.number, self.name = number, name
         self.finish = self.seam = None
         track, backward = convert.source(number)
@@ -247,13 +249,22 @@ class Street:
             # A barrier on each side, and an island that the road runs around.
             self.extras.update(lanes=[[round(256*x) for x in row] for row in lanes],
                                closures=[[520, 600, 1, 0], [980, 1060, 8, 0]], walls=[[700, 780, 2], [980, 1060, 4]])
+        more = {first+i: rise for first, *row in steep for i, rise in enumerate(row)}
+        rises, self.gap = {}, range(0)
+        if jump:
+            first, ramp, gap = jump
+            rises = dict(enumerate((*ramp, *gap), first))
+            self.gap = range(first+len(ramp), first+len(rises))
+            self.extras["jumps"] = [[first, self.gap.start, self.gap.stop]]
         self.road = []
         for i in range(n):
             k = (i+1) % n
             turn = 1+0j if k == self.seam else ahead[i]*ahead[k].conjugate()
             lamps = (3 if i % 4 == 1 else 0) | (4 if i % 3 == 0 else 0) | (8 if i % 5 == 0 else 0)
             self.road.append((round(1000*math.atan2(turn.imag, turn.real)),
-                              round(100*height[k])-round(100*height[i]), self.widths[i], lamps))
+                              rises.get(i, round(100*height[k])-round(100*height[i])+more.get(i, 0)), self.widths[i], lamps))
+        self.extras["hill"] = convert.hill([height/100 for height in accumulate((row[1] for row in self.road), initial=0)],
+                                           dict(self.extras, finish=self.finish))
 
 
 # The numbers are those of the game's streets, since the guest keeps its
@@ -265,12 +276,17 @@ STREETS = (
     (1001, "SOUTH LOOP", ((0, 0), (520, 0), (520, 190), (330, 190), (330, 380), (120, 380), (-90, 300), (-90, 90)),
      (60, 45, 40, 48, 60, 80, 70, 60), 4),
     (1002, "HARBOR LANE", ((0, 0), (760, 0), (760, 150), (420, 150), (420, 290), (640, 290), (640, 460), (0, 460)),
-     (70, 50, 45, 45, 45, 50, 60, 90), 7),
+     (70, 50, 45, 45, 45, 50, 60, 90), 7, (),
+     # Over a hill, up another one in steps, and down again behind the harbor. Together they end as high as they began.
+     ((24, 30, 70, 100, 120, 120, 100, 60, 20, 0, -30, -80, -130, -170, -170, -130, -90, -50, -20),
+      (50, 120, 200, 200, 40, 0, 120, 200, 200, 60), (215, -60, -140, -220, -250, -220, -140, -30, 40, 80, 50),
+      (290, 50, 90, 50, -50, -110, -70, 40))),
     (1003, "SHORT SQUARE", ((0, 0), (300, 0), (300, 170), (0, 170)), (45, 40, 50, 40), 2),
     (ARENA, "DRIFT YARD", ((0, 0), (260, 0), (260, 130), (130, 130), (130, 280), (-60, 280), (-60, 120)),
      (45, 40, 42, 45, 50, 45, 50), 0),
     (STRIP, "TEST MILE", ((0, 0), (700, 0), (1300, 45), (1954, 45)), (0, 1200, 1200, 0), 3),
-    (1102, "RIVER RUN", ((0, 0), (430, 0), (430, 250), (760, 250), (760, 60), (1080, 60)), (0, 50, 60, 45, 70, 0), 5),
+    (1102, "RIVER RUN", ((0, 0), (430, 0), (430, 250), (760, 250), (760, 60), (1080, 60)), (0, 50, 60, 45, 70, 0), 5,
+     (72, (40, 80, 112, 136, 144), (-200, -200, -200))),  # Over the river, with no bridge.
 )
 STREETS += ((2001, *STREETS[0][1:]),)
 
@@ -290,6 +306,8 @@ def _blocks(street):
             height = draw.uniform(6, 11) if key >= 14 else draw.uniform(13, 34)
             back = draw.uniform(2.5, 6)
             for k in range(i, min(i+length, len(sectors))):
+                if k in street.gap:
+                    continue
                 edge = sign*(street.widths[k]*.01+back)
                 if gap:
                     if k % 2:
@@ -586,7 +604,8 @@ def style():
 
     road, every = points.CIRCUIT | points.SPRINT, 15
     found = {points.WALL: item(points.DRIFT, -6., -30.), points.CHAIN: item(points.DRIFT, 90., top=4, climb=1),
-             points.SLIDE: item(road, 160., 12., True, .4, .3), points.VICTORY: item(every, 600.), points.PURGE: item(road, 80., most=1),
+             points.SLIDE: item(road, 160., 12., True, .4, .3), points.AIR: item(road, 240., 30., True, .5, .2),
+             points.VICTORY: item(every, 600.), points.PURGE: item(road, 80., most=1),
              points.TRAFFIC: item(road | points.DRAG, -200.), points.LEAD: item(road, 150., top=4, climb=1),
              points.SECTION: item(road | points.DRAG, 60., top=5, climb=1), points.LAP: item(points.CIRCUIT, 180., top=3, climb=1),
              points.RACE: item(road | points.DRAG, 500.), points.MISS: item(road | points.DRAG, 70., top=4, climb=1),
@@ -671,6 +690,7 @@ def garage(package, boothush):
         programs = {number: pool.submit(program, number, tmp/str(number)) for number in streets}
         drivers = {number: pool.submit(program, number, tmp/f"{number}-driver", *line.driver_flags()) for number in streets}
         line.keep(package, {number: driver.result() for number, driver in drivers.items()})
+        line.tell(package, {number: source.meta for number, source in streets.items()})
         folder = tmp/"garage"
         folder.mkdir()
         store = g.Store(folder, package, manifest)

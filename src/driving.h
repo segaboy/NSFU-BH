@@ -39,6 +39,10 @@ typedef struct Drive {
     /* How much the hardest hit has changed the speed, in Q8 m/s: any, one by
      * a car and one by the traffic. sounds.h clears them after each step. */
     int knock[3];
+    /* In the air, the slope of the way that the car goes, in centimetres per 8 m, and what the hill adds to the speed, in Q8 m/s2.
+     * See jumps.h. */
+    int aloft, climb, pull;
+    int fetch;    /* Somebody who did not reach the other side of a gap is put on the road so far ahead, in Q8 metres. */
 #endif
 } Drive;
 
@@ -80,7 +84,7 @@ static inline void drive_settle(Drive *d) {
     d->roll = d->pitch = d->slip_angle = d->heave = d->drift = 0;
     d->roll_rate = d->pitch_rate = d->heave_rate = d->grade = 0;
     d->heading = d->spin = d->spin_rem = d->path = d->force_rem = 0;
-    d->loose = d->scrape = 0;
+    d->loose = d->scrape = d->aloft = d->climb = d->pull = d->fetch = 0;
 }
 #endif
 
@@ -269,9 +273,13 @@ static inline void drive_pedals(Drive *d, int gas, int brake, int turn, int boos
 #endif
     if (v > 0) force -= resist;
     if (v < 0) force += resist;
+#ifdef NSFU_PACK
+    /* A car that stands on a hill stays there until somebody uses a pedal. */
+    if (v || gas || reverse) force += d->pull;
+#endif
     int next = v + drive_integral(force, &d->speed_rem);
     if ((braking || locks) && ((v >= 0 && next < 0) || (v <= 0 && next > 0))) next = 0;
-    if (!gas && !reverse && !boost && drive_mag(next) < 5) next = 0;
+    if (!gas && !reverse && !boost && (drive_mag(next) < 5 || (v > 0) != (next > 0))) next = 0;
     d->speed = drive_clamp(next, -12*256, 96*256);
 }
 
@@ -305,7 +313,7 @@ static inline void drive_wall(Drive *d, int width) {
  * excites the vertical spring. Carry suspension motion across sectors. */
 static inline void drive_road(Drive *d, int slope) {
     if (d->finish || d->countdown) return;
-    int grade = drive_clamp(slope,-55,55);
+    int grade = drive_clamp(slope,-400,400);
     int kick = ((d->grade-grade)*d->speed + 8192) >> 14;
     d->heave_rate = drive_clamp(d->heave_rate+kick,-16,16);
     d->grade = grade;
@@ -320,6 +328,18 @@ static inline int drive_spring(int x, int target, int *rate, int limit) {
     int next = drive_clamp(x+*rate,-limit,limit);
     if (next == limit || next == -limit) *rate = 0;
     return next;
+}
+
+/* The nose and the springs. On a course with hills jumps.h adds the angle of the road. Anywhere else the chase camera follows
+ * much of it, and the nose shows a third. */
+#ifdef COURSE_HILLS
+#define DRIVE_GRADE 0
+#else
+#define DRIVE_GRADE 6
+#endif
+static inline void drive_nose(Drive *d, int pitch) {
+    d->pitch = drive_spring(d->pitch,drive_clamp(pitch,-640,640),&d->pitch_rate,3*256);
+    d->heave = drive_spring(d->heave,0,&d->heave_rate,48);
 }
 
 enum {
@@ -562,12 +582,21 @@ static inline void drive_corner(Drive *d, int gas, int brake, int turn, int bend
         d->loose >>= 1;
     }
 
-    /* The chase camera follows much of the underlying grade. */
     int roll = drive_clamp(-drive_scale(force*NSFU_LEAN,9),-640,640);
-    int pitch = drive_clamp(push*9 + d->grade*6,-640,640);
     d->roll = drive_spring(d->roll,roll,&d->roll_rate,3*256);
-    d->pitch = drive_spring(d->pitch,pitch,&d->pitch_rate,3*256);
-    d->heave = drive_spring(d->heave,0,&d->heave_rate,48);
+    drive_nose(d,push*9 + d->grade*DRIVE_GRADE);
+}
+
+/* In the air neither the engine nor a tyre pushes. The car keeps its way and its turn, and the wheels drop. */
+static inline void drive_glide(Drive *d, int width) {
+    int loss = drive_integral(drive_air(d->speed),&d->speed_rem);
+    d->speed += d->speed < 0 ? loss : -loss;
+    d->lateral = drive_clamp(d->lateral + drive_integral(d->side_speed,&d->side_rem),-width,width);
+    if (drive_mag(d->lateral) == width) d->side_speed = 0;
+    d->loose = d->path = d->force_rem = 0;
+    d->drift = drive_clamp(d->drift - 8,0,256);
+    d->roll = drive_spring(d->roll,0,&d->roll_rate,3*256);
+    drive_nose(d,0);
 }
 #endif
 
@@ -616,6 +645,13 @@ static inline void drive_step(Drive *d, int throttle, int brake, int turn, int b
     ++d->ticks;
     if (d->cooldown) --d->cooldown;
     int prev = d->distance;
+#ifdef NSFU_PACK
+    if (d->fetch) {
+        d->distance += d->fetch;
+        recover = 1;
+        d->cooldown = 0;
+    }
+#endif
     if (recover && !d->cooldown) {
         d->lateral = d->speed = d->side_speed = d->steer = d->prev_turn = 0;
         d->speed_rem = d->distance_rem = d->side_rem = d->reverse_latch = 0;
@@ -631,12 +667,16 @@ static inline void drive_step(Drive *d, int throttle, int brake, int turn, int b
         throttle = drive_part(d,DRIVE_GAS,throttle);
         brake = drive_part(d,DRIVE_STOP,brake);
         turn = drive_clamp(turn,-1,1);
+#ifdef NSFU_PACK
+        if (d->aloft) drive_glide(d,width);
+        else
+#endif
         drive_pedals(d, throttle, brake, turn, !!boost);
         int v = d->speed;
         d->distance += drive_integral(v, &d->distance_rem);
         if (d->distance < -length) d->distance = -length;
 #ifdef NSFU_PACK
-        drive_corner(d,throttle,brake,turn,bend,width,previous_speed);
+        if (!d->aloft) drive_corner(d,throttle,brake,turn,bend,width,previous_speed);
 #else
         /* Relax toward the steered velocity in the moving route frame.
          * Heading follows the route, leaving a speed-squared corner load. */

@@ -287,6 +287,42 @@ def plan(covered, lanes, need):
     return sorted(closures), sorted(between)
 
 
+def ground(raw, points, levels):
+    """The height of the road at each point. levels has about the height."""
+    grid, _ = convert.ground_grid(bytes(raw))
+    found, last, known = [], -1, 0
+    for i, (pos, level) in enumerate(zip(points, levels, strict=True)):
+        height = min(convert.grounds_below(grid, pos), key=lambda g: abs(g-level), default=None)
+        if height is None:
+            # Beside the ground its nearest edge counts.
+            nearest, cell_x, cell_y = 12., int(pos.real//32), int(pos.imag//32)
+            for dx, dy in product((-1, 0, 1), repeat=2):
+                for flags, shape, heights in grid.get((cell_x+dx, cell_y+dy), ()):
+                    if flags & 2 or min(abs(z-level) for z in heights) > 4.5:
+                        continue
+                    for j, vertex in enumerate(shape):
+                        edge = vertex-shape[j-1]
+                        if abs(edge) < .001:
+                            continue
+                        t = max(0., min(1., ((pos-shape[j-1])/edge).real))
+                        far = abs(shape[j-1]+t*edge-pos)
+                        if far < nearest:
+                            height, nearest = (1-t)*heights[j-1]+t*heights[j], far
+        known += height is not None
+        # There can be another street below a hole. Go straight on across it.
+        before = found[-1] if found else None
+        if height is None or (before is not None and abs(height-before) > 4.5 and i-last <= 8):
+            found.append(before or 0)
+            continue
+        if last >= 0:
+            for j in range(last+1, i):
+                found[j] = before+(j-last)/(i-last)*(height-before)
+        last = i
+        found.append(height)
+    require(known >= .8*len(points), "too little ground along the strip")
+    return found
+
+
 def survey(raw, meta, backward=False):
     """The middle of a strip, its directions, heights and half widths, like convert.survey().
 
@@ -316,7 +352,7 @@ def survey(raw, meta, backward=False):
         points = [p-1j*way*x for p, way, x in zip(route, convert.tangents(route, seam), course(middle), strict=True)]
         ways = convert.tangents(points, seam)
         rail = Rail(points, seam)
-        heights, _ = convert.ground_and_walls(raw, rail.points, [*ways[seam:], *ways[:seam]], meta, levels)
+        heights = ground(raw, rail.points, levels)
         lanes = course([[lane[i]-middle[i] for lane in lanes] for i in range(count)])
         require(all(1.2*SPACE < b-a for row in lanes for a, b in zip(row, row[1:])), "the lanes of the strip run together")
         covered = spans(walls(raw, rail, heights), cells)

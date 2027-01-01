@@ -97,6 +97,9 @@ static int section(int distance);
 #endif
 #include "motion.h"
 #include "proximity.h"
+#else
+#define jumps_slow() 0
+#define jumps_first(down) 0
 #endif
 #ifdef NSFU_HUB
 #include "parts.h"
@@ -108,6 +111,9 @@ static int section(int distance);
 #include "sparks.h"
 #include "smoke.h"
 #include "sounds.h"
+#ifdef COURSE_HILLS
+#include "landing.h"
+#endif
 #define race_free lineup.free
 #define race_full (lineup.rivals==3)
 #else
@@ -208,6 +214,9 @@ static void restart(void) {
     JOB->intersections=JOB->wet_lights=JOB->sidewalks=JOB->returns=0;
     JOB->alerts=0; JOB->range_q6=32767;
     camera_reset();
+#ifdef COURSE_HILLS
+    jumps_restart();
+#endif
 #else
     ai_rem=ai_speed=other_rem=crash=0;
 #endif
@@ -442,25 +451,30 @@ static void update(int keys) {
 #ifdef NSFU_HUB
     if(hub_live()) view_keys(down);
 #endif
-    tapped|=down;
-    // The arrow keys steer too, unless they shift.
-    int turn=!!(keys&40)-!!(keys&20), gas=keys&1, brake=!!(keys&2), nitro=(keys|tapped)&128;
-    if(has_lever) {
-        turn=!!(keys&8)-!!(keys&4);
-        lever(down);
-    }
+    static int turn,gas,brake,nitro;
+    // The first step of this picture, and the one where it ends.
+    const int first=jumps_first(&down), steps=first || !jumps_slow()?FRAME_STEPS:1;
+    if(!first) {
+        tapped|=down;
+        // The arrow keys steer too, unless they shift.
+        turn=!!(keys&40)-!!(keys&20); gas=keys&1; brake=!!(keys&2); nitro=(keys|tapped)&128;
+        if(has_lever) {
+            turn=!!(keys&8)-!!(keys&4);
+            lever(down);
+        }
 #ifdef NSFU_HUB
-    sticks(turn);
-    driver.hand=!!(keys&PRESS_HAND);
+        sticks(turn);
+        driver.hand=!!(keys&PRESS_HAND);
 #endif
 #ifdef NSFU_PACK
-    if(lineup.dry) nitro=0;
+        if(lineup.dry) nitro=0;
 #endif
 #ifdef HOLD_THROTTLE
-    gas=0;
+        gas=0;
 #endif
-    if(!half) worker_batch(nitro && gas && !driver.countdown,gas,brake,turn);
-    half^=1;
+        if(!half) worker_batch(nitro && gas && !driver.countdown,gas,brake,turn);
+        half^=1;
+    }
     // The tank is charged per batch. Lifting off still cuts the thrust at once.
     JOB->boosting=boost_batch && gas;
 #ifdef NSFU_DRAG_COURSE
@@ -475,7 +489,7 @@ static void update(int keys) {
     }
 #endif
     int before=driver.hits;
-    for(int i=0;i<FRAME_STEPS;i++) {
+    for(int i=first;i<steps;i++) {
 #ifdef NSFU_DRIFT
         int prior_hits=driver.hits, live=!driver.countdown;
 #endif
@@ -504,9 +518,16 @@ static void update(int keys) {
         }
         const struct Road *r=&course[section(driver.distance)];
 #ifdef NSFU_PACK
+#ifdef COURSE_HILLS
+        jumps_pull();
+#else
         drive_road(&driver,r->slope);
+#endif
         drive_step(&driver,gas,brake,turn,r->bend,!!(down&512) && !i,
             bound(((r->width-90)*655)>>8,320,5632),LENGTH,JOB->laps,-1,JOB->boosting);
+#ifdef COURSE_HILLS
+        jumps_step();
+#endif
         pack_rank();
 #ifdef NSFU_DRIFT
 #ifdef NSFU_DRIFT_COURSE
@@ -537,6 +558,9 @@ static void update(int keys) {
         style_step(live,nitro);
         smoke_step(gas,brake,nitro);
         sounds_step();
+#ifdef COURSE_HILLS
+        landing_step();
+#endif
         quick_step();
 #endif
         if(driver.finish) break;
@@ -663,7 +687,7 @@ static void render(void) {
     if(movie.step>MOVIE_FADES) { publish(seq); return; }
 #endif
 #ifdef NSFU_PACK
-    if(!JOB->room) towers_turn();
+    if(!JOB->room) { towers_turn(); sky_step(); }
 #endif
 #ifdef NSFU_HUB
     blur_ready();
@@ -687,12 +711,18 @@ static void render(void) {
     blur_draw();
 #endif
 #ifdef NSFU_PACK
+#ifdef COURSE_HILLS
+    if(!JOB->room) ridge_draw();
+#endif
     pvr_field();
 #endif
     JOB->render_us=TIME-start;
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
     if(JOB->room) room_draw();
     else {
+#ifdef COURSE_JUMPS
+        gap_draw();
+#endif
         finish_draw();
 #ifdef NSFU_DRAG_COURSE
         barrier_draw();

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0
- * ST018 camera and PS1 world pass. Coordinates in cm, focal length 400 pixels.
+ * ST018 camera and PS1 world pass. Coordinates in cm, focal length 400 pixels,
+ * but for the camera at a jump, which looks back.
  * Never sample display VRAM as a texture. All six pages sit right of x=639. */
 #pragma once
 typedef struct { int16_t x,y,z; uint16_t uv; } Vertex;
@@ -36,10 +37,11 @@ static const View *view=view_of;
 #define FINE 32767
 #endif
 #ifdef NSFU_PACK
-static Ground *const line=NOTES->line;
+static Ground *const line=NOTES->road+1;
 #else
 typedef struct { int x,z,h,w,dir,id,flags; } Ground;
-static Ground line[24];
+static Ground road_samples[25];
+static Ground *const line=road_samples+1;
 #endif
 static int center,horizon,front;
 static const int *inv;
@@ -82,8 +84,13 @@ static inline unsigned pt(int x,int y) {
     return rawxy(bound(x,-185,830),bound(y,-12,498));
 }
 #endif
+#ifdef NSFU_BACK
+static int focal;
+#else
+enum { focal=400 };
+#endif
 static inline int scale(int z) {
-    return (inv[bound((z*41+256)>>9,NEAREST,2047)]*400)>>5;
+    return (inv[bound((z*41+256)>>9,NEAREST,2047)]*focal)>>5;
 }
 static inline int px(int cm,int s) { return ((cm*s)>>10)*41>>10; }
 // Screen row of a height below the eye. Shared to save program memory.
@@ -95,7 +102,7 @@ static inline Projected point(int x,int z,int h,int w) {
     // lookup step otherwise moves a foreground stripe six screen pixels.
     if(z>=CLOSEST && z<1800) {
         int q=z*41, k=q>>9, f=q&511;
-        s=((inv[k]+(((inv[k+1]-inv[k])*f)>>9))*400)>>5;
+        s=((inv[k]+(((inv[k+1]-inv[k])*f)>>9))*focal)>>5;
     }
 #endif
     return (Projected){center+px(x,s),horizon+px(EYE-h,s),px(w,s),s};
@@ -308,6 +315,17 @@ static Highlight wet[20];
 #endif
 static int streaks;
 #ifdef NSFU_PACK
+static struct { int y,z; } lip; // The last crest: its row in the picture, and how far it is from the lens.
+#define RAMP_HIDES(depth,row) ((depth)>lip.z && (row)>lip.y)
+/* A hill hides the lamps behind its crest, and does not reflect them either. */
+static __attribute__((noinline)) void crest(int y,int z) {
+    lip.y=y; lip.z=z;
+    for(Highlight *p=wet+streaks;p!=wet;) if((--p)->y>y) p->s=0;
+}
+#else
+#define RAMP_HIDES(z,y) 0
+#endif
+#ifdef NSFU_PACK
 static void store_light(int x,int y,int s,int style) {
     // Falloff texture fans away from the facade over the near lane.
     if(streaks<16 && s>=5 && (unsigned)(x+14)<668) {
@@ -436,33 +454,46 @@ static void project(void) {
     }
     PORT(PVR2_BASE+0x5c)=(193u<<20)|(479u<<10)|319;
 #endif
-    int start=JOB->segment,n=JOB->count,relative=FACING(JOB->lateral);
-    int steer=bound(JOB->steer>>8,-17,17);
-    front=JOB->distance&2047;
+    int start=FROM(segment),n=JOB->count,relative=FACING(FROM(lateral));
+    front=FROM(distance)&2047;
 #ifdef HOLD_VIEW
     start=0; front=0;
 #endif
 #ifdef NSFU_PACK
-    steer=JOB->body_yaw>>8;
     center=JOB->camera_x;
     horizon=JOB->camera_y;
-    if(view->field<0) steer=(320-center)*3>>3; // The sky keeps to the far end of the road.
+#ifdef NSFU_BACK
+    focal=JOB->focal;
+#endif
+    // motion.h has worked out where the sky and the towers are.
+    PORT(PVR2_BASE+0x50)=(unsigned)JOB->sky;
 #else
+    int steer=bound(JOB->steer>>8,-17,17);
     center=320-steer;
     horizon=207+JOB->shake*((JOB->frame&1)?1:-1);
-#endif
     PORT(PVR2_BASE+0x50)=(unsigned)bound(96+steer+((relative*3)>>8),0,192)*4;
+#endif
 #ifdef SATURN_VDP2_BASE
     volatile uint16_t *sky=(volatile uint16_t *)SATURN_VDP2_BASE;
-    // Pan the tower plane faster than the sky. The view back shows the other half of it.
-    sky[1]=(192+JOB->towers+steer*3+((relative*7)>>8)+512*BACK)&1023;
+#ifdef NSFU_PACK
+    sky[1]=(uint16_t)JOB->towers;
+    sky[2]=(uint16_t)JOB->roofs;
+#else
+    // Pan the tower plane faster than the sky.
+    sky[1]=(192+steer*3+((relative*7)>>8))&1023;
     sky[2]=bound(207-horizon,-8,8)&255;
+#endif
     sky[0]=1;
 #endif
 #ifdef PICTURES_BASE
     pictures(start,n);
 #endif
     GP0=0x02000000; GP0=0; GP0=rawxy(640,480);
+#if defined(NSFU_PACK) && defined(SATURN_VDP2_BASE)
+    // Below the towers lies the dark ground. It hides the clouds.
+    const unsigned ground=(unsigned)JOB->ground;
+    GP0=0x02100808; GP0=ground; GP0=((480u<<16)|640)-ground;
+#endif
     GP0=0xe1000200;
     GP0=JOB->mark;
 #ifdef OFFSET
@@ -477,12 +508,16 @@ static void project(void) {
     int dir=0,h=0,j=start;
 #ifdef NSFU_TA
     streaks=0;
+#ifdef NSFU_PACK
+    lip.z=16383;
+#endif
     // Camera follows the same fraction of a bend and grade as the car.
     // At a sector change the former second sample becomes the first.
     int bend=FACING(bound(path[j].bend,-220,220));
     dir=-((bend*front)>>11);
     x-=((((2*dir+bend)*400)>>10)*front)>>11;
-    h=-((FACING(bound(path[j].slope,-55,55))*front)>>11);
+    const int tilt=JOB->tilt; // So much of every slope the camera takes along.
+    h=-(((FACING(path[j].slope)-tilt)*front)>>11)-JOB->lift;
 #ifdef NSFU_BACK
     if(++j==n) j=0;
     const struct Route *last=&path[j];
@@ -494,7 +529,7 @@ static void project(void) {
 #endif
     int pd=dir-FACING(bound(last->bend,-220,220));
     // Barriers and kerbs read the sector number, so it needs its own.
-    Ground prior={x-(((pd+dir)*400)>>10),z-800,h-FACING(bound(last->slope,-55,55)),wide,pd,before,0};
+    line[-1]=(Ground){x-(((pd+dir)*400)>>10),z-800,h+tilt-FACING(last->slope),wide,pd,before,0};
 #endif
     // Every sample is the start of the sector with its number.
     for(int i=0;i<17;i++) {
@@ -508,19 +543,22 @@ static void project(void) {
 #endif
         int next=bound(dir+FACING(bound(r.bend,-220,220)),-980,980);
         x+=((dir+next)*400)>>10;
-        dir=next; z+=800; h+=FACING(bound(r.slope,-55,55));
+        dir=next; z+=800; h+=FACING(r.slope)-tilt;
     }
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
-    ground_pass(&prior);
+    ground_pass();
 #endif
     // Let PVR2 show through the gaps in the distant shoreline.
     Projected b=point(line[16].x,line[16].z,line[16].h,line[16].w);
 #ifdef NSFU_TA
 #ifdef NSFU_PACK
     int ahead=street_at(path,line[16].id-BACK),here=street_at(path,line[15+BACK].id);
+    const int gaps=JOB->gaps;
+#else
+    enum { gaps=0 };
 #endif
     for(int i=15;i>=-1;i--) {
-        const Ground *g=i<0?&prior:line+i;
+        const Ground *g=line+i;
         const Ground *next=line+(i+1);
         const Ground *own=BACK?next:g; // Where the sector between them starts.
         int street=0;
@@ -538,12 +576,21 @@ static void project(void) {
         // may have the car's own sector behind it.
         // Texture phase belongs to the track, including the preceding sector.
         int away=i-(LENS_Z<0), step=away<1?1:away<3?2:away<5?4:8;
+        // The end of a ramp hides what lies below it behind, and there is no road in a gap.
+#ifdef NSFU_PACK
+        const int gone=(unsigned)(own->id-JOB->gap)<(unsigned)gaps;
+#else
+        enum { gone=0 };
+#endif
         for(int f=8-step;f>=0;f-=step) {
             int near=g->z+100*f;
-            if(b.y>=480 || near<UNDER) break;
+            if((b.y>=480 && !gaps) || near<UNDER) break;
             Projected a=point(g->x+(((next->x-g->x)*f)>>3),near,
                 g->h+(((next->h-g->h)*f)>>3),g->w+(((next->w-g->w)*f)>>3));
-            if(a.y>b.y) {
+#ifdef NSFU_PACK
+            if(a.y<b.y) crest(a.y,near);
+#endif
+            if(a.y>b.y && b.y<480 && !gone) {
                 int v=255-((255*f)>>3),u=255-((255*(f+step))>>3);
                 if(BACK) { v=255-v; u=255-u; }
                 if(a.y>480) {
@@ -602,7 +649,8 @@ static void project(void) {
             b=a;
         }
 #ifdef NSFU_TA
-        if(i<0 || b.y>=480) break;
+        if(i<0 || (b.y>=480 && !gaps)) break;
+        if(gone) continue;
 #endif
 #if defined(NSFU_PACK) && defined(NSFU_AUX19)
         roadside(g,BACK?from:street);
@@ -633,6 +681,9 @@ static void project(void) {
     if(traffic<=rival) vehicle(traffic,lane,1);
 #endif
 #if !defined(NSFU_PACK) || !defined(NSFU_AUX19)
+#ifdef NSFU_PACK
+    int steer=JOB->body_yaw>>8;
+#endif
 #ifdef NSFU_TA
     int rear=center-((steer*7)>>2);
 #ifdef NSFU_PACK
@@ -676,5 +727,7 @@ static void project(void) {
 #ifdef OFFSET
     GP0=0xe5000000;
 #endif
+#ifndef NSFU_PACK
     JOB->horizon=horizon;
+#endif
 }

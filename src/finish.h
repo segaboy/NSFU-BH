@@ -9,6 +9,61 @@ static void gate_bar(int x0,int y0,int x1,int y1,int left,int right,unsigned rgb
     y0=bound(y0,0,480); y1=bound(y1,0,480);
     if(x1>x0 && y1>y0) h_line(x0,y0,x1-x0,y1-y0,rgb);
 }
+#ifdef COURSE_HILLS
+/* A crest hides the cars behind it. The PVR2 has them in front of the street, and what is black there lets that through. So a
+ * black sheet hangs in the picture from the crest down, nearer than they are, and leaves them out. This goes first to the TA,
+ * with the rows of the road for all that is drawn on it later. */
+static void ridge_draw(void) {
+    /* Rows of the picture and depths as floats, from the tables of the ST018 for the other cars. */
+    const volatile unsigned *rows=(const volatile unsigned *)(PVR2_VRAM_BASE+0x464000), *depths=(const volatile unsigned *)(PVR2_VRAM_BASE+0x440004);
+    /* The player's own car stands in front of them all. From the bumper nobody sees it. */
+    const int near=JOB->view==VIEW_BUMPER?150:bound(VIEW->lens+250,150,2000);
+    int top=480, crest=0;
+    ahead_update();
+    for(int i=0;i<AHEAD;i++) {
+        const RoadRow *r=ahead+i;
+        if(r->z<150) continue;
+        const int y=road_cut(r->x,r->z,r->h,0).y;
+        if(y<top) { top=y; crest=r->z; } /* It rises above all that is nearer, so it can hide something. */
+        else if(crest && y>top+1) {
+            const unsigned edge=rows[8*bound(top,0,479)], far=depths[2*bound(crest,near,16383)];
+            block_send(0x84840002,0xc0000000,0x20800000,0);
+            for(int k=0;k<4;k++) {
+                PORT(PVR2_FIFO_BASE)=k<3?0xe0000000:0xf0000000;
+                PORT(PVR2_FIFO_BASE+4)=k&1?0x44200000:0; /* 640. and 480. */
+                PORT(PVR2_FIFO_BASE+8)=k&2?0x43f00000:edge;
+                PORT(PVR2_FIFO_BASE+12)=far;
+                PORT(PVR2_FIFO_BASE+16)=0;
+                PORT(PVR2_FIFO_BASE+20)=0;
+                PORT(PVR2_FIFO_BASE+24)=0xff000000;
+                PORT(PVR2_FIFO_BASE+28)=0;
+            }
+            crest=0;
+        }
+    }
+}
+#endif
+#ifdef COURSE_JUMPS
+/* Where the road goes on behind a gap one sees the end of the ground that carries it. Below it is dark, or there is water: the
+ * lights that lie in the wet road go on there. ridge_draw() has looked where the road is. */
+static void gap_draw(void) {
+    static const struct { int deep; unsigned rgb; } band[]={{24,0x7c8490},{150,0x3c434c},{300,0x282d34},{480,0x171a1f}};
+    if(JOB->gap<0 || !JOB->gaps) return;
+    int n=looks_back?FROM(segment)+1-JOB->gap:JOB->gap+JOB->gaps-FROM(segment);
+    if(n<0) n+=COURSE_COUNT;
+    if(n<1 || n>=AHEAD) return;
+    const RoadRow *r=ahead+n;
+    const int width=course[section((FROM(segment)+(looks_back?-n:n))*2048)].width+170;
+    if(r->z<150) return;
+    int top=road_cut(r->x,r->z,r->h,width).y;
+    for(unsigned i=0;i<4;i++) {
+        const RoadCut c=road_cut(r->x,r->z,r->h-band[i].deep,width);
+        const int low=c.y<r->crest?c.y:r->crest;
+        gate_bar(c.mid-c.edge,top,c.mid+c.edge,low,r->left,r->right,band[i].rgb);
+        top=c.y;
+    }
+}
+#endif
 /* The line lies flat on the asphalt and shows only from close by. So two posts
  * behind the kerbs carry a lit chequered board, 5 m above the road. */
 static void finish_gate(const RoadRow *row,int width) {
@@ -32,7 +87,7 @@ static void finish_gate(const RoadRow *row,int width) {
     gate_bar(l,low,r,low+lip,left,right,0xffcb45);
 }
 static void finish_draw(void) {
-    int j=JOB->segment, n=j?COURSE_COUNT-j:0;
+    int j=FROM(segment), n=j?COURSE_COUNT-j:0;
 #ifdef COURSE_FINISH
     if(j && j<=COURSE_FINISH) n=COURSE_FINISH-j;
 #endif
@@ -40,12 +95,14 @@ static void finish_draw(void) {
     int line=j+n, step=looks_back?-1:1;
     if(looks_back) { n=j+1; line=0; }
     if(n>15) return;
-    ahead_update();
+#ifndef COURSE_HILLS
+    ahead_update(); /* Else ridge_draw() has done that. */
+#endif
     const RoadRow *r=ahead+n, *next=r+step;
     int width=course[line<COURSE_COUNT?line:0].width;
     if(r->z<300) return;
     // The grid stands below the gate. It would only cover the start lights.
-    if(j || JOB->distance>=2048 || !JOB->phase) finish_gate(r,width);
+    if(j || FROM(distance)>=2048 || !JOB->phase) finish_gate(r,width);
     RoadCut a=road_cut(r->x,r->z,r->h,width);
     if(a.y>r->crest) return;
     int level=bound(216-(r->z>>6),90,200);

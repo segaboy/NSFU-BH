@@ -32,17 +32,20 @@ def square(last=4, x=-16):
             + chunk(0x34132, plane))
 
 
-def street(*marks, nodes=26, kink=0, closed=0):
-    """An open street of 1 km to the east with 40 m between its nodes, on ground that climbs 1 m in 50 m."""
+HILL = [(100*i-100, 100*i, 2*i, 2*i+2) for i in range(13)]
+
+
+def street(*marks, nodes=26, kink=0, closed=0, ground=HILL):
+    """An open street of 1 km to the east with 40 m between its nodes. Each piece of its ground goes from one metre to another and
+    from one height to another. Usually it climbs 1 m in 50 m."""
     path = struct.pack("<xBhh6xf24x", closed, 0, nodes, 40 * (nodes - 1))
     route = b"".join(struct.pack("<ff8xf", 40 * i - 500, kink * (i % 2), 40 * i) for i in range(nodes))
     rows = b"".join(struct.pack("<8xI4xff24x", cv.solid_key(name), x - 500, 0) for name, x in marks)
     planes = b""
-    for i in range(13):
-        west, east = 100 * i - 600, 100 * i - 500
-        base = 2 * i
-        planes += struct.pack("<3xBh2x12h", 16, base, 8 * west, 8 * east, 8 * east, 8 * west,
-                              -160, -160, 160, 160, 0, 512, 512, 0)
+    for west, east, low, high in ground:
+        west, east, base = 8 * (west - 500), 8 * (east - 500), min(low, high)
+        planes += struct.pack("<3xBh2x12h", 16, base, west, east, east, west, -160, -160, 160, 160,
+                              *(256 * (height - base) for height in (low, high, high, low)))
     # The rows of the markers start at a multiple of 16 bytes in the file.
     return (chunk(0x34146, bytes(8) + rows) +
             chunk(0x80034147, chunk(0x34148, path) + chunk(0x34149, route)) + chunk(0x34132, planes))
@@ -128,8 +131,7 @@ class Conversion(unittest.TestCase):
         self.assertEqual(len(road), 16)
         self.assertLess(abs(sum(s[0] for s in road) - 6283), 10)
         self.assertTrue(all(s[1:3] == (0, 1200) for s in road))
-        self.assertEqual(meta["ground_samples"], 16)
-        self.assertEqual(meta["wall_samples"], 0)
+        self.assertEqual((meta["metres_without_ground"], meta["no_jumps"]), (0, []))
         flags = [r[3] for r in road if r[3]]
         self.assertEqual(flags, [2 | 4 | (7 << 4) | (1 << 15)])
 
@@ -167,6 +169,23 @@ class Conversion(unittest.TestCase):
         self.assertEqual((meta["finish"], meta["source_length_m"]), (90, 720))
         self.assertEqual({s[1] for i, s in enumerate(road) if 0 < i < 90}, {-16})
         self.assertEqual([round(meta[f"split{i}_q24"] / (1 << 24) * 720) for i in (1, 2)], [280, 530])
+
+    def test_jumps_of_a_street(self):
+        """A ramp of 40 m with a gap of 20 m behind it. The other way nobody gets up there, and the road goes straight on."""
+        marks = ((b"ForwardStartLine", 104), (b"ForwardFinishLine", 904), (b"BackwardStartLine", 880), (b"BackwardFinishLine", 160))
+        raw = street(*marks, ground=((-100, 400, 0, 0), (400, 440, 0, 8), (460, 1200, 5, 5)))
+        meta, back = {}, {}
+        road = cv.road_geometry(raw, lamps(), meta, 1102)
+        self.assertEqual((meta["jumps"], meta["no_jumps"]), ([[37, 42, 44]], []))
+        self.assertEqual([row[1] for row in road[36:45]], [0, *[160]*5, *[-150]*2, 0])
+        # The guest gets the ramp as it is.
+        self.assertEqual(cv.paved(road, meta), road)
+        self.assertEqual(cv.extras(meta, road)[-3:], ["#define COURSE_HILLS 1", "#define COURSE_JUMPS 1",
+                                                      "static const short course_jumps[][3]={{37,42,44},};"])
+        reverse = cv.road_geometry(raw, lamps(), back, 2102)
+        self.assertNotIn("jumps", back)
+        self.assertFalse(any("COURSE_JUMPS" in line for line in cv.extras(back, reverse)))
+        self.assertEqual(sum(row[1] for row in reverse[:90]), -500)
 
     def test_sprint_gates(self):
         for marks in ((), ((b"ForwardStartLine", 700), (b"ForwardFinishLine", 300)),

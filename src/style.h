@@ -13,8 +13,8 @@
 
 enum { STYLE_ITEMS=31, STYLE_PRIZES=120, STYLE_LOOKS=13, STYLE_EVENTS=128, STYLE_NEWS=10, STYLE_CARS=6 };
 /* The rows of the table. The others never come up: this port has no zones, no
- * jumps, no full spins and no shortcuts. */
-enum { STYLE_WALL=2, STYLE_CHAIN=3, STYLE_LONG=4, STYLE_LONGEST=10, STYLE_SLIDE=11, STYLE_VICTORY=13, STYLE_PURGE=14,
+ * full spins and no shortcuts. */
+enum { STYLE_WALL=2, STYLE_CHAIN=3, STYLE_LONG=4, STYLE_LONGEST=10, STYLE_SLIDE=11, STYLE_AIR=12, STYLE_VICTORY=13, STYLE_PURGE=14,
        STYLE_TRAFFIC=15, STYLE_LEAD=16, STYLE_SECTION=17, STYLE_LAP=18, STYLE_RACE=19, STYLE_MISS=22, STYLE_DRAFT=26,
        STYLE_TIME=27, STYLE_START=28, STYLE_WRECK=29, STYLE_ENGINE=30 };
 /* The kinds of race, a bit each. */
@@ -56,6 +56,7 @@ typedef struct {
     int cars;
     struct { int ahead, across, speed, side; } car[STYLE_CARS]; /* Seen from the player. The speeds are their own. */
     int side;                       /* The player's own speed to the side. */
+    int air;                        /* How high the wheels are above the road, in centimetres. Zero on it. */
 } StyleStep;
 
 enum { STYLE_VALID, STYLE_RUNNING, STYLE_READY, STYLE_BANKED };
@@ -248,12 +249,23 @@ static inline void style_parts(Style *s,int gate,int lap,int first) {
         else style_level(s,STYLE_LEAD);
     }
 }
-/* More than 5 degrees above 25 m/s. The strength is the speed times the angle, over 20. */
+/* More than 5 degrees above 25 m/s, on the road. The strength is the speed times the angle, over 20. */
 static inline void style_slide(Style *s,const StyleStep *f) {
     int angle=style_size(f->slip);
-    if(angle<=5*256 || f->speed<=25*256) return;
+    if(angle<=5*256 || f->speed<=25*256 || f->air) return;
     int strength=((((f->speed*angle)>>10)*915)+(1<<17))>>18;
     style_trigger(s,STYLE_SLIDE,strength<256?strength:256);
+}
+/* More than 0.75 m above the road, and not thrown up there by a hit. Who has to be put back on the road gets nothing. */
+static inline void style_fly(Style *s,const StyleStep *f) {
+    const int counts=s->tally[STYLE_AIR].state==STYLE_VALID;
+    if(f->back && (s->awake>>STYLE_AIR&1)) {
+        style_again(s,STYLE_AIR);
+        for(int i=0;i<s->count;i++) if(s->news[i].item==STYLE_AIR) {
+            --s->count;
+            for(;i<s->count;i++) s->news[i]=s->news[i+1];
+        }
+    } else if(f->air>75 && (counts || s->now-s->hit>30)) style_trigger(s,STYLE_AIR,256);
 }
 /* The square of the distance between the outlines of two cars, and zero where they touch. */
 static inline int style_gap(const StyleStep *f,int i) {
@@ -337,6 +349,7 @@ static inline void style_update(Style *s,const StyleStep *f) {
         style_hits(s,f);
         style_parts(s,f->gate,f->lap,f->place==1);
         style_slide(s,f);
+        style_fly(s,f);
         style_miss(s,f);
         if(f->racers>1 && f->time>60 && f->time<90 && f->place==1) style_trigger(s,STYLE_START,256);
         if(f->speed>20*256) {

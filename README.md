@@ -22,7 +22,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.32.0
+## Play 0.33.0
 
 **One menu for the whole garage.** The package for board v22 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -89,6 +89,14 @@ road. See [the sparks](docs/handling.md#sparks).
 | Another player, another car | A wall at 130 km/h |
 | --- | --- |
 | ![A player is picked from the list, and their car takes the place of the one before](docs/images/players.gif) | ![The car leans on the wall, and bright sparks fly back along it](docs/images/sparks.gif) |
+
+**Fly.** The streets are as steep as those of the PC game now. A fast car leaves the road over a
+crest, and some streets end at a ramp and go on behind a gap. Cameras at the roadside watch the
+long jumps in slow motion, and the time in the air pays style points. See [hills and jumps](docs/jumps.md).
+
+| A ramp, a gap and a camera at the roadside | Over the hills of HARBOR LANE |
+| --- | --- |
+| ![The car takes off from a ramp, and two cameras beside the street follow it across the gap in slow motion](docs/images/jump.gif) | ![The car climbs a steep street, leaves the road over its crest and comes down on the other side](docs/images/hills.gif) |
 
 **Feel the speed.** From about 125 km/h on the city smears past you, and the faster you go, the
 more it does. The cars and the end of the street stay sharp. SPEED BLUR in the options

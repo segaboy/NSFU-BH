@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 
 import city
+import convert
 import grid
 import polygons
 import powertrain
@@ -66,12 +67,16 @@ class Previous:
         return raw
 
     def headers(self,tmp,data=None):
-        """Copy the converted headers. With game data, add the car's chassis."""
+        """Copy the converted headers. With game data, add the car's chassis. If the streets come from there as well, so does the
+        road, because only that one has the ramps and gaps."""
         src=self.root/"diagnostics"
         for name in ("course.h","car.h","course.manifest.json","powertrain.json","radar.h","rear_art.h","art.json"):
             p=(src/name).resolve(strict=True)
             require(p.is_relative_to(src) and p.stat().st_size<2000000,"invalid local diagnostic")
             (tmp/name).write_bytes(p.read_bytes())
+        if self.data:
+            convert.convert(tmp/"course.h",self.data)
+            visuals.headers(self.data,1001,tmp,ta=True)
         if data:
             # A 0.7 package has no chassis. Convert its car again and require
             # the same source and the same engine.

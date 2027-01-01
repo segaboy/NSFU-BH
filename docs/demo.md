@@ -35,12 +35,19 @@ python -B scripts/replay.py "$local\demo-menu" "$local\paint-film" --input paint
 ffmpeg -ss 35.8 -t 6.2 -i "$local\paint-film\NSFU-BH.mp4" -filter_complex "scale=853:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer" race.gif
 ```
 
+A scene late in a race needs no pictures of what comes before. `--from` begins the film that many seconds
+after power-on, and `--seconds` is its end, up to 240 s. BootHush `48547fe` or newer can do that:
+
+```powershell
+python -B scripts/replay.py "$local\demo-menu" "$local\late-film" --input hills --film --from 20 --seconds 32 --fps 30
+```
+
 `.gitignore` names every picture. Look at a new one before adding its line there.
 
 | Converted from the game | Stand-in |
 | --- | --- |
 | Texture packs | `Materials` paints each material by its name |
-| Track stream | `Street` puts rounded corners on a closed plan, one sample every 8 m. The drag strip is straight and open. `_blocks` lines it with facades, shops, signs and trees in the layout of `city._route_cards` |
+| Track stream | `Street` puts rounded corners on a closed plan, one sample every 8 m. HARBOR LANE has [hills](jumps.md) as steep as 30 percent, and RIVER RUN a ramp with a gap. The drag strip is straight and open. `_blocks` lines it with facades, shops, signs and trees in the layout of `city._route_cards` |
 | Cars | A coupe and a hatchback for the player in plain paint, and the coupe in four colours for the field |
 | Rivals and traffic | `scripts/demo_cast.py` puts other parts, stripes and neon lights on both cars for eight rivals, and builds a taxi, a van and a pickup |
 | Body parts | `scripts/demo_car.py` cuts both cars into a shell, bumpers, skirts and so on, and invents other ones for each place, and two wide bodies |

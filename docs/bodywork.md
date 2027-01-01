@@ -92,11 +92,18 @@ there. So the ARM60 computes a point once and writes it wherever it is needed.
 | --- | ---: |
 | A point: turn it, project it and look up its light | 8 µs |
 | One more corner of a strip | 2 µs |
+| The same for a corner that keeps its light | 0.8 µs |
 | A car in a race, about 1,200 points and 2,200 corners | 14 ms |
+| The same car when it keeps its light | 11.5 ms |
 | The same car in the showroom, about 1,300 and 2,900 | 16 ms |
 
 In a race the ST018 works on the street during that time, so the more detailed car costs
 nothing there.
+
+Every second picture of a race also posts the work for the [other processors](workers.md) and
+waits for their answers, which takes up to 5 ms. In those pictures the car keeps the light of
+the picture before. So it moves 30 times a second, and the shine on it 15 times. A new color, a new
+part or another camera changes the light at once, and the showroom never leaves it out.
 
 ## Memory
 

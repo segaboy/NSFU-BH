@@ -109,7 +109,7 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with board v22, `03d7f9e` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records 23 tours and prints how many seconds each one takes.
+`hub.py` also records 25 tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -136,6 +136,8 @@ A v19 package from before this menu has to be built again first.
 | `sparks` | A free run in which the car leans on both walls, at last from the close camera |
 | `smoke` | A race with a purge before GO, [smoke](handling.md#smoke) behind the wheels of all cars at the start, and two slides with the hand brake, one of them with a look back |
 | `blur` | The first drag strip, with the [blur of the city](city.md#the-blur-at-speed) at the speed of a long gear. A pause turns it off and on again |
+| `jump` | The test driver on a course with a [gap](jumps.md), with the camera at the roadside. If that race is long, its film should begin shortly before the first jump |
+| `hills` | The test driver on the circuit or sprint whose steep [hill](jumps.md) comes first, among those with the steepest ones |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
 the v19 package, moved to the time at which the menu starts each race. `paint`, `body`,
@@ -196,6 +198,7 @@ All but the last are switches of the PC game's pause menu. **Q** hides the instr
 | Splits | The gates and the time to the next one |
 | Style points | Their sum and the news. They count all the same |
 | Speed blur | The [blur of the city](city.md#the-blur-at-speed) at high speed. **Q** does not change that |
+| Jump camera | The [camera at the roadside](jumps.md#play) for long jumps. It has four choices: off, rare, usual and often |
 
 Warnings always come: a bend, the traffic, damage, the wrong way and a hot engine. So do the points
 of a drift race, which are the race itself.
@@ -336,8 +339,8 @@ python -B scripts/check_courses.py $pkg --jobs 4 --courses 1202 1206 1207 1303
 
 With `--menu` and the menu package it races each course again. The test driver goes through
 the menu this time, and the race has the rivals, the traffic, the sounds and the songs of the
-disc. It has to be the same race as in the v19 package, in its place, time, hits and points,
-and again no frame may come late. The last column shows how long the slowest frame took, and
+disc. It has to be the same race as in the v19 package, in its place, time, hits and points, and the
+car has to [leave the road](jumps.md) equally often, at least once for each gap. Again no frame may come late. The last column shows how long the slowest frame took, and
 which time 95 of 100 frames keep.
 
 `scripts/check_hub.py` boots the package headlessly, replays keys and compares
@@ -373,6 +376,7 @@ the memories with the disc.
 | sparks | A car that leans on a wall sends [sparks](handling.md#sparks) back along it, and they are in the picture. Without a wall there are none. The race is the same one from the bumper and with a look back |
 | smoke | Before GO the nitrous makes the street lighter on both sides of the hood and nothing darker. Tyres [smoke](handling.md#smoke) at the start and in a slide, and not on a straight. Some of the smoke lies on the car, but not from the bumper, and the race is the same one. The engine bangs when it comes up again |
 | speed blur | The picture is the same with and without the [blur](city.md#the-blur-at-speed) while the car is slow. At speed the sides of the street lose their edges, but not their light, and the far end and the sky stay as they are. The race never changes |
+| jump | The test driver flies over a [gap](jumps.md#checks). The camera at the roadside watches it or not, as chosen, the time runs slowly only then, and the race stays the same, value by value. Who rolls into the gap goes on behind it |
 | look back | The ST018 has its other program while the key is down, and the first one again behind it. Then no wall ahead is dark, and the race is the one of the v19 package |
 | car on loan | A new career begins with its first event. The car on loan has every part, colour, vinyl and sticker that the disc names, down to the pictures in memory, whatever stands in the garage. Who gives up can start again, and the quick races keep their own car, also when a career starts over |
 | first car | The win of that event pays its purse and plays its movie. The borrowed looks are gone. Only cars that the purse pays for are on offer, also behind the next boot |
@@ -393,7 +397,7 @@ because the memory holds parts of two while the board works on one.
 First car, prize money, lost event, tournament and style points put a small career of
 their own on a copy of the disc.
 
-`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 35 of
+`tests/test_hub.py` checks the disc layout against `src/hub.h` and runs 36 of
 these cases on the [made-up garage](demo.md). A real garage takes longer to draw than that one.
 Run the cases of the garage on the [heavy one](demo.md#a-heavy-garage) as well after a change of
 the menu's pages or of the way that the car is drawn.

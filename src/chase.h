@@ -15,6 +15,7 @@ static unsigned pvr_mesh=PVR_MESH;
 #define LIST_ADDR (pvr_mesh+0x240000)
 #define PVR_LIST ((volatile unsigned *)(PVR2_VRAM_BASE+LIST_ADDR))
 
+#include "depth.h"
 static int mount_x[4],mount_y[4],pipes;
 static int car_hidden; /* front.h drives without the car for a while, and the camera at the bumper does not see it. */
 #ifdef NSFU_PACK
@@ -65,7 +66,7 @@ static void pvr_transform(void) {
     // screen pixels.
     // The TA takes no empty list. Out of view, every triangle ends up flat.
     int cx=car_hidden?1<<20:JOB->camera_x*16,cy=JOB->camera_y*16;
-    int camera=FRAME->lens_q10+JOB->camera_z, eye=FRAME->eye_q10;
+    int camera=FRAME->lens_q10+JOB->camera_z, eye=FRAME->eye_q10-car_up();
     // Small-angle suspension about the chassis center. Q8 degree to
     // Q14 radian conversion, quantized at 1/8 degree to reject chatter.
     int tilt=(JOB->pitch&~31)*286>>8;
@@ -90,13 +91,25 @@ static void pvr_transform(void) {
     }
 #ifdef NSFU_PACK
     if(block_worn) {
-        Pose pose={facing(cs),facing(sn),cx,cy,camera,eye-bob,tilt,roll,256,shine*4,SHOW_CHASE};
+        Pose pose={facing(cs),facing(sn),cx,cy,camera,eye-bob,tilt,roll,256,shine*4,SHOW_CHASE,0,0};
         if(looks_back) {
             pose.phase^=64;        // The light stays where it is.
             pose.all=SHOW_ROUND;
         }
+#if defined(COURSE_HILLS) && defined(NSFU_HUB)
+        if(JOB->view==VIEW_JUMP) {
+            /* The camera at the roadside. In Q8 degrees the road turns by 57/4 for each 1/1024. */
+            const int angle=(JOB->body_yaw+((watch.dir*57)>>2))*182>>8;
+            pose.cs=-shape_sine((unsigned)angle+0x4000); pose.sn=-shape_sine((unsigned)angle);
+            pose.away=watch.z*2621>>8;
+            pose.eye=FRAME->eye_q10+((watch.up-watch.h-player_high())*2621>>8)-bob;
+            pose.aside=watch.x*2621>>8;
+            pose.zoom=JOB->focal*41>>6;
+            while((pose.away>>pose.far)>10752) ++pose.far;
+        }
+#endif
         if(JOB->room) room_pose(&pose);
-        blocks_turn(&pose);
+        blocks_turn(&pose,batch && !JOB->room); // The worker batch takes up to 5 ms.
         return;
     }
 #endif
@@ -168,7 +181,7 @@ static void pvr_field(void) {
     // strip group below closes the single shared depth pass.
     int mask=JOB->visible;
     for(int i=0;i<6;i++) {
-        if((mask&(1<<i)) && facing(physical_gap(JOB->scene[i].distance,JOB->distance))<5*256) {
+        if((mask&(1<<i)) && facing(physical_gap(JOB->scene[i].distance,FROM(distance)))<5*256) {
             PVR(0x1000)=0x470800;
             PVR(0x1004)=32+42*96;
             break;
@@ -202,12 +215,24 @@ static void pvr_field(void) {
 
 static void draw_car(void) {
     car_list=SATPTR(0);
-    int light=bound(JOB->lights,0,5), lamps=!car_hidden;
+    int light=bound(JOB->lights,0,5), lamps=!car_hidden, top=224;
 #ifdef NSFU_PACK
     if(JOB->room) lamps=0;
 #endif
 #ifdef NSFU_HUB
     if(looks_back) {
+#ifdef COURSE_HILLS
+        if(JOB->view==VIEW_JUMP && lamps && block_lamps) {
+            // Each shines 0.8 m wide. The car can be above the horizon, so the layer of the VDP1 lies higher.
+            const int wide=bound((lens_far(watch.z*2621>>8)*820>>12)*(JOB->focal*41>>6)>>16,4,96);
+            top=bound(mount_y[0]-128,0,224);
+            for(int j=0;j<2;j++) {
+                part(0x66000,48,24,mount_x[j]-(wide>>1),mount_y[j]-(wide>>2)+224-top,0xa8,wide>>1);
+                car_list[-6]=(uint16_t)(mount_x[j]-(wide>>1)-64+wide-1);
+            }
+            lamps=0;
+        }
+#endif
         // The headlights. Far away in the picture lies the tail with its lamps and pipes.
         for(int j=0;j<2 && lamps && block_lamps;j++) part(0x66000,48,24,mount_x[j]-24,mount_y[j]-12,0xa8,24);
         lamps=0;
@@ -227,5 +252,5 @@ static void draw_car(void) {
 #endif
     *car_list=0x8000;
     FENCE();
-    SATREG(0x20)=64; SATREG(0x22)=224; SATREG(0x24)=1; SATREG(4)=1;
+    SATREG(0x20)=64; SATREG(0x22)=(uint16_t)top; SATREG(0x24)=1; SATREG(4)=1;
 }

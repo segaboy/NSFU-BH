@@ -7,6 +7,7 @@ of presses would stop matching the track after every handling change. The
 builders keep such a program of every course in the folder drivers.
 """
 import argparse
+from collections import Counter
 from hashlib import sha256
 import json
 from math import ceil
@@ -26,6 +27,7 @@ else:
 
 SRC = Path(__file__).resolve().parents[1]/"src"
 LOG, FRAMES = 0x190000, 8192
+FLIGHTS = 0x1802e8  # JOB->jumps in src/board.h: how often the player's car has left the road.
 MARGIN, LEAD = 6, 51  # Quarter m/s above the planned corner speed, and 1/64 s of look-ahead.
 # The test driver takes over at GO. Pro and Drift Attack are picked in the pause menu first.
 CLUB = [(100, 1)]
@@ -33,6 +35,7 @@ PRO, ATTACK = ([(135, 64), (270, 0), (385, key), (520, 0), (670, 256), (790, 1)]
 ATTACK_S, TRACK_S = 64.5, 40  # From boot to the results of Drift Attack and of a lap of Drift Track 2.
 DRIVES = dict(race=(CLUB, 62), drift=(ATTACK, ATTACK_S))  # What each build records of itself.
 DRIVERS = "drivers"  # A race program with the test driver for every course, by its number.
+JUMPS = DRIVERS+"/jumps.json"  # And where the cars fly there.
 
 
 def compile_race(package, root, out, extra=()):
@@ -69,6 +72,19 @@ def keep(package, programs):
         (folder/f"{number}.arm").write_bytes(raw)
 
 
+def tell(package, courses):
+    """Add courses to the list of jumps beside these programs. courses maps a number to what the converter says about the course. Each
+    has the rows of course_jumps, the places that hills.py left out, and its steepest hill. Returns how many there are of the first two."""
+    path = Path(package)/JUMPS
+    path.parent.mkdir(exist_ok=True)
+    told = json.loads(path.read_bytes()) if path.exists() else {}
+    for number, meta in courses.items():
+        told[str(number)] = dict(jumps=meta.get("jumps", []), left=meta.get("no_jumps", []), hill=meta.get("hill"))
+    path.write_text(json.dumps(told, indent=2, sort_keys=True)+"\n", encoding="ascii")
+    return dict(jumps=sum(len(meta.get("jumps", [])) for meta in courses.values()),
+                left=dict(Counter(row["reason"] for meta in courses.values() for row in meta.get("no_jumps", []))))
+
+
 def presses(keys):
     """Turn one button mask per frame into edges that each frame's read sees."""
     events = []
@@ -85,10 +101,10 @@ def replay(events):
         for ms, value in events])
 
 
-def play(package, manifest, sources, start, seconds, out):
+def play(package, manifest, sources, start, seconds, out, film=()):
     """Let the test driver play a manifest whose race program holds it.
 
-    sources maps the image paths of the manifest to files on this PC.
+    sources maps the image paths of the manifest to files on this PC. film has the options of BootHush for a film of the drive.
     """
     images = [dict(image, path=os.path.relpath(sources[image["path"]], out).replace(os.sep, "/"),
                    sha256=sha256(sources[image["path"]].read_bytes()).hexdigest())
@@ -98,17 +114,19 @@ def play(package, manifest, sources, start, seconds, out):
     names = machine.read(package/"diagnostics"/"events.json")["fields"]
     result = subprocess.run([
         package/machine.CLI, "--machine", "custom", "--board", package/"nsfu.bhm", "--strict-full",
-        "--images", out/"images.json", "--input", out/"start.json", "--check-stream",
+        "--images", out/"images.json", "--input", out/"start.json", *(film or ["--check-stream"]),
         "--ticks", str(ceil(seconds*80_000_000)), "--until-us", str(round(seconds*1e6)),
         "--timeout-ms", str(ceil(seconds*10_000)),
         "--inspect-bank", f"3do.dram_2m:0x180000:{4*len(FIELDS)}",
         "--inspect-bank", f"3do.dram_2m:0x187000:{4*len(names)}",
+        "--inspect-bank", f"3do.dram_2m:0x{FLIGHTS:x}:4",
         *[x for i in range(4) for x in ("--inspect-bank", f"3do.dram_2m:0x{LOG+4096*i:x}:4096")]],
         cwd=package, capture_output=True, timeout=seconds*10+10, creationflags=NO_WINDOW)
     require(result.returncode == 0, (result.stderr or result.stdout)[:300])
-    bus, event, *pages = [bytes.fromhex(x["bytes"]) for x in json.loads(result.stdout)["inspections"]]
+    bus, event, flights, *pages = [bytes.fromhex(x["bytes"]) for x in json.loads(result.stdout)["inspections"]]
     state = dict(zip(FIELDS, struct.unpack(f"<{len(FIELDS)}i", bus), strict=True))
     state["event"] = dict(zip(names, struct.unpack(f"<{len(names)}i", event), strict=True))
+    state["flights"], = struct.unpack("<I", flights)
     frames = state["frame"]
     require(frames < FRAMES and not state["fault"], "test driver fault or log overflow")
     keys = struct.unpack(f"<{FRAMES}H", b"".join(pages))[:frames]

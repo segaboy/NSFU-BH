@@ -14,7 +14,7 @@ synthesize.
 | Tyres | When they slide to the side, spin or lock. TIRES from level 2 on and a drift event have other recordings |
 | Wind | From 54 km/h on, louder and higher up to 250 km/h |
 | Nitrous | It ignites, burns and goes out. NITROUS from level 2 on has another recording |
-| Crashes | Three strengths each for a wall and for a car, and the scrape along a wall, on the side where it is |
+| Crashes | Three strengths each for a wall and for a car, and the scrape along a wall, on the side where it is. A car that comes down after a [jump](jumps.md) has the first or the second one for a car, as loud as it is hard |
 | Other cars | The engines of the two that are heard best, each with the engine of its model. One that comes closer sounds higher |
 | Tones | The countdown and the keys of the menu |
 

@@ -8,10 +8,10 @@
 // Fill the black gap beyond the pavement close to the camera. Farther out
 // the lit skyline must stay visible past the edge of the hill. The packet
 // clamp cannot trim a quad at the bottom edge: it moves a corner by itself.
-static void ground_pass(const Ground *prior) {
+static void ground_pass(void) {
     Projected b=point(line[5].x,line[5].z,line[5].h,line[5].w),a;
     for(int i=4;i>=-1;i--,b=a) {
-        const Ground *g=i<0?prior:line+i,*next=line+i+1;
+        const Ground *g=line+i,*next=g+1;
         // Cut the sector under the camera ahead of the lens.
         int cut=g->z<240?(240-g->z)*41:0;
         a=point(g->x+(((next->x-g->x)*cut)>>15),cut?240:g->z,g->h,

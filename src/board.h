@@ -41,13 +41,32 @@ typedef struct {
     // Behind the 164 words that the checks read.
     int room; // The menu shows the showroom of room.h instead of the street.
     int riders; // The other cars come from the disc. See field.h.
-    int towers; // How far the skyline has turned with the road.
+    int towers; // The column of the skyline at the corner of the picture. See motion.h.
     int back;   // The player looks back. See motion.h.
     int sparks; // How many have flown in this race. See sparks.h.
     int smoke,bangs,jets; // Clouds in this race, flames of a backfire and pictures with a purge. See smoke.h.
     unsigned mark; // What the ST018 tells the PS1 GPU in front of the street. See blur.h.
+    // How far the camera is above its place over the road, and each car of the scene, in cm. Then the first of the sectors
+    // where the road is gone, and how many there are: zero when no jump is near. See jumps.h.
+    int lift,aloft[6],gap,gaps;
+    // The place on the road that the camera belongs to. That is the one of the player's car, unless the camera stands at the
+    // roadside for a jump. And how long its lens is, in pixels. Only that one has another than 400.
+    int eye_distance,eye_lateral,eye_segment,focal;
+    // How often the player's car has left the road, the pictures that showed it from the roadside, the frame of the last
+    // jump that began so, and how many pictures the slow motion has added.
+    int jumps,watched,watched_from,added;
+    // How far the camera tips with the road, and the other cars against that. See jumps.h.
+    int tilt,lean[6];
+    // Where the clouds begin in the PVR2's memory, the row of the skyline at the corner of the picture, and the row where the dark
+    // ground below them begins, in the upper half of the word. See motion.h.
+    int sky,roofs,ground;
 #endif
 } RaceBus;
+#ifdef NSFU_PACK
+#define FROM(word) (JOB->eye_##word)
+#else
+#define FROM(word) (JOB->word)
+#endif
 /* The ST018 has one program for the street ahead and one for the look back, and room for one of them. The menu's board keeps
  * both here in the 3DO's memory. swap.c exchanges them. It has the last 32 bytes, and the stack begins below it. */
 enum { STREETS=0x1c7000, STREETS_BYTES=0x3d00, STREETS_SWAP=0x3fe0 };
@@ -58,7 +77,8 @@ typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 typedef struct {
     int seen[6][7];    // Where each car of the field was drawn last. See pursuit.h.
     Highlight wet[20]; // The lights on the road of this frame. See downtown.h.
-    Ground line[17];   // The road ahead in this frame. The cars stand on sectors 0 to 15 and on the end of the last one.
+    Ground road[18];   // The sector behind the camera, then the road ahead in this frame. The cars stand on sectors 0 to 15 of
+                       // that and on the end of the last one.
 } StreetNotes;
 #define NOTES ((StreetNotes *)(BASE+STATE+0x400))
 _Static_assert(sizeof(RaceBus)<=0x400 && 0x400+sizeof(StreetNotes)<=0x1000,"the notes of the ST018 reach other data");

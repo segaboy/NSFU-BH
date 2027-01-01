@@ -68,8 +68,8 @@ def length(race):
     return 8*len(hub.about(race)[2])
 
 
-def drive(package, number, out):
-    """Let the test driver race a course to its finish line. Returns its presses and the state of the results."""
+def drive(package, number, out, film=()):
+    """Let the test driver race a course to its finish line. Returns its presses and the state of the results. film is as in line.play()."""
     source, program = hub.Package(package), Path(package)/line.DRIVERS/f"{number}.arm"
     manifest = source.course(number)
     profile, race = machine.read(source.root/manifest), source.profile(manifest)["race.arm"]["path"]
@@ -77,7 +77,7 @@ def drive(package, number, out):
     # At this many metres per second it arrives in time.
     pace = {hub.DRAG: 45, hub.DRIFT: 8}.get(hub.event_of(number), 30)
     presses, state = line.play(source.root, profile, {at: program if file == race else file for at, file in files.items()},
-                               line.CLUB, length(race.read_bytes())/pace+8, out)
+                               line.CLUB, length(race.read_bytes())/pace+8, out, film)
     require(state["phase"] in (4, 5) and state["lap"], f"the test driver did not reach the finish line of {number}")
     return presses, state
 
@@ -101,12 +101,8 @@ def convert_course(number, data, cache, abi, inverse, scratch, records=True):
     """
     tmp = Path(scratch)/str(number)
     tmp.mkdir()
-    track = convert.source(number)[0]
-    route, stream = (convert.unpack(local(data, name).read_bytes())
-                     for name in (f"Tracks/TRACKB{track}.lzc", convert.world(track)[0]))
-    meta = dict(course=str(number), title=instruments.title(data, number))
-    road = convert.road_geometry(route, stream, meta, number)
-    visuals.headers(data, number, tmp, ta=True)
+    road, meta = visuals.route(data, number, tmp)
+    meta["title"] = instruments.title(data, number)
     race, driver = (g.course_image(tmp, abi, road, meta, inverse, True, records, extra) for extra in ((), line.driver_flags()))
     library = visuals.Library(data, cache, ta=True, vdp2=True)
     art = library.course(number)
@@ -133,6 +129,7 @@ def prepare(package, data, boothush, numbers=COURSES, jobs=None):
     write(source.root, {number: (meta["title"], images) for number, (meta, images, _) in made.items()})
     line.keep(source.root, {number: driver for number, (_, _, driver) in made.items()})
     result = dict(courses=len(numbers), folder=str(source.root/hub.COURSES),
+                  **line.tell(source.root, {number: meta for number, (meta, _, _) in made.items()}),
                   career=career.write(source.root, data, source.index["cars"]), looks=looks.write(source.root, data),
                   style=style.write(source.root, data))
 
@@ -206,9 +203,10 @@ def stock(package, data, boothush, number, launcher, replay, drive, inspect, con
                 if (tmp/name).exists():
                     (tmp/name).rename(root/name)
             line.keep(root, {number: driver})
+            told = line.tell(root, {number: meta})
             build.checksums(root)
     keep = "sectors", "panels", "closures", "walls", "zones"
-    return dict(course=number, **{key: meta[key] for key in keep if key in meta},
+    return dict(course=number, **{key: meta[key] for key in keep if key in meta}, **told,
                 manifest=None if convert_only else str(root/names[0]))
 
 

@@ -379,7 +379,7 @@ static void stress(int event, int pad) {
         CHECK(drive_mag(d.slip_angle)<=DRIVE_NOSE && drive_mag(d.heading)<=DRIVE_NOSE);
         CHECK(drive_mag(d.side_speed)<=30*256 && drive_mag(d.spin)<=512*256);
         CHECK(drive_mag(d.roll)<=768 && drive_mag(d.pitch)<=768);
-        CHECK(drive_mag(d.heave)<=48 && drive_mag(d.grade)<=55);
+        CHECK(drive_mag(d.heave)<=48 && drive_mag(d.grade)<=400);
         CHECK(d.lateral==-other.lateral && d.speed==other.speed && d.heading==-other.heading);
         CHECK(d.spin==-other.spin && d.slip_angle==-other.slip_angle && d.hits==other.hits);
         /* Slow down now and then, a fast car never uses the low speeds. */

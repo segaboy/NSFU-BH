@@ -18,6 +18,7 @@ static int blur_strength(int speed) {
 static int blur_reach(int strength) { return strength*strength*864>>16; }
 
 static int blur_now;
+static int blur_rush;  /* A camera that stood still gives the picture back to the one behind the car, and that one has to catch up. */
 
 /* Where a wall is black, the sky shines through, for this chip leaves such a pixel empty. An average needs a color there.
  * These are four tables of 256 colors to add. The first one goes by the upper byte of a pixel, and gives the black ones
@@ -43,7 +44,10 @@ static void blur_open(void) {
 /* The PS1 wants a mark in each pixel for an average. The ST018 turns it on behind the pictures of the walls that it may
  * send first, because the mark would spoil their colors. A zero there does nothing. */
 static void blur_ready(void) {
-    blur_now=JOB->room || option(OPTION_SHARP)?0:blur_reach(blur_strength(driver.speed));
+    /* As in the PC game it rises by a fifth in every picture and falls by a tenth. A pause has none of it. */
+    const int still=JOB->view==VIEW_JUMP;
+    blur_rush=still?bound(blur_rush+51,0,256):blur_rush>25 && JOB->phase!=3?blur_rush-25:0;
+    blur_now=JOB->room || still || option(OPTION_SHARP)?0:blur_reach(bound(blur_strength(driver.speed)+(blur_rush*282>>8),0,BLUR_MOST));
     if(blur_now<8) blur_now=0;
     JOB->mark=blur_now?0xe6000001:0;
 }

@@ -66,6 +66,32 @@ def road(seed, count=450):
     return rows[:count]
 
 
+def hills(rows, seed):
+    """Put hills under a road, as steep as 30 percent, and where it goes straight a ramp with a gap behind it. It ends as high as it
+    begins. Returns the road and its jumps."""
+    draw = random.Random(1000+seed).random
+    rows, jumps = [list(row) for row in rows], []
+    sector, level, end = 12, 0, len(rows)-60
+    while sector < end:
+        if not jumps and not any(bend for bend, *_ in rows[sector-4:sector+20]):
+            for k, slope in enumerate([170]*5+[0]*4+[-170]*5, sector):
+                rows[k][1] = slope
+            jumps.append([sector, sector+5, sector+9])
+            sector += 24
+            continue
+        up = (1 if level <= 0 else -1)*(1 if draw() < .75 else -1)
+        peak, size = 60+190*draw()**2, 4+int(9*draw())
+        for k in range(size):
+            slope = round(up*peak*min(1, 2*math.sin(math.pi*(k+.5)/size)))
+            rows[sector+k][1] = slope
+            level += slope
+        sector += size+(0 if draw() < .35 else int(20*draw()))
+    for left in range(len(rows)-sector, 0, -1):
+        rows[-left][1] = round(-level/left)
+        level += rows[-left][1]
+    return [tuple(row) for row in rows], jumps
+
+
 def drift_course(seed, count=51):
     """A short lap of hairpins and esses for the scorer of Drift Track 2."""
     draw = random.Random(seed).random
@@ -149,7 +175,7 @@ def private(data, tracks, cars, tunes):
     for course in tracks:
         meta, track = {}, convert.source(course)[0]
         rows = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), read(convert.world(track)[0]), meta, course)
-        header = course_header(rows, meta["split1_q24"], meta["split2_q24"], convert.extras(meta))
+        header = course_header(convert.paved(rows, meta), meta["split1_q24"], meta["split2_q24"], convert.extras(meta, rows))
         for car in cars:
             record = powertrain.find_record(engine, car)
             for tune in tunes:

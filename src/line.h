@@ -123,7 +123,10 @@ static int line_drag(void) {
 }
 #endif
 #ifndef has_lever
-#define has_lever 0 /* The labs have no options page. */
+#define has_lever 0 /* The labs have no options page, */
+#endif
+#ifndef jumps_rest
+#define jumps_rest 0 /* and no slow motion. */
 #endif
 #if defined(NSFU_GEARS) && !defined(NSFU_DRAG_COURSE)
 // With manual gears it shifts up where the car would, and down a little later.
@@ -135,7 +138,7 @@ static int line_lever(void) {
     return pressed=pressed?0:key; // Each press moves the lever once.
 }
 #endif
-static int line_keys(int pressed) {
+static int line_choice(void) {
     int keys=1, slide=driver.drifting;
 #ifdef NSFU_DRIFT
     static int banking;
@@ -155,6 +158,12 @@ static int line_keys(int pressed) {
 #endif
     }
 #endif
+    return keys;
+}
+static int line_keys(int pressed) {
+    static int choice;
+    if(!jumps_rest) choice=line_choice(); // The keys count for two pictures in slow motion.
+    int keys=choice;
     // Somebody else has to find the way through the menu, and to choose a camera in a pause.
     if(pressed&12) keys=(keys&~15)|(pressed&1); /* Whoever steers by hand has the pedals too. */
     keys=JOB->phase && JOB->phase!=3?keys|(pressed&~1):pressed;

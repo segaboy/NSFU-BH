@@ -100,7 +100,7 @@ static void spray_patch(int x,int y,int w,int h,int dx,unsigned rgb,unsigned fli
 
 static void spray_draw(void) {
     if(JOB->phase!=2) return;
-    if(car_hidden || looks_back) { spray_reset(); return; }
+    if(car_hidden || looks_back || car_flies()) { spray_reset(); return; }
     // Use ST018's own axle and contact shadow projection in native pixels.
     int steer=JOB->body_yaw>>8;
     int rear=JOB->camera_x-((steer*7)>>2);

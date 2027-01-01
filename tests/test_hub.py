@@ -673,7 +673,7 @@ class Menu(unittest.TestCase):
         names = ["back again", "another car", "own parts", "drag", "sprint", "reverse", "race options", "pause", "save file", "options",
                  "instruments", "damaged disc", "camera", "hand brake", "look back", "other cars", "car on loan", "first event", "lost event",
                  "locked vinyl", "sounds", "stick", "music", "sound page", "movies", "story movies", "part paints", "locked paint", "wide body",
-                 "unique parts", "rankings", "magazines", "covers", "players", "sparks"]
+                 "unique parts", "rankings", "magazines", "covers", "players", "sparks", "jump"]
         folder = self.root/"runs"
         folder.mkdir()
         results = dict(check_hub.check(self.game, names, 4, folder, jobs=3))
@@ -694,6 +694,7 @@ class Menu(unittest.TestCase):
         self.assertEqual((results["rankings"]["places"], results["covers"]["magazines"]), ([5, 6, 0, 9], [1, 3]))
         self.assertEqual((results["magazines"]["parts"], results["magazines"]["looks"]), (1, 1))
         self.assertGreater(results["sparks"]["sparks"], results["sparks"]["dots"])
+        self.assertEqual((results["jump"]["title"], results["jump"]["metres"], results["jump"]["jumps"]), ("RIVER RUN", 616, 1))
         self.assertEqual(results["sounds"]["car"], "HATCH")
         self.assertEqual((results["music"]["songs"], results["sound page"]["song"]), (5, "SLOW LANE"))
         self.assertEqual(results["movies"]["movies"], 8)

@@ -216,18 +216,19 @@ class Guest(unittest.TestCase):
                        check=True, timeout=60)
         cls.light = np.array(list(polygons.colours()), np.uint32).reshape(-1, 64, 2)
 
-    def draw(self, raw, turn, away, eye, tilt=0, roll=0, phase=0, everything=0, shift=(0, 0, 0), x=320, y=207, zoom=1.):
-        """The list of a block as the guest writes it, and the same with floating point."""
+    def draw(self, raw, turn, away, eye, tilt=0, roll=0, phase=0, everything=0, shift=(0, 0, 0), x=320, y=207, zoom=1., aside=0, far=0, before=()):
+        """The list of a block as the guest writes it, and the same with floating point. before is the phase of a picture whose light stays."""
         (self.folder/"block").write_bytes(raw)
         numbers = [round(16384*np.cos(turn)), round(16384*np.sin(turn)), 16*x, 16*y, round(1024*away), round(1024*eye),
-                   round(16384*tilt), round(16384*roll), round(256*zoom), phase, everything, *(round(1024*v) for v in shift)]
+                   round(16384*tilt), round(16384*roll), round(256*zoom), phase, everything, round(1024*aside), far,
+                   *(round(1024*v) for v in shift), *before]
         run = subprocess.run([self.folder/"shape", self.folder/"block", self.folder/"list", *map(str, numbers)],
                              capture_output=True, text=True, check=True, timeout=20)
         listed = np.frombuffer((self.folder/"list").read_bytes(), "<u4").reshape(-1, 8)
         block = shapes.unpack(raw)
         forward, left, up = (block["place"]+shift).T
         depth = away+np.cos(turn)*forward+np.sin(turn)*left
-        side, down = np.sin(turn)*forward-np.cos(turn)*left, eye-up-tilt*forward-roll*left
+        side, down = aside+np.sin(turn)*forward-np.cos(turn)*left, eye-up-tilt*forward-roll*left
         wanted = np.column_stack((x+400*zoom*side/depth, y+400*zoom*down/depth, 1/depth))
         return block, listed, wanted, [tuple(map(int, line.split())) for line in run.stdout.splitlines()]
 
@@ -246,7 +247,11 @@ class Guest(unittest.TestCase):
                      dict(turn=np.pi+.2, away=7.4, eye=2.6, tilt=-.02, roll=.03, phase=69, everything=2),  # The look back.
                      dict(turn=2.5, away=6.6, eye=1.55, phase=101, everything=1, x=450),
                      dict(turn=-1.2, away=6.6, eye=1.55, phase=127, everything=1, shift=(-1, .5, -.6)),
-                     dict(turn=.7, away=7.5, eye=1.25, phase=14, everything=1, shift=(-1, .5, -.6), y=160, zoom=2.125)):
+                     dict(turn=.7, away=7.5, eye=1.25, phase=14, everything=1, shift=(-1, .5, -.6), y=160, zoom=2.125),
+                     # The camera beside a jump: close to the car, a little away from it, and far away with a longer lens.
+                     dict(turn=2.8, away=6, eye=-1.5, everything=2, aside=2.5, tilt=.05),
+                     dict(turn=np.pi+.3, away=11.5, eye=2.1, phase=30, everything=2, aside=-4, far=1, roll=.02, shift=(-1, .5, -.6)),
+                     dict(turn=3.3, away=37, eye=-3.2, phase=77, everything=2, aside=-9, far=2, zoom=2, tilt=-.04)):
             with self.subTest(**case):
                 block, listed, wanted, spots = self.draw(raw, **case)
                 last = block["records"] if case.get("everything") else block["near_records"]
@@ -258,10 +263,16 @@ class Guest(unittest.TestCase):
                 np.testing.assert_allclose(seen[:, 2], wanted[:last, 2], rtol=2e-3)
                 row, turn = block["light"][:last].T
                 np.testing.assert_array_equal(listed[:last, 6:], self.light[row, (turn+case.get("phase", 0)) >> 2])
+                # In a picture with little time the points move, and the light stays.
+                before = case.get("phase", 0)+24 & 127
+                _, kept, _, _ = self.draw(raw, **case, before=[before])
+                np.testing.assert_array_equal(kept[:, :6], listed[:, :6])
+                np.testing.assert_array_equal(kept[:last, 6:], self.light[row, (turn+before) >> 2])
                 if "shift" not in case:
                     for spot, place in zip(spots, block["mount"], strict=True):
                         depth = case["away"]+np.cos(case["turn"])*place[0]+np.sin(case["turn"])*place[1]
-                        self.assertLess(abs(spot[0]-case.get("x", 320)-400*(np.sin(case["turn"])*place[0]-np.cos(case["turn"])*place[1])/depth), 1)
+                        across = case.get("aside", 0)+np.sin(case["turn"])*place[0]-np.cos(case["turn"])*place[1]
+                        self.assertLess(abs(spot[0]-case.get("x", 320)-400*case.get("zoom", 1)*across/depth), 1)
 
     def test_the_cover_of_a_magazine(self):
         """Its camera may stand anywhere and lean. The guest gets twelve small numbers, and shows each point where the converter
@@ -280,7 +291,8 @@ class Guest(unittest.TestCase):
                     words = struct.unpack("<6i", struct.pack("<12h", *turn))
                     light = covers.light(rows)
                     subprocess.run([self.folder/"shape", self.folder/"block", self.folder/"list",
-                                    *map(str, (*words, 0, 0, 256, light, 3, *(round(1024*v) for v in shift)))], capture_output=True, check=True, timeout=20)
+                                    *map(str, (*words, 0, 0, 256, light, 3, 0, 0, *(round(1024*v) for v in shift)))],
+                                   capture_output=True, check=True, timeout=20)
                     listed = np.frombuffer((self.folder/"list").read_bytes(), "<u4").reshape(-1, 8)
                     wanted = np.array([covers.spot(rows, *place) for place in block["place"]+shift])
                     found = listed[:, 1:4].copy().view("<f4")

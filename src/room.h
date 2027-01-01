@@ -33,6 +33,7 @@ static void room_turn(int side) {
 
 static void room_pose(Pose *p) {
     const RoomCamera *c=room_camera+JOB->room-1;
+    p->aside=p->far=0;
     if(JOB->room>ROOMS) {
         int *word=&p->cs;
         for(int i=0;i<6;i++) word[i]=(int)room_shot[i];

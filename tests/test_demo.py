@@ -34,8 +34,16 @@ class Streets(unittest.TestCase):
                 self.assertTrue(all(7.5 < step < 8.1 for step in steps), (min(steps), max(steps)))
                 self.assertAlmostEqual(abs(sum(bend for bend, _, _, _ in street.road)), 0 if gap else 6283,
                                        delta=len(steps))
-                self.assertEqual(sum(slope for _, slope, _, _ in street.road), 0)
-                self.assertTrue(all(abs(bend) < 230 and abs(slope) < 55 and 600 < width < 1200
+                # Two have hills. One of them is the sprint, with a gap behind a ramp. The road on the other side is lower.
+                hills = street.number in (1002, 1102)
+                self.assertEqual(demo.convert.hilly(street.road, street.extras), hills)
+                edge, land = street.extras.get("jumps", [[0]*3])[0][1:]
+                self.assertEqual((bool(edge), street.gap), (street.number == 1102, range(edge, land)))
+                if edge:
+                    self.assertGreater(street.road[edge-1][1], 100)
+                else:
+                    self.assertEqual(sum(slope for _, slope, _, _ in street.road), 0)
+                self.assertTrue(all(abs(bend) < 230 and abs(slope) < (260 if hills else 55) and 600 < width < 1200
                                     for bend, slope, width, _ in street.road))
 
     def test_a_reversed_street_has_the_same_bends_backwards(self):
@@ -66,14 +74,27 @@ class Images(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("BOOTHUSH_ROOT") and os.environ.get("NSFU_EXE") and ARM,
                      "set BOOTHUSH_ROOT and NSFU_EXE and install Clang for ARM for the live drive")
 class Drive(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.root = Path(folder.name)
+        subprocess.run([sys.executable, "-B", ROOT/"scripts"/"build.py", "--demo", "--skip-drives", "--v19",
+                        "--crew", "--ensemble", "--records", "--boothush", os.environ["BOOTHUSH_ROOT"],
+                        "--exe", os.environ["NSFU_EXE"], "--out", cls.root/"game"], check=True, capture_output=True, timeout=120)
+
+    def test_a_film_can_begin_late(self):
+        words = [os.environ["NSFU_EXE"], "--machine", "custom", "--video-from-us", "0"]
+        if "supply --video-from-us" not in subprocess.run(words, capture_output=True, text=True).stdout:
+            self.skipTest("this BootHush has no --video-from-us yet")
+        whole, late = (replay.run(self.root/"game", self.root/f"film-{since}", 3, "drive", "paint", True, 10, since=since) for since in (0, 2))
+        self.assertEqual((whole["state_sha256"], whole["video"]["captured_frames"]), (late["state_sha256"], 29))
+        pictures = [sorted(path.read_bytes() for path in (self.root/f"film-{since}"/"movie"/"frames").glob("*.ppm")) for since in (0, 2)]
+        self.assertEqual((len(pictures[1]), set(pictures[1]) <= set(pictures[0])), (9, True))
+
     def test_four_cars_race_without_game_data(self):
-        with TemporaryDirectory() as tmp:
-            package = Path(tmp)/"game"
-            subprocess.run([sys.executable, "-B", ROOT/"scripts"/"build.py", "--demo", "--skip-drives", "--v19",
-                            "--crew", "--ensemble", "--records", "--boothush", os.environ["BOOTHUSH_ROOT"],
-                            "--exe", os.environ["NSFU_EXE"], "--out", package], check=True, capture_output=True, timeout=120)
-            self.assertFalse((package/"drift.json").exists())
-            result = replay.run(package, Path(tmp)/"drive", 8, "drive", "off")
+        self.assertFalse((self.root/"game"/"drift.json").exists())
+        result = replay.run(self.root/"game", self.root/"drive", 8, "drive", "off")
         state = result["state"]
         self.assertEqual((state["phase"], result["late"], result["frames"]), (2, 0, 237))
         self.assertGreater(state["distance"], 60*256)

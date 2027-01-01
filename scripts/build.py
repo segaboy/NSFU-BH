@@ -207,7 +207,7 @@ def build(args):
         defines += ["-DNSFU_CREW=1"]
     for name, cpu, bank, sp, budget in [
             ("race","3do.cpu_arm60","3do.dram_2m",0x1ffff0,0x180000),
-            # The street program needs 600 bytes of stack, and the one for the look back 632. This leaves them 736. The last
+            # The street program needs 544 bytes of stack, and the one for the look back 592. This leaves them 736. The last
             # 32 bytes belong to src/swap.c.
             ("streets","snes.addon_st018","snes.st018_ram_16k",0x3fe0,0x3d00 if version>=16 and args.data else 0x3000)]:
         filename = name+".arm"

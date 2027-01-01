@@ -33,7 +33,7 @@ The anvil utilities used by upstream are unnecessary for these readers.
 | --- | --- | --- |
 | `assets/chunk.cpp`, `assets/jdlz.cpp` | `convert.unpack`, `convert.chunks` | 128 MiB per file and decoded stream. At most 500,000 chunks and 20 levels per walk. |
 | `assets/track_data.cpp`, `game/route.cpp` | `convert.centreline`, `convert.sprint_line`, `markers.race_gates`, `markers.sprint_gates` | First forward route of a track, driven either way. Alternate branches and zone logic omitted. |
-| `assets/collision.cpp`, `physics/track_collision.cpp` | `convert.ground_and_walls` | Sampled road strip and a symmetric barrier distance. The full polygon soup, obstacle meshes and jump physics are omitted. |
+| `assets/collision.cpp`, `physics/track_collision.cpp` | `convert.ground_and_walls`, `hills.survey` | One height of the road for each metre, its gaps, and a symmetric barrier distance. The full polygon soup and obstacle meshes are omitted. |
 | `assets/scenery.cpp`, `assets/solid.cpp`, `core/hash.h` | `convert.scenery_flags`, `convert.car_shell` | Per-side lamp and building proxies. The stock shell is reduced to ten sections for a rear chase camera. |
 | `assets/texture_pack.cpp`, `scene/city.cpp` | `surfaces.bake` | One native 64 × 64 road mip. Shared across these circuits, independent of original per-face UVs. |
 
@@ -55,19 +55,27 @@ The guest sees an eight-byte record for each sector.
 | Field | Meaning |
 | --- | --- |
 | `bend` | Signed change in heading, in milliradians. Right is positive. |
-| `slope` | Rise in centimetres from the start of this sector to the next. |
+| `slope` | Rise in centimetres from the start of this sector to the next. At most 400, and 55 on a drag strip. |
 | `width` | Distance in centimetres from the spline to the nearest qualifying side wall. |
 | `scenery` | Bits 0–1 mark left/right lamps, 2–3 left/right buildings, 4–8 and 9–13 building heights in 3 m units, 14–15 lamps taller than 8 m. |
 
 The offline collision sampler reconstructs the fixed-point coordinates of
-triangles and quads. It intersects the route with upward ground faces. If a
-sparse spline misses the roadway, a nearby edge within 12 m can supply the
-height. The sampler interpolates gaps and brief drops over lower roads. A
+triangles and quads. It intersects the route with upward ground faces, for every
+metre and up to 12 m to both sides, and `scripts/hills.py` follows the road through
+the heights that it finds. [Hills and jumps](jumps.md#where-the-heights-come-from)
+tells how. Drag strips have a [search of their own](drag.md#lanes-and-walls). A
 perpendicular ray across the road selects the closest wall from 2.5 to 24 m.
 Where no suitable wall is found the proxy defaults to 12 m on each side.
 The guest handles steering, collisions, visible sectors, projection, camera
-offsets and draw commands. It can limit the intensity of sharp bends or steep
-changes in the reduced perspective.
+offsets and draw commands. It can limit the intensity of sharp bends in the
+reduced perspective.
+
+A course with a sector steeper than 55 cm gets `COURSE_HILLS`, and one with gaps
+`COURSE_JUMPS` and the table `course_jumps`: the sectors where each ramp begins,
+where the road ends, and where it goes on. Both are compiled into its race program.
+`drivers/jumps.json` of a package has the gaps of its courses for the checks. With
+`--reuse` the roads of the circuits come from the old cache, without hills, unless
+`--scenery` names the game data.
 
 For city placement, the converter resolves the first nonzero level-of-detail
 hash of each instance's slot against the shared stream's solids. It assigns
@@ -134,7 +142,8 @@ marker ends 95% behind its start.
 
 All eight circuits supplied the three expected gates. Direct ground counts
 are polygon hits before gap handling. Bridged counts include rejected samples
-where a jump crossed another road. Each circuit had distinct sector data.
+where a jump crossed another road. Each circuit had distinct sector data. This is
+the count of the sampler up to 0.32.0, which looked once in every sector.
 
 | Circuit | Length (m) | Nodes | Sectors | Direct ground | Nearby edge | Bridged | Wall hits | Lamp sectors | Building sectors |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

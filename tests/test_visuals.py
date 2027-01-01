@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+sys.path[:0]=[str(Path(__file__).resolve().parents[1]/folder) for folder in ("scripts","tests")]
 import replay
 try:
     import numpy as np
@@ -95,6 +95,38 @@ class SceneryTests(unittest.TestCase):
             library.assert_called_once_with("data","cache",ta=True,vdp2=True)
             library.return_value.course.assert_called_once_with(1008)
             self.assertIs(streets,library.return_value.course.return_value)
+
+    def test_and_their_roads_with_them(self):
+        """Only the game's files have the ramps, so an old package gives its road away together with its scenery."""
+        import converted
+        import reuse_garage
+        import test_convert as files
+        with tempfile.TemporaryDirectory() as folder:
+            root,data,out=(Path(folder).resolve()/name for name in ("old","data","out"))
+            for path in (root/"garage",root/"diagnostics",data/"Tracks",out):
+                path.mkdir(parents=True)
+            (root/"checksums.json").write_text("{}")
+            (root/"garage/index.json").write_text(json.dumps(dict(board="idea0002-full-v16")))
+            for name in ("course.h","car.h","course.manifest.json","powertrain.json","radar.h","rear_art.h","art.json"):
+                (root/"diagnostics"/name).write_text("old")
+            marks=((b"ForwardStartLine",104),(b"ForwardFinishLine",904),(b"BackwardStartLine",880),(b"BackwardFinishLine",160))
+            (data/"Tracks/TRACKB1102.lzc").write_bytes(files.street(*marks,ground=((-100,400,0,0),(400,440,0,8),(460,1200,5,5))))
+            for name in visuals.convert.world(1102):
+                (data/name).write_bytes(files.lamps())
+            with mock.patch.object(visuals,"headers") as headers:
+                rows,meta=visuals.route(data,1102,out)
+                headers.assert_called_once_with(data,1102,out,ta=True)
+                self.assertEqual((meta["course"],meta["jumps"],len(rows)),("1102",[[37,42,44]],136))
+                # The old package has less steep hills on the same course.
+                old=[(bend,max(-55,min(55,rise)),*more) for bend,rise,*more in rows]
+                self.assertEqual(reuse_garage.moved(old,rows),0)
+                old[20]=(9,*old[20][1:])
+                self.assertEqual(reuse_garage.moved(old[:-2],rows),3)
+                for source in (None,data):
+                    with mock.patch.object(converted.convert,"convert",side_effect=lambda path,game: path.write_text("new")):
+                        converted.Previous(root,source,out).headers(out)
+                    self.assertEqual((out/"course.h").read_text(),"new" if source else "old")
+                self.assertEqual(headers.call_args_list[1:],[mock.call(data,1001,out,ta=True)])
 
     def test_an_older_city_says_where_its_pictures_are(self):
         import converted
