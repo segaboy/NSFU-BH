@@ -61,6 +61,7 @@ static int facing(int n) { return looks_back?-n:n; }
 
 int main(void) {
     int speed,lateral,at,choice,pictures,pedal,rest=0;
+    (void)crash; /* Only the race reads it. */
     base=(uintptr_t)&bus-STATE;
     bus.phase=2;
     if(scanf("%d %d",&sectors,&jumps)!=2 || sectors>512 || jumps>16) return 1;
