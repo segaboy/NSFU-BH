@@ -283,6 +283,7 @@ class Writing:
     """Texts that belong on the screen, each with its left edge, its upper edge and maybe its size. A space at the end of one
     makes sure that nothing follows. peek is for the run."""
     ROWS = 2, 14  # Of a letter. Hardly anything is above or below.
+    APART = 3  # Two letters with less than this between them look the same.
 
     def __init__(self, game, *texts):
         self.texts = [(*text, 1)[:4] for text in texts]
@@ -296,12 +297,40 @@ class Writing:
         # beside this one may be anywhere but in its middle.
         light = np.max([np.frombuffer(raw, "<u2", 256, 2048*511) >> shift & 31 for shift in (0, 5, 10)], 0)*(np.arange(256) > 0)/31
         middle = (np.arange(14) > 2) & (np.arange(14) < 10)
-        self.letters = {c: (self.clear(light[cell]), (0 < cell) & (cell < 160) | (cell == 0) & middle) for c, cell in cells.items()}
+        ink = {c: (0 < cell) & (cell < 160) for c, cell in cells.items()}
+        self.letters = {c: (self.clear(light[cell]), ink[c] | (cell == 0) & middle, ink[c]) for c, cell in cells.items()}
 
     @staticmethod
     def clear(light):
         """What is behind the letters may have some light of its own. This leaves it out."""
         return np.clip((light-.4)/.6, 0, 1)
+
+    @classmethod
+    def read(cls, letters, rows, at, text, size=1):
+        """The letters in these rows, from this column on. Each one in letters has its light, the pixels that count, and its ink.
+
+        A letter is wider than the step to the next one, so some of its pixels have the ink of the letters beside it. These do not
+        count, for any letter. If the rest cannot tell the right one from another, that is an error and not a guess. Where the right
+        one has ink, every other letter has to answer for it too."""
+        places, found = [], ""
+        for c in text:
+            places.append(at-4*(c == "." and size == 1))
+            at += broad(c, size)//size
+        for i, (x, c) in enumerate(zip(places, text)):
+            if c not in letters:
+                found += "?" if c == " " and rows[:, x+3:x+5].max() > .5 else c
+                continue
+            free = np.ones_like(letters[c][2])
+            for step, other in ((place-x, other) for j, (place, other) in enumerate(zip(places, text)) if j != i and other in letters):
+                if abs(step) < 14:
+                    free[:, max(step, 0):14+min(step, 0)] &= ~letters[other][2][:, max(-step, 0):14-max(step, 0)]
+            here, (usual, _, ink) = rows[:, x:][:, :14], letters[c]
+            wrong, apart = ({letter: float((abs(shade-seen)*((known | ink) & free)).sum()) for letter, (shade, known, _) in letters.items()}
+                            for seen in (here, usual))
+            same = [letter for letter in letters if letter != c and apart[letter] < cls.APART]
+            require(not same, f"nobody can tell {c!r} from {''.join(same)!r} in {text!r}, letter {i+1}")
+            found += min(wrong, key=wrong.get)
+        return found
 
     def check(self, run, first=0):
         """Read them again, with the widths of the letters that belong there."""
@@ -309,16 +338,9 @@ class Writing:
         light = np.pad(np.max([picture >> shift & 31 for shift in (0, 5, 10)], 0), ((0, 0), (4, 40)))
         for x, y, text, size in self.texts:
             rows = light[[self.lines.index(y+size*row) for row in range(*self.ROWS)], x % size::size]
-            at, found = (x+4)//size, ""
+            at = (x+4)//size
             rows = self.clear(rows/max(rows[:, at:at+broad(text, size)//size+4].max(), 12))
-            for c in text:
-                if c in self.letters:
-                    here = rows[:, at-4*(c == "." and size == 1):][:, :14]
-                    wrong = {letter: float((abs(shade-here)*known).sum()) for letter, (shade, known) in self.letters.items()}
-                    found += min(wrong, key=wrong.get)
-                else:
-                    found += "?" if c == " " and rows[:, at+3:at+5].max() > .5 else c
-                at += broad(c, size)//size
+            found = self.read(self.letters, rows, at, text, size)
             require(found == text, f"the screen says {found!r} in place of {text!r} at {x}, {y}")
 
 

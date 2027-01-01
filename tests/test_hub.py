@@ -568,6 +568,58 @@ class Drives(unittest.TestCase):
         self.assertEqual(found, [(2, 0), (0, 0), (3, 0), (0, 4092), (1, 0), (0, 4)])
 
 
+class Letters(unittest.TestCase):
+    """check_hub.py reads the screen. It once took an O for a C, because the letter beside it stood on the dark edge of the O."""
+    WIDE = 14
+
+    def letter(self, *boxes, ink):
+        light = np.zeros((12, self.WIDE))
+        for top, bottom, left, right in boxes:
+            light[top:bottom, left:right] = 1
+        own = np.zeros(light.shape, bool)
+        own[:, ink] = True
+        return light, own | (np.arange(self.WIDE) > 2) & (np.arange(self.WIDE) < 10), own
+
+    def setUp(self):
+        letter = self.letter
+        bars = (0, 2, 2, 10), (10, 12, 2, 10), (2, 10, 2, 4)
+        self.letters = {"C": letter(*bars, ink=slice(2, 10)), "O": letter(*bars, (2, 10, 9, 10), ink=slice(2, 12)),
+                        "Q": letter(*bars, (2, 10, 9, 10), (8, 12, 10, 12), ink=slice(2, 12)),
+                        "M": letter((0, 12, 0, 3), (0, 3, 3, 9), (0, 12, 9, 11), ink=slice(0, 11))}
+
+    def shown(self, text):
+        rows = np.zeros((12, 10*len(text)+40))
+        for i, c in enumerate(text):
+            light, _, ink = self.letters[c]
+            rows[:, 4+10*i:][:, :self.WIDE][ink] = light[ink]
+        return rows
+
+    def read(self, shown, text):
+        return check_hub.Writing.read(self.letters, self.shown(shown), 4, text)
+
+    def test_letters_that_touch(self):
+        del self.letters["Q"]
+        for text in ("OM", "CM", "MOM", "MCM", "COMMOC", "OCCO"):
+            self.assertEqual(self.read(text, text), text)
+        for shown, text in (("CM", "OM"), ("OM", "CM"), ("MCMO", "MOMO")):
+            self.assertEqual(self.read(shown, text), shown)
+
+    def test_a_letter_that_only_has_more_ink(self):
+        """Most of an arm is where nobody asked an I for anything."""
+        stem = 0, 12, 5, 7
+        self.letters = {"I": self.letter(stem, ink=slice(4, 8)), "T": self.letter(stem, (0, 1, 8, 12), ink=slice(4, 12))}
+        for shown, text in (("T", "T"), ("I", "T"), ("I", "I")):
+            self.assertEqual(self.read(shown, text), shown)
+
+    def test_no_guess(self):
+        """Beside an M nothing is left of what makes a Q out of an O."""
+        for shown, text in (("MQ", "MQ"), ("Q", "O"), ("O", "Q")):
+            self.assertEqual(self.read(shown, text), shown)
+        for shown, text in (("QM", "QM"), ("OM", "QM")):
+            with self.assertRaisesRegex(ValueError, "nobody can tell 'Q' from 'O'"):
+                self.read(shown, text)
+
+
 @unittest.skipUnless(os.environ.get("BOOTHUSH_ROOT") and os.environ.get("NSFU_EXE") and ARM,
                      "set BOOTHUSH_ROOT and NSFU_EXE and install Clang for ARM for the live menu")
 class Menu(unittest.TestCase):
