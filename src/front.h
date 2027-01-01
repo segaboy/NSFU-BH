@@ -608,6 +608,9 @@ static void front_cruise(void) {
 #ifdef COURSE_JUMPS
     if(jumps_ahead(driver.distance)<16*256) driver.distance=0; /* This is no speed for a ramp. */
 #endif
+#ifdef COURSE_HILLS
+    driver.climb=fly_slope(driver.distance);
+#endif
     driver.lateral+=bound(300-driver.lateral,-10,10);
     driver.steer=follow(driver.steer,bound(r->bend*24,-2560,2560),3);
     /* Turn the car to show its flanks. The mesh has no front. */

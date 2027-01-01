@@ -73,7 +73,7 @@ def keep(package, programs):
 
 def tell(package, courses):
     """Add courses to the list of jumps beside these programs. courses maps a number to what the converter says about the course. Each
-    has the rows of course_jumps, and the places that jumps.py left out. Returns how many there are of each."""
+    has the rows of course_jumps, and the places that hills.py left out. Returns how many there are of each."""
     path = Path(package)/JUMPS
     path.parent.mkdir(exist_ok=True)
     told = json.loads(path.read_bytes()) if path.exists() else {}

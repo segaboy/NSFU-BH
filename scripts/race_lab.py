@@ -149,7 +149,7 @@ def private(data, tracks, cars, tunes):
     for course in tracks:
         meta, track = {}, convert.source(course)[0]
         rows = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), read(convert.world(track)[0]), meta, course)
-        header = course_header(rows, meta["split1_q24"], meta["split2_q24"], convert.extras(meta))
+        header = course_header(convert.paved(rows, meta), meta["split1_q24"], meta["split2_q24"], convert.extras(meta, rows))
         for car in cars:
             record = powertrain.find_record(engine, car)
             for tune in tunes:

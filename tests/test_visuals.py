@@ -116,12 +116,12 @@ class SceneryTests(unittest.TestCase):
             with mock.patch.object(visuals,"headers") as headers:
                 rows,meta=visuals.route(data,1102,out)
                 headers.assert_called_once_with(data,1102,out,ta=True)
-                self.assertEqual((meta["course"],meta["jumps"],len(rows)),("1102",[[37,42,45,160]],136))
-                # What is not near the jump is the same road as in the old package.
+                self.assertEqual((meta["course"],meta["jumps"],len(rows)),("1102",[[37,42,44]],136))
+                # The old package has less steep hills on the same course.
                 old=[(bend,max(-55,min(55,rise)),*more) for bend,rise,*more in rows]
-                self.assertEqual(reuse_garage.moved(old,rows,meta),0)
+                self.assertEqual(reuse_garage.moved(old,rows),0)
                 old[20]=(9,*old[20][1:])
-                self.assertEqual(reuse_garage.moved(old[:-2],rows,meta),3)
+                self.assertEqual(reuse_garage.moved(old[:-2],rows),3)
                 for source in (None,data):
                     with mock.patch.object(converted.convert,"convert",side_effect=lambda path,game: path.write_text("new")):
                         converted.Previous(root,source,out).headers(out)

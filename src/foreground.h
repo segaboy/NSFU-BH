@@ -56,15 +56,15 @@ static void near_wake(int sign) {
         tri(near_pt(x,y),near_pt(x+sign*54,y+24),near_pt(x+sign*54,y+25),0x8195a2);
     }
 }
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
 /* In the air the car only has its shadow, far below and paler the higher it is. */
 static void near_shadow(const Frame *v,int x,int steer) {
-    const unsigned dark=(unsigned)bound(72-(player_flight.air>>4),0,72)*0x010101u;
+    const unsigned dark=(unsigned)bound(72-(player_high()>>4),0,72)*0x010101u;
 #ifdef NSFU_HUB
     if(v==frame_of+VIEW_JUMP) {
         /* From the camera at the roadside it lies between both ends of the car. There is none in the gap. */
-        const int here=section(driver.distance), n=player_flight.up-1, z=watch.z*2621>>8, eye=v->eye_q10+((watch.up-watch.h)*2621>>8);
-        if(n<0 || eye<200 || (here>=course_jumps[n][JUMP_EDGE] && here<course_jumps[n][JUMP_LAND])) return;
+        const int z=watch.z*2621>>8, eye=v->eye_q10+((watch.up-watch.h)*2621>>8);
+        if(eye<200 || fly_gap(section(driver.distance))>=0) return;
         const int zoom=JOB->focal*41>>6, mid=lens_far(z)*zoom>>8, near=eye*(lens_far(z-2200)*zoom>>8)>>20, far=eye*(lens_far(z+2200)*zoom>>8)>>20;
         near_patch(JOB->camera_x+((watch.x*2621>>8)*mid>>20),0,JOB->camera_y+((near+far)>>1),1000*mid>>20,((near-far)>>1)+2,dark,0);
         return;
@@ -78,7 +78,7 @@ static void near_car(void) {
     int center=JOB->camera_x, steer=JOB->body_yaw>>8;
     int rear=center-((steer*7)>>2);
     const Frame *v=FRAME;
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
     if(car_flies()) { near_shadow(v,rear,steer); return; }
 #endif
     int floor=AXLE_ROW(v);

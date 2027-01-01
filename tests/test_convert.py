@@ -131,8 +131,7 @@ class Conversion(unittest.TestCase):
         self.assertEqual(len(road), 16)
         self.assertLess(abs(sum(s[0] for s in road) - 6283), 10)
         self.assertTrue(all(s[1:3] == (0, 1200) for s in road))
-        self.assertEqual(meta["ground_samples"], 16)
-        self.assertEqual(meta["wall_samples"], 0)
+        self.assertEqual((meta["metres_without_ground"], meta["no_jumps"]), (0, []))
         flags = [r[3] for r in road if r[3]]
         self.assertEqual(flags, [2 | 4 | (7 << 4) | (1 << 15)])
 
@@ -177,15 +176,15 @@ class Conversion(unittest.TestCase):
         raw = street(*marks, ground=((-100, 400, 0, 0), (400, 440, 0, 8), (460, 1200, 5, 5)))
         meta, back = {}, {}
         road = cv.road_geometry(raw, lamps(), meta, 1102)
-        self.assertEqual((meta["jumps"], meta["no_jumps"]), ([[37, 42, 45, 160]], []))
-        self.assertEqual([row[1] for row in road[36:46]], [0, *[160]*5, *[-100]*3, 0])
-        # The guest gets the ramp as it is. Anything else as steep would be less so.
+        self.assertEqual((meta["jumps"], meta["no_jumps"]), ([[37, 42, 44]], []))
+        self.assertEqual([row[1] for row in road[36:45]], [0, *[160]*5, *[-150]*2, 0])
+        # The guest gets the ramp as it is.
         self.assertEqual(cv.paved(road, meta), road)
-        self.assertEqual([row[1] for row in cv.paved(road, {})[36:46]], [0, *[cv.STEEP]*5, *[-cv.STEEP]*3, 0])
-        self.assertEqual(cv.extras(meta)[-2:], ["#define COURSE_JUMPS 1", "static const short course_jumps[][4]={{37,42,45,160},};"])
+        self.assertEqual(cv.extras(meta, road)[-3:], ["#define COURSE_HILLS 1", "#define COURSE_JUMPS 1",
+                                                      "static const short course_jumps[][3]={{37,42,44},};"])
         reverse = cv.road_geometry(raw, lamps(), back, 2102)
         self.assertNotIn("jumps", back)
-        self.assertFalse(any("COURSE_JUMPS" in line for line in cv.extras(back)))
+        self.assertFalse(any("COURSE_JUMPS" in line for line in cv.extras(back, reverse)))
         self.assertEqual(sum(row[1] for row in reverse[:90]), -500)
 
     def test_sprint_gates(self):

@@ -41,7 +41,7 @@ typedef struct {
     // Behind the 164 words that the checks read.
     int room; // The menu shows the showroom of room.h instead of the street.
     int riders; // The other cars come from the disc. See field.h.
-    int towers; // How far the skyline has turned with the road.
+    int towers; // The column of the skyline at the corner of the picture. See motion.h.
     int back;   // The player looks back. See motion.h.
     int sparks; // How many have flown in this race. See sparks.h.
     int smoke,bangs,jets; // Clouds in this race, flames of a backfire and pictures with a purge. See smoke.h.
@@ -55,6 +55,11 @@ typedef struct {
     // How often the player's car has left the road, the pictures that showed it from the roadside, the frame of the last
     // jump that began so, and how many pictures the slow motion has added.
     int jumps,watched,watched_from,added;
+    // How far the camera tips with the road, and the other cars against that. See jumps.h.
+    int tilt,lean[6];
+    // Where the clouds begin in the PVR2's memory, the row of the skyline at the corner of the picture, and the row where the dark
+    // ground below them begins, in the upper half of the word. See motion.h.
+    int sky,roofs,ground;
 #endif
 } RaceBus;
 #ifdef NSFU_PACK
@@ -72,7 +77,8 @@ typedef struct { int x,z,h,w,dir,id,flags; } Ground;
 typedef struct {
     int seen[6][7];    // Where each car of the field was drawn last. See pursuit.h.
     Highlight wet[20]; // The lights on the road of this frame. See downtown.h.
-    Ground line[17];   // The road ahead in this frame. The cars stand on sectors 0 to 15 and on the end of the last one.
+    Ground road[18];   // The sector behind the camera, then the road ahead in this frame. The cars stand on sectors 0 to 15 of
+                       // that and on the end of the last one.
 } StreetNotes;
 #define NOTES ((StreetNotes *)(BASE+STATE+0x400))
 _Static_assert(sizeof(RaceBus)<=0x400 && 0x400+sizeof(StreetNotes)<=0x1000,"the notes of the ST018 reach other data");

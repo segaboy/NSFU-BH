@@ -285,12 +285,12 @@ static void pack_step(void) {
 #ifdef NSFU_DRIFT
         if(elimination && c->done) continue;
 #endif
-#ifdef COURSE_JUMPS
-        const int was=c->distance;
-        if(flights[i].up) { // Nothing to push against.
+#ifdef COURSE_HILLS
+        Flight *fly=flights+i;
+        if(fly->state==FLY_AIR) { // Nothing to push against.
             c->distance+=drive_integral(c->speed,&c->forward_rem);
             c->lateral+=drive_integral(c->side,&c->side_rem);
-            fly_step(flights+i,was,c->distance,c->speed);
+            fly_step(fly,c->distance,c->speed);
             continue;
         }
 #endif
@@ -298,7 +298,12 @@ static void pack_step(void) {
         int accel=c->accel;
         int stop=rival_blend(43,RIVAL_PRO_STOP,i<PACK_RIVALS?lineup.skill[i]:JOB->pro?SKILL_PRO:SKILL_CLUB);
         if(i<PACK_RIVALS) accel=bound(accel+drive_lookup(pack_pull,10,c->speed>>3),1,52);
+#ifdef COURSE_HILLS
+        if(i<PACK_RIVALS) accel-=(fly_slope(c->distance)*107+1024)>>11; // 9.81/800/60 m/s for each centimetre.
+        if(diff>0) { const int push=bound((17*diff+256)>>9,1,52); c->speed+=push<accel?push:accel; }
+#else
         if(diff>0) c->speed+=bound((17*diff+256)>>9,1,accel);
+#endif
         else if(diff<-128) c->speed-=bound((13*(-diff)+128)>>8,1,stop);
         else if(diff<0) --c->speed;
         c->distance+=drive_integral(c->speed,&c->forward_rem);
@@ -311,8 +316,8 @@ static void pack_step(void) {
             c->lateral=c->lateral<0?-edge:edge;
             c->side=c->side_rem=0;
         }
-#ifdef COURSE_JUMPS
-        fly_step(flights+i,was,c->distance,c->speed);
+#ifdef COURSE_HILLS
+        if(i<PACK_RIVALS) fly_step(fly,c->distance,c->speed); // The traffic is never so fast.
 #endif
     }
 }
@@ -336,8 +341,8 @@ static void pack_hit(int i,int j,unsigned *active) {
     PackCar *a=pack_cars+i,*b=pack_cars+j;
     int dz=pack_gap(b->distance-a->distance);
     if(mag(dz)>1180 || a->done || b->done) return;
-#ifdef COURSE_JUMPS
-    if(mag(flights[i].air-flights[j].air)>120) return; // One of them is above the other.
+#ifdef COURSE_HILLS
+    if(mag(flights[i].air-flights[j].air)>120*4096) return; // One of them is above the other.
 #endif
     int dx=b->lateral-a->lateral;
     if(mag(dx)>510) return;

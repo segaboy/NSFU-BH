@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The height of made-up roads, and their gaps, as the converter finds them in the ground below."""
+import math
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT/folder) for folder in ("scripts", "tests")]
+import convert
+import hills
+from test_convert import street as street_file
+
+RAMP = (0, 400, 0, 0), (400, 440, 0, 8)
+BEHIND = 460, 960, 5, 5
+MARKS = ((b"ForwardStartLine", 104), (b"ForwardFinishLine", 904), (b"BackwardStartLine", 880), (b"BackwardFinishLine", 160))
+
+
+def street(*pieces):
+    """Each piece goes from one metre to another and from one height to another. It has 6 m on both sides of the middle, or what its
+    fifth and sixth number say. Returns what the finder asks for the ground with."""
+    def ground(metre, aside):
+        return [a+(b-a)*(metre-start)/(end-start) for start, end, a, b, *sides in pieces
+                if start <= metre <= end and (sides or (-6, 6))[0] <= aside <= (sides or (-6, 6))[1]]
+    return ground
+
+
+def survey(*pieces, count=120, race=(4, 110)):
+    heights, gaps, more = hills.survey(street(*pieces), count, race)
+    return [round(height, 1) for height in heights], gaps, [row["reason"] for row in more["left"]]
+
+
+class Heights(unittest.TestCase):
+    def test_a_road_stays_what_it_is(self):
+        hill = [1.5-1.5*math.cos(math.pi*i/15) for i in range(31)]
+        for name, pieces in dict(hill=((0, 400, 0, 0), *((400+8*i, 408+8*i, a, b) for i, (a, b) in enumerate(zip(hill, hill[1:]))), (640, 960, 0, 0)),
+                                 steps=((0, 400, 0, 0), (400, 424, 0, 7), (424, 440, 7, 7), (440, 464, 7, 14), (464, 960, 14, 14)),
+                                 crest=(*RAMP, (440, 480, 8, 0), (480, 960, 0, 0))).items():
+            with self.subTest(name):
+                ground = street(*pieces)
+                heights, gaps, left = survey(*pieces)
+                self.assertEqual((gaps, left), ([], []))
+                for sector, height in enumerate(heights):  # The very edge of a crest is a little rounder.
+                    self.assertAlmostEqual(height, max(ground(8*sector, 0)), delta=.45 if name == "crest" else .25)
+
+    def test_small_faults_do_not_count(self):
+        for name, piece in dict(bump=((400, 404, 0, .2), (404, 408, .2, 0), (408, 960, 0, 0)), kerb=((401, 960, -.2, -.2),), slit=((403, 960, 0, 0),),
+                                stray=((400, 960, 0, 0), (440, 441, 9, 9), (448, 448.5, -3, -3))).items():
+            with self.subTest(name):
+                heights, gaps, left = survey((0, 400, 0, 0), *piece)
+                self.assertLess(max(map(abs, heights)), .25)
+                self.assertEqual((gaps, left), ([], []))
+
+    def test_it_keeps_its_level(self):
+        """Neither a bridge above nor a street below leads away from the road, not even where that has a hole."""
+        level = [0]*120
+        self.assertEqual(survey((0, 960, 0, 0), (300, 500, 6, 6)), (level, [], []))
+        self.assertEqual(survey((0, 960, 0, 0), (0, 700, -6, -6)), (level, [], []))
+        self.assertEqual(survey((0, 400, 0, 0), (464, 960, 0, 0), (200, 760, -6, -6)), (level, [], ["no ramp"]))
+        # Beside the hole the road goes on.
+        self.assertEqual(survey((0, 400, 0, 0), (464, 960, 0, 0), (380, 480, 0, 0, 8, 12)), (level, [], []))
+        # In the middle there is a strip of grass far below. Cars drive beside it.
+        self.assertEqual(survey((0, 400, 0, 0), (400, 600, 0, 0, 3, 9), (400, 600, -5, -5, -2, 2), (600, 960, 0, 0)), (level, [], []))
+
+    def test_cars_stand_on_the_upper_one(self):
+        """A ramp that stands on a street leads up, and behind its edge the way goes down again. The other way one drives below it."""
+        floor = (0, 960, 0, 0)
+        heights, gaps, left = survey(floor, (400, 424, 0, 6))
+        self.assertEqual((heights[50:58], gaps, left), ([0, 2, 4, 5.7, 3.6, 1.2, 0, 0], [], ["other ground there"]))
+        heights, gaps, left = survey(floor, (400, 424, 6, 0))
+        self.assertLess(max(heights), 1)
+        self.assertEqual((gaps, left), ([], []))
+
+    def test_a_drop_begins_at_the_edge(self):
+        heights, gaps, left = survey((0, 400, 4, 4), (401, 960, 0, 0))
+        self.assertEqual((heights[48:54], gaps, left), ([4, 4, 4, 1.7, 0, 0], [], []))
+        heights = survey((0, 400, 0, 0), (401, 960, 4, 4))[0]
+        self.assertEqual((heights[:48], heights[51:]), ([0]*48, [4]*69))
+
+    def test_a_circuit_ends_where_it_begins(self):
+        """The bridge over the start line is the road of another street. Without what comes before it nobody could tell."""
+        pieces = (0, 960, 0, 0), (0, 40, 6, 6), (930, 960, 6, 6)
+        self.assertEqual(survey(*pieces, race=None), ([0]*120, [], []))
+
+    def test_too_little_ground(self):
+        for pieces in ((), ((0, 400, 0, 0),)):
+            with self.assertRaisesRegex(ValueError, "ground along the course"):
+                survey(*pieces)
+
+
+class Gaps(unittest.TestCase):
+    def test_a_ramp_with_a_gap(self):
+        heights, gaps, left = survey(*RAMP, BEHIND)
+        self.assertEqual((gaps, left), ([[50, 55, 57]], []))
+        # Across the gap the line goes straight on. The table has the ends of both sides.
+        self.assertEqual(heights[49:59], [0, 0, 1.6, 3.2, 4.8, 6.4, 8, 6.5, 5, 5])
+        self.assertEqual(survey(*RAMP, BEHIND, (430, 480, -4, -4)), (heights, gaps, left))
+
+    def test_the_edges_come_to_lie_between_two_sectors(self):
+        """They do so wherever they are. The slope of the ramp and the way across stay about the same."""
+        for off in range(8):
+            heights, gaps, left = survey((0, 400+off, 0, 0), (400+off, 440+off, 0, 8), (460+off, 960, 5, 5))
+            (ramp, edge, land), = gaps
+            self.assertAlmostEqual(8*edge, 440+off, delta=4)
+            self.assertAlmostEqual(8*land, 460+off, delta=4)
+            self.assertIn(ramp, (50, 51))
+            self.assertEqual((heights[edge], heights[land]), (8, 5))
+            self.assertAlmostEqual(heights[edge]-heights[edge-1], 1.6, delta=.2)
+
+    def test_not_every_hole_is_a_gap(self):
+        for reason, pieces, more in (
+                ("nobody gets across", (*RAMP, (500, 960, 5, 5)), {}),
+                ("nobody gets across", (*RAMP, (470, 960, 9.5, 9.5)), {}),
+                ("no ramp", ((0, 440, 0, 0), (472, 960, 0, 0)), {}),
+                ("too long", (*RAMP, (510, 960, 5, 5)), {}),
+                ("at the line", (*RAMP, BEHIND), dict(race=(52, 110))),
+                ("at the line", (*RAMP, BEHIND), dict(race=(4, 57))),
+                ("too close to another one", (*RAMP, (460, 480, 5, 5), (480, 532, 5, 12.8), (550, 960, 11, 11)), {})):
+            _, gaps, left = survey(*pieces, **more)
+            self.assertEqual(left, [reason], pieces)
+            self.assertEqual(len(gaps), int(reason.startswith("too close")))
+
+    def test_ground_of_polygons(self):
+        """The same from the polygons of a file. The street is open, so the table begins behind its seam."""
+        pieces = (-160, 400, 10, 10), (400, 440, 10, 18), (460, 1200, 15, 15)
+        planes = b""
+        for start, end, a, b in pieces:
+            for west in range(start, end, 40):
+                east = min(west+40, end)
+                low, high = (a+(b-a)*(x-start)/(end-start) for x in (west, east))
+                planes += struct.pack("<3xBh2x12h", 16, int(low), 8*west, 8*east, 8*east, 8*west, -64, -64, 64, 64,
+                                      *(round(256*(h-int(low))) for h in (low, high, high, low)))
+        raw = struct.pack("<II", 0x34132, len(planes))+planes
+        count, meta = 160, dict(finish=120, seam=140)
+        points = [complex(8*(i if i < 140 else i-160), 0) for i in range(count)]
+        found = convert.road_heights(convert.ground_grid(raw)[0], points, meta)
+        self.assertEqual((meta["jumps"], meta["no_jumps"], meta["metres_without_ground"]), ([[50, 55, 57]], [], 19))
+        self.assertEqual([round(h, 1) for h in found[54:59]], [16.4, 18, 16.5, 15, 15])
+        self.assertEqual((found[:50], found[140:]), ([10]*50, [10]*20))
+
+
+class Facts(unittest.TestCase):
+    def test_cars_fly_over_a_crest(self):
+        road = hills.survey(street((0, 400, 0, 0), (400, 440, 0, 6), (440, 480, 6, 0), (480, 960, 0, 0)), 120, (4, 110))[2]["road"]
+        (metre, seconds, high, landing), = hills.flights(road, [], 32, 880)
+        self.assertAlmostEqual(metre, 440, delta=3)
+        # From a slope of 15 percent to the same one down: 2*v*.3/g.
+        self.assertAlmostEqual(seconds, 2*40*.15/9.81, delta=.15)
+        self.assertEqual((high > 1, landing > 9), (True, True))
+        self.assertEqual(hills.flights(road, [], 32, 880, speed=5), [])
+
+    def test_what_the_program_prints(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder)/"Tracks").mkdir()
+            (Path(folder)/"Tracks/TRACKB1102.lzc").write_bytes(street_file(*MARKS, ground=((-100, 400, 0, 0), (400, 440, 0, 8), (460, 1200, 5, 5))))
+            there, back = (hills.facts(folder, number, folder) for number in (1102, 2102))
+            self.assertEqual(sorted(path.name for path in Path(folder).glob("*.png")), ["1102.png", "2102.png"])
+        gap, = there["gaps"]
+        self.assertEqual({key: gap[key] for key in ("percent", "ramp", "gap", "lower")}, dict(percent=20, ramp=40, gap=19, lower=3))
+        self.assertAlmostEqual(gap["at"], 440-104, delta=1)
+        self.assertEqual((there["course"], there["metres"], there["lost"], there["left"], there["steepest"][0]), (1102, 800, 19, [], 20))
+        self.assertAlmostEqual(sum(there["percent"]), 100, delta=.5)
+        self.assertEqual((back["gaps"], [row["reason"] for row in back["left"]]), ([], ["no ramp"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

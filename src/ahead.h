@@ -14,7 +14,7 @@ static RoadRow ahead[AHEAD];
 
 /* A cut across the road on the screen, with half its width. boost_px turns cm there into pixels with its scale. */
 typedef struct { int mid, y, edge, scale; } RoadCut;
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
 #define FOCAL JOB->focal
 #else
 #define FOCAL 400
@@ -32,12 +32,17 @@ static void ahead_update(void) {
 #else
     enum { gap=0, many=0 };
 #endif
+#ifdef COURSE_HILLS
+    const int tilt=JOB->tilt;
+#else
+    enum { tilt=0 };
+#endif
     int j=FROM(segment), f=FROM(distance)&2047;
     if(looks_back) f=2048-f;
     int bend=facing(bound(course[j].bend,-220,220)), dir=-((bend*f)>>11);
     RoadRow row={-((facing(FROM(lateral))*100)>>8)-((((2*dir+bend)*400)>>10)*f>>11),
                  VIEW->lens-((f*100)>>8)+((JOB->camera_z*100)>>10),
-                 -((facing(course[j].slope)*f)>>11)-JOB->lift,0,640,480};
+                 -(((facing(course[j].slope)-tilt)*f)>>11)-JOB->lift,0,640,480};
     for(int i=0;i<AHEAD;i++) {
         const struct Road *r=course+j;
         ahead[i]=row;
@@ -53,7 +58,7 @@ static void ahead_update(void) {
         int next=bound(dir+facing(bound(r->bend,-220,220)),-980,980);
         row.x+=((dir+next)*400)>>10;
         row.z+=800;
-        row.h+=facing(r->slope);
+        row.h+=facing(r->slope)-tilt;
         dir=next;
         if(!looks_back) { if(++j==COURSE_COUNT) j=0; }
         else if(--j<0) j=COURSE_COUNT-1;

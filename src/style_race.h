@@ -35,8 +35,8 @@ static void style_step(int live,int nitro) {
     f.traffic_hit=driver.knock[2];
     f.back=driver.cooldown==120;
     f.air=0;
-#ifdef COURSE_JUMPS
-    if(driver.aloft) f.air=player_flight.air;
+#ifdef COURSE_HILLS
+    if(driver.aloft) f.air=player_high();
 #endif
     f.valid=f.gaining=f.chain=f.cars=0;
 #ifdef NSFU_DRIFT_COURSE

@@ -146,11 +146,9 @@ def tuning(image, record, level):
     return fresh
 
 
-def moved(before, rows, meta):
-    """How many sectors of a road are not what they were, apart from those around a jump."""
-    near = {i for ramp, _, land, _ in meta.get("jumps", ()) for i in range(ramp-1, land+9)}
-    pairs = enumerate(zip(g.convert.paved(before, {}), g.convert.paved(rows, meta)))
-    return abs(len(before)-len(rows))+sum(i not in near and tuple(a) != tuple(b) for i, (a, b) in pairs)
+def moved(before, rows):
+    """How many sectors of a road turn otherwise than they did. Their heights are not in the old package as they are."""
+    return abs(len(before)-len(rows))+sum(a[0] != b[0] for a, b in zip(before, rows))
 
 
 def prepare(old: Path, package: Path, boothush: Path, art, data=None, scenery=None):
@@ -218,7 +216,7 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None, scenery=No
                 import visuals
                 before = rows
                 rows, meta = visuals.route(scenery, track, tmp)
-                print(f"{track}: {moved(before, rows, meta)} of {len(rows)} sectors differ from the old road away from a jump")
+                print(f"{track}: {moved(before, rows)} of {len(rows)} sectors turn otherwise than in the old package")
             else:
                 (tmp/"radar.h").write_text(radar,encoding="ascii")
                 (tmp/"rear_art.h").write_text(rear,encoding="ascii")

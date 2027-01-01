@@ -16,7 +16,7 @@ static int follow(int x,int goal,int rate) {
     int step=(mag(goal-x)+((1<<rate)-1))>>rate;
     return goal>x?x+step:x-step;
 }
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
 #include "jumps.h"
 #else
 /* How far the camera is above its place over the road, and the player's car above its own in the picture, in Q10 metres. */
@@ -35,7 +35,7 @@ static void towers_turn(void) {
     here=0; front=0;
 #endif
     int away=0;
-#if defined(COURSE_JUMPS) && defined(NSFU_HUB)
+#if defined(COURSE_HILLS) && defined(NSFU_HUB)
     if(JOB->view==VIEW_JUMP) for(int j=here;j!=JOB->eye_segment;) {
         away+=course[j].bend;
         if(++j==COURSE_COUNT) j=0;
@@ -48,11 +48,26 @@ static void towers_turn(void) {
     shown+=(yaw+((course[here].bend*front)>>11)-shown)>>2;
     JOB->towers=(shown+away)>>2;
 }
+/* Where the sky and the towers are in this picture. They lie on two other chips than the street. The towers go by faster than the
+ * clouds, and when the camera tips with the road, they go up or down by half a row for each centimetre. */
+static void sky_step(void) {
+    const int relative=facing(FROM(lateral));
+    int steer=JOB->body_yaw>>8, ground=bound(JOB->camera_y-207,-8,8);
+    if(VIEW->field<0) steer=(320-JOB->camera_x)*3>>3; // The sky keeps to the far end of the road.
+#ifdef COURSE_HILLS
+    ground+=JOB->tilt>>1;
+#endif
+    JOB->sky=bound(96+steer+((relative*3)>>8),0,192)*4;
+    JOB->towers=(192+JOB->towers+steer*3+((relative*7)>>8)+(looks_back?512:0))&1023;
+    JOB->roofs=-ground&255;
+    JOB->ground=(216+ground)<<16;
+    JOB->horizon=JOB->camera_y;
+}
 /* The menu and the results always show the car. */
 static int camera_view(void) {
 #ifdef NSFU_HUB
     if(driver.finish && hub_live()) return VIEW_BACK;
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
     if(watch.shot && JOB->phase==2) return VIEW_JUMP;
 #endif
     if(JOB->phase && hub_live() && camera_choice(RECORDS->options)==CAMERA_BUMPER) return VIEW_BUMPER;
@@ -72,7 +87,7 @@ static void camera_step(void) {
     if(JOB->view==VIEW_BUMPER) camera_pan=camera_lift=0; // The others begin behind the car.
 #ifdef NSFU_HUB
     int looked=JOB->back, back=!!(JOB->keys&PRESS_BACK);
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
     if(JOB->phase==2) { watch_step(); back|=watch.shot; }
 #endif
     JOB->back=hub_live() && (JOB->phase==1 || JOB->phase==2) && back;
@@ -129,7 +144,7 @@ static void camera_step(void) {
     JOB->camera_x=320-(pan>>8);
     JOB->camera_y=207+(lift>>5)+JOB->shake*((JOB->frame&1)?1:-1);
     JOB->camera_z=camera_pull&~31;
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
     jumps_camera();
 #endif
 }

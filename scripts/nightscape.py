@@ -17,6 +17,7 @@ else:
 _WIDTH = 1024
 _HORIZON = 212
 _HEIGHT = 248
+_GROUND = 216  # As in motion.h.
 
 
 def _grade(image, gains, lift=(0, 0, 0)):
@@ -28,7 +29,10 @@ def _sky(index):
     # Use the sky band's own cloud shapes and horizon. The cap belongs to the
     # area above the fixed chase camera's field of view.
     band = index.require("SKY_OVERCASTA").convert("RGB")
-    sky = band.resize((_WIDTH, _HORIZON + 3), Image.Resampling.BICUBIC)
+    sky = Image.new("RGB", (_WIDTH, _HEIGHT))
+    sky.paste(band.resize((_WIDTH, _HORIZON + 3), Image.Resampling.BICUBIC))
+    # Its lower edge goes on below the towers. They go down when the camera looks up a hill.
+    sky.paste(sky.crop((0, _HORIZON + 2, _WIDTH, _HORIZON + 3)).resize((_WIDTH, _HEIGHT - _HORIZON - 3)), (0, _HORIZON + 3))
     if index.lookup("SKY_MOON_A") is None:
         # The overcast material has a strong green cast before night lighting.
         return _grade(sky, (.69, .76, 1.1), (-3, -4, 3))
@@ -141,15 +145,17 @@ def _skyline(index, track, planes=False):
     canvas = ImageChops.add(canvas, bright.filter(ImageFilter.GaussianBlur(2.2)))
     canvas = ImageChops.add(canvas, beacons)
     ramp = Image.new("L", (1, _HEIGHT))
-    ramp.putdata([min(255, max(0, (y - 207) * 7)) for y in range(_HEIGHT)])
+    ramp.putdata([min(255, max(0, (y - 205) * 24 if planes else (y - 207) * 7)) for y in range(_HEIGHT)])
     canvas.paste((9, 12, 18), (0, 0, _WIDTH, _HEIGHT), ramp.resize(canvas.size))
     if planes:
         # Transparent pixels reveal the more slowly moving sky on PowerVR2.
-        # Keep the lower 12 lines clear for vertical camera motion.
+        # The plane repeats itself after 256 lines, and it goes down by up to 40 of them when the camera looks up
+        # a hill. So nothing is left below the ground, which the street's chip paints.
         import numpy as np
         coverage = (np.asarray(alpha)>96) | (np.asarray(beacons.convert("L"))>60)
         rgb = np.asarray(canvas,dtype=np.uint16)>>3
         bank = np.zeros((256,1024),dtype="<u2")
+        coverage[_GROUND:] = False
         bank[:_HEIGHT] = np.where(coverage,0x8000|rgb[:,:,0]|(rgb[:,:,1]<<5)|(rgb[:,:,2]<<10),0)
         return _rgb565(sky),bank.tobytes()
     return canvas

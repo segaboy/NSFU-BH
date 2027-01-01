@@ -108,7 +108,7 @@ static int section(int distance);
 #include "sparks.h"
 #include "smoke.h"
 #include "sounds.h"
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
 #include "landing.h"
 #endif
 #define race_free lineup.free
@@ -211,7 +211,7 @@ static void restart(void) {
     JOB->intersections=JOB->wet_lights=JOB->sidewalks=JOB->returns=0;
     JOB->alerts=0; JOB->range_q6=32767;
     camera_reset();
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
     jumps_restart();
 #endif
 #else
@@ -515,14 +515,15 @@ static void update(int keys) {
         }
         const struct Road *r=&course[section(driver.distance)];
 #ifdef NSFU_PACK
-#ifdef COURSE_JUMPS
-        const int was=driver.distance;
-#endif
+#ifdef COURSE_HILLS
+        jumps_pull();
+#else
         drive_road(&driver,r->slope);
+#endif
         drive_step(&driver,gas,brake,turn,r->bend,!!(down&512) && !i,
             bound(((r->width-90)*655)>>8,320,5632),LENGTH,JOB->laps,-1,JOB->boosting);
-#ifdef COURSE_JUMPS
-        jumps_step(was);
+#ifdef COURSE_HILLS
+        jumps_step();
 #endif
         pack_rank();
 #ifdef NSFU_DRIFT
@@ -554,7 +555,7 @@ static void update(int keys) {
         style_step(live,nitro);
         smoke_step(gas,brake,nitro);
         sounds_step();
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
         landing_step();
 #endif
         quick_step();
@@ -683,7 +684,7 @@ static void render(void) {
     if(movie.step>MOVIE_FADES) { publish(seq); return; }
 #endif
 #ifdef NSFU_PACK
-    if(!JOB->room) towers_turn();
+    if(!JOB->room) { towers_turn(); sky_step(); }
 #endif
 #ifdef NSFU_HUB
     blur_ready();
@@ -707,7 +708,7 @@ static void render(void) {
     blur_draw();
 #endif
 #ifdef NSFU_PACK
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
     if(!JOB->room) ridge_draw();
 #endif
     pvr_field();

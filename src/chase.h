@@ -96,13 +96,13 @@ static void pvr_transform(void) {
             pose.phase^=64;        // The light stays where it is.
             pose.all=SHOW_ROUND;
         }
-#if defined(COURSE_JUMPS) && defined(NSFU_HUB)
+#if defined(COURSE_HILLS) && defined(NSFU_HUB)
         if(JOB->view==VIEW_JUMP) {
             /* The camera at the roadside. In Q8 degrees the road turns by 57/4 for each 1/1024. */
             const int angle=(JOB->body_yaw+((watch.dir*57)>>2))*182>>8;
             pose.cs=-shape_sine((unsigned)angle+0x4000); pose.sn=-shape_sine((unsigned)angle);
             pose.away=watch.z*2621>>8;
-            pose.eye=FRAME->eye_q10+((watch.up-watch.h-player_flight.air)*2621>>8)-bob;
+            pose.eye=FRAME->eye_q10+((watch.up-watch.h-player_high())*2621>>8)-bob;
             pose.aside=watch.x*2621>>8;
             pose.zoom=JOB->focal*41>>6;
             while((pose.away>>pose.far)>10752) ++pose.far;
@@ -221,7 +221,7 @@ static void draw_car(void) {
 #endif
 #ifdef NSFU_HUB
     if(looks_back) {
-#ifdef COURSE_JUMPS
+#ifdef COURSE_HILLS
         if(JOB->view==VIEW_JUMP && lamps && block_lamps) {
             // Each shines 0.8 m wide. The car can be above the horizon, so the layer of the VDP1 lies higher.
             const int wide=bound((lens_far(watch.z*2621>>8)*820>>12)*(JOB->focal*41>>6)>>16,4,96);

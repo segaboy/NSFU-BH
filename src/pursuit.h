@@ -87,7 +87,7 @@ static void vehicle3d(int index) {
     int cx=center*8, cy=horizon*8;
     int *key=NOTES->seen[index];
     yaw+=256*BACK*focal; // For the note. The turn is in cs and sn.
-    const int zoom=focal*41>>6;
+    const int zoom=focal*41>>6, lean=JOB->lean[index];
     if(key[0]!=x || key[1]!=z || key[2]!=floor || key[3]!=yaw || key[4]!=cx || key[5]!=cy || key[6]!=serial) {
         key[0]=x; key[1]=z; key[2]=floor; key[3]=yaw; key[4]=cx; key[5]=cy; key[6]=serial;
         for(int i=0;i<count;i++) {
@@ -96,7 +96,7 @@ static void vehicle3d(int index) {
             const volatile unsigned *d=lens+2*bound(depth,view->clip,16383);
             int size=(int)d[0]*zoom>>8;
             unsigned u=screen[bound(cx+((side*size)>>16),-4096,12287)];
-            unsigned v=screen[bound(cy+(((floor-c)*size)>>16),-4096,12287)];
+            unsigned v=screen[bound(cy+(((floor-c-((lean*a)>>10))*size)>>16),-4096,12287)];
             unsigned q=d[1];
             while(uses-->0) {
                 volatile unsigned *dst=packet+8*(*m++);

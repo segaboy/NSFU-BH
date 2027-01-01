@@ -9,32 +9,43 @@ static void gate_bar(int x0,int y0,int x1,int y1,int left,int right,unsigned rgb
     y0=bound(y0,0,480); y1=bound(y1,0,480);
     if(x1>x0 && y1>y0) h_line(x0,y0,x1-x0,y1-y0,rgb);
 }
-#ifdef COURSE_JUMPS
-/* A ramp hides the cars behind its end. The PVR2 has them in front of the street, and what is black there lets that through. So a
- * black sheet that hangs in the picture from the end of the ramp down, and is nearer than they are, leaves them out. This goes
- * first to the TA, with the rows of the road for all that belongs to a jump. */
+#ifdef COURSE_HILLS
+/* A crest hides the cars behind it. The PVR2 has them in front of the street, and what is black there lets that through. So a
+ * black sheet hangs in the picture from the crest down, nearer than they are, and leaves them out. This goes first to the TA,
+ * with the rows of the road for all that is drawn on it later. */
 static void ridge_draw(void) {
-    if(!JOB->gaps) return;
-    ahead_update();
-    if((unsigned)jump.ridge>=AHEAD) return;
-    const RoadRow *r=ahead+jump.ridge;
-    /* The player's car is on it or has just left it. From the bumper nobody sees that car. */
-    if(r->z<(JOB->view==VIEW_BUMPER?150:bound(VIEW->lens+250,600,2000))) return;
     /* Rows of the picture and depths as floats, from the tables of the ST018 for the other cars. */
     const volatile unsigned *rows=(const volatile unsigned *)(PVR2_VRAM_BASE+0x464000), *depths=(const volatile unsigned *)(PVR2_VRAM_BASE+0x440004);
-    const unsigned top=rows[8*bound(road_cut(r->x,r->z,r->h,0).y,0,479)], far=depths[2*bound(r->z,100,16383)];
-    block_send(0x84840002,0xc0000000,0x20800000,0);
-    for(int i=0;i<4;i++) {
-        PORT(PVR2_FIFO_BASE)=i<3?0xe0000000:0xf0000000;
-        PORT(PVR2_FIFO_BASE+4)=i&1?0x44200000:0; /* 640. and 480. */
-        PORT(PVR2_FIFO_BASE+8)=i&2?0x43f00000:top;
-        PORT(PVR2_FIFO_BASE+12)=far;
-        PORT(PVR2_FIFO_BASE+16)=0;
-        PORT(PVR2_FIFO_BASE+20)=0;
-        PORT(PVR2_FIFO_BASE+24)=0xff000000;
-        PORT(PVR2_FIFO_BASE+28)=0;
+    /* The player's own car stands in front of them all. From the bumper nobody sees it. */
+    const int near=JOB->view==VIEW_BUMPER?150:bound(VIEW->lens+250,150,2000);
+    int top=480, y=480, crest=0;
+    ahead_update();
+    for(int i=0;i<AHEAD;i++) {
+        const RoadRow *r=ahead+i;
+        if(r->z<150) continue;
+        const int below=road_cut(r->x,r->z,r->h,0).y;
+        if(crest && below>y+1) {
+            const unsigned edge=rows[8*bound(y,0,479)], far=depths[2*bound(crest,near,16383)];
+            block_send(0x84840002,0xc0000000,0x20800000,0);
+            for(int k=0;k<4;k++) {
+                PORT(PVR2_FIFO_BASE)=k<3?0xe0000000:0xf0000000;
+                PORT(PVR2_FIFO_BASE+4)=k&1?0x44200000:0; /* 640. and 480. */
+                PORT(PVR2_FIFO_BASE+8)=k&2?0x43f00000:edge;
+                PORT(PVR2_FIFO_BASE+12)=far;
+                PORT(PVR2_FIFO_BASE+16)=0;
+                PORT(PVR2_FIFO_BASE+20)=0;
+                PORT(PVR2_FIFO_BASE+24)=0xff000000;
+                PORT(PVR2_FIFO_BASE+28)=0;
+            }
+        }
+        /* Only what rises above all that is nearer can hide something. */
+        crest=below<top?r->z:0;
+        if(crest) top=below;
+        y=below;
     }
 }
+#endif
+#ifdef COURSE_JUMPS
 /* Where the road goes on behind a gap one sees the end of the ground that carries it. Below it is dark, or there is water: the
  * lights that lie in the wet road go on there. ridge_draw() has looked where the road is. */
 static void gap_draw(void) {
@@ -86,7 +97,9 @@ static void finish_draw(void) {
     int line=j+n, step=looks_back?-1:1;
     if(looks_back) { n=j+1; line=0; }
     if(n>15) return;
-    ahead_update();
+#ifndef COURSE_HILLS
+    ahead_update(); /* Else ridge_draw() has done that. */
+#endif
     const RoadRow *r=ahead+n, *next=r+step;
     int width=course[line<COURSE_COUNT?line:0].width;
     if(r->z<300) return;

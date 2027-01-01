@@ -222,8 +222,8 @@ def _lanes(distance):
 
 class Street:
     """One made-up street: its name, its plan and its height. jump has the first sector of a ramp, the centimetres that each of
-    its sectors rises, and those of the sectors behind it, where the road is gone."""
-    def __init__(self, number, name, corners, radii, hill, jump=()):
+    its sectors rises, and those of the sectors behind it, where the road is gone. steep has such numbers for other hills."""
+    def __init__(self, number, name, corners, radii, hill, jump=(), steep=()):
         self.number, self.name = number, name
         self.finish = self.seam = None
         track, backward = convert.source(number)
@@ -248,19 +248,20 @@ class Street:
             # A barrier on each side, and an island that the road runs around.
             self.extras.update(lanes=[[round(256*x) for x in row] for row in lanes],
                                closures=[[520, 600, 1, 0], [980, 1060, 8, 0]], walls=[[700, 780, 2], [980, 1060, 4]])
+        more = {first+i: rise for first, *row in steep for i, rise in enumerate(row)}
         rises, self.gap = {}, range(0)
         if jump:
             first, ramp, gap = jump
             rises = dict(enumerate((*ramp, *gap), first))
             self.gap = range(first+len(ramp), first+len(rises))
-            self.extras["jumps"] = [[first, self.gap.start, self.gap.stop, ramp[-1]]]
+            self.extras["jumps"] = [[first, self.gap.start, self.gap.stop]]
         self.road = []
         for i in range(n):
             k = (i+1) % n
             turn = 1+0j if k == self.seam else ahead[i]*ahead[k].conjugate()
             lamps = (3 if i % 4 == 1 else 0) | (4 if i % 3 == 0 else 0) | (8 if i % 5 == 0 else 0)
             self.road.append((round(1000*math.atan2(turn.imag, turn.real)),
-                              rises.get(i, round(100*height[k])-round(100*height[i])), self.widths[i], lamps))
+                              rises.get(i, round(100*height[k])-round(100*height[i])+more.get(i, 0)), self.widths[i], lamps))
 
 
 # The numbers are those of the game's streets, since the guest keeps its
@@ -272,7 +273,11 @@ STREETS = (
     (1001, "SOUTH LOOP", ((0, 0), (520, 0), (520, 190), (330, 190), (330, 380), (120, 380), (-90, 300), (-90, 90)),
      (60, 45, 40, 48, 60, 80, 70, 60), 4),
     (1002, "HARBOR LANE", ((0, 0), (760, 0), (760, 150), (420, 150), (420, 290), (640, 290), (640, 460), (0, 460)),
-     (70, 50, 45, 45, 45, 50, 60, 90), 7),
+     (70, 50, 45, 45, 45, 50, 60, 90), 7, (),
+     # Over a hill, up another one in steps, and down again behind the harbor. Together they end as high as they began.
+     ((24, 30, 70, 100, 120, 120, 100, 60, 20, 0, -30, -80, -130, -170, -170, -130, -90, -50, -20),
+      (50, 120, 200, 200, 40, 0, 120, 200, 200, 60), (215, -60, -140, -220, -250, -220, -140, -30, 40, 80, 50),
+      (290, 50, 90, 50, -50, -110, -70, 40))),
     (1003, "SHORT SQUARE", ((0, 0), (300, 0), (300, 170), (0, 170)), (45, 40, 50, 40), 2),
     (ARENA, "DRIFT YARD", ((0, 0), (260, 0), (260, 130), (130, 130), (130, 280), (-60, 280), (-60, 120)),
      (45, 40, 42, 45, 50, 45, 50), 0),

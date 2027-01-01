@@ -31,7 +31,8 @@ COURSES = (*(track+way for way in (0, BACKWARD) for track in TRACKS+SPRINTS+DRAG
 REGIONS = {**dict.fromkeys((1201, 1206, 1210, 1214, *DRIFTS[:4]), "L1RB"), 1207: "L1RE",
            **dict.fromkeys((1202, *DRIFTS[4:]), "L1RC")}  # The other parts of the city.
 VIEW = 18  # Sectors that a driver sees beyond a line: 17 ahead, 16 in the mirror.
-STEEP = 55  # Centimetres in the 8 m of a sector. Only the ramp of a jump is steeper on the board.
+STEEP = 55  # Centimetres in the 8 m of a sector. A course with more has hills: gravity pulls at the cars there, and they can fly.
+STEEPEST = 400  # No street of the game is steeper. What is steeper comes from a fault in the ground.
 
 
 def require(valid, message):
@@ -259,20 +260,17 @@ def survey(raw, course, meta):
     if track in DRAGS:
         return _strip().survey(raw, meta, backward)
     points = course_line(raw, course, meta)
+    directions = tangents(points, meta.get("seam"))
     if track in DRIFTS:
         meta["zones"] = drift_zones(raw, points)
-    seam = meta.get("seam")
-    directions = tangents(points, seam)
-    heights, widths = along(lambda p, d: ground_and_walls(raw, p, d, meta), points, directions, seam)
-    if track not in DRIFTS:
-        heights = flights(raw, points, heights, meta)
-    return points, directions, heights, widths
+    grid, meta["collision_polygons"] = ground_grid(bytes(raw))
+    heights = road_heights(grid, points, meta)
+    return points, directions, heights, [half_width(grid, *row) for row in zip(points, directions, heights)]
 
 
-def underfoot(raw, points, meta):
+def underfoot(grid, points, meta):
     """What gives all heights of the ground at a metre of a street and so far beside its middle. An open street begins with the
     sectors in front of its start line, and this also returns how many there are."""
-    grid, _ = ground_grid(bytes(raw))
     count, seam = len(points), meta.get("seam")
     lead = count - seam if seam else 0
     points = points[count - lead:] + points[:count - lead]
@@ -286,19 +284,19 @@ def underfoot(raw, points, meta):
     return ground, lead
 
 
-def flights(raw, points, heights, meta):
-    """Look for the jumps of a course. They go into meta, and the heights around them come back as jumps.py found them."""
+def road_heights(grid, points, meta):
+    """The height of the road at each point, from hills.py. What that finds besides goes into meta."""
     if __package__:
-        from . import jumps
+        from . import hills
     else:
-        import jumps
-    ground, lead = underfoot(raw, points, meta)
-    line = heights[len(heights) - lead:] + heights[:len(heights) - lead]
-    found, line, left = jumps.find(ground, line, (lead, lead + meta["finish"]) if "seam" in meta else None)
-    if found:
-        meta["jumps"] = [[row[0] - lead, row[1] - lead, row[2] - lead, row[3]] for row in found]
-    meta["no_jumps"] = [dict(reason=row["reason"], sector=row["metre"] // 8 - lead) for row in left]
-    return line[lead:] + line[:lead]
+        import hills
+    ground, lead = underfoot(grid, points, meta)
+    heights, gaps, more = hills.survey(ground, len(points), (lead, lead + meta["finish"]) if "seam" in meta else None)
+    if gaps:
+        meta["jumps"] = [[sector - lead for sector in row] for row in gaps]
+    meta["no_jumps"] = [dict(reason=row["reason"], sector=row["metre"] // 8 - lead) for row in more["left"]]
+    meta["metres_without_ground"] = more["solid"].count(False)
+    return heights[lead:] + heights[:lead]
 
 
 def drift_zones(raw, points):
@@ -351,14 +349,6 @@ def tangents(points, seam=None):
     return result
 
 
-def along(function, points, directions, seam=None):
-    """Call function(points, directions), which walks a street, from the seam on. Return its lists in course order."""
-    if not seam:
-        return function(points, directions)
-    return [[*row[-seam:], *row[:-seam]] for row in
-            function([*points[seam:], *points[:seam]], [*directions[seam:], *directions[:seam]])]
-
-
 @lru_cache(maxsize=2)
 def ground_grid(raw):
     """The polygons of ground and walls in cells of 32 m, and how many there are."""
@@ -403,75 +393,23 @@ def grounds_below(grid, pos):
     return found
 
 
-def ground_and_walls(raw, points, directions, meta, levels=None):
-    """The height of the road and its half width at each point. levels has about the height, where it is known."""
-    grid, polygons = ground_grid(bytes(raw))
-    elevation, half_width = [], []
-    last_ground = -1
-    hits = walls = visits = bridged = adjacent = 0
-    for i, (pos, forward) in enumerate(zip(points, directions)):
-        cell_x, cell_y = int(pos.real // 32), int(pos.imag // 32)
-        visits += sum(len(grid.get((cell_x + u, cell_y + v), ())) for u in (-1, 0, 1) for v in (-1, 0, 1))
-        require(visits <= 4_000_000, "collision sample budget exceeded")
-        grounds = grounds_below(grid, pos)
-        prev = elevation[-1] if elevation else None
-        level = levels[i] if levels else prev
-        h = None
-        if grounds:
-            hits += 1
-            h = max(grounds) if level is None else min(grounds, key=lambda g: abs(g - level))
-        if h is None:
-            # Sparse route splines can run off the roadway, especially on tight
-            # corners. Find the nearest edge on an adjacent ground polygon.
-            nearest = 12.0
-            for dx in (-1, 0, 1):
-                for dy in (-1, 0, 1):
-                    for flags, shape, heights in grid.get((cell_x + dx, cell_y + dy), ()):
-                        if flags & 2 or (levels and min(abs(z - level) for z in heights) > 4.5):
-                            continue
-                        for j, vertex in enumerate(shape):
-                            edge = vertex - shape[j - 1]
-                            if abs(edge) < .001:
-                                continue
-                            t = max(0., min(1., ((pos - shape[j - 1]) / edge).real))
-                            dist = abs(shape[j - 1] + t * edge - pos)
-                            if dist < nearest:
-                                h = (1 - t) * heights[j - 1] + t * heights[j]
-                                nearest = dist
-            if h is not None:
-                adjacent += 1
-        # Some jumps have a second street far below the racing line. Bridge
-        # short gaps instead of sending the guest down to the lower deck.
-        if h is None or (prev is not None and abs(h - prev) > 4.5 and len(elevation) - last_ground <= 8):
-            bridged += 1
-            h = prev if prev is not None else 0
-        else:
-            if last_ground >= 0:
-                for j in range(last_ground + 1, len(elevation)):
-                    f = (j - last_ground) / (len(elevation) - last_ground)
-                    elevation[j] = prev + f * (h - prev)
-            last_ground = len(elevation)
-        elevation.append(h)
-        sides = []
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                for flags, shape, heights in grid.get((cell_x + dx, cell_y + dy), ()):
-                    if not flags & 2 or max(heights) < h - .5 or min(heights) > h + 1.5:
-                        continue
-                    local = [(z - pos) * forward.conjugate() for z in shape]
-                    for left, right in zip(local, local[1:] + local[:1]):
-                        if left.real <= 0 < right.real:
-                            t = -left.real / (right.real - left.real)
-                            width = abs((left + (right - left) * t).imag)
-                            if 2.5 <= width <= 24:
-                                sides.append(width)
-        if sides:
-            walls += 1
-        half_width.append(round(100 * min(sides)) if sides else 1200)
-    require(hits + adjacent >= len(points) * .8, "insufficient ground near route")
-    meta.update(collision_polygons=polygons, ground_samples=hits, wall_samples=walls,
-                bridged_samples=bridged, adjacent_samples=adjacent)
-    return elevation, half_width
+def half_width(grid, pos, forward, height):
+    """Centimetres from the middle of a street to the closest wall on either side."""
+    cell_x, cell_y = int(pos.real // 32), int(pos.imag // 32)
+    sides = []
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for flags, shape, heights in grid.get((cell_x + dx, cell_y + dy), ()):
+                if not flags & 2 or max(heights) < height - .5 or min(heights) > height + 1.5:
+                    continue
+                local = [(z - pos) * forward.conjugate() for z in shape]
+                for left, right in zip(local, local[1:] + local[:1]):
+                    if left.real <= 0 < right.real:
+                        t = -left.real / (right.real - left.real)
+                        width = abs((left + (right - left) * t).imag)
+                        if 2.5 <= width <= 24:
+                            sides.append(width)
+    return round(100 * min(sides)) if sides else 1200
 
 
 def scenery_flags(raw, points, directions, heights, meta):
@@ -884,7 +822,12 @@ def fixture():
     return road, shell(rows), {"fixture": True, "course": "TRAINING", "car": "TEST GT"}
 
 
-def extras(meta):
+def hilly(road, meta):
+    """Whether a course has hills. On a drag strip only the lanes and the clock count, so its road stays nearly level."""
+    return "lanes" not in meta and any(abs(row[1]) > STEEP for row in road)
+
+
+def extras(meta, road=()):
     """What a course has besides its road, for the race program.
 
     Where an open street ends and where the way to its start line begins, the lanes
@@ -905,16 +848,18 @@ def extras(meta):
     if "zones" in meta:
         lines.extend(("#define NSFU_DRIFT_COURSE 1", f"#define DRIFT_ZONES {len(meta['zones'])}"))
         table("drift_zones", 3, meta["zones"], "int")
-    if meta.get("jumps"):
-        lines.append(f"#define COURSE_JUMPS {len(meta['jumps'])}")
-        table("course_jumps", 4, meta["jumps"])
+    if hilly(road, meta):
+        lines.append("#define COURSE_HILLS 1")
+        if meta.get("jumps"):
+            lines.append(f"#define COURSE_JUMPS {len(meta['jumps'])}")
+            table("course_jumps", 3, meta["jumps"])
     return lines
 
 
 def paved(road, meta):
-    """The rows of a road as the guest draws it: no steeper than STEEP, but for its ramps and for what a car flies over."""
-    free = {i for ramp, edge, land, rise in meta.get("jumps", ()) for i in range(ramp, land+8)}
-    return [row if i in free else (row[0], max(-STEEP, min(STEEP, row[1])), *row[2:]) for i, row in enumerate(road)]
+    """The rows of a road as the guest draws it."""
+    most = STEEPEST if hilly(road, meta) else STEEP
+    return [(row[0], max(-most, min(most, row[1])), *row[2:]) for row in road]
 
 
 def header(road, faces, meta, disc=False):
@@ -923,7 +868,7 @@ def header(road, faces, meta, disc=False):
              "#pragma once"]
     if not disc:
         lines.append(f"#define COURSE_COUNT {len(road)}")
-        lines.extend(extras(meta))
+        lines.extend(extras(meta, road))
     lines.append("#define SEGMENT_M 8")
     if not disc:
         lines.append(f"#define COURSE_NAME \"{meta['course']}\"")
