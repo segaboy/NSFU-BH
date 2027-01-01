@@ -6,7 +6,7 @@ late frame. The place, the hits and the points tell how the course drives, but t
 
 With --menu it races each course again in the package of hub.py, with the rivals, the traffic, the sounds and
 the songs of its disc. That has to be the same race, again without a late frame. Cameras at the roadside may show
-its jumps in slow motion, and the car has to leave the road wherever there is a gap.
+its jumps in slow motion, and the car has to leave the road as often as before, and at least wherever there is a gap.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -26,13 +26,15 @@ from replay import require
 
 COSTS = g.DRAM, 0x181000, 4*4096  # What each frame of a race program took, in microseconds.
 AFTER_S = 5                       # A load, the countdown, and a look at the results.
-SLOW_S = 4                        # What the slow motion adds to a race for each jump, at most.
+SLOW_S, LONG = 4, 8               # What the slow motion adds to a race for each long jump, at most, and how many of them a lap can have.
 
 
 def about(state, event):
     """The results of a race as one line of facts."""
     facts = dict(place=state["place"], seconds=round(state["elapsed"]/60, 2), hits=state["hits"], late=state["late"],
                  slowest_ms=round(state["max_us"]/1000, 1))
+    if state["flights"]:
+        facts["flights"] = state["flights"]
     names = {hub.DRAG: ("shifts", "perfect", "cleared"), hub.DRIFT: ("score", "best_chain")}.get(event, ())
     return dict(facts, **{name: state["event"][name] for name in names})
 
@@ -43,10 +45,10 @@ def from_menu(game, package, number, known, jumps, folder):
     event, first = hub.event_of(number), 1000+number % 1000
     place = [game.courses[i]["name"] for i in game.forward(event)].index(str(first))
     keys, frame = menu.schedule([*menu.BOOT, *menu.OPEN_RACE, *menu.start(event, place, int(number != first)), (0, 1)])
-    times = known["laps"]*len(jumps)
-    run = menu.Run(package, "nsfu.images.json", keys, menu.moment(frame)+1e6*(AFTER_S+known["elapsed"]/60+SLOW_S*times), folder,
-                   peek=[COSTS, menu.JUMPED])
-    state = dict(run.state, event=dict(zip(known["event"], run.event)))
+    slow = SLOW_S*min(known["flights"], LONG*known["laps"])
+    run = menu.Run(package, "nsfu.images.json", keys, menu.moment(frame)+1e6*(AFTER_S+known["elapsed"]/60+slow), folder, peek=[COSTS, menu.JUMPED])
+    _, flights, shown, *_ = struct.unpack("<5I", run.peeked[1])
+    state = dict(run.state, flights=flights, event=dict(zip(known["event"], run.event)))
     require(game.courses[run.session["course"]]["name"] == str(number) and not run.session["error"],
             f"the menu leads to {game.courses[run.session['course']]['name']} instead of {number}")
     late = state["late"]+run.session["late"]
@@ -56,12 +58,9 @@ def from_menu(game, package, number, known, jumps, folder):
     require(state["phase"] in menu.RESULTS and ours == theirs, f"another race on {number} from the menu: {ours}, not {theirs}")
     costs = sorted(us for us, in struct.iter_unpack("<I", run.peeked[0]) if us)
     facts = dict(slowest_ms=round(state["max_us"]/1000, 1), p95_ms=round(costs[len(costs)*95//100]/1000, 1))
-    if jumps:
-        _, flights, shown, *_ = struct.unpack("<5I", run.peeked[1])
-        gaps = known["laps"]*sum(land > edge for _, edge, land, _ in jumps)
-        require(flights >= gaps, f"the car has left the road {flights} times, and there are {gaps} gaps on {number}")
-        facts.update(jumps=flights, slow_pictures=shown)
-    return facts
+    gaps = known["laps"]*len(jumps)
+    require(flights >= gaps, f"the car has left the road {flights} times, and there are {gaps} gaps on {number}")
+    return dict(facts, gaps=gaps, slow_pictures=shown) if flights else facts
 
 
 def check(package, numbers=None, jobs=2, keep=None, disc=None):

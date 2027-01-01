@@ -26,10 +26,11 @@ SAME = .25                   # Two heights so close to each other are one.
 # What the ways cost. A metre without the road costs 1.
 STEP, STEEP, LEVEL = 2, .45, 20  # From one metre to the next the road climbs so much for nothing. A step costs this, and that for each metre more.
 SLOPE, BRIDGE, SINK = .1, .3, 5  # Across a hole the first slope is free. Up to the second one each metre of height costs this, and beyond it LEVEL.
-CLIMB, ROOM = 300, 4         # So much for a whole slope that a hole climbs more than the last metres of road in front of its lower end.
+LIFT, ROOM = 8, 4            # Each metre that it climbs more than the road would, if that went on as the last metres in front of its lower end.
 ASIDE, TURN, HIDDEN = .02, 1, .03  # A metre beside the middle, a metre to one side, and a surface with another one somewhere above it.
 CLOSE, BELOW = 2, 30         # Cars stand on the higher one of two surfaces that are so close to each other. It costs that to be on the lower one,
 BOX = 64                     # but not where the higher one begins with a wall and is no longer than that.
+WALL = 1.15                  # A box may have a slope at each end, too. Over ROOM metres it climbs at least so much. No ramp of a jump does.
 GENTLE, WIDEST = .15, 96     # Where a way without ground is steeper, it begins earlier and ends later, up to so many metres.
 ROUND = 400                  # On a circuit the search begins so many metres before the start line, and ends as far behind it.
 # The gaps.
@@ -170,9 +171,9 @@ def follow(ground, metres, closed):
                     break
                 for k, (other, _, beside, _) in enumerate(stations[i-back]):
                     total = best[i-back][k][0]+back-1+_way(height-other, back)+TURN*abs(aside-beside)
-                    if total < cost and back > 1:  # Nobody gets up there from a road that does not climb itself.
+                    if total < cost and (back > 1 or abs(height-other) > STEEP):  # Nobody gets up there from a level road.
                         ramp = lead(i-back, k, -1) if other < height else lead(i, n, 1)
-                        total += CLIMB*max(0, abs(height-other)/back-ramp)
+                        total += LIFT*max(0, abs(height-other)-ramp*back)
                         if under[i] > under[i-back+1]:
                             total += sum(below(other+(height-other)*(m-i+back)/back, m) for m in range(i-back+1, i))
                     if total < cost:
@@ -192,7 +193,28 @@ def follow(ground, metres, closed):
     for (here, height), (there, other) in zip(way, [*way[1:], (len(stations), way[-1][1])]):
         road += [height+(other-height)*i/(there-here) for i in range(there-here)]
         solid += [i == 0 for i in range(there-here)]
-    return road[more:more+metres], solid[more:more+metres], [not places for places in known]
+    road, solid = road[more:more+metres], solid[more:more+metres]
+    _flatten(road, known)
+    return road, solid, [not places for places in known]
+
+
+def _flatten(road, stations):
+    """Take a box out of the road, if the road goes on below it."""
+    start = 0
+    while start+ROOM < len(road):
+        start += 1
+        if road[min(start+ROOM, len(road)-1)]-road[start] < WALL:
+            continue
+        for end in range(start+2*ROOM, min(start+BOX, len(road))):
+            slope = (road[end]-road[start])/(end-start)
+            if road[end-ROOM]-road[end] < WALL or abs(slope) > SLOPE:
+                continue
+            level = [road[start]+slope*(metre-start) for metre in range(start, end)]
+            there = sum(any(abs(place[0]-height) <= STEEP for place in stations[metre]) for metre, height in enumerate(level, start))
+            if 10*there >= 9*len(level):
+                road[start:end] = level
+                start = end
+                break
 
 
 def _soften(road, solid, bare, gaps):

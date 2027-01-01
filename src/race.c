@@ -97,6 +97,9 @@ static int section(int distance);
 #endif
 #include "motion.h"
 #include "proximity.h"
+#else
+#define jumps_slow() 0
+#define jumps_first(down) 0
 #endif
 #ifdef NSFU_HUB
 #include "parts.h"

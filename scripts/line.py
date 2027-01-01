@@ -27,6 +27,7 @@ else:
 
 SRC = Path(__file__).resolve().parents[1]/"src"
 LOG, FRAMES = 0x190000, 8192
+FLIGHTS = 0x1802e8  # JOB->jumps in src/board.h: how often the player's car has left the road.
 MARGIN, LEAD = 6, 51  # Quarter m/s above the planned corner speed, and 1/64 s of look-ahead.
 # The test driver takes over at GO. Pro and Drift Attack are picked in the pause menu first.
 CLUB = [(100, 1)]
@@ -118,12 +119,14 @@ def play(package, manifest, sources, start, seconds, out):
         "--timeout-ms", str(ceil(seconds*10_000)),
         "--inspect-bank", f"3do.dram_2m:0x180000:{4*len(FIELDS)}",
         "--inspect-bank", f"3do.dram_2m:0x187000:{4*len(names)}",
+        "--inspect-bank", f"3do.dram_2m:0x{FLIGHTS:x}:4",
         *[x for i in range(4) for x in ("--inspect-bank", f"3do.dram_2m:0x{LOG+4096*i:x}:4096")]],
         cwd=package, capture_output=True, timeout=seconds*10+10, creationflags=NO_WINDOW)
     require(result.returncode == 0, (result.stderr or result.stdout)[:300])
-    bus, event, *pages = [bytes.fromhex(x["bytes"]) for x in json.loads(result.stdout)["inspections"]]
+    bus, event, flights, *pages = [bytes.fromhex(x["bytes"]) for x in json.loads(result.stdout)["inspections"]]
     state = dict(zip(FIELDS, struct.unpack(f"<{len(FIELDS)}i", bus), strict=True))
     state["event"] = dict(zip(names, struct.unpack(f"<{len(names)}i", event), strict=True))
+    state["flights"], = struct.unpack("<I", flights)
     frames = state["frame"]
     require(frames < FRAMES and not state["fault"], "test driver fault or log overflow")
     keys = struct.unpack(f"<{FRAMES}H", b"".join(pages))[:frames]

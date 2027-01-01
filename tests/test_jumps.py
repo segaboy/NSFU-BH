@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Jumps on made-up streets: where the converter finds them, and how cars fly over them on the guest and what its camera sees."""
+"""Hills and jumps on made-up roads: how cars fly over them on the guest, and what its camera sees."""
 import cmath
 from itertools import groupby
 import json
@@ -7,7 +7,6 @@ import math
 import os
 from pathlib import Path
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -18,28 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/folder) for folder in ("scripts", "tests")]
 import check_hub
 import convert
-import jumps
 import line as driver
-from test_convert import street as street_file
 
 CLEAR, AIR, LANDED, LOST = range(4)  # What fly_step() says.
 JUMP = 4  # The view of the camera at the roadside.
-
-
-def street(*pieces):
-    """Each piece goes from one metre to another and from one height to another. Returns what find() asks for the ground with."""
-    def ground(metre, aside):
-        return [a+(b-a)*(metre-start)/(end-start) for start, end, a, b in pieces if start <= metre <= end and abs(aside) <= 6]
-    return ground
-
-
-def line(ground, count):
-    """The height of the road every 8 m. Like in convert.py, it goes on in a gap as before."""
-    found = []
-    for sector in range(count):
-        heights = ground(8*sector, 0)
-        found.append(max(heights) if heights else found[-1])
-    return found
 
 
 def harness(case, name):
@@ -62,114 +43,27 @@ def run(exe, *rows):
     return [[tuple(map(int, part.split())) for part in row.split(";") if part] for row in out.splitlines()]
 
 
-def find(*pieces, count=120, race=(4, 110)):
-    ground = street(*pieces)
-    return jumps.find(ground, line(ground, count), race)
-
-
 class Converter(unittest.TestCase):
-    def test_a_ramp_with_a_gap(self):
-        found, heights, left = find((0, 400, 0, 0), (400, 440, 0, 8), (460, 960, 5, 5))
-        self.assertEqual((found, left), ([[50, 55, 58, 160]], []))
-        # The line of the road goes straight across the gap. Its table has the ends of both sides.
-        self.assertEqual([round(h, 2) for h in heights[49:60]], [0, 0, 1.6, 3.2, 4.8, 6.4, 8, 7, 6, 5, 5])
-
-    def test_a_crest(self):
-        """Behind it the road falls away, but it is there."""
-        found, heights, left = find((0, 400, 0, 0), (400, 440, 0, 8), (440, 480, 8, 0), (480, 960, 0, 0))
-        (ramp, edge, land, rise), = found
-        self.assertEqual((ramp, edge, land, rise, left), (50, 55, 55, 160, []))
-        self.assertEqual(heights[edge], 8)
-        # An edge like that of a loading dock has no ramp.
-        (ramp, edge, land, rise), = find((0, 400, 4, 4), (401, 960, 0, 0))[0]
-        self.assertEqual((edge, land, abs(rise)), (50, 50, 0))
-
-    def test_hills_stay_what_they_are(self):
-        round_hill = [1.5-1.5*math.cos(math.pi*i/15) for i in range(31)]
-        for name, pieces in dict(hill=((0, 400, 0, 0), *((400+8*i, 408+8*i, a, b) for i, (a, b) in enumerate(zip(round_hill, round_hill[1:]))),
-                                       (640, 960, 0, 0)),
-                                 bump=((0, 400, 0, 0), (400, 404, 0, .2), (404, 408, .2, 0), (408, 960, 0, 0)),
-                                 kerb=((0, 400, 0, 0), (401, 960, -.2, -.2)),
-                                 slit=((0, 440, 0, 0), (442, 960, 0, 0)),
-                                 ditch=((0, 440, 0, 0), (460, 960, 0, 0)),
-                                 ramp_up=((0, 400, 0, 0), (400, 440, 0, 8), (440, 960, 8, 8))).items():
-            with self.subTest(name):
-                ground = street(*pieces)
-                before = line(ground, 120)  # A gap that a car rolls over without a ramp stays closed.
-                found, heights, left = jumps.find(ground, before, (4, 110))
-                if name == "ramp_up":  # A ramp onto a plateau throws a fast car up as well.
-                    self.assertEqual([row[1:3] for row in found], [[55, 55]])
-                else:
-                    self.assertEqual((found, left, heights), ([], [], before))
-
-    def test_a_street_below_the_gap_is_not_the_other_side(self):
-        pieces = (0, 400, 0, 0), (400, 440, 0, 8), (460, 960, 5, 5)
-        self.assertEqual(find(*pieces, (430, 480, -4, -4))[0], find(*pieces)[0])
-
-    def test_no_jump_without_a_reason(self):
-        ramp = (0, 400, 0, 0), (400, 440, 0, 8)
-        for reason, pieces, more in (
-                ("nobody gets across", (*ramp, (500, 960, 5, 5)), {}),
-                ("nobody gets across", ((0, 440, 0, 0), (472, 960, 1, 1)), {}),
-                ("at the line", (*ramp, (460, 960, 5, 5)), dict(race=(52, 110))),
-                ("at the line", (*ramp, (460, 960, 5, 5)), dict(race=(4, 57))),
-                ("too close to another one", (*ramp, (460, 500, 5, 5), (500, 552, 5, 12.8), (568, 960, 11, 11)), {})):
-            found, _, left = find(*pieces, **more)
-            self.assertEqual([row["reason"] for row in left], [reason], pieces)
-            self.assertEqual(len(found), int(reason.startswith("too close")))
-
-    def test_ground_of_polygons(self):
-        """The same from the polygons of a file. The street is open, so the table begins behind its seam."""
-        pieces = (-160, 400, 10, 10), (400, 440, 10, 18), (460, 1200, 15, 15)
-        planes = b""
-        for start, end, a, b in pieces:
-            for west in range(start, end, 40):
-                east = min(west+40, end)
-                low, high = (a+(b-a)*(x-start)/(end-start) for x in (west, east))
-                planes += struct.pack("<3xBh2x12h", 16, int(low), 8*west, 8*east, 8*east, 8*west, -64, -64, 64, 64,
-                                      *(round(256*(h-int(low))) for h in (low, high, high, low)))
-        raw = struct.pack("<II", 0x34132, len(planes))+planes
-        count, meta = 160, dict(finish=120, seam=140)
-        points = [complex(8*(i if i < 140 else i-160), 0) for i in range(count)]
-        heights = line(lambda metre, aside: [h for start, end, a, b in pieces for h in [a+(b-a)*(metre-start)/(end-start)]
-                                             if start <= metre <= end], 140)+[10]*20
-        found = convert.flights(raw, points, heights, meta)
-        self.assertEqual((meta["jumps"], meta["no_jumps"]), ([[50, 55, 58, 160]], []))
-        self.assertEqual([round(h, 1) for h in found[54:60]], [16.4, 18, 17, 16, 15, 15])
-        self.assertEqual((found[:50], found[140:]), ([10]*50, [10]*20))
-
-    def test_only_ramps_are_steep_on_the_board(self):
-        road = [(0, slope, 500, 0) for slope in (10, 90, -90, 160, 160, -100, -100, 0, *[-90]*12)]
-        flat = [row[1] for row in convert.paved(road, {})]
-        self.assertEqual(flat, [10, 55, -55, 55, 55, -55, -55, 0, *[-55]*12])
-        self.assertEqual([row[1] for row in convert.paved(road, dict(jumps=[[3, 5, 7, 160]]))],
-                         [10, 55, -55, 160, 160, -100, -100, 0, *[-90]*7, *[-55]*5])
-        text = "\n".join(convert.extras(dict(jumps=[[3, 5, 7, 160]])))
-        self.assertIn("COURSE_JUMPS 1", text)
-        self.assertIn("{3,5,7,160}", text.replace(" ", ""))
-        self.assertNotIn("JUMPS", "\n".join(convert.extras({})))
-
-    def test_what_the_program_prints(self):
-        """A ramp of 40 m with a gap of 20 m in the middle of a street, and another one that only its left side has."""
-        marks = ((b"ForwardStartLine", 104), (b"ForwardFinishLine", 904), (b"BackwardStartLine", 880), (b"BackwardFinishLine", 160))
-        middle = (-100, 400, 0, 0), (400, 440, 0, 8), (460, 1200, 5, 5)
-        with tempfile.TemporaryDirectory() as folder:
-            (Path(folder)/"Tracks").mkdir()
-            (Path(folder)/"Tracks/TRACKB1102.lzc").write_bytes(street_file(*marks, ground=middle))
-            there, back = (jumps.facts(folder, number) for number in (1102, 2102))
-        jump, = there["jumps"]
-        self.assertEqual({key: jump[key] for key in ("percent", "gap", "lower")}, dict(percent=20, gap=19, lower=3))
-        self.assertAlmostEqual(jump["at"], 440-104, delta=1)
-        self.assertEqual((there["course"], there["metres"], there["left"], there["beside"], there["steep_sectors"]), (1102, 800, [], {}, 0))
-        self.assertEqual(back["jumps"], [])
+    """What it says about gaps. tests/test_hills.py has how it finds them."""
+    def test_hills_are_steep_on_the_board(self):
+        road = [(0, slope, 500, 0) for slope in (10, 90, -90, 160, 160, -100, -100, 0, 700, -90)]
+        gap = dict(jumps=[[3, 5, 7]])
+        self.assertEqual([row[1] for row in convert.paved(road, gap)], [10, 90, -90, 160, 160, -100, -100, 0, 400, -90])
+        self.assertEqual(convert.extras(gap, road), ["#define COURSE_HILLS 1", "#define COURSE_JUMPS 1",
+                                                     "static const short course_jumps[][3]={{3,5,7},};"])
+        # Without any the race program stays the same. So it does on a drag strip, whose road is less steep then.
+        flat = [(0, slope, 500, 0) for slope in (10, 55, -55)]
+        self.assertEqual((convert.extras({}, flat), convert.paved(flat, {})), ([], flat))
+        strip = dict(lanes=[[0]*4]*10, closures=[], walls=[])
+        self.assertFalse(any("HILLS" in line for line in convert.extras(strip, road)))
+        self.assertEqual([row[1] for row in convert.paved(road, strip)], [10, 55, -55, 55, 55, -55, -55, 0, 55, -55])
 
     def test_a_build_writes_them_down(self):
         """The checks look there for a race with a jump."""
         with tempfile.TemporaryDirectory() as folder:
-            told = driver.tell(folder, {1102: dict(jumps=[[5, 10, 13, 160], [30, 35, 35, 60]], no_jumps=[dict(reason="at the line", sector=3)]),
-                                        1001: {}})
+            told = driver.tell(folder, {1102: dict(jumps=[[5, 10, 13], [30, 35, 38]], no_jumps=[dict(reason="at the line", sector=3)]), 1001: {}})
             self.assertEqual(told, dict(jumps=2, left={"at the line": 1}))
-            driver.tell(folder, {2102: dict(jumps=[[7, 9, 9, 60]])})
+            driver.tell(folder, {2102: dict(jumps=[[7, 9, 12]])})
             rows = json.loads((Path(folder)/driver.JUMPS).read_bytes())
             self.assertEqual((sorted(rows), rows["1102"]["left"]), (["1001", "1102", "2102"], [dict(reason="at the line", sector=3)]))
             game = SimpleNamespace(original=Path(folder), courses=[dict(name=name) for name in ("1001", "1102", "1103", "2102")])
@@ -179,9 +73,10 @@ class Converter(unittest.TestCase):
 
 
 class Guest(unittest.TestCase):
-    """A ramp with a gap, and a crest. The road rises 8 m on five sectors, falls 3 m across the gap, and later 8 m again."""
-    JUMPS = [5, 10, 13, 160], [39, 45, 45, 160]
-    SLOPES = [0]*5+[160]*5+[-100]*3+[0]*26+[0]+[160]*5+[-160]*5+[0]*50
+    """A ramp of 8 m with a gap behind it, the same ramp with road behind it, and a round hill."""
+    JUMPS = [5, 10, 13],
+    SLOPES = [0]*5+[160]*5+[-100]*3+[0]*27+[160]*5+[-160]*5+[0]*30+[40, 80, 40, 0, -40, -80, -40]+[0]*40
+    HILL = 80
 
     @classmethod
     def setUpClass(cls):
@@ -193,36 +88,49 @@ class Guest(unittest.TestCase):
         cars = [(round(256*speed), round(256*metre), steps) for speed, metre, steps in cars]
         return [(first, steps) for first, *steps in run(self.exe, head, *cars)]
 
-    def level(self, metre):
-        """The height of the line of the road, in metres."""
-        sector, rest = divmod(metre, 8)
-        return (sum(self.SLOPES[:int(sector)])+self.SLOPES[int(sector)]*rest/8)/100
+    def slope(self, metre):
+        """From the middle of a sector to that of the next one the road bends evenly. Where it falls away by more than 20 percent at
+        once, it has an edge."""
+        sector, rest = divmod((metre+4)/8, 1)
+        a, b = self.SLOPES[int(sector)-1]/800, self.SLOPES[int(sector)]/800
+        return (a if rest < .5 else b) if a-b > .2 else a+(b-a)*rest
 
-    def fly(self, edge, rise, speed):
-        """Where a car comes down, how high it is above the road at most, and how fast the road stops it."""
-        x, z, v, high, step = 8.*edge, self.level(8*edge), speed*rise/800, 0, 1/6000
+    def fly(self, edge, speed):
+        """Where a car comes down that leaves the road there, how high it is above the road at most, and how fast the road stops it."""
+        x, over, v, high, step = 8.*edge, 0., speed*self.slope(8*edge-.01), 0, 1/6000
         while True:
-            x, z, v = x+speed*step, z+v*step, v-9.81*step
-            over = z-self.level(x)
+            x, v = x+speed*step, v-9.81*step
+            over += (v-speed*self.slope(x))*step
             high = max(high, over)
-            if over <= 0 and x > 8*edge+.1:
-                return x, high, speed*self.SLOPES[int(x//8)]/800-v
+            if over <= 0 and x > 8*edge+.5:
+                return x, high, speed*self.slope(x)-v
 
     def test_cars_fly_as_they_would(self):
         speeds = 25, 33, 45, 60
-        for edge, rise in ((10, 160), (45, 160)):
+        for edge in 10, 45:
             # Some of these are right on the edge after one of their steps.
-            for speed, (_, steps) in zip(speeds, self.drive(*((speed, 8*edge-30, 210) for speed in speeds)), strict=True):
+            for speed, (_, steps) in zip(speeds, self.drive(*((speed, 8*edge-30, 240) for speed in speeds)), strict=True):
                 with self.subTest(edge=edge, speed=speed):
                     states = [state for _, state, _, _ in steps]
                     off, down = states.index(AIR), states.index(LANDED)
-                    self.assertEqual(states, [CLEAR]*off+[AIR]*(down-off)+[LANDED]+[CLEAR]*(len(states)-down-1))
-                    self.assertEqual(steps[off-1][0]//2048, edge-1)
-                    place, high, hard = self.fly(edge, rise, speed)
+                    # The wheels hang down by 10 cm, so they touch the road a little before it carries the car.
+                    touch = next(i for i in range(off, down+1) if steps[i][2] <= 10*4096)
+                    self.assertLess(down-touch, 3)
+                    self.assertEqual(states, [CLEAR]*off+[AIR]*(touch-off)+[CLEAR]*(down-touch)+[LANDED]+[CLEAR]*(len(states)-down-1))
+                    self.assertAlmostEqual(steps[off][0]/2048, edge, delta=.6)
+                    place, high, hard = self.fly(edge, speed)
                     self.assertAlmostEqual(steps[down][0]/256, place, delta=1.5*speed/60)
-                    self.assertAlmostEqual(max(air for _, _, air, _ in steps)/100, high, delta=.15)
-                    self.assertAlmostEqual(steps[down][3]/256, hard, delta=.3)
+                    self.assertAlmostEqual(max(air for _, _, air, _ in steps)/409600, high, delta=.2)
+                    self.assertAlmostEqual(steps[down][3]/256, hard, delta=.4)
                     self.assertEqual(steps[down][2], 0)
+
+    def test_only_the_fast_ones_fly_over_a_round_hill(self):
+        """It bends by 5 percent in 8 m. At 9.81 m/s2 a car follows that up to 39.6 m/s."""
+        for speed, (_, steps) in zip((20, 30, 38, 46, 60), self.drive(*((speed, 8*self.HILL-20, 200) for speed in (20, 30, 38, 46, 60)))):
+            flown = [at/2048 for at, state, _, _ in steps if state == AIR]
+            self.assertEqual(bool(flown), speed > 40, speed)
+            if flown:
+                self.assertTrue(self.HILL+2 < flown[0] < self.HILL+6, flown[0])
 
     def test_who_is_too_slow_is_lost(self):
         (_, far), (_, slow), (_, crest) = self.drive((16, 50, 300), (6, 60, 500), (6, 340, 500))
@@ -231,9 +139,10 @@ class Guest(unittest.TestCase):
             self.assertTrue(lost and 10 <= lost[0] <= 13, lost)
         self.assertTrue(all(state != LOST for _, state, _, _ in crest))  # There is road behind a crest.
 
-    def test_backwards_and_elsewhere_nobody_flies(self):
-        (_, steps), = self.drive((40, 130, 300))  # From behind the gap to before the crest.
-        self.assertTrue(all(state == CLEAR for at, state, _, _ in steps if at < 45*2048))
+    def test_on_a_level_road_nobody_flies(self):
+        (_, steps), = self.drive((60, 130, 170))  # From behind the gap to before the second ramp.
+        self.assertLess(steps[-1][0], 40*2048)
+        self.assertEqual({(state, air, hit) for _, state, air, hit in steps}, {(CLEAR, 0, 0)})
 
     def test_the_traffic_keeps_away(self):
         """It sees the next ramp with a gap, and it never comes back on the road near one. A crest is no reason."""
@@ -247,10 +156,16 @@ class Guest(unittest.TestCase):
             else:
                 self.assertGreaterEqual(first[1]//2048, 19)
 
+    def test_where_the_road_goes_on(self):
+        """Behind the gap, if there is one in the way. If not, where the sector begins."""
+        for metre, beyond in ((20, 13), (84, 13), (103, 13), (104, 13), (110, 13), (330, 41)):
+            (first, _), = self.drive((20, metre, 0))
+            self.assertEqual(first[2], 2048*beyond, metre)
+
 
 class Camera(unittest.TestCase):
     """A straight road with the long jump of the other cars twice, 240 m apart, and a low one behind them."""
-    JUMPS = [5, 10, 13, 160], [35, 40, 43, 160], [75, 78, 78, 60]
+    JUMPS = [5, 10, 13], [35, 40, 43]
     SLOPES = ([0]*5+[160]*5+[-266]*3+[0]*17)*2+[0]*15+[20, 40, 60]+[-120]+[0]*50
     WIDE = 800
 
@@ -259,11 +174,13 @@ class Camera(unittest.TestCase):
         cls.exe = harness(cls, "watch")
 
     def watch(self, *drives, slopes=SLOPES, jumps=JUMPS, bends=[0]*200):
-        """Each has a speed in m/s, a place beside the middle of the road, the metre where it starts, a choice, and its pictures."""
+        """Each has a speed in m/s, a place beside the middle of the road, the metre where it starts, a choice, its pictures, and a pedal
+        if it does not keep its speed."""
         head = [len(slopes), len(jumps), *(n for row in zip(bends, slopes) for n in (*row, self.WIDE)), *(n for row in jumps for n in row)]
-        names = "steps view back at air place left focal x y lift"
+        names = "steps view back at air place left focal x y lift tilt climb speed"
         return [[dict(zip(names.split(), row, strict=True)) for row in found] for found in run(self.exe, head, *(
-            (round(256*speed), round(256*aside), round(256*metre), choice, pictures) for speed, aside, metre, choice, pictures in drives))]
+            (round(256*speed), round(256*aside), round(256*metre), choice, pictures, *(pedal or (2,)))
+            for speed, aside, metre, choice, pictures, *pedal in drives))]
 
     def level(self, place):
         """The height of the line of the road, in metres."""
@@ -346,11 +263,47 @@ class Camera(unittest.TestCase):
         for between, wanted in ((6, 1), (22, 2)):
             slopes = ([0]*5+[100]*3+[-100]*3+[0]*between)*2+[0]*60
             edges = [8, 8+11+between]
-            pictures, = self.watch((45, 0, 40, 3, 400), slopes=slopes, jumps=[[edge-3, edge, edge+3, 100] for edge in edges])
+            pictures, = self.watch((45, 0, 40, 3, 400), slopes=slopes, jumps=[[edge-3, edge, edge+3] for edge in edges])
             flights = [p["air"] > 0 for p in pictures]
             views = [p["view"] == JUMP for p in pictures]
             for seen, count in ((flights, 2), (views, wanted)):
                 self.assertEqual(sum(after and not before for before, after in zip(seen, seen[1:])), count)
+
+    def test_hills_pull(self):
+        """A car on a hill gets that part of its weight that points down the road, and nothing in the air."""
+        def gains(speed, slope, pedal):
+            steps, = self.watch((speed, 0, 40, 0, 31, pedal), slopes=[slope]*200, jumps=[])
+            return (steps[-1]["speed"]-steps[0]["speed"])/256
+
+        for speed in 8, 30:
+            for pedal in 0, 1:
+                level = gains(speed, 0, pedal)
+                for slope in -240, -80, 80, 240:
+                    # The engine pulls a little less when the car is faster.
+                    self.assertAlmostEqual(gains(speed, slope, pedal)-level, -9.81*slope/800, delta=.3 if pedal else .15, msg=(speed, slope, pedal))
+        # Without a pedal it stays where it has come to a stop, also with the brake. With the throttle it gets up any hill of the game.
+        for slope in -240, 240:
+            self.assertEqual((gains(0, slope, 0), gains(0, abs(slope), 1) > 1), (0, True))
+            steps, = self.watch((3, 0, 40, 0, 240, 0), slopes=[240]*200, jumps=[])
+            self.assertEqual((steps[-1]["speed"], steps[-1]["at"]), (0, steps[-60]["at"]))
+        flown, = self.watch((40, 0, 60, 0, 60, 0), slopes=[0]*5+[160]*5+[-400]*60+[0]*60, jumps=[])
+        self.assertEqual(len({p["speed"] for p in flown if p["air"] > 0}), 1)
+
+    def test_it_tips_with_the_road(self):
+        """Down a hill the camera goes along with the road, so that one sees where that leads. Up it does so only a little. It never
+        stays so far behind that the eye would come below the road behind the car."""
+        slopes = [0]*12+[-60, -120, -180]+[-240]*16+[-180, -120, -60]+[0]*12+[60, 120, 180]+[240]*12+[180, 120, 60]+[0]*60
+        pictures, = self.watch((20, 0, 40, 0, 1000), slopes=slopes, jumps=[])
+        before = None
+        for p in pictures:
+            sector, rest = divmod(p["at"]/2048+.5, 1)
+            slope = slopes[int(sector)-1]+(slopes[int(sector)]-slopes[int(sector)-1])*rest
+            self.assertAlmostEqual(p["climb"], slope, delta=16)
+            self.assertTrue(-240 <= p["tilt"] <= min(64, slope+120) and p["lift"] == 0, p)
+            self.assertLess(abs(p["tilt"]-(p["tilt"] if before is None else before)), 20)
+            before = p["tilt"]
+        for sector, tilt in ((5, 0), (26, -240), (45, 0), (58, 64), (80, 0)):
+            self.assertAlmostEqual(next(p["tilt"] for p in pictures if p["at"] >= 2048*sector), tilt, delta=6)
 
 
 if __name__ == "__main__":

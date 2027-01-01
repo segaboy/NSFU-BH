@@ -309,23 +309,26 @@ class Street(unittest.TestCase):
                         for rows in [(xy(p[1])[1], xy(p[5])[1])]]
                 self.assertFalse([rows for rows in kept if top+1.5 < sum(rows)/2 < bottom-1.5])
 
-    def test_a_ramp_hides_the_lights_behind_it(self):
-        """The wet road below its end is out of sight, and what shone there would lie on the ramp."""
+    def test_a_crest_hides_the_lights_behind_it(self):
+        """The wet road below is out of sight, and what shone there would lie on the way up. It is the same whether the road goes on
+        behind the crest or has a gap there."""
         hidden = 0
         for step in range(0, 3*2048, 173):
             away = 670+(15*2048-10*2048-step)*100/256
             # The car drives on level ground up to the ramp, which is 32 m long and 2.4 m high.
             up = 60*max(0, (step/2048+10-11))
             lip = 190+400*(260+up-240)/away
-            closed, gone = (self.scene(10*2048+step, 0, STEEP=0, GAP="15:3:60", **more) for more in (dict(CLOSED=1), {}))
+            level, crest, gap = (self.scene(10*2048+step, 0, STEEP=0, **more)
+                                 for more in ({}, dict(GAP="15:3:60", CLOSED=1), dict(GAP="15:3:60")))
             lights = [[(xy(p[1])[1]+(xy(p[3])[0]-xy(p[1])[0])/4, 4*40000/max(1, xy(p[3])[0]-xy(p[1])[0])) for p in scene
                        if p[0] >> 24 == 0x2e and p[4] >> 16 == 0xba and p[2] & 255 == 128 and xy(p[7])[0]-xy(p[5])[0] > xy(p[3])[0]-xy(p[1])[0] > 0]
-                      for scene in (closed, gone)]
-            behind = [[row for row in rows if row[1] > away*1.1] for rows in lights]
-            hidden += len(behind[0])-len(behind[1])
-            self.assertTrue(all(y <= lip+2.5 for y, _ in behind[1]), (step, lip, behind[1]))
-            self.assertEqual(*([row for row in rows if row[1] < away*.9] for rows in lights))
-        self.assertGreater(hidden, 20)
+                      for scene in (level, crest, gap)]
+            level, *behind = ([row for row in rows if row[1] > away*1.1] for rows in lights)
+            for rows in behind:
+                hidden += len(level)-len(rows)
+                self.assertTrue(all(y <= lip+2.5 for y, _ in rows), (step, lip, rows))
+            self.assertEqual(*([row for row in rows if row[1] < away*.9] for rows in lights[1:]))
+        self.assertGreater(hidden, 300)
 
     def test_a_longer_lens(self):
         """The camera beside a jump sees what is twice as far away as large as the others, all around the same point."""
