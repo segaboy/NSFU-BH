@@ -362,15 +362,16 @@ def tangents(points, seam=None):
 
 @lru_cache(maxsize=2)
 def ground_grid(raw):
-    """The polygons of ground and walls in cells of 32 m, and how many there are."""
+    """The polygons of ground and walls in cells of 32 m, and how many there are. Above the eight flags of each one is the number of
+    its surface, see SURFACES in grounds.py."""
     ranges = [(p, q) for t, p, q in chunks(raw) if t == 0x34132]
     require(len(ranges) == 1, "expected one track polygon table")
     a, b = ranges[0]
     require((b - a) % 32 == 0 and 0 < b - a <= 32 * 65536, "bad track polygon table")
     grid = defaultdict(list)
     entries = 0
-    for record in struct.iter_unpack("<3xBh2x12h", memoryview(raw)[a:b]):
-        flags, high, *coords = record
+    for record in struct.iter_unpack("<2x2Bh2x12h", memoryview(raw)[a:b]):
+        surface, flags, high, *coords = record
         if flags & 8:
             continue
         size = 4 if flags & 16 else 3
@@ -382,7 +383,7 @@ def ground_grid(raw):
             for v in range(int(min(y)), int(max(y)) + 1):
                 entries += 1
                 require(entries <= 500_000, "collision grid exceeds budget")
-                grid[u, v].append((flags, shape, heights))
+                grid[u, v].append((flags | surface << 8, shape, heights))
     return grid, (b - a) // 32
 
 

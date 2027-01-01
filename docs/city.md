@@ -384,3 +384,12 @@ python -B scripts/survey.py $pkg "$local\sheets" --jobs 4
 A sheet of a two-minute race has thirty pictures, each with the second of its race. `--courses` takes the numbers of
 some courses, and `--every` another number of seconds. Sheets of the real game show its streets, so keep them on
 your PC.
+
+`scripts/grounds.py` looks down on the original itself, up to 40 m to both sides of a course. It says how much room there
+is between the pavement and the first wall, what lies there by the names of its pictures, with its colour and height, how
+much of it has no floor at all, and which surfaces the road has. The last line adds up all courses: what lies how many
+metres beside the middle. `--pictures` also draws each course from above with its bends taken out:
+
+```powershell
+python -B scripts/grounds.py --data $data --courses 1001 1102 --pictures "$local\grounds"
+```

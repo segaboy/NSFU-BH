@@ -35,8 +35,8 @@ SONGS = (                         # In the order of the file, which starts with 
 
 # -------------------------------------------------------------------- file
 
-def streams(raw):
-    """What is in the file: for each piece its header, and for each block of it the place of both sides, its end and its samples."""
+def streams(raw, sides=2, rate=RATE):
+    """What is in the file: for each piece of it, and for each block of that, the place of both sides, its end and its samples."""
     found, at = [], 0
     try:
         while (at := _filled(raw, at)) < len(raw):
@@ -49,10 +49,11 @@ def streams(raw):
                 if tag == b"SCCl":
                     says = number     # How many blocks there are.
                 if tag == b"SCDl":
-                    places = [at+20+place for place in struct.unpack_from("<2I", raw, at+12)]
+                    places = [at+12+4*sides+place for place in struct.unpack_from(f"<{sides}I", raw, at+12)]
                     blocks.append((places, at+size, number & 0x7fffffff))
                 at += size
-            require(about.get(0x82) == 2 and about.get(0x84, RATE) == RATE and 0xa0 not in about, "a song of a kind that this cannot read")
+            require(about.get(0x82, 1) == sides and about.get(0x84, RATE) == rate and 0xa0 not in about,
+                    "a song of a kind that this cannot read")
             require(says in (None, len(blocks)) and sum(count for *_, count in blocks) == about.get(0x85), "a song has lost some blocks")
             found.append(blocks)
     except (IndexError, struct.error) as error:
@@ -123,7 +124,7 @@ def played(which, adds):
 def unpacked(raw, blocks):
     """The samples of a song, with a column for each side."""
     both = []
-    for which in (0, 1):
+    for which in range(len(blocks[0][0])):
         starts = [frames(raw, places[which], end, count) for places, end, count in blocks]
         both.append(played(*steps(raw, np.concatenate(starts))))
     # A block can end within a frame. The next one starts with a new frame then.
