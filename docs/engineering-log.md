@@ -47,6 +47,12 @@ sparks needed no repair in the game. Four faults were in the check:
 | TRACK RECORD BEATEN is missing | The board notes the times of its first 1,024 frames only. A longer run could end while a picture was half drawn, and nobody noticed. The check now works out when the last frame came |
 | No page of the rankings is without a place | A real career has a place on every page earlier than the made-up one. The check now goes back to an earlier day of it |
 
+Its films showed three small faults of the game, which are repaired here. The options of a pause push the
+car aside, and every spark that was in the air drew a long line to the place where it had been. While the
+game of another player loaded, the name beside LOADING was that of the player before. And then the street
+stood empty for most of a second before the car came. Now LOADING stays until it is there. The cases
+`sparks` and `players` look at all of it.
+
 ### Checks
 
 All of them ran on one build of the made-up game, without a display.

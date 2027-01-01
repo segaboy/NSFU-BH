@@ -165,7 +165,8 @@ static void near_sparks(void) {
         Spark *s=spark+i;
         if(!s->left) continue;
         if(!glint_see(s->x,s->y,s->z) || glint_x<0 || glint_x>639 || glint_y>479) { s->left=0; continue; }
-        const unsigned to=near_pt(glint_x,glint_y), last=s->seen?s->seen:from?from:to;
+        /* In a pause it stands still, and the pages of the options push the car aside. */
+        const unsigned to=near_pt(glint_x,glint_y), last=JOB->phase==3?to:s->seen?s->seen:from?from:to;
         int thick=bound(1+(glint_scale>>15),2,6), level=mag((int16_t)last-glint_x)>mag(((int)last>>16)-glint_y);
         tri(to,near_pt(glint_x+(level?0:thick),glint_y+(level?thick:0)),last,ember[(s->left+3)>>2]);
         if(JOB->phase!=3) s->seen=to;

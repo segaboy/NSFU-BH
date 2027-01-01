@@ -1536,7 +1536,8 @@ def handled(game, folder, seconds):
 
 def scraped(game, folder, seconds):
     """Sparks. A car that leans on a wall sends a shower of them back along it, and they are in the picture. Without a wall there are
-    none, and that run ends before a bend brings one. The race is the same one from the bumper and with a look back."""
+    none, and that run ends before a bend brings one. The race is the same one from the bumper and with a look back. In a pause the
+    options push the car aside, and the sparks do not draw lines to where they were."""
     header = (Path(__file__).resolve().parents[1]/"src"/"foreground.h").read_text(encoding="utf-8")
     embers = [int(word, 16) for word in re.search(r"ember\[\]=\{([^}]*)\}", header)[1].split(",")]
     embers = [(rgb >> 19 & 31) | (rgb >> 11 & 31) << 5 | (rgb >> 3 & 31) << 10 for rgb in embers]
@@ -1545,15 +1546,19 @@ def scraped(game, folder, seconds):
     way, lean = BOOT+OPEN_RACE+start(TO_FREE)+[(GAS, COUNTDOWN+150)], GAS | RIGHT
     runs = {}
     for name, steps in (("run", [(lean, 80)]), ("without", [(GAS, 30)]), ("bumper", [(lean | CAMERA, 2), (lean, 18)]*2+[(lean, 40)]),
-                        ("back", [(lean, 60), (lean | BEHIND, 20)])):
+                        ("back", [(lean, 60), (lean | BEHIND, 20)]),
+                        ("pause", [(lean, 80), *tap(PAUSE), *tap(DOWN, 2), *tap(SPACE), (0, 30)])):
         run = runs[name] = play(game, way+steps, folder/name, peek=peek)
-        require(run.state["phase"] == RACING and max(run.costs) < 33_000, f"{name}: phase {run.state['phase']}, {max(run.costs)} us")
+        require(run.state["phase"] == (PAUSED if name == "pause" else RACING) and max(run.costs) < 33_000,
+                f"{name}: phase {run.state['phase']}, {max(run.costs)} us")
     require(not runs["without"].state["hits"], "the drive without a wall hits something")
-    many, none = ((struct.unpack("<I", run.peeked[0])[0], sum(int(np.isin(np.frombuffer(row, "<u2") & 32767, embers).sum())
-                  for row in run.peeked[1:])) for run in (runs["run"], runs["without"]))
+    many, none, still = ((struct.unpack("<I", run.peeked[0])[0], sum(int(np.isin(np.frombuffer(row, "<u2") & 32767, embers).sum())
+                         for row in run.peeked[1:])) for run in (runs["run"], runs["without"], runs["pause"]))
     require(many[0] > 20 and many[1] > 40 and not none[0] and many[1] > 4*none[1], f"sparks and their dots: {many} at a wall, {none} without")
+    require(still[0] > 20 and still[1] <= many[1], f"sparks and their dots: {still} in a pause, {many} before")
     moves = "distance", "lateral", "speed", "hits", "gear"
-    ways = {name: (*(run.state[key] for key in moves), struct.unpack("<I", run.peeked[0])[0]) for name, run in runs.items() if name != "without"}
+    ways = {name: (*(run.state[key] for key in moves), struct.unpack("<I", run.peeked[0])[0]) for name, run in runs.items()
+            if name not in ("without", "pause")}
     require(len(set(ways.values())) == 1 and runs["bumper"].state["view"] == BUMPER[0] and runs["back"].state["phase"] == RACING,
             f"another race: {ways}, view {runs['bumper'].state['view']}")
     return dict(sparks=many[0], dots=many[1], hits=runs["run"].state["hits"], kmh=runs["run"].state["speed"],
@@ -2725,8 +2730,9 @@ def named(game, folder, seconds):
 
 
 def several(game, folder, seconds):
-    """A second player starts without anything, and the first one finds everything again. With more than one, the game begins with
-    the question who is here. Nobody gets a name that another one has. A player who is deleted leaves the save file."""
+    """A second player starts without anything, and the first one finds everything again. While a game loads, the name of its player
+    is there. With more than one, the game begins with the question who is here. Nobody gets a name that another one has. A player
+    who is deleted leaves the save file."""
     def pages():
         """The words of each place in the save file, and behind them those of the one who plays. The menu notes its car in two of them
         and the turn of the songs in another one."""
@@ -2750,8 +2756,22 @@ def several(game, folder, seconds):
     else:
         quiet(game, save)
         look("name", OPEN_PLAYERS+tap(SPACE)+typed("NOVA"))
-    first = pages()[-1]
-    run = look("new", OPEN_PLAYERS+tap(DOWN)+tap(SPACE)+typed("KIM")+[(0, 45)], main)
+    play(game, BOOT+OPEN_GARAGE+fit(1, 0)+[(0, 30)], folder/"garage", save=save)
+    first, kept, new = pages()[-1], save.read_bytes(), OPEN_PLAYERS+tap(DOWN)+tap(SPACE)+typed("KIM")
+    sheet = Writing(game, (36, 363, "LOADING"), (122, 363, "KIM "))
+    for frames in range(2):  # Before and after the new page comes to the place of the old one.
+        sheet.check(play(game, BOOT+new[:-2]+[(SPACE, frames)], folder/f"loading-{frames}", save=save, peek=sheet.peek))
+        save.write_bytes(kept)
+    # LOADING stays until the car of the new player is there, if it is another one. Another disc takes longer for the program.
+    for frames in range(4, 60, 8):
+        run = play(game, BOOT+new+[(0, frames)], folder/f"waiting-{frames}", save=save, peek=sheet.peek)
+        save.write_bytes(kept)
+        if run.stamps and run.session["boots"]:
+            break
+    waited = run.session["car"] != run.session["mesh_car"]
+    if waited:
+        sheet.check(run)
+    run = look("new", new+[(0, 45)], main)
     mine, *rest, now = pages()
     require((run.name, run.place, run.session["boots"]) == ("KIM", 1, 1), f"another player: {run.name!r} in place {run.place}")
     require(mine == first and not any(any(row[:1]) for row in rest), "the first player's page is another one")
@@ -2767,7 +2787,7 @@ def several(game, folder, seconds):
     require(taken.name == "NOVA" and pages()[-1] == first, "two players have the same name")
     run = look("gone", tap(DOWN)+tap(RIGHT)+tap(SPACE)*2, *rows("NOVA", "NEW PLAYER"))
     require(run.name == "NOVA" and pages()[-1] == first and not any(pages()[1]), "a page is still there")
-    return dict(players=["NOVA", "KIM"], slowest_us=max(run.costs))
+    return dict(players=["NOVA", "KIM"], waited=waited, slowest_us=max(run.costs))
 
 
 def climbed(me, ranks, win):

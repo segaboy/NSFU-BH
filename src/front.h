@@ -20,6 +20,7 @@ enum { READ_NOTHING, READ_KIT, READ_MESH, READ_ROW, READ_TEXT, READ_SHAPES, READ
 enum { LAUNCH_NOT, LAUNCH_FITTING, LAUNCH_PLAYER, LAUNCH_LOADING };
 
 static int front_page, front_row, front_launch;
+static int front_empty; /* The game of another player has begun, and its car is not there yet. */
 static int front_last[QUICK_KINDS]; /* The course that the player picked last for each kind of event. */
 static int front_group;          /* Of the records page. */
 static unsigned front_pick, front_reading, front_want, front_tries;
@@ -515,7 +516,7 @@ static void front_boot(void) {
         HUB->car=car && car<=disc->cars?car-1:0;
         HUB->tune=car && RECORDS->menu_tune<front_tunes(HUB->car)?RECORDS->menu_tune:0;
         if(career_here()) career_check(CAREER,SAVE,disc->cars);
-        if(HUB->other) unsaved=1;
+        if(HUB->other) unsaved=front_empty=1;
         HUB->other=HUB->bare=0;
     }
     JOB->riders=HUB_DISC->cast.sectors && CAST->magic==CAST_MAGIC;
@@ -1292,11 +1293,13 @@ static void front_draw(void) {
         h_text(46,410,"DISC ERROR",H_HOT);
         h_char(160,410,'0'+HUB->error%10,H_HOT);
     }
-    if(front_launch) {
+    if(HUB->mesh_car==HUB->car) front_empty=0;
+    if(front_launch || front_empty) {
         h_line(20,352,290,34,0x071526);
         h_line(20,352,290,3,0xffcb45);
         h_text(36,363,"LOADING",H_GOLD);
-        h_text(122,363,front_launch==LAUNCH_PLAYER || HUB->other?player_name:HUB_DISC->course[front_pick].title,H_WHITE);
+        h_text(122,363,front_launch==LAUNCH_PLAYER?player_coming():HUB->other || front_empty?player_name:HUB_DISC->course[front_pick].title,
+               H_WHITE);
     }
     song_draw();
 }
