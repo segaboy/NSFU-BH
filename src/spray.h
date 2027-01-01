@@ -119,6 +119,7 @@ static void spray_draw(void) {
 #endif
     SprayPair *p=spray_pairs+head;
     p->density=0;
+#ifndef NSFU_HUB // smoke.h has clouds for it.
     // Each side sheds at 15 Hz and advects for eight frames. Emit on
     // first breakaway even when the first half of the pair has passed.
     if(haze && !spray_pairs[(head+7)&7].density) {
@@ -139,6 +140,7 @@ static void spray_draw(void) {
             spray_patch(x,y,ZOOM(v,15+4*t),ZOOM(v,9+3*t),side*(5+t),tint,n&4);
         }
     }
+#endif
     // Low, elongated water fans beneath the higher, drifting mist.
     if(jet>4) {
         for(int side=-1;side<=1;side+=2) {

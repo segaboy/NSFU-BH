@@ -29,6 +29,8 @@ papers.json       the records of some tracks, a name for the player, the credits
                   player's car on their covers
 players.json      two players with a car and a career of their own, and a third one who starts from the beginning
 sparks.json       a free run in which the car leans on both walls, at last from the close camera
+smoke.json        a race with the nitrous going off before it starts, smoke behind the wheels of all cars, and two slides, one of them with
+                  a look back
 
 Those from movies.json to players.json and quick.json begin with a save file of the same name. In the first two of them the movies are
 turned on.
@@ -43,10 +45,10 @@ import struct
 import subprocess
 
 import career as story
-from check_hub import (BEHIND, BOOT, CAMERA, CHOICE, CIRCUIT, COAT, COUNTDOWN, DISPLAY, DOWN, DRESS, DRIFT, EXTRAS, FIRST, GAS, HAND, LEAD, LEFT,
-                       LOOK, NEON, OPTIONS, PAUSE, RECORDS, RESULTS, RIGHT, RIM, RUN_WON, SHELL, SPACE, SPRINT, UP, WINDOWS, Game, Labels, Loan,
-                       Palette, Run, Sheet, beginner, bits, car_and_cash, career_page, chauffeur, dump, famous, gifts, moment, new_career, next_win,
-                       owing, prepare, quiet, reach, recorded, require, save_career, schedule, started, typed)
+from check_hub import (BEHIND, BLUR, BOOT, BRAKE, CAMERA, CHOICE, CIRCUIT, COAT, COUNTDOWN, DISPLAY, DOWN, DRAG, DRESS, DRIFT, EXTRAS, FIRST, FUMES,
+                       GAS, HAND, LEAD, LEFT, LOOK, NEON, NITRO, OPTIONS, PAUSE, RECORDS, RESULTS, RIGHT, RIM, RUN_WON, SHARP, SHELL, SPACE, SPRINT,
+                       UP, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner, bits, car_and_cash, career_page, chauffeur, dump, famous,
+                       gifts, moment, new_career, next_win, owing, prepare, quiet, reach, recorded, require, save_career, schedule, started, typed)
 import line
 import looks
 import nsfu_machine as machine
@@ -73,6 +75,8 @@ PLAYED_S = 25             # The same for the race behind the list of songs.
 WON_S = 16                # And for the one with unique parts.
 SCRAPED_S = 29            # Countdown and drive of the free run along the walls.
 SCRAPES_S = 9, 15, 23     # When the car turns to one of them.
+SMOKED_S = 27             # Countdown and drive of the race with the smoke.
+RUSHED_S, SHARP_S = 36, 20  # Countdown and drive of the race with the blur, and when it stops to turn that off for a moment.
 SEEN_S = 12, 6            # The most of a movie in the film: of one from the list, and in a career.
 LENT_S = 47               # The race in the car on loan may take that long with its countdown. The film leaves a longer one early.
 FIRST_S = 34              # Countdown and drive of the first race in a car of one's own.
@@ -151,11 +155,11 @@ def keep(game, name, keys, until):
     return seconds
 
 
-def run(game, folder, name, keys, until, save=None, package=None, log=False):
+def run(game, folder, name, keys, until, save=None, package=None, log=False, peek=()):
     """Boot the board for a part of a tour, with a copy of its save file."""
     (folder/name).mkdir()
     kept = save and shutil.copyfile(save, folder/name/"Test.sav")
-    result = Run(package or game.root, "nsfu.images.json", keys, until, folder/name, save=kept, log=log)
+    result = Run(package or game.root, "nsfu.images.json", keys, until, folder/name, save=kept, log=log, peek=peek)
     require(not result.state["fault"] and result.session["magic"] and not result.session["error"], f"the tour stops at its {name}")
     require(result.state["late"] == result.session["late"] == 0, "a frame came late")
     return result
@@ -176,9 +180,9 @@ def race(game, folder, steps, number, seconds, save=None, before=(), frame=0, du
     return keys+[(began+1000*ms-FIRST, value) for ms, value in line.presses(drive.pressed[first:])], began, drive
 
 
-def repeat(game, folder, keys, until, drive, save=None):
+def repeat(game, folder, keys, until, drive, save=None, peek=()):
     """Play the whole tour on the package itself. It has to show the race that the test driver drove."""
-    film = run(game, folder, "film", keys, until, save)
+    film = run(game, folder, "film", keys, until, save, peek=peek)
     # The program with the test driver is a bit longer, so its race began some milliseconds later.
     require(film.state["phase"] == drive.state["phase"] and
             abs(film.state["distance"]-drive.state["distance"]) < 5*256 and
@@ -667,6 +671,38 @@ def scraping(game, folder):
     return keep(game, "sparks", keys, film.until)
 
 
+def smoking(game, folder):
+    """Write smoke.json. Returns its length in seconds."""
+    steps = BOOT+[(0, 30)]+press(UP, 4, 6)+press(SPACE, rest=45)+[(SPACE, 3)]
+    number = int(game.courses[0]["name"])
+    (folder/"plain").mkdir()
+    *_, plain = race(game, folder/"plain", steps, number, SMOKED_S)
+    first = bend(plain.pressed[-30*SMOKED_S:], 6)
+    second = min(bend(plain.pressed[-30*SMOKED_S:], round(first)+7), SMOKED_S-4)
+    keys, began, drive = race(game, folder, steps, number, SMOKED_S, during=[
+        (0.4, [(NITRO, 14), (0, 8), (NITRO, 24), (0, 1)]), (first, [(HAND, 20), (0, 1)]), (first+3, [(BRAKE, 40), (0, 1)]),
+        (second, [(HAND, 8), (HAND | BEHIND, 32), (BEHIND, 20), (0, 1)])])
+    film = repeat(game, folder, keys, began+1e6*SMOKED_S, drive, peek=[FUMES])
+    clouds, _, purges = struct.unpack("<3I", film.peeked[0])
+    require(purges > 20 and clouds > 2*purges+40, f"{purges} pictures with a purge, {clouds} clouds")
+    return keep(game, "smoke", keys, film.until)
+
+
+def rushing(game, folder):
+    """Write blur.json. Returns its length in seconds."""
+    # On the first strip, or on the first course where there is none. The last switch of the instruments is the one for the blur.
+    strips = game.forward(DRAG)
+    steps = (BOOT+[(0, 30)]+press(UP, 4, 6)+press(SPACE, rest=35)+press(DOWN, rest=12)+press(RIGHT, DRAG if strips else 0, 12) +
+             press(UP, rest=18)+[(SPACE, 3)])
+    switch = (press(PAUSE, rest=20)+press(DOWN, 2, 6)+press(SPACE, rest=16)+press(DOWN, 4, 4)+press(SPACE, rest=16)+press(UP, rest=20) +
+              press(SPACE, rest=45)+press(SPACE, rest=40)+press(PAUSE, 2, 10)+[(PAUSE, 3), (0, 1)])
+    number = int(game.courses[strips[0] if strips else 0]["name"])
+    keys, began, drive = race(game, folder, steps, number, RUSHED_S, during=[(SHARP_S, switch)])
+    film = repeat(game, folder, keys, began+1e6*RUSHED_S, drive, peek=[BLUR])
+    require(any(film.peeked[0]) and not film.records[OPTIONS], f"no blur at {film.state['speed']} km/h, or other options")
+    return keep(game, "blur", keys, film.until)
+
+
 def record(package, original, folder):
     """Write every tour that the package has the pages for. Returns the seconds of each, or why it has none."""
     game = Game(package, original)
@@ -684,7 +720,7 @@ def record(package, original, folder):
         (visitors, game.cast["sectors"]), (listening, drivers and game.sounds["sectors"]), (playing, drivers and game.songs["sectors"]),
         (screening, game.movies["sectors"]), (prologue, events), (beginning, events), (evening, events),
         (rewarded, body and len(unique) == 3),
-        (reading, events and many), (gathering, events and many), (scraping, drivers)),
+        (reading, events and many), (gathering, events and many), (scraping, drivers), (smoking, drivers), (rushing, drivers)),
         strict=True) if possible}
 
     def tour(name):

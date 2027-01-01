@@ -32,6 +32,7 @@ enum { BACK=0 };
 #define FACING(n) (BACK?-(n):(n))
 #define looks_back BACK
 static int facing(int n) { return FACING(n); }
+#define exhaust_flame() 0
 #include "chase.h"
 
 typedef struct { int x,y,w,s; } Projected;

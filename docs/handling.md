@@ -114,6 +114,29 @@ place to its present one. A full shower takes 2 of the 33 milliseconds of a pict
 nothing in the race, and they hang in the air during a pause. `tests/test_sparks.py` checks when they
 fly and where to, and the case `sparks` of [`check_hub.py`](menu.md#checks) looks for them in the picture.
 
+## Smoke
+
+Tyres smoke where they slide, the exhaust bangs when the engine comes up again, and the nitrous
+that goes off before GO rises out of the hood. When they do follows the PC game, as re-nfsu reads
+it in its car effects. The way of the clouds and their looks are the port's own.
+
+| What | Guest response |
+| --- | --- |
+| Tyres | They smoke from a slide of 5 m/s on, 0.15 seconds after it began. There is more after 0.7, 2 and 4 seconds, and more the faster they slide, up to 40 m/s |
+| What counts as a slide | The way of the car to the side, and wheels that the hand brake holds. At the start the driven wheels turn on the spot up to 19 km/h, which are the front ones in a car with front wheel drive. Hard braking counts from 108 km/h on, and so does power that breaks the tyres loose |
+| The other cars | Their wheels smoke at the start |
+| A bang | Each time the engine comes up from half of its range to three quarters with the pedal down, from the second gear on. It has the flame of the nitrous for a sixth of a second, a larger one in a higher gear. The automatic gearbox changes down at higher revs than that of the PC game, so changing down counts as well |
+| A purge | The key of the nitrous before GO, but not on a drag strip or a drift track. Two white jets come out of the hood. The bottle stays full |
+| Their way | A cloud hangs over the road, and the car leaves it behind. It goes along for two or three metres, rises, grows and gets thinner for four seconds at most |
+| Their light | White, and red where the tail lamps of a car that brakes shine into it |
+
+`src/smoke.h` moves up to 36 clouds. The PlayStation's GPU adds them to the street, which lies below
+the cars, so those between the car and the camera would be hidden behind it. The Saturn's VDP1
+draws them once more on top of the car, as dots that are half clear. A frame in thick smoke takes
+1.4 of its 33 milliseconds for them. They change nothing in the race, and they hang in the air
+during a pause. `tests/test_smoke.py` checks the rules, the way of the clouds and both lists, and
+the case `smoke` of [`check_hub.py`](menu.md#checks) looks for them in the picture.
+
 ## Weight, tyres and brakes of each car
 
 `scripts/chassis.py` reads a car's weight, centre of mass, yaw inertia,

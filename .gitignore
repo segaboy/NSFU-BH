@@ -26,6 +26,8 @@
 !boards/nsfu-v21.bhm
 !boards/nsfu-v22.bhm
 !examples/embedded/CMakeLists.txt
+!/docs/images/blur-switch.gif
+!/docs/images/blur.gif
 !/docs/images/body.gif
 !/docs/images/bumper.gif
 !/docs/images/career.png
@@ -47,10 +49,12 @@
 !/docs/images/pause.gif
 !/docs/images/players.gif
 !/docs/images/prizes.gif
+!/docs/images/purge.gif
 !/docs/images/quick.gif
 !/docs/images/race.gif
 !/docs/images/rankings.png
 !/docs/images/rivals.png
+!/docs/images/smoke.gif
 !/docs/images/songs.png
 !/docs/images/sparks.gif
 !/docs/images/statistics.png

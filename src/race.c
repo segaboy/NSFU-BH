@@ -106,6 +106,7 @@ static int section(int distance);
 #include "quick_race.h"
 #include "shake.h"
 #include "sparks.h"
+#include "smoke.h"
 #include "sounds.h"
 #define race_free lineup.free
 #define race_full (lineup.rivals==3)
@@ -117,6 +118,7 @@ static int section(int distance);
 #define riders_name()
 #define rider_mark(i,first) (first)
 #define sound_tone(tone)
+#define exhaust_flame() JOB->flame
 #endif
 #include "display.h"
 #ifdef NSFU_DRIFT
@@ -194,6 +196,7 @@ static void restart(void) {
     style_restart();
     shake_restart();
     sparks_restart();
+    smoke_restart();
     sounds_restart();
 #endif
 #ifdef NSFU_PACK
@@ -532,6 +535,7 @@ static void update(int keys) {
 #endif
 #ifdef NSFU_HUB
         style_step(live,nitro);
+        smoke_step(gas,brake,nitro);
         sounds_step();
         quick_step();
 #endif
@@ -631,6 +635,9 @@ static uint32_t publish_at, display_wait;
 #include "barrier.h"
 #endif
 #endif
+#ifdef NSFU_HUB
+#include "blur.h"
+#endif
 /* Wait for the time of a picture, and show it. */
 static void publish(int seq) {
 #ifdef NSFU_AUX19
@@ -658,6 +665,9 @@ static void render(void) {
 #ifdef NSFU_PACK
     if(!JOB->room) towers_turn();
 #endif
+#ifdef NSFU_HUB
+    blur_ready();
+#endif
     FENCE(); JOB->request=seq;
 #ifdef NSFU_TA
     pvr_prepare();
@@ -673,6 +683,9 @@ static void render(void) {
         IDLE();
     }
     FENCE();
+#ifdef NSFU_HUB
+    blur_draw();
+#endif
 #ifdef NSFU_PACK
     pvr_field();
 #endif
@@ -787,6 +800,9 @@ void boot(void) {
 #endif
 #ifdef NSFU_DRIFT
     spray_open();
+#ifdef NSFU_HUB
+    blur_open();
+#endif
 #ifdef NSFU_DRIFT_COURSE
     queued=DRIFT_COURSE;
     JOB->selection=1;

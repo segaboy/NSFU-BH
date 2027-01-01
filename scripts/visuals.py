@@ -77,6 +77,28 @@ def road(idx):
     return indexed(Image.fromarray(base.clip(0,255).astype(np.uint8)))
 
 
+def cloud(size, seed):
+    """How thick a cloud of smoke is, from 0 to 1. It has billows of all sizes and ends within the picture."""
+    rng = np.random.default_rng(seed)
+    f = np.hypot(np.fft.fftfreq(size)[:,None],np.fft.fftfreq(size))*size
+    billow = np.fft.ifft2(np.fft.fft2(rng.normal(size=(size,size)))/np.maximum(f,1.5)**1.9).real
+    billow = ((billow-billow.mean())/billow.std()).clip(-2,2)/4+.5
+    y,x = np.mgrid[-1:1:size*1j,-1:1:size*1j]
+    fall = (1-np.hypot(x,y)/.98).clip(0,1)
+    return ((fall*2.1).clip(0,1)*(.35+billow)-(1-fall)*.3).clip(0,1)
+
+
+def grain(size, seed):
+    """From 0 to 1, how thick a cloud must be to have a dot in each place. Neighbours differ most, so the dots of a thin cloud
+    keep away from each other without a pattern."""
+    f = np.hypot(np.fft.fftfreq(size)[:,None],np.fft.fftfreq(size))
+    order = np.random.default_rng(seed).random((size,size))
+    for _ in range(12):
+        order = np.fft.ifft2(np.fft.fft2(order)*(1-np.exp(-(f/.3)**2))).real
+        order = order.ravel().argsort().argsort().reshape(size,size)/size**2
+    return order
+
+
 def effects(idx, vehicles):
     # Additive headlight and sodium-lamp falloff. The anisotropic reflection
     # is broken up with the real road's luminance before 8-bit quantization.
@@ -108,7 +130,13 @@ def effects(idx, vehicles):
                        [np.where(body,255,0)],axis=-1).astype(np.uint8)
         art = Image.fromarray(pix)
         page.paste(art.crop(art.getbbox()).resize((128,64),Image.Resampling.LANCZOS),(128,128+64*j))
-    return indexed(page)
+    pixels,table = indexed(page)
+    if not vehicles:
+        # The smoke of the tyres has 32 steps of light, and the palette of the mist in spray.h.
+        art = np.frombuffer(pixels,np.uint8).reshape(256,256).copy()
+        art[128:,128:] = np.round(cloud(128,7)*31)
+        pixels = art.tobytes()
+    return pixels,table
 
 
 def surface(atlases,below=b""):
@@ -169,6 +197,12 @@ def saturn(frames=None,info=None):
     glow(0x67000,heat*1.3,[30,110,255],[232,246,255])
     y,x = np.mgrid[-1:1:44j,-1:1:128j]
     stamp(0x68000,np.zeros((*x.shape,3)),x**4+y**4<1)
+    # The smoke on the car: two clouds, each in three densities. The VDP1 leaves out every other pixel of the first two.
+    for shape in range(2):
+        thick = cloud(64,11+shape)
+        order = grain(64,shape)*.92+.04
+        for look in range(3):
+            stamp(0x70000+0x2000*(2*look+shape),120+70*thick[:,:,None]*[1,1,1],thick*(.6,1.2,1)[look]>order)
     return bytes(mem)
 
 

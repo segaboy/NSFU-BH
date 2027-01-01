@@ -76,8 +76,9 @@ static void near_car(void) {
         near_wake(sign);
     }
     // The nitrous flame lights the road below it and shows in the wet.
-    if(JOB->flame && !looks_back) for(int j=2;j<2+pipes;j++) {
-        unsigned blue=JOB->flame*0x02060c;
+    const int flame=exhaust_flame();
+    if(flame && !looks_back) for(int j=2;j<2+pipes;j++) {
+        unsigned blue=flame*0x02060c;
         near_patch(mount_x[j],-steer,mount_y[j]+ZOOM(v,14),ZOOM(v,44),ZOOM(v,26),blue,1);
         near_patch(mount_x[j],-steer*2,floor+ZOOM(v,43),ZOOM(v,18),ZOOM(v,54),blue,2);
     }
@@ -86,11 +87,16 @@ static void near_car(void) {
 /* A place beside the car in the picture, with the lens of chase.h, and how large things are there. What is closer than a metre
  * is behind the edge of the picture. */
 static int glint_x,glint_y,glint_scale;
+static int glint_lens(int depth) {
+    int near=0, far=0;
+    while(depth<3072) { depth*=2; ++near; }
+    while(depth>13311) { depth>>=1; ++far; }
+    return ((int)lens[2*(depth-3072)]<<near)>>far;
+}
 static int glint_see(int x,int y,int z) {
-    int depth=FRAME->lens_q10+JOB->camera_z+facing(z), twice=0;
+    int depth=FRAME->lens_q10+JOB->camera_z+facing(z);
     if(depth<1024) return 0;
-    while(depth<3072) { depth*=2; ++twice; }
-    glint_scale=(int)lens[2*(bound(depth,3072,13311)-3072)]<<twice;
+    glint_scale=glint_lens(depth);
     glint_x=JOB->camera_x+(facing(bound(x,-5000,5000))*glint_scale>>20);
     glint_y=JOB->camera_y+((FRAME->eye_q10-y)*glint_scale>>20);
     return 1;
@@ -99,6 +105,50 @@ static int glint_see(int x,int y,int z) {
 static void glint_patch(int y,int w,int h,unsigned color,int kind) {
     y=glint_y+(y*glint_scale>>20); w=bound(w*glint_scale>>20,0,180); h=bound(h*glint_scale>>20,0,180);
     if(mag(glint_x-320)<320+w && y-h<480) near_patch(glint_x,0,y,w,h,color,kind);
+}
+/* The smoke, from the newest cloud to the oldest one, which is the nearest to the lens. visuals.py has the picture of a cloud beside
+ * those of the lamps, and spray.h the palette. Four ways to turn it make the clouds of a row differ. */
+static void near_smoke(void) {
+#define CORNERS(a,b,c,d) {((510u*64+16)<<16)|(a),(0xbau<<16)|(b),c,d}
+    static const unsigned corner[4][4]={CORNERS(0x8080,0x80ff,0xff80,0xffff),CORNERS(0x80ff,0x8080,0xffff,0xff80),
+                                        CORNERS(0xff80,0xffff,0x8080,0x80ff),CORNERS(0xffff,0xff80,0x80ff,0x8080)};
+#undef CORNERS
+    const int moves=JOB->phase!=3, left=4*driver.lateral, on=4*driver.distance, back=looks_back, covers=!back && !car_hidden;
+    const int middle=JOB->camera_x, top=JOB->camera_y, eye=FRAME->eye_q10, behind=FRAME->lens_q10+JOB->camera_z;
+    const int brake=JOB->keys&2 && !back?-4000:1<<30; /* The tail lamps shine into what is so near them. */
+    const int dim=back?10:9; /* Whoever looks back sees all of them behind each other. */
+    smoke.veils=0;
+    if(moves) {
+        if(smoke.bang) --smoke.bang;
+        smoke_make();
+    }
+    Cloud *c=cloud+smoke.next;
+    for(int i=CLOUDS;i;--i) {
+        if(c==cloud) c+=CLOUDS;
+        --c;
+        if(!c->thick) continue;
+        if(moves) smoke_move(c);
+        const int z=c->z-on, depth=behind+(back?-z:z);
+        if(c->thick<SMOKE_THIN || depth<1024) { c->thick=0; continue; }
+        const int scale=glint_lens(depth), aside=c->x-left;
+        const int x=middle+((back?-aside:aside)*scale>>20), y=top+((eye-c->y)*scale>>20);
+        int r=(c->size>>1)*(scale>>3)>>16;
+        if(r>150) r=150;
+        if(r>y-top) r=y-top; /* Nothing above the horizon. There the sky shines through where this chip has drawn nothing yet. */
+        if(r<=0 || mag(x-320)>=320+r || y-r>=480) continue;
+        /* What comes close to the lens fades. */
+        const int thick=depth<2048?c->thick*((depth-1024)>>2)>>8:c->thick;
+        const unsigned light=(unsigned)thick>>dim, *const turn=corner[i&3];
+        GP0=0x2e000000|RGB(light*0x010101u+(light>>3)+(z>brake && !c->jet?(light>>1)<<16:0));
+        GP0=rawxy(x-r,y-r); GP0=turn[0]; GP0=rawxy(x+r,y-r); GP0=turn[1];
+        GP0=rawxy(x-r,y+r); GP0=turn[2]; GP0=rawxy(x+r,y+r); GP0=turn[3];
+        if(covers && z<SMOKE_BEHIND && x-r>=64 && x+r<576 && y-r>=224) {
+            const int look=(thick>>13)-((SMOKE_BEHIND-z)>>11);
+            if(look<=0) continue;
+            const int n=smoke.veils++;
+            veil[n].x=(short)(x-r); veil[n].y=(short)(y-r); veil[n].size=(short)(2*r-1); veil[n].look=(short)(2*(look>3?3:look)-2+(i&1));
+        }
+    }
 }
 /* The sparks, each a line from where the last picture had it, and their light on the wall and in the wet below. */
 static void near_sparks(void) {
@@ -138,6 +188,7 @@ static void foreground_draw(void) {
         }
     }
 #ifdef NSFU_HUB
+    near_smoke();
     near_sparks();
 #endif
     GP0=0xe1000000;

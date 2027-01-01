@@ -109,7 +109,7 @@ python -B scripts/check_hub.py "$local\menu-01" --original $pkg
 `$bh` must be a BootHush revision with board v22, `03d7f9e` or newer.
 A v19 package from before this menu has to be built again first.
 
-`hub.py` also records 21 tours and prints how many seconds each one takes.
+`hub.py` also records 23 tours and prints how many seconds each one takes.
 
 | Tour | What it shows |
 | --- | --- |
@@ -134,6 +134,8 @@ A v19 package from before this menu has to be built again first.
 | `papers` | The records of three courses, a name for the player and the credits. Then the [rankings](papers.md) of a career that is under way, its magazines, and some of their covers |
 | `players` | The question who is here, the car and the career of a second [player](#players), and a new one who starts from the beginning |
 | `sparks` | A free run in which the car leans on both walls, at last from the close camera |
+| `smoke` | A race with a purge before GO, [smoke](handling.md#smoke) behind the wheels of all cars at the start, and two slides with the hand brake, one of them with a look back |
+| `blur` | The first drag strip, with the [blur of the city](city.md#the-blur-at-speed) at the speed of a long gear. A pause turns it off and on again |
 
 The drives of the first tour are the ones in `race.json` and `drift-track.json` of
 the v19 package, moved to the time at which the menu starts each race. `paint`, `body`,
@@ -181,7 +183,7 @@ The last four are as in the PC game. Only the board of this package has buttons 
 
 ### Instruments
 
-These are the switches of the PC game's pause menu. **Q** hides all of them at once, and shows them again.
+All but the last are switches of the PC game's pause menu. **Q** hides the instruments at once, and shows them again.
 
 | Row | What goes away |
 | --- | --- |
@@ -193,6 +195,7 @@ These are the switches of the PC game's pause menu. **Q** hides all of them at o
 | Lap info | Laps or metres to go, the clock, the course's name with the bar below it, and the last and the best lap of a free run. The clock of a time trial stays |
 | Splits | The gates and the time to the next one |
 | Style points | Their sum and the news. They count all the same |
+| Speed blur | The [blur of the city](city.md#the-blur-at-speed) at high speed. **Q** does not change that |
 
 Warnings always come: a bend, the traffic, damage, the wrong way and a hot engine. So do the points
 of a drift race, which are the race itself.
@@ -368,6 +371,8 @@ the memories with the disc.
 | camera | A race from the bumper is the same as one from behind, value by value. A pause changes the camera, and the save file keeps it |
 | hand brake | In a bend it at least doubles the slip of the car, costs speed and shakes a gamepad. The keys for the camera and the instruments do what they say, and the race stays the same |
 | sparks | A car that leans on a wall sends [sparks](handling.md#sparks) back along it, and they are in the picture. Without a wall there are none. The race is the same one from the bumper and with a look back |
+| smoke | Before GO the nitrous makes the street lighter on both sides of the hood and nothing darker. Tyres [smoke](handling.md#smoke) at the start and in a slide, and not on a straight. Some of the smoke lies on the car, but not from the bumper, and the race is the same one. The engine bangs when it comes up again |
+| speed blur | The picture is the same with and without the [blur](city.md#the-blur-at-speed) while the car is slow. At speed the sides of the street lose their edges, but not their light, and the far end and the sky stay as they are. The race never changes |
 | look back | The ST018 has its other program while the key is down, and the first one again behind it. Then no wall ahead is dark, and the race is the one of the v19 package |
 | car on loan | A new career begins with its first event. The car on loan has every part, colour, vinyl and sticker that the disc names, down to the pictures in memory, whatever stands in the garage. Who gives up can start again, and the quick races keep their own car, also when a career starts over |
 | first car | The win of that event pays its purse and plays its movie. The borrowed looks are gone. Only cars that the purse pays for are on offer, also behind the next boot |

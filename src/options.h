@@ -11,7 +11,8 @@ enum { OPTION_LEVER=1, OPTION_MILES=2, OPTION_NO_MAP=4, OPTION_NO_PLACES=8, OPTI
        /* Further instruments that stay away: the dial with all around it, the place, the laps with the clock and the way to go,
         * the gates, and the style points. The warnings always come. */
        OPTION_NO_GAUGES=1024, OPTION_NO_POSITION=2048, OPTION_NO_LAPS=4096, OPTION_NO_SPLITS=8192, OPTION_NO_STYLE=16384,
-       OPTION_ALL=32767 };
+       OPTION_SHARP=32768, /* No blur at speed. */
+       OPTION_ALL=65535 };
 
 /* The cameras for driving. The one at the bumper goes before the close one. */
 enum { CAMERA_FAR, CAMERA_CLOSE, CAMERA_BUMPER, CAMERAS };
