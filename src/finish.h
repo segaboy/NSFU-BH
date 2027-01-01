@@ -18,14 +18,15 @@ static void ridge_draw(void) {
     const volatile unsigned *rows=(const volatile unsigned *)(PVR2_VRAM_BASE+0x464000), *depths=(const volatile unsigned *)(PVR2_VRAM_BASE+0x440004);
     /* The player's own car stands in front of them all. From the bumper nobody sees it. */
     const int near=JOB->view==VIEW_BUMPER?150:bound(VIEW->lens+250,150,2000);
-    int top=480, y=480, crest=0;
+    int top=480, crest=0;
     ahead_update();
     for(int i=0;i<AHEAD;i++) {
         const RoadRow *r=ahead+i;
         if(r->z<150) continue;
-        const int below=road_cut(r->x,r->z,r->h,0).y;
-        if(crest && below>y+1) {
-            const unsigned edge=rows[8*bound(y,0,479)], far=depths[2*bound(crest,near,16383)];
+        const int y=road_cut(r->x,r->z,r->h,0).y;
+        if(y<top) { top=y; crest=r->z; } /* It rises above all that is nearer, so it can hide something. */
+        else if(crest && y>top+1) {
+            const unsigned edge=rows[8*bound(top,0,479)], far=depths[2*bound(crest,near,16383)];
             block_send(0x84840002,0xc0000000,0x20800000,0);
             for(int k=0;k<4;k++) {
                 PORT(PVR2_FIFO_BASE)=k<3?0xe0000000:0xf0000000;
@@ -37,11 +38,8 @@ static void ridge_draw(void) {
                 PORT(PVR2_FIFO_BASE+24)=0xff000000;
                 PORT(PVR2_FIFO_BASE+28)=0;
             }
+            crest=0;
         }
-        /* Only what rises above all that is nearer can hide something. */
-        crest=below<top?r->z:0;
-        if(crest) top=below;
-        y=below;
     }
 }
 #endif

@@ -3,7 +3,8 @@
  * jumps, the bend, the rise and the width of each sector, and the rows of course_jumps. Then each line is a drive: the speed in Q8 m/s,
  * the place beside the middle of the road and along it, which jumps have a camera of their own, how many pictures it lasts, and a
  * pedal: 1 the throttle, -1 the brake, 0 none, and 2 when the car keeps its speed.
- * Prints for each picture the steps of the race before it, the numbers that the chips draw it with, and how steep the car goes. */
+ * Prints for each picture the steps of the race before it, the numbers that the chips draw it with, how steep the car goes, where the
+ * sky and the ground begin, and how much the cars lean. Two others drive some way in front. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -71,6 +72,7 @@ int main(void) {
         memset(&driver,0,sizeof driver);
         driver.speed=speed; driver.lateral=lateral; driver.distance=at;
         records.options=jumps_turn(0,choice-JUMPS_USUAL);
+        bus.segment=section(at); bus.phase=1; towers_turn(); bus.phase=2; /* As at the start, where the sky belongs to the road. */
         bus.keys=bus.back=0; bus.speed=(speed*3690)>>18;
         camera_reset();
         jumps_restart();
@@ -84,9 +86,13 @@ int main(void) {
                 jumps_step();
             }
             bus.distance=driver.distance; bus.lateral=driver.lateral; bus.segment=section(driver.distance);
+            for(int i=0;i<2;i++) bus.field[i]=(RaceCar){.distance=driver.distance+5000*(i+1),.speed=driver.speed};
             camera_step();
-            printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d;",steps,bus.view,bus.back,driver.distance,driver.aloft?player_high():0,
+            towers_turn();
+            sky_step();
+            printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d ",steps,bus.view,bus.back,driver.distance,driver.aloft?player_high():0,
                    bus.eye_distance,bus.eye_lateral,bus.focal,bus.camera_x,bus.camera_y,bus.lift,bus.tilt,driver.climb,driver.speed);
+            printf("%d %d %d %d %d %d %d;",bus.sky,bus.towers,bus.roofs,bus.ground>>16,bus.pitch,bus.lean[0],bus.lean[1]);
         }
         printf("\n");
     }

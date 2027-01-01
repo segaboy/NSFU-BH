@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import random
 import shutil
 import subprocess
 import sys
@@ -177,7 +178,7 @@ class Camera(unittest.TestCase):
         """Each has a speed in m/s, a place beside the middle of the road, the metre where it starts, a choice, its pictures, and a pedal
         if it does not keep its speed."""
         head = [len(slopes), len(jumps), *(n for row in zip(bends, slopes) for n in (*row, self.WIDE)), *(n for row in jumps for n in row)]
-        names = "steps view back at air place left focal x y lift tilt climb speed"
+        names = "steps view back at air place left focal x y lift tilt climb speed sky towers roofs ground pitch lean further"
         return [[dict(zip(names.split(), row, strict=True)) for row in found] for found in run(self.exe, head, *(
             (round(256*speed), round(256*aside), round(256*metre), choice, pictures, *(pedal or (2,)))
             for speed, aside, metre, choice, pictures, *pedal in drives))]
@@ -304,6 +305,58 @@ class Camera(unittest.TestCase):
             before = p["tilt"]
         for sector, tilt in ((5, 0), (26, -240), (45, 0), (58, 64), (80, 0)):
             self.assertAlmostEqual(next(p["tilt"] for p in pictures if p["at"] >= 2048*sector), tilt, delta=6)
+
+    def test_the_sky_and_the_cars_go_with_it(self):
+        """A level road far away ends where the ground meets the towers, however much the camera tips. And the cars lie on the road: 10 m
+        of one that drives in front rise as much as the road below it, seen from there."""
+        slopes = [0]*12+[-120]+[-240]*14+[-120]+[0]*12+[120]+[240]*12+[120]+[0]*60
+        pictures, = self.watch((20, 0, 40, 0, 900), slopes=slopes, jumps=[])
+        for p in pictures:
+            self.assertAlmostEqual(p["ground"]-9, p["y"]+400*p["tilt"]/800, delta=3)
+            self.assertEqual(p["roofs"], 216-p["ground"] & 255)
+            self.assertEqual(p["pitch"], 18*(p["climb"]-p["tilt"]))
+            for name, before in ("lean", 5000), ("further", 10000):
+                sector, rest = divmod((p["at"]+before)/2048-.5, 1)
+                slope = slopes[int(sector)]+(slopes[int(sector)+1]-slopes[int(sector)])*rest
+                self.assertAlmostEqual(p[name], 1.28*(slope-p["tilt"]), delta=2)
+        self.assertLess(min(p["ground"] for p in pictures), 100)
+        self.assertGreater(max(p["lean"] for p in pictures), 250)
+
+
+class Crests(unittest.TestCase):
+    """Other cars lie on a layer above the street. Black sheets leave out of them what is behind a crest."""
+    EYES = {0: (260, 670), 1: (210, 540), 2: (370, 950), 3: (100, -60)}  # Over the road, and how far in front of the camera the car is.
+
+    def test_black_sheets_hide_what_the_road_hides(self):
+        exe, draw = harness(self, "ridge"), random.Random(8)
+        hills = [0]*8
+        while len(hills) < 400:
+            hills += [draw.randrange(-300, 301)]*draw.randrange(1, 9)+[0]*draw.choice((0, 0, 0, 3, 9))
+        hills += [0]*30
+        drives = [(view, view == 2, 2048*sector+draw.randrange(2048), draw.randrange(-900, 900), draw.randrange(-240, 60), draw.choice((0, 0, 0, 80)))
+                  for sector in range(20, 400) for view in self.EYES]
+        found = run(exe, [len(hills), *(n for slope in hills for n in (0, slope, 800))], *(map(int, drive) for drive in drives))
+        hidden = 0
+        for (view, *_), numbers in zip(drives, found, strict=True):
+            sheets, rows = numbers[:numbers.index((-1,))], [row for row in numbers[numbers.index((-1,))+1:] if row[0] >= 150]
+            eye, car = self.EYES[view]
+            self.assertLess(len(sheets), 6)
+            top, points = 999, []
+            for (z, high, _), (_, other, _) in zip(rows, rows[1:]):
+                for part in range(8):
+                    at, road = z+100*part, high+(other-high)*part/8
+                    points.append((at, road, top))
+                    top = min(top, 207+400*(eye-road)/at)
+            for at, road, top in points:
+                if at < max(car+400, 300):
+                    continue  # So close to the player's car there is nobody.
+                for over in 0, 60, 130:  # The wheels, the lamps and the roof of a car.
+                    row = 207+400*(eye-road-over)/at
+                    if 3 < row < 470 and abs(row-top) > 3:
+                        gone = any(row > edge and at > far for edge, far in sheets)
+                        self.assertEqual(gone, row > top, (view, at, road, over, row, top, sheets))
+                        hidden += gone
+        self.assertGreater(hidden, 20000)
 
 
 if __name__ == "__main__":

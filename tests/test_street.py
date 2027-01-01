@@ -71,12 +71,6 @@ int main(int argc,char **argv) {
     // A bend, a crest and a street that narrows by a third in one sector. Or steep hills.
     const char *steep=getenv("STEEP");
     for(int i=0;i<64;i++) path[i]=(struct Route){i>20&&i<34?90:0,steep?atoi(steep):i>40?30:-10,i%9<5?1000:660,3};
-    if(getenv("TURNED")) {
-        // The same road the other way.
-        struct Route old[64];
-        for(int i=0;i<64;i++) old[i]=path[i];
-        for(int i=0;i<64;i++) path[i]=(struct Route){-old[63-i].bend,-old[63-i].slope,old[(64-i)&63].width,3};
-    }
     int rise;
     if(getenv("GAP") && sscanf(getenv("GAP"),"%d:%d:%d",&JOB->gap,&JOB->gaps,&rise)==3) {
         // Four sectors up, and behind the gap the road goes on where it was.
@@ -84,6 +78,14 @@ int main(int argc,char **argv) {
         for(int i=0;i<JOB->gaps;i++) path[JOB->gap+i].slope-=4*rise/JOB->gaps;
         if(getenv("CLOSED")) JOB->gaps=0;
     }
+    if(getenv("TURNED")) {
+        // The same road the other way.
+        struct Route old[64];
+        for(int i=0;i<64;i++) old[i]=path[i];
+        for(int i=0;i<64;i++) path[i]=(struct Route){-old[63-i].bend,-old[63-i].slope,old[(64-i)&63].width,3};
+        if(JOB->gaps) JOB->gap=64-JOB->gap-JOB->gaps;
+    }
+    if(getenv("TILT")) JOB->tilt=atoi(getenv("TILT"));
     JOB->road=0x1000; JOB->inverse=0x2000; JOB->count=64; JOB->phase=2;
     JOB->distance=atoi(argv[1]); JOB->segment=(JOB->distance>>11)&63;
     JOB->lateral=atoi(argv[2]); JOB->camera_x=320; JOB->camera_y=steep?190:207;
@@ -312,23 +314,34 @@ class Street(unittest.TestCase):
     def test_a_crest_hides_the_lights_behind_it(self):
         """The wet road below is out of sight, and what shone there would lie on the way up. It is the same whether the road goes on
         behind the crest or has a gap there."""
-        hidden = 0
-        for step in range(0, 3*2048, 173):
+        hidden = [0, 0]
+        for step, back in ((step, back) for step in range(0, 3*2048, 173) for back in (0, 1)):
             away = 670+(15*2048-10*2048-step)*100/256
             # The car drives on level ground up to the ramp, which is 32 m long and 2.4 m high.
             up = 60*max(0, (step/2048+10-11))
             lip = 190+400*(260+up-240)/away
-            level, crest, gap = (self.scene(10*2048+step, 0, STEEP=0, **more)
+            # Who looks back sees all of that when it goes the other way.
+            place, program, turned = ((10*2048+step, self.exe, {}), (54*2048-step, self.back, dict(TURNED=1)))[back]
+            level, crest, gap = (self.scene(place, 0, program, STEEP=0, **turned, **more)
                                  for more in ({}, dict(GAP="15:3:60", CLOSED=1), dict(GAP="15:3:60")))
             lights = [[(xy(p[1])[1]+(xy(p[3])[0]-xy(p[1])[0])/4, 4*40000/max(1, xy(p[3])[0]-xy(p[1])[0])) for p in scene
                        if p[0] >> 24 == 0x2e and p[4] >> 16 == 0xba and p[2] & 255 == 128 and xy(p[7])[0]-xy(p[5])[0] > xy(p[3])[0]-xy(p[1])[0] > 0]
                       for scene in (level, crest, gap)]
             level, *behind = ([row for row in rows if row[1] > away*1.1] for rows in lights)
             for rows in behind:
-                hidden += len(level)-len(rows)
+                hidden[back] += len(level)-len(rows)
                 self.assertTrue(all(y <= lip+2.5 for y, _ in rows), (step, lip, rows))
             self.assertEqual(*([row for row in rows if row[1] < away*.9] for rows in lights[1:]))
-        self.assertGreater(hidden, 300)
+        self.assertGreater(min(hidden), 300)
+
+    def test_the_camera_takes_a_slope_along(self):
+        """When it tips with the road, a hill looks like a road that is less steep by as much."""
+        for step in range(0, 20*2048, 2731):
+            for steep, tilt in ((-240, -240), (-240, -100), (-60, -120), (120, 64), (0, -75)):
+                for program, way in (self.exe, 1), (self.back, -1):
+                    tipped, less = (self.scene(10*2048+step, 300, program, **more)
+                                    for more in (dict(STEEP=steep, TILT=way*tilt), dict(STEEP=steep-tilt)))
+                    self.assertEqual(tipped, less, (step, steep, tilt, way))
 
     def test_a_longer_lens(self):
         """The camera beside a jump sees what is twice as far away as large as the others, all around the same point."""

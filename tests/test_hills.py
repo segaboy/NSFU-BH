@@ -101,6 +101,15 @@ class Heights(unittest.TestCase):
             for way in pieces, turned(pieces):
                 self.assertLess(max(map(abs, survey(*way)[0])), .2, last)
 
+    def test_it_stays_on_a_road_that_goes_on(self):
+        """Beside the road there is another one, a little higher, and for some metres one more below that. Cars stand on the upper
+        one of these two. That is nothing for those who drive beside them."""
+        for high in (.7, 1.2):
+            for low in (-.5, .35):
+                pieces = (0, 960, 0, 0), (300, 480, high, high, 7, 14), (400, 416, low, low, 7, 14)
+                for way in pieces, turned(pieces):
+                    self.assertEqual(survey(*way), ([0]*120, [], []))
+
     def test_a_box_on_the_road(self):
         """Something flat that stands on the road is no part of it, whether its ends are upright or steep. One with a ramp in front is."""
         for front in range(7):
@@ -180,6 +189,15 @@ class Gaps(unittest.TestCase):
             self.assertIn(ramp, (50, 51))
             self.assertEqual((heights[edge], heights[land]), (8, 5))
             self.assertAlmostEqual(heights[edge]-heights[edge-1], 1.6, delta=.2)
+
+    def test_a_ramp_with_a_flat_end(self):
+        """Cars fly from where it stops climbing. Its last metres can lie at one side only, if the edge runs across the road."""
+        down = (470, 510, 8, 0), (510, 960, 0, 0)
+        for end in (), ((440, 443, 8, 8),), ((440, 443, 8, 8, 3.5, 14), (440, 444, 8, 1)), ((440, 443, 8, 8, 7.5, 14), (440, 444, 8, 1)):
+            for way, row in ((*RAMP, *end, *down), [50, 55, 59]), (turned((*RAMP, *end, *down)), [56, 61, 65]):
+                heights, gaps, left = survey(*way)
+                self.assertEqual((gaps, left), ([row], []), end)
+                self.assertAlmostEqual(heights[row[1]]-heights[row[1]-1], 1.6, delta=.2)
 
     def test_not_every_hole_is_a_gap(self):
         for reason, pieces, more in (
