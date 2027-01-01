@@ -1526,7 +1526,7 @@ def handled(game, folder, seconds):
 
 def scraped(game, folder, seconds):
     """Sparks. A car that leans on a wall sends a shower of them back along it, and they are in the picture. Without a wall there are
-    none. The race is the same one from the bumper and with a look back."""
+    none, and that run ends before a bend brings one. The race is the same one from the bumper and with a look back."""
     header = (Path(__file__).resolve().parents[1]/"src"/"foreground.h").read_text(encoding="utf-8")
     embers = [int(word, 16) for word in re.search(r"ember\[\]=\{([^}]*)\}", header)[1].split(",")]
     embers = [(rgb >> 19 & 31) | (rgb >> 11 & 31) << 5 | (rgb >> 3 & 31) << 10 for rgb in embers]
@@ -1534,10 +1534,11 @@ def scraped(game, folder, seconds):
     peek = [flown, *(("ps1.vram_1m", 2048*y+2*330, 2*150) for y in range(270, 470, 4))]  # To the right of the car.
     way, lean = BOOT+OPEN_RACE+start(TO_FREE)+[(GAS, COUNTDOWN+150)], GAS | RIGHT
     runs = {}
-    for name, steps in (("run", [(lean, 80)]), ("without", [(GAS, 80)]), ("bumper", [(lean | CAMERA, 2), (lean, 18)]*2+[(lean, 40)]),
+    for name, steps in (("run", [(lean, 80)]), ("without", [(GAS, 30)]), ("bumper", [(lean | CAMERA, 2), (lean, 18)]*2+[(lean, 40)]),
                         ("back", [(lean, 60), (lean | BEHIND, 20)])):
         run = runs[name] = play(game, way+steps, folder/name, peek=peek)
         require(run.state["phase"] == RACING and max(run.costs) < 33_000, f"{name}: phase {run.state['phase']}, {max(run.costs)} us")
+    require(not runs["without"].state["hits"], "the drive without a wall hits something")
     many, none = ((struct.unpack("<I", run.peeked[0])[0], sum(int(np.isin(np.frombuffer(row, "<u2") & 32767, embers).sum())
                   for row in run.peeked[1:])) for run in (runs["run"], runs["without"]))
     require(many[0] > 20 and many[1] > 40 and not none[0] and many[1] > 4*none[1], f"sparks and their dots: {many} at a wall, {none} without")
