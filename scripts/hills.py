@@ -26,8 +26,11 @@ SAME = .25                   # Two heights so close to each other are one.
 # What the ways cost. A metre without the road costs 1.
 STEP, STEEP, LEVEL = 2, .45, 20  # From one metre to the next the road climbs so much for nothing. A step costs this, and that for each metre more.
 SLOPE, BRIDGE, SINK = .1, .3, 5  # Across a hole the first slope is free. Up to the second one each metre of height costs this, and beyond it LEVEL.
-ASIDE, HIDDEN = .02, .03     # A metre beside the middle, and a surface with another one somewhere above it.
-CLOSE, BELOW = 2, 10         # Cars stand on the higher one of two surfaces that are so close to each other. It costs that to be on the lower one.
+CLIMB, ROOM = 300, 4         # So much for a whole slope that a hole climbs more than the last metres of road in front of its lower end.
+ASIDE, TURN, HIDDEN = .02, 1, .03  # A metre beside the middle, a metre to one side, and a surface with another one somewhere above it.
+CLOSE, BELOW = 2, 30         # Cars stand on the higher one of two surfaces that are so close to each other. It costs that to be on the lower one,
+BOX = 64                     # but not where the higher one begins with a wall and is no longer than that.
+GENTLE, WIDEST = .15, 96     # Where a way without ground is steeper, it begins earlier and ends later, up to so many metres.
 ROUND = 400                  # On a circuit the search begins so many metres before the start line, and ends as far behind it.
 # The gaps.
 SHORTEST, LONGEST = 16, 64   # So many metres.
@@ -44,19 +47,32 @@ FAST = 40                    # Metres per second.
 
 
 def _places(ground, metre):
-    """The heights at a metre, each with what it costs to drive there."""
+    """The heights at a metre, each with what it costs to drive there, how far beside the middle it is, and the surface close above."""
     found = []
     for sides in SIDES, WIDE:
         for aside in sides:
             heights = sorted(ground(metre, aside), reverse=True)
             for i, height in enumerate(heights):
-                if all(abs(height-known) > SAME for known, _ in found):
-                    covered = [h-height for h in heights[:i] if h-height > SAME]
-                    price = BELOW if covered and covered[-1] <= CLOSE else HIDDEN if covered else 0
-                    found.append((height, ASIDE*abs(aside)+price))
+                if all(abs(height-known) > SAME for known, *_ in found):
+                    covered = [above for above in heights[:i] if above-height > SAME]
+                    found.append((height, ASIDE*abs(aside)+(HIDDEN if covered else 0), aside,
+                                  covered[-1] if covered and covered[-1]-height <= CLOSE else None))
         if found:
             break
     return found
+
+
+def _roofs(stations):
+    """The surfaces at each metre that cars stand on, and not on the one that is close below. A box on the road is none of these: a
+    wall leads up to it."""
+    roofs, since = [], []  # How many metres ago each surface began with a wall.
+    for i, station in enumerate(stations):
+        before = stations[i-1] if i else ()
+        since.append([max((since[-1][k]+1 for k, other in enumerate(before) if abs(other[0]-place[0]) <= STEEP), default=0) if before else BOX
+                      for place in station])
+        above = {over for *_, over in station if over is not None}
+        roofs.append([over for over in above if since[-1][min(range(len(station)), key=lambda k: abs(station[k][0]-over))] >= BOX])
+    return roofs
 
 
 def _way(rise, metres):
@@ -67,59 +83,101 @@ def _way(rise, metres):
     return SINK*max(0, rise-SLOPE*metres)+LEVEL*max(0, rise-BRIDGE*metres)
 
 
+def _onward(station, height):
+    """The height there that goes on from another one, or None."""
+    near = min((place[0] for place in station), key=lambda other: abs(other-height), default=None)
+    return near if near is not None and abs(near-height) <= STEEP else None
+
+
 def _settle(way, stations):
-    """Let each hole of the way begin and end where the ground does. Where the way goes down to another level, cars stay on the
-    upper one as long as it goes on."""
+    """Let each hole of the way begin and end where the ground does. Between two levels cars stay on the upper one as long as it goes on,
+    in both directions."""
     heights = dict(way)
 
-    def onward(metre, level):
-        """The height there that goes on from a level."""
-        near = min((height for height, _ in stations[metre]), key=lambda height: abs(height-level), default=None)
-        return near if near is not None and abs(near-level) <= STEEP else None
+    def grow(ends, end, pushes):
+        """Move one end of a hole along its level, for as long as the way across does not get too steep. An end that pushes takes the
+        other one along."""
+        step, most = (1, -1)[end], ends[1]-ends[0]+BOX
+        floor = min(heights[metre] for metre in ends)-SAME  # Nobody goes down a lane that begins there, to come up again at the other side.
+        fresh, near, far = {}, ends[end], ends[1-end]
+        level = heights[near]
+        while len(fresh) <= most:
+            there = near+step
+            level = _onward(stations[there], level) if 0 <= there < len(stations) else None
+            if level is None or level < floor:
+                break
+            beyond = far
+            while beyond == there or abs(level-heights[beyond]) > BRIDGE*abs(beyond-there):
+                if not pushes or beyond+step not in heights:
+                    beyond = None
+                    break
+                beyond += step
+            if beyond is None:
+                break
+            near, far = there, beyond
+            fresh[near] = level
+        if len(fresh) > most:  # That one leads to somewhere else.
+            return
+        for metre in range(ends[1-end], far, step):
+            del heights[metre]
+        heights.update(fresh)
+        ends[end], ends[1-end] = near, far
 
     for (here, height), (there, other) in zip(way, way[1:]):
-        if there == here+1 or here not in heights or there not in heights:
-            continue
-        while here+1 != there:
-            level = onward(here+1, heights[here])
-            if level is None:
-                break
-            while abs(level-heights[there]) > BRIDGE*(there-here-1) and height > other and there+1 in heights:
-                del heights[there]
-                there += 1
-            if abs(level-heights[there]) > BRIDGE*(there-here-1):
-                break
-            here += 1
-            heights[here] = level
-        while there-1 != here:
-            level = onward(there-1, heights[there])
-            if level is None or abs(level-heights[here]) > BRIDGE*(there-1-here):
-                break
-            there -= 1
-            heights[there] = level
+        if here in heights and there in heights and (there > here+1 or abs(height-other) > STEEP):
+            upper, ends = int(other > height), [here, there]
+            grow(ends, upper, height != other)
+            grow(ends, 1-upper, False)
     return sorted(heights.items())
 
 
 def follow(ground, metres, closed):
-    """The height of the road at each metre, and whether it is there. ground(metre, aside) gives all heights at a place."""
+    """The height of the road at each metre, whether it is there, and whether there is no ground at all. ground(metre, aside) gives
+    all heights at a place."""
     more = min(ROUND, metres) if closed else 0
     known = [_places(ground, metre) for metre in range(metres)]
     stations = [known[metre % metres] for metre in range(-more, metres+more)]
+    roofs, leads = _roofs(stations), {}
+    under = [0]  # How many metres have any.
+    for station in roofs:
+        under.append(under[-1]+bool(station))
+
+    def below(height, i):
+        """What it costs to be close below another surface."""
+        return BELOW if any(SAME < roof-height <= CLOSE for roof in roofs[i]) else 0
+
+    def lead(i, k, step):
+        """How steeply the road comes up to a place there, over a few metres on one side of it."""
+        if (i, k, step) not in leads:
+            height, metre = stations[i][k][0], i
+            while abs(metre-i) < ROOM and 0 <= metre+step < len(stations):
+                level = _onward(stations[metre+step], height)
+                if level is None:
+                    break
+                height, metre = level, metre+step
+            leads[i, k, step] = (stations[i][k][0]-height)/abs(metre-i) if metre != i else 0
+        return leads[i, k, step]
+
     # For each height at each metre the cheapest way that leads there, and where it comes from. least has the cheapest one that
     # ends at any height up to a metre, and leaves out the rest. No way that leaves out more metres than that is cheaper.
     best, least = [], []
     for i, station in enumerate(stations):
         row = []
-        for height, price in station:
+        for n, (height, price, aside, _) in enumerate(station):
             cost, origin = i, None  # Nothing before it.
             for back in range(1, i+1):
                 if least[i-back]+back-1 >= cost:
                     break
-                for k, (other, _) in enumerate(stations[i-back]):
-                    total = best[i-back][k][0]+back-1+_way(height-other, back)
+                for k, (other, _, beside, _) in enumerate(stations[i-back]):
+                    total = best[i-back][k][0]+back-1+_way(height-other, back)+TURN*abs(aside-beside)
+                    if total < cost and back > 1:  # Nobody gets up there from a road that does not climb itself.
+                        ramp = lead(i-back, k, -1) if other < height else lead(i, n, 1)
+                        total += CLIMB*max(0, abs(height-other)/back-ramp)
+                        if under[i] > under[i-back+1]:
+                            total += sum(below(other+(height-other)*(m-i+back)/back, m) for m in range(i-back+1, i))
                     if total < cost:
                         cost, origin = total, (i-back, k)
-            row.append((cost+price, origin))
+            row.append((cost+price+below(height, i), origin))
         best.append(row)
         least.append(min((least[-1] if least else 0)+1, *(cost for cost, _ in row), i+1))
     ends = [(best[i][k][0]+len(stations)-1-i, i, k) for i in range(len(stations)) for k in range(len(stations[i]))]
@@ -134,7 +192,32 @@ def follow(ground, metres, closed):
     for (here, height), (there, other) in zip(way, [*way[1:], (len(stations), way[-1][1])]):
         road += [height+(other-height)*i/(there-here) for i in range(there-here)]
         solid += [i == 0 for i in range(there-here)]
-    return road[more:more+metres], solid[more:more+metres]
+    return road[more:more+metres], solid[more:more+metres], [not places for places in known]
+
+
+def _soften(road, solid, bare, gaps):
+    """Where the line of a race cuts a corner without any ground, the road beside it takes a longer way. So a steep way across such a
+    hole begins earlier and ends later, unless a hill is as steep as that on one of its sides."""
+    across = {metre for gap in gaps for metre in range(gap["metre"]-gap["ramp"], gap["land"]+1)}
+    metre = 0
+    while metre < len(road):
+        here = metre
+        while metre+1 < len(road) and not solid[metre+1]:
+            metre += 1
+        there = metre = metre+1
+        if there == here+1 or here < ROOM or there+ROOM >= len(road) or here in across or there in across or 2*sum(bare[here+1:there]) < there-here-1:
+            continue
+        side = 1 if road[there] > road[here] else -1
+        slope = side*(road[there]-road[here])/(there-here)
+        if slope <= GENTLE or max(side*(road[here]-road[here-ROOM]), side*(road[there+ROOM]-road[there])) > ROOM*(slope-GENTLE/3):
+            continue
+        while abs(road[there]-road[here]) > GENTLE*(there-here) and there-here < WIDEST and 0 < here-1 and there+1 < len(road)-1:
+            if here-1 in across or there+1 in across:
+                break
+            here, there = here-1, there+1
+        for i in range(here+1, there):
+            road[i], solid[i] = road[here]+(road[there]-road[here])*(i-here)/(there-here), False
+        metre = there
 
 
 def flight(road, metre, slope, speed):
@@ -185,7 +268,7 @@ def survey(ground, sectors, race=None):
     """The height at the start of each sector, the gaps as rows of course_jumps, and what else there is to know.
 
     Of an open street, race has the first sector and the one behind the last. A circuit ends where it begins."""
-    road, solid = follow(ground, SECTOR*sectors, race is None)
+    road, solid, bare = follow(ground, SECTOR*sectors, race is None)
     if 2*solid.count(True) < len(solid):
         raise ValueError("too little ground along the course")
     first, last = race or (0, sectors)
@@ -210,6 +293,7 @@ def survey(ground, sectors, race=None):
             continue
         gaps.append(dict(found, row=row))
         pins.update({row[1]: edge, row[2]: land})
+    _soften(road, solid, bare, gaps)
     heights = _rows(road, pins)
     for gap in gaps:
         _, edge, land = gap["row"]

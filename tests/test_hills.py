@@ -27,6 +27,11 @@ def street(*pieces):
     return ground
 
 
+def turned(pieces, metres=960):
+    """The same street for those who come from the other end."""
+    return [(metres-end, metres-start, b, a, *(-side for side in sides[::-1])) for start, end, a, b, *sides in pieces]
+
+
 def survey(*pieces, count=120, race=(4, 110)):
     heights, gaps, more = hills.survey(street(*pieces), count, race)
     return [round(height, 1) for height in heights], gaps, [row["reason"] for row in more["left"]]
@@ -72,6 +77,40 @@ class Heights(unittest.TestCase):
         heights, gaps, left = survey(floor, (400, 424, 6, 0))
         self.assertLess(max(heights), 1)
         self.assertEqual((gaps, left), ([], []))
+
+    def test_a_lane_beside_a_hole(self):
+        """The road has a hole, and where that begins a lane leads down beside it. Nobody goes down there to come up again behind it."""
+        for end, depth in (400+120, -10), (490, -11), (480, -14):
+            pieces = (0, 400, 0, 0), (480, 960, 0, 0), (400, end, 0, depth, 2, 8)
+            for way in pieces, turned(pieces):
+                heights, gaps, left = survey(*way)
+                self.assertLess(max(map(abs, heights)), .3)
+                self.assertEqual((gaps, left), ([], ["too long"]))
+
+    def test_a_box_on_the_road(self):
+        """Something flat that stands on the road, with a wall on each side, is no road. One with a ramp in front of it is."""
+        box = (0, 960, 0, 0), (410, 440, 1.5, 1.5, -14, 14)
+        self.assertEqual(survey(*box), ([0]*120, [], []))
+        self.assertEqual(survey(*turned(box)), ([0]*120, [], []))
+        heights = survey(*box, (400, 410, 0, 1.5))[0]
+        self.assertEqual(heights[52:55], [1.5]*3)
+
+    def test_a_cut_corner(self):
+        """The line leaves the road and comes back to it further down. There the road had a longer way than the line."""
+        pieces = (0, 400, 11, 11), (400, 420, 11, 10.5, -12, -6), (460, 960, 0, 0)
+        for way in pieces, turned(pieces):
+            heights, gaps, left = survey(*way)
+            self.assertEqual((gaps, left, heights[40], heights[80]), ([], ["no ramp"], *((11, 0) if way is pieces else (0, 11))))
+            self.assertLess(max(abs(b-a) for a, b in zip(heights, heights[1:])), .16*8)
+        # A hill that is as steep as that stays what it is.
+        heights = survey((0, 400, 20, 20), (400, 440, 20, 8), (460, 480, 2, -4), (480, 960, -4, -4))[0]
+        self.assertEqual([round(a-b, 1) for a, b in zip(heights[51:59], heights[52:])], [2.4]*8)
+
+    def test_both_directions_have_the_same_road(self):
+        for pieces in (((0, 440, 8, 8), (441, 960, 0, 0)), ((0, 400, 0, 0), (400, 436, 0, 8), (470, 506, 8, 0), (506, 960, 0, 0)),
+                       ((0, 400, 20, 20), (400, 450, 20, 5), (470, 960, 0, 0)), ((0, 400, 0, 0), (380, 480, 0, 0, 8, 12), (464, 960, 2, 2))):
+            there, back = (hills.survey(street(*way), 120, race)[2]["road"] for way, race in ((pieces, (4, 110)), (turned(pieces), (10, 116))))
+            self.assertLess(max(abs(a-b) for a, b in zip(there[1:], back[:0:-1])), .5)
 
     def test_a_drop_begins_at_the_edge(self):
         heights, gaps, left = survey((0, 400, 4, 4), (401, 960, 0, 0))
