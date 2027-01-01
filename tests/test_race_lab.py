@@ -62,6 +62,29 @@ class Balance(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")
+class Hills(unittest.TestCase):
+    def test_hills_and_jumps_do_not_decide_a_race(self):
+        """Everybody is as slow up a hill and as far in the air. So the same drivers win as on a level road."""
+        def one(seed):
+            rows, jumps = race_lab.hills(race_lab.road(seed), seed)
+            self.assertEqual(sum(slope for _, slope, *_ in rows), 0)
+            return race_lab.race(race_lab.course_header(rows, ends=convert.extras(dict(jumps=jumps), rows))), len(jumps)
+        with ThreadPoolExecutor(3) as pool:
+            runs = list(pool.map(one, range(1, ROADS+1)))
+        self.assertGreater(sum(count for _, count in runs), ROADS//2)
+        rows = {(name, pro): [row for races, _ in runs for row in races if (row["driver"], row["pro"]) == (name, pro)]
+                for name in race_lab.DRIVERS for pro in range(2)}
+        wins = {key: sum(row["place"] == 1 for row in some) for key, some in rows.items()}
+        self.assertGreaterEqual(min(wins["Average", 0], wins["Good", 0]), ROADS-1, wins)
+        self.assertLessEqual(max(wins["Throttle alone", 0], wins["Throttle alone", 1], wins["Careful", 1]), 1, wins)
+        self.assertGreaterEqual(wins["Strong", 1]+wins["Good", 1], ROADS//2, wins)
+        for pro in range(2):
+            for row in rows["Good", pro]+rows["Test driver", pro]:
+                self.assertLess(abs(row["time"]-min(row["rival1"], row["rival2"], row["rival3"])), 12, row)
+                self.assertLess(row["rails"], 6, row)
+
+
+@unittest.skipUnless(shutil.which("clang") or shutil.which("cc"), "requires a C compiler")
 class Drags(unittest.TestCase):
     def test_the_test_driver_finds_its_way(self):
         """It has to finish on every strip, or no film and no check could rely on it."""

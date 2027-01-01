@@ -33,6 +33,16 @@ static int section(int distance) {
     return k < 0 ? k+COURSE_COUNT : k;
 }
 #include "pack.h"
+#ifdef COURSE_HILLS
+static int crash;
+#define looks_back 0
+#define facing(n) (n)
+static int follow(int x, int goal, int rate) { return x+(goal-x)/(1<<rate); } /* Only for cameras. */
+#include "jumps.h"
+#else
+#define jumps_pull() drive_road(&driver,course[section(driver.distance)].slope)
+#define jumps_step()
+#endif
 static uint16_t presses[8192];
 #define LINE_LOG presses
 #include "line.h"
@@ -112,6 +122,9 @@ static void begin(int pro, int laps) {
     w.lane = 4; w.pace = 3;
     JOB->laps = laps; JOB->pro = pro; JOB->phase = 2;
     lineup_quick(pro);
+#ifdef COURSE_HILLS
+    jumps_restart();
+#endif
 #ifdef LAB_SKILL /* 0 to 256 for all three rivals, like in a career. */
     for (int i=0; i<PACK_RIVALS; i++) lineup.skill[i] = LAB_SKILL;
 #endif
@@ -138,9 +151,10 @@ static void advance(int step, int keys, int laps) {
     if (!driver.countdown) pack_step();
     int k = section(driver.distance), across = driver.side_speed;
     double v = metres(driver.speed);
-    drive_road(&driver,course[k].slope);
+    jumps_pull();
     drive_step(&driver,keys&1,!!(keys&2),!!(keys&8)-!!(keys&4),course[k].bend,0,pack_edge(k),
                LENGTH,laps,-1,run.boost && keys&1);
+    jumps_step();
     run.push += (metres(driver.side_speed-across)*60+v*v*course[k].bend/8000-run.push)*.25;
     driver.finish = 0;
     pack_rank();

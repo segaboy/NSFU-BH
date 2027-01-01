@@ -87,9 +87,16 @@ class Heights(unittest.TestCase):
                 self.assertLess(max(map(abs, heights)), .3)
                 self.assertEqual((gaps, left), ([], ["too long"]))
 
+    def test_nobody_takes_a_dip(self):
+        """The road goes on further to one side behind a hole, and on the other side a lane leads down and up again."""
+        for step in (0, .5, 1, 1.5, 3.5):
+            pieces = ((0, 400, 0, 0), (418, 470, 0, 0, -9, -3.5), (455, 960, 0, 0), (395, 425, 0, -3.5, 2, 8), (425, 450, -3.5, -step, 2, 8))
+            for way in pieces, turned(pieces):
+                self.assertLess(max(map(abs, survey(*way)[0])), .2, step)
+
     def test_a_box_on_the_road(self):
         """Something flat that stands on the road is no part of it, whether its ends are upright or steep. One with a ramp in front is."""
-        for front in range(5):
+        for front in range(7):
             box = (0, 960, 0, 0), (410+front, 440-front, 1.5, 1.5, -8, 4)
             if front:
                 box += (410, 410+front, 0, 1.5, -8, 4), (440-front, 440, 1.5, 0, -8, 4)
@@ -99,6 +106,8 @@ class Heights(unittest.TestCase):
                 self.assertEqual((gaps, left), ([], []))
         heights = survey((0, 960, 0, 0), (400, 410, 0, 1.5), (410, 440, 1.5, 1.5, -14, 14))[0]
         self.assertEqual(heights[52:55], [1.5]*3)
+        ramp = (0, 960, 0, 0), (400, 410, 0, 2.5)  # From behind it is a wall, and nobody gets up there.
+        self.assertEqual([max(survey(*way)[0]) for way in (ramp, turned(ramp))], [2, 0])
 
     def test_a_cut_corner(self):
         """The line leaves the road and comes back to it further down. There the road had a longer way than the line."""

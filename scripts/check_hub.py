@@ -1627,15 +1627,18 @@ def smeared(game, folder, seconds):
         dots = np.frombuffer(b"".join(rows), "<u2").reshape(-1, 640)
         return run, int.from_bytes(mark, "little"), np.stack([dots >> shift & 31 for shift in (0, 5, 10)], 2).astype(int), dots > 0
 
-    slow, fast = [(GAS, COUNTDOWN+75)], [(GAS, 30*seconds), (GAS | NITRO, 90)]
+    slow = [(GAS, COUNTDOWN+75)]
     (calm, none, *early), (same, never, *other) = (race(name, name == "calm", *slow) for name in ("calm", "slow"))
     other = float((early[0] != other[0]).any(2).mean())  # The wind is another one each time, and it moves the rain.
     require(not none and not never and calm.state["speed"] == same.state["speed"] < 90 and other < .002,
             f"another picture at {same.state['speed']} km/h: {100*other:.2f} percent")
-    (sharp, none, clear, full), (run, mark, soft, more) = (race(name, name == "sharp", *fast) for name in ("sharp", "run"))
+    # Nobody steers, and a wall can take the speed away at any moment. So the picture is the one of the fastest moment of some.
+    drives = {name: [(GAS, 30*seconds), (GAS | NITRO, boost)] for name, boost in (("run", 90), ("shorter", 60), ("shortest", 30))}
+    fastest, (run, mark, soft, more) = max(((name, race(name, False, *way)) for name, way in drives.items()), key=lambda drive: drive[1][0].state["speed"])
+    sharp, none, clear, full = race("sharp", True, *drives[fastest])
     result = on_course(game, run, 0, CIRCUIT)
     moves = {k: (run.state[k], sharp.state[k]) for k in ("distance", "lateral", "speed", "elapsed", "place") if run.state[k] != sharp.state[k]}
-    require(not moves and not none and mark == 0xe6000001, f"marks {none:#x} and {mark:#x}, another race: {moves}")
+    require(not moves and not none and mark == 0xe6000001, f"marks {none:#x} and {mark:#x} at {run.state['speed']} km/h, another race: {moves}")
 
     def part(y0, y1, *columns):  # No instrument is there.
         rows = [i for i, y in enumerate(lines) if y0 <= y < y1]
