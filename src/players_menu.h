@@ -131,6 +131,8 @@ static const char *player_called(int player) {
     plain[7]=(char)('1'+player);
     return *name?name:plain;
 }
+/* Whose game comes next. */
+static const char *player_coming(void) { return player_new?name_typed:player_called(player_next); }
 static void front_draw_players(void) {
     uint8_t list[PLAYERS_MOST];
     int count=player_list(PLAYERS,list), full=player_free(PLAYERS)==PLAYERS_MOST;
