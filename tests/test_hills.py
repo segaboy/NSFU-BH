@@ -93,6 +93,13 @@ class Heights(unittest.TestCase):
             pieces = ((0, 400, 0, 0), (418, 470, 0, 0, -9, -3.5), (455, 960, 0, 0), (395, 425, 0, -3.5, 2, 8), (425, 450, -3.5, -step, 2, 8))
             for way in pieces, turned(pieces):
                 self.assertLess(max(map(abs, survey(*way)[0])), .2, step)
+        # Another one comes to lie under the middle, where the level road is 12 m further to the left, and nearer later on.
+        for last in (-.8, -.3, 0):
+            pieces = ((0, 400, 0, 0, -14, 9), (403, 421, 0, 0, -16, -11), (421, 433, 0, 0, -16, -7), (433, 451, 0, 0, -16, -4), (451, 960, 0, 0, -14, 9),
+                      (404, 408, -.6, -1.6, 2, 7), (408, 412, -1.6, -2.7, 1, 6), (412, 416, -2.7, -3.3, 0, 5), (416, 445, -3.3, -3.3, -1, 4),
+                      (445, 457, -3.3, last, 1, 5))
+            for way in pieces, turned(pieces):
+                self.assertLess(max(map(abs, survey(*way)[0])), .2, last)
 
     def test_a_box_on_the_road(self):
         """Something flat that stands on the road is no part of it, whether its ends are upright or steep. One with a ramp in front is."""
@@ -125,7 +132,8 @@ class Heights(unittest.TestCase):
         down to the foot as evenly as the hill does."""
         for steepest, *pieces in ((.31, (400, 450, 20, 5), (430, 960, 2.3, 2.3)), (.31, (400, 452, 20, 4.4), (440, 960, 2.3, 2.3)),
                                   (.31, (400, 440, 20, 8), (425, 470, 6, 4), (470, 960, 4, 4)),
-                                  (.37, (400, 430, 20, 11), (425, 450, 12.5, 3.5, -14, -7), (450, 485, 3.5, -4, -14, -7), (480, 960, -4, -4))):
+                                  (.38, (400, 430, 20, 11), (425, 450, 12.5, 3.5, -14, -7), (450, 485, 3.5, -4, -14, -7), (480, 960, -4, -4)),
+                                  (.38, (400, 430, 20, 11), (425, 450, 12.5, 3.5, -14, -7), (450, 475, 3.5, -4, -14, -7), (460, 960, -4, -4))):
             pieces.insert(0, (0, 400, 20, 20))
             for way in pieces, turned(pieces):
                 heights = survey(*way)[0]

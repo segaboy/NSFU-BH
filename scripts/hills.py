@@ -20,15 +20,14 @@ import json
 from pathlib import Path
 
 SECTOR = 8                   # Metres from one row of the road table to the next.
-SIDES = (0, 1.5, -1.5, 3, -3, 4.5, -4.5)  # Beside the middle. Where a road is gone, there is nothing at any of these.
-WIDE = (6, -6, 8, -8, 10, -10, 12, -12)   # Only where nothing is closer.
+SIDES = (0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6, 8, -8, 10, -10, 12, -12)  # Beside the middle.
 SAME = .25                   # Two heights so close to each other are one.
 # What the ways cost. A metre without the road costs 1.
 STEP, STEEP, LEVEL = 2, .45, 20  # From one metre to the next the road climbs so much for nothing. A step costs this, and that for each metre more.
 SLOPE, BRIDGE, SINK = .1, .3, 5  # Across a hole the first slope is free. Up to the second one each metre of height costs this, and beyond it LEVEL.
 LIFT, ROOM = 8, 4            # Each metre that it climbs more than the road would, if that went on as the last metres in front of its lower end.
 ASIDE, TURN, HIDDEN = .02, 1, .03  # A metre beside the middle, a metre to one side, and a surface with another one somewhere above it.
-VARY = 3                     # Each metre of height up or down beside the middle. So nobody goes down a lane and up again beside a hole.
+VARY = 3                     # Each metre of height up or down, but not where the road is there in the middle. So nobody goes down a lane beside a hole.
 CLOSE, BELOW = 2, 30         # Cars stand on the higher one of two surfaces that are so close to each other. It costs that to be on the lower one,
 BOX = 64                     # but not where the higher one begins with a wall and is no longer than that.
 END, TALL = 6, 1.3           # A box may have a slope at each end, too. Over so many metres it climbs at least that much. Most of it is level,
@@ -52,16 +51,13 @@ FAST = 40                    # Metres per second.
 def _places(ground, metre):
     """The heights at a metre, each with what it costs to drive there, how far beside the middle it is, and the surface close above."""
     found = []
-    for sides in SIDES, WIDE:
-        for aside in sides:
-            heights = sorted(ground(metre, aside), reverse=True)
-            for i, height in enumerate(heights):
-                if all(abs(height-known) > SAME for known, *_ in found):
-                    covered = [above for above in heights[:i] if above-height > SAME]
-                    found.append((height, ASIDE*abs(aside)+(HIDDEN if covered else 0), aside,
-                                  covered[-1] if covered and covered[-1]-height <= CLOSE else None))
-        if found:
-            break
+    for aside in SIDES:
+        heights = sorted(ground(metre, aside), reverse=True)
+        for i, height in enumerate(heights):
+            if all(abs(height-known) > SAME for known, *_ in found):
+                covered = [above for above in heights[:i] if above-height > SAME]
+                found.append((height, ASIDE*abs(aside)+(HIDDEN if covered else 0), aside,
+                              covered[-1] if covered and covered[-1]-height <= CLOSE else None))
     return found
 
 
@@ -97,6 +93,11 @@ def _settle(way, stations):
     in both directions."""
     heights = dict(way)
 
+    def reaches(there, level, beyond, step):
+        """Whether the way across is no steeper than a bridge. To an end that moves, by steps, it can be as steep as the road beyond."""
+        rise, onward = heights[beyond]-level, heights.get(beyond+ROOM*step, heights[beyond])-heights[beyond]
+        return beyond != there and abs(rise) <= max(BRIDGE, SLOPE+(onward if rise > 0 else -onward)/ROOM)*abs(beyond-there)
+
     def grow(ends, end, pushes):
         """Move one end of a hole along its level, for as long as the way across does not get too steep. An end that pushes takes the
         other one along."""
@@ -110,7 +111,7 @@ def _settle(way, stations):
             if level is None or level < floor:
                 break
             beyond = far
-            while beyond == there or abs(level-heights[beyond]) > BRIDGE*abs(beyond-there):
+            while not reaches(there, level, beyond, step*pushes):
                 if not pushes or beyond+step not in heights:
                     beyond = None
                     break
@@ -173,7 +174,7 @@ def follow(ground, metres, closed):
                     break
                 for k, (other, _, beside, _) in enumerate(stations[i-back]):
                     total = best[i-back][k][0]+back-1+_way(height-other, back)+TURN*abs(aside-beside)
-                    if aside or beside:
+                    if back > 1 or aside or beside:
                         total += VARY*abs(height-other)
                     if total < cost and (back > 1 or abs(height-other) > STEEP):  # Nobody gets up there from a level road.
                         ramp = lead(i-back, k, -1) if other < height else lead(i, n, 1)
@@ -266,7 +267,7 @@ def _gap(road, ground, edge, land):
     while begin > max(3, edge-LONG) and road[begin]-road[begin-3] >= 3*BEGIN:
         begin -= 1
     found = dict(metre=edge, land=land, gap=size, percent=round(100*slope), ramp=edge-begin, lower=round(road[edge]-road[land], 1))
-    caught = sum(any(AT_HAND[0] < height-road[metre] < AT_HAND[1] for aside in (*SIDES, *WIDE) for height in ground(metre, aside))
+    caught = sum(any(AT_HAND[0] < height-road[metre] < AT_HAND[1] for aside in SIDES for height in ground(metre, aside))
                  for metre in range(edge+1, land))
     empty = [None if edge < metre < land else height for metre, height in enumerate(road)]
     far, short = flight(empty, edge, slope, SLOW)
