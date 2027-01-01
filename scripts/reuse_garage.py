@@ -3,6 +3,8 @@
 
 Reads only previously converted images. The caller supplies the new visual
 layers via art(track). Reject unfamiliar layouts instead of inventing a route.
+Where the layers come from the game data, the roads below them do as well,
+because only those have the ramps and gaps.
 """
 import json
 from pathlib import Path
@@ -144,10 +146,18 @@ def tuning(image, record, level):
     return fresh
 
 
-def prepare(old: Path, package: Path, boothush: Path, art, data=None):
+def moved(before, rows, meta):
+    """How many sectors of a road are not what they were, apart from those around a jump."""
+    near = {i for ramp, _, land, _ in meta.get("jumps", ()) for i in range(ramp-1, land+9)}
+    pairs = enumerate(zip(g.convert.paved(before, {}), g.convert.paved(rows, meta)))
+    return abs(len(before)-len(rows))+sum(i not in near and tuple(a) != tuple(b) for i, (a, b) in pairs)
+
+
+def prepare(old: Path, package: Path, boothush: Path, art, data=None, scenery=None):
     """Recompile eight courses, retaining the converted cars, tunes and gears.
 
-    Without the game data every car keeps its own engine on the synthetic chassis.
+    Without the game data every car keeps its own engine on the synthetic chassis, and without the scenery the roads
+    stay as they are in the old package.
     """
     old, package, boothush = (Path(p).resolve(strict=True) for p in (old, package, boothush))
     require(not package.is_relative_to(old) and not package.is_relative_to(g.ROOT)
@@ -199,13 +209,20 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
         folder = tmp/"garage"
         folder.mkdir()
         store = g.Store(folder, package, manifest)
-        programs, drivers = {}, {}
+        programs, drivers, courses = {}, {}, {}
         inv = local(package,"diagnostics/inverse.h").read_bytes()
         (tmp/"optics.h").write_bytes(local(package,"diagnostics/optics.h").read_bytes())
         for track in tracks:
             rows, meta, radar, rear = src.recover(track)
-            (tmp/"radar.h").write_text(radar,encoding="ascii")
-            (tmp/"rear_art.h").write_text(rear,encoding="ascii")
+            if scenery:
+                import visuals
+                before = rows
+                rows, meta = visuals.route(scenery, track, tmp)
+                print(f"{track}: {moved(before, rows, meta)} of {len(rows)} sectors differ from the old road away from a jump")
+            else:
+                (tmp/"radar.h").write_text(radar,encoding="ascii")
+                (tmp/"rear_art.h").write_text(rear,encoding="ascii")
+            courses[track] = meta
             programs[track] = store.put(g.course_image(tmp,abi,rows,meta,inv,True,records))
             if records:
                 drivers[track] = g.course_image(tmp,abi,rows,meta,inv,True,records,line.driver_flags())
@@ -235,4 +252,5 @@ def prepare(old: Path, package: Path, boothush: Path, art, data=None):
         folder.rename(package/"garage")
         (tmp/g.MENU).rename(package/g.MENU)
         line.keep(package, drivers)
+        print(json.dumps(line.tell(package, courses)))
     return g.audit(package)

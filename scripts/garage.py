@@ -89,7 +89,7 @@ def guest_header(road, meta):
              f"#define COURSE_SPLIT1_Q24 {meta['split1_q24']}",
              f"#define COURSE_SPLIT2_Q24 {meta['split2_q24']}", *convert.extras(meta),
              "static const struct Road { short bend,slope,width; unsigned short scenery; } course[] = {"]
-    lines.extend("{%d,%d,%d,%d}," % row for row in road)
+    lines.extend("{%d,%d,%d,%d}," % tuple(row) for row in convert.paved(road, meta))
     lines.extend(["};", "struct Face { short xyz[9]; unsigned short color; };",
                   '_Static_assert(sizeof(struct Face)==20,"unexpected car layout");',
                   f"#define CAR_FACES (*(const int *){BODY + 12})", f"#define CAR_NAME ((const char *){BODY})",
@@ -405,7 +405,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         garage = tmp / "garage"
         garage.mkdir()
         store = Store(garage, package, manifest)
-        programs, drivers = {}, {}
+        programs, drivers, courses = {}, {}, {}
         if BOARDS[board] >= 15:
             import visuals
             ta = BOARDS[board] >= 16
@@ -420,6 +420,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
                 index["courses"][str(track)]={k:store.put(v) for k,v in library.course(track).items()}
             meta = {"course": str(track)}
             road = convert.road_geometry(read(f"Tracks/TRACKB{track}.lzc"), stream, meta)
+            courses[track] = meta
             programs[track] = store.put(course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records))
             if records:
                 drivers[track] = course_image(tmp, contract["guest_abi"], road, meta, inv, crew, records, line.driver_flags())
@@ -452,6 +453,7 @@ def prepare(package, data, boothush, cars, tracks, tunes, crew=False):
         garage.rename(package / "garage")
         (tmp / MENU).rename(package / MENU)
         line.keep(package, drivers)
+        print(json.dumps(line.tell(package, courses)))
     return audit(package)
 
 
@@ -481,7 +483,7 @@ def main():
             if args.scenery:
                 visuals.fill(args.scenery,cache,convert.TRACKS)
             old = converted.Previous(args.reuse,args.scenery,cache)
-            reuse_garage.prepare(args.reuse,args.package,args.boothush,old.course,args.chassis)
+            reuse_garage.prepare(args.reuse,args.package,args.boothush,old.course,args.chassis,args.scenery)
             return
         if args.audit:
             audit(args.package)

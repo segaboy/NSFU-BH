@@ -24,8 +24,8 @@ FILE = "style.json"
 STEPS = 60                    # Each second.
 CIRCUIT, DRAG, DRIFT, SPRINT = 1, 2, 4, 8
 # The rows of the table that src/style.h knows. The others never come up in a race.
-WALL, CHAIN, LONG, LONGEST, SLIDE, VICTORY, PURGE, TRAFFIC, LEAD, SECTION, LAP, RACE, MISS, DRAFT, TIME, START, WRECK, ENGINE = \
-    2, 3, 4, 10, 11, 13, 14, 15, 16, 17, 18, 19, 22, 26, 27, 28, 29, 30
+WALL, CHAIN, LONG, LONGEST, SLIDE, AIR, VICTORY, PURGE, TRAFFIC, LEAD, SECTION, LAP, RACE, MISS, DRAFT, TIME, START, WRECK, ENGINE = \
+    2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 22, 26, 27, 28, 29, 30
 ITEMS, PRIZES, EVENTS = 31, 120, 128
 FIELDS = "lasting", "kinds", "least", "pause", "limit", "cap", "rate", "top", "climb", "most"
 STRONGEST = {WALL: 100, TIME: 300}  # Every other item has a strength of one at most.
@@ -336,6 +336,14 @@ class Points:
             self.tally[MISS]["level"] = 1
         self.hit = self.now
 
+    def fly(self, f):
+        """Time in the air. Who has to be put back on the road gets nothing for it."""
+        if f["back"] and self.tally[AIR]["state"] in ("running", "valid"):
+            self.again(AIR)
+            self.news = [entry for entry in self.news if entry[0] != AIR]
+        elif f["air"] > 75 and (self.tally[AIR]["state"] == "valid" or self.now-self.hit > 30):
+            self.trigger(AIR)
+
     def passing(self, f):
         """gaps has the distance to each other car in metres, and how fast it goes by."""
         gaps = f["gaps"]
@@ -385,8 +393,9 @@ class Points:
             speed, slip = f["speed"]/256, abs(f["slip"])/256
             self.hits(f)
             self.parts(f)
-            if slip > 5 and speed > 25:
+            if slip > 5 and speed > 25 and not f["air"]:
                 self.trigger(SLIDE, min(speed*math.radians(slip)/20, 1))
+            self.fly(f)
             self.passing(f)
             if f["racers"] > 1 and 1 < f["time"]/STEPS < 1.5 and f["place"] == 1:
                 self.trigger(START)

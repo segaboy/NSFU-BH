@@ -56,10 +56,31 @@ static void near_wake(int sign) {
         tri(near_pt(x,y),near_pt(x+sign*54,y+24),near_pt(x+sign*54,y+25),0x8195a2);
     }
 }
+#ifdef COURSE_JUMPS
+/* In the air the car only has its shadow, far below and paler the higher it is. */
+static void near_shadow(const Frame *v,int x,int steer) {
+    const unsigned dark=(unsigned)bound(72-(player_flight.air>>4),0,72)*0x010101u;
+#ifdef NSFU_HUB
+    if(v==frame_of+VIEW_JUMP) {
+        /* From the camera at the roadside it lies between both ends of the car. There is none in the gap. */
+        const int here=section(driver.distance), n=player_flight.up-1, z=watch.z*2621>>8, eye=v->eye_q10+((watch.up-watch.h)*2621>>8);
+        if(n<0 || eye<200 || (here>=course_jumps[n][JUMP_EDGE] && here<course_jumps[n][JUMP_LAND])) return;
+        const int zoom=JOB->focal*41>>6, mid=lens_far(z)*zoom>>8, near=eye*(lens_far(z-2200)*zoom>>8)>>20, far=eye*(lens_far(z+2200)*zoom>>8)>>20;
+        near_patch(JOB->camera_x+((watch.x*2621>>8)*mid>>20),0,JOB->camera_y+((near+far)>>1),1000*mid>>20,((near-far)>>1)+2,dark,0);
+        return;
+    }
+#endif
+    const int y=JOB->camera_y+((v->eye_q10+camera_up())*lens_far(v->lens_q10+JOB->camera_z)>>20);
+    if(y<500) near_patch(x+steer,-steer,y,ZOOM(v,81),ZOOM(v,23),dark,0);
+}
+#endif
 static void near_car(void) {
     int center=JOB->camera_x, steer=JOB->body_yaw>>8;
     int rear=center-((steer*7)>>2);
     const Frame *v=FRAME;
+#ifdef COURSE_JUMPS
+    if(car_flies()) { near_shadow(v,rear,steer); return; }
+#endif
     int floor=AXLE_ROW(v);
     near_patch(rear+steer,-steer,floor,ZOOM(v,81),ZOOM(v,23),0x464344,0);
 #ifdef NSFU_HUB
@@ -85,20 +106,14 @@ static void near_car(void) {
 }
 #ifdef NSFU_HUB
 /* A place beside the car in the picture, with the lens of chase.h, and how large things are there. What is closer than a metre
- * is behind the edge of the picture. */
+ * is behind the edge of the picture, and the camera at a jump sees nothing of it. */
 static int glint_x,glint_y,glint_scale;
-static int glint_lens(int depth) {
-    int near=0, far=0;
-    while(depth<3072) { depth*=2; ++near; }
-    while(depth>13311) { depth>>=1; ++far; }
-    return ((int)lens[2*(depth-3072)]<<near)>>far;
-}
 static int glint_see(int x,int y,int z) {
     int depth=FRAME->lens_q10+JOB->camera_z+facing(z);
-    if(depth<1024) return 0;
-    glint_scale=glint_lens(depth);
+    if(depth<1024 || JOB->view==VIEW_JUMP) return 0;
+    glint_scale=lens_far(depth);
     glint_x=JOB->camera_x+(facing(bound(x,-5000,5000))*glint_scale>>20);
-    glint_y=JOB->camera_y+((FRAME->eye_q10-y)*glint_scale>>20);
+    glint_y=JOB->camera_y+((FRAME->eye_q10+camera_up()-y)*glint_scale>>20);
     return 1;
 }
 /* Light at that place, y rows below it. Its size is in Q10 metres, and what lies outside the picture is left out. */
@@ -114,7 +129,7 @@ static void near_smoke(void) {
                                         CORNERS(0xff80,0xffff,0x8080,0x80ff),CORNERS(0xffff,0xff80,0x80ff,0x8080)};
 #undef CORNERS
     const int moves=JOB->phase!=3, left=4*driver.lateral, on=4*driver.distance, back=looks_back, covers=!back && !car_hidden;
-    const int middle=JOB->camera_x, top=JOB->camera_y, eye=FRAME->eye_q10, behind=FRAME->lens_q10+JOB->camera_z;
+    const int middle=JOB->camera_x, top=JOB->camera_y, eye=FRAME->eye_q10+camera_up(), behind=FRAME->lens_q10+JOB->camera_z;
     const int brake=JOB->keys&2 && !back?-4000:1<<30; /* The tail lamps shine into what is so near them. */
     const int dim=back?10:9; /* Whoever looks back sees all of them behind each other. */
     smoke.veils=0;
@@ -128,9 +143,10 @@ static void near_smoke(void) {
         --c;
         if(!c->thick) continue;
         if(moves) smoke_move(c);
+        if(JOB->view==VIEW_JUMP) continue; /* Far from the car that left it. */
         const int z=c->z-on, depth=behind+(back?-z:z);
         if(c->thick<SMOKE_THIN || depth<1024) { c->thick=0; continue; }
-        const int scale=glint_lens(depth), aside=c->x-left;
+        const int scale=lens_far(depth), aside=c->x-left;
         const int x=middle+((back?-aside:aside)*scale>>20), y=top+((eye-c->y)*scale>>20);
         int r=(c->size>>1)*(scale>>3)>>16;
         if(r>150) r=150;

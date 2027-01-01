@@ -50,6 +50,9 @@ static int absent[PACK_RIVALS];
 static int pack_absent(int i) { return absent[i]; }
 static int pack_spot[2], solo, has_lever;
 static unsigned lens[2*10240];
+#include "depth.h"
+static int camera_up(void) { return JOB->lift*2621>>8; }
+#define car_flies() 0
 /* What the rest of the foreground draws with. */
 static int mount_x[4],mount_y[4],pipes,car_hidden;
 enum { LOOK_NEON };
@@ -317,7 +320,7 @@ static void others(void) {
 /* The table of the lens ends at 13 m. The rest comes from closer places. */
 static void distances(void) {
     for(int depth=1024;depth<400000;depth+=1+depth/97) {
-        double exact=400.*16*65536/depth, here=glint_lens(depth);
+        double exact=400.*16*65536/depth, here=lens_far(depth);
         assert(fabs(here/exact-1)<.012);
     }
 }

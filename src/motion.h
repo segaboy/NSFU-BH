@@ -16,6 +16,17 @@ static int follow(int x,int goal,int rate) {
     int step=(mag(goal-x)+((1<<rate)-1))>>rate;
     return goal>x?x+step:x-step;
 }
+#ifdef COURSE_JUMPS
+#include "jumps.h"
+#else
+/* How far the camera is above its place over the road, and the player's car above its own in the picture, in Q10 metres. */
+#define camera_up() 0
+#define car_up() 0
+#define car_flies() 0
+#define jumps_slow() 0
+#define jumps_rest 0
+#define jumps_first(down) 0
+#endif
 /* Integrate only the interpolated change of direction, so the skyline goes on across the borders of the sectors. */
 static void towers_turn(void) {
     static int last,yaw,shown;
@@ -23,17 +34,27 @@ static void towers_turn(void) {
 #ifdef HOLD_VIEW
     here=0; front=0;
 #endif
+    int away=0;
+#if defined(COURSE_JUMPS) && defined(NSFU_HUB)
+    if(JOB->view==VIEW_JUMP) for(int j=here;j!=JOB->eye_segment;) {
+        away+=course[j].bend;
+        if(++j==COURSE_COUNT) j=0;
+    }
+#endif
     if(JOB->phase==1) yaw=shown=0;
     else if(here!=last && (last+1==here || (!here && last==COURSE_COUNT-1))) yaw+=course[last].bend;
     else if(here!=last && (here+1==last || (!last && here==COURSE_COUNT-1))) yaw-=course[here].bend;
     last=here;
     shown+=(yaw+((course[here].bend*front)>>11)-shown)>>2;
-    JOB->towers=shown>>2;
+    JOB->towers=(shown+away)>>2;
 }
 /* The menu and the results always show the car. */
 static int camera_view(void) {
 #ifdef NSFU_HUB
     if(driver.finish && hub_live()) return VIEW_BACK;
+#ifdef COURSE_JUMPS
+    if(watch.shot && JOB->phase==2) return VIEW_JUMP;
+#endif
     if(JOB->phase && hub_live() && camera_choice(RECORDS->options)==CAMERA_BUMPER) return VIEW_BUMPER;
     // The mesh of a car that is not made of blocks has no front. So nobody sees it.
     if(looks_back && !HUB->worn) return VIEW_BUMPER;
@@ -50,10 +71,14 @@ static void camera_step(void) {
     }
     if(JOB->view==VIEW_BUMPER) camera_pan=camera_lift=0; // The others begin behind the car.
 #ifdef NSFU_HUB
-    int looked=JOB->back;
-    JOB->back=hub_live() && (JOB->phase==1 || JOB->phase==2) && !!(JOB->keys&PRESS_BACK);
+    int looked=JOB->back, back=!!(JOB->keys&PRESS_BACK);
+#ifdef COURSE_JUMPS
+    if(JOB->phase==2) { watch_step(); back|=watch.shot; }
+#endif
+    JOB->back=hub_live() && (JOB->phase==1 || JOB->phase==2) && back;
 #endif
     JOB->view=camera_view();
+    JOB->eye_distance=JOB->distance; JOB->eye_lateral=JOB->lateral; JOB->eye_segment=JOB->segment; JOB->focal=400;
     JOB->drift=driver.drift;
     JOB->roll=driver.roll;
     JOB->pitch=driver.pitch;
@@ -75,7 +100,7 @@ static void camera_step(void) {
         int pull=speed+(JOB->boosting?576:0)+(driver.drift>>1);
         camera_pan=follow(camera_pan,bound((yaw>>1)+look,-4700,4700),2);
         camera_pull=follow(camera_pull,pull,2);
-        camera_lift=follow(camera_lift,(JOB->pitch>>2)-(speed>>1),2);
+        camera_lift=follow(camera_lift,bound((JOB->pitch>>2)-(speed>>1),-320,256),2);
     }
     int pan=camera_pan, lift=camera_lift;
 #ifdef NSFU_HUB
@@ -86,7 +111,8 @@ static void camera_step(void) {
         if(JOB->view==VIEW_BUMPER) lift=-lift;
         else {
             int corner=bound(course[section(JOB->distance-4096)].bend,-100,100), speed=bound(JOB->speed,0,320);
-            int side=bound((yaw>>1)-((corner*bound(speed,0,120))>>4),-4700,4700), down=-(JOB->pitch>>2)-(speed>>1);
+            int side=bound((yaw>>1)-((corner*bound(speed,0,120))>>4),-4700,4700);
+            int down=bound(-(JOB->pitch>>2)-(speed>>1),-320,256);
             if(JOB->phase==1) side=down=0;
             behind_pan=pan=looked?follow(behind_pan,side,2):side;
             behind_lift=lift=looked?follow(behind_lift,down,2):down;
@@ -103,4 +129,7 @@ static void camera_step(void) {
     JOB->camera_x=320-(pan>>8);
     JOB->camera_y=207+(lift>>5)+JOB->shake*((JOB->frame&1)?1:-1);
     JOB->camera_z=camera_pull&~31;
+#ifdef COURSE_JUMPS
+    jumps_camera();
+#endif
 }

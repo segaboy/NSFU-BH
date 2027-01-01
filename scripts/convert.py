@@ -12,6 +12,7 @@ import struct
 import tempfile
 from bisect import bisect_right
 from collections import defaultdict
+from functools import lru_cache
 
 if __package__:
     from .markers import project, race_gates, sprint_gates
@@ -30,6 +31,7 @@ COURSES = (*(track+way for way in (0, BACKWARD) for track in TRACKS+SPRINTS+DRAG
 REGIONS = {**dict.fromkeys((1201, 1206, 1210, 1214, *DRIFTS[:4]), "L1RB"), 1207: "L1RE",
            **dict.fromkeys((1202, *DRIFTS[4:]), "L1RC")}  # The other parts of the city.
 VIEW = 18  # Sectors that a driver sees beyond a line: 17 ahead, 16 in the mirror.
+STEEP = 55  # Centimetres in the 8 m of a sector. Only the ramp of a jump is steeper on the board.
 
 
 def require(valid, message):
@@ -261,8 +263,42 @@ def survey(raw, course, meta):
         meta["zones"] = drift_zones(raw, points)
     seam = meta.get("seam")
     directions = tangents(points, seam)
-    return (points, directions,
-            *along(lambda p, d: ground_and_walls(raw, p, d, meta), points, directions, seam))
+    heights, widths = along(lambda p, d: ground_and_walls(raw, p, d, meta), points, directions, seam)
+    if track not in DRIFTS:
+        heights = flights(raw, points, heights, meta)
+    return points, directions, heights, widths
+
+
+def underfoot(raw, points, meta):
+    """What gives all heights of the ground at a metre of a street and so far beside its middle. An open street begins with the
+    sectors in front of its start line, and this also returns how many there are."""
+    grid, _ = ground_grid(bytes(raw))
+    count, seam = len(points), meta.get("seam")
+    lead = count - seam if seam else 0
+    points = points[count - lead:] + points[:count - lead]
+
+    def ground(metre, aside):
+        at, rest = divmod(metre, 8)
+        here, there = points[at], points[(at + 1) % count]
+        way = there - here if at + 1 < count or not seam else here - points[at - 1]
+        return grounds_below(grid, here + way * rest / 8 + 1j * way / abs(way) * aside)
+
+    return ground, lead
+
+
+def flights(raw, points, heights, meta):
+    """Look for the jumps of a course. They go into meta, and the heights around them come back as jumps.py found them."""
+    if __package__:
+        from . import jumps
+    else:
+        import jumps
+    ground, lead = underfoot(raw, points, meta)
+    line = heights[len(heights) - lead:] + heights[:len(heights) - lead]
+    found, line, left = jumps.find(ground, line, (lead, lead + meta["finish"]) if "seam" in meta else None)
+    if found:
+        meta["jumps"] = [[row[0] - lead, row[1] - lead, row[2] - lead, row[3]] for row in found]
+    meta["no_jumps"] = [dict(reason=row["reason"], sector=row["metre"] // 8 - lead) for row in left]
+    return line[lead:] + line[:lead]
 
 
 def drift_zones(raw, points):
@@ -323,8 +359,9 @@ def along(function, points, directions, seam=None):
             function([*points[seam:], *points[:seam]], [*directions[seam:], *directions[:seam]])]
 
 
-def ground_and_walls(raw, points, directions, meta, levels=None):
-    """The height of the road and its half width at each point. levels has about the height, where it is known."""
+@lru_cache(maxsize=2)
+def ground_grid(raw):
+    """The polygons of ground and walls in cells of 32 m, and how many there are."""
     ranges = [(p, q) for t, p, q in chunks(raw) if t == 0x34132]
     require(len(ranges) == 1, "expected one track polygon table")
     a, b = ranges[0]
@@ -345,6 +382,30 @@ def ground_and_walls(raw, points, directions, meta, levels=None):
                 entries += 1
                 require(entries <= 500_000, "collision grid exceeds budget")
                 grid[u, v].append((flags, shape, heights))
+    return grid, (b - a) // 32
+
+
+def grounds_below(grid, pos):
+    """The heights of all ground at a place."""
+    found = []
+    for flags, shape, heights in grid.get((int(pos.real // 32), int(pos.imag // 32)), ()):
+        if flags & 2:
+            continue
+        for j in range(1, len(shape) - 1):
+            e, f = shape[j] - shape[0], shape[j + 1] - shape[0]
+            area = (e.conjugate() * f).imag
+            if area <= .00001:
+                continue
+            rel = pos - shape[0]
+            u, v = (rel.conjugate() * f).imag / area, (e.conjugate() * rel).imag / area
+            if min(u, v, 1 - u - v) >= -.0001:
+                found.append((1 - u - v) * heights[0] + u * heights[j] + v * heights[j + 1])
+    return found
+
+
+def ground_and_walls(raw, points, directions, meta, levels=None):
+    """The height of the road and its half width at each point. levels has about the height, where it is known."""
+    grid, polygons = ground_grid(bytes(raw))
     elevation, half_width = [], []
     last_ground = -1
     hits = walls = visits = bridged = adjacent = 0
@@ -352,19 +413,7 @@ def ground_and_walls(raw, points, directions, meta, levels=None):
         cell_x, cell_y = int(pos.real // 32), int(pos.imag // 32)
         visits += sum(len(grid.get((cell_x + u, cell_y + v), ())) for u in (-1, 0, 1) for v in (-1, 0, 1))
         require(visits <= 4_000_000, "collision sample budget exceeded")
-        grounds = []
-        for flags, shape, heights in grid[cell_x, cell_y]:
-            if flags & 2:
-                continue
-            for j in range(1, len(shape) - 1):
-                e, f = shape[j] - shape[0], shape[j + 1] - shape[0]
-                area = (e.conjugate() * f).imag
-                if area <= .00001:
-                    continue
-                rel = pos - shape[0]
-                u, v = (rel.conjugate() * f).imag / area, (e.conjugate() * rel).imag / area
-                if min(u, v, 1 - u - v) >= -.0001:
-                    grounds.append((1 - u - v) * heights[0] + u * heights[j] + v * heights[j + 1])
+        grounds = grounds_below(grid, pos)
         prev = elevation[-1] if elevation else None
         level = levels[i] if levels else prev
         h = None
@@ -420,7 +469,7 @@ def ground_and_walls(raw, points, directions, meta, levels=None):
             walls += 1
         half_width.append(round(100 * min(sides)) if sides else 1200)
     require(hits + adjacent >= len(points) * .8, "insufficient ground near route")
-    meta.update(collision_polygons=(b - a) // 32, ground_samples=hits, wall_samples=walls,
+    meta.update(collision_polygons=polygons, ground_samples=hits, wall_samples=walls,
                 bridged_samples=bridged, adjacent_samples=adjacent)
     return elevation, half_width
 
@@ -856,7 +905,16 @@ def extras(meta):
     if "zones" in meta:
         lines.extend(("#define NSFU_DRIFT_COURSE 1", f"#define DRIFT_ZONES {len(meta['zones'])}"))
         table("drift_zones", 3, meta["zones"], "int")
+    if meta.get("jumps"):
+        lines.append(f"#define COURSE_JUMPS {len(meta['jumps'])}")
+        table("course_jumps", 4, meta["jumps"])
     return lines
+
+
+def paved(road, meta):
+    """The rows of a road as the guest draws it: no steeper than STEEP, but for its ramps and for what a car flies over."""
+    free = {i for ramp, edge, land, rise in meta.get("jumps", ()) for i in range(ramp, land+8)}
+    return [row if i in free else (row[0], max(-STEEP, min(STEEP, row[1])), *row[2:]) for i, row in enumerate(road)]
 
 
 def header(road, faces, meta, disc=False):
@@ -879,7 +937,7 @@ def header(road, faces, meta, disc=False):
         lines.append("struct Road { short bend,slope,width; unsigned short scenery; };")
     else:
         lines.append("static const struct Road { short bend,slope,width; unsigned short scenery; } course[COURSE_COUNT] = {")
-        lines.extend("    {%d,%d,%d,%d}," % row for row in road)
+        lines.extend("    {%d,%d,%d,%d}," % tuple(row) for row in paved(road, meta))
         lines.append("};")
     lines.extend([f"#define CAR_FACES {len(faces)}",
                   "static const struct Face { short xyz[9]; unsigned short color; } car_faces[CAR_FACES] = {"])

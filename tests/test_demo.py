@@ -34,9 +34,17 @@ class Streets(unittest.TestCase):
                 self.assertTrue(all(7.5 < step < 8.1 for step in steps), (min(steps), max(steps)))
                 self.assertAlmostEqual(abs(sum(bend for bend, _, _, _ in street.road)), 0 if gap else 6283,
                                        delta=len(steps))
-                self.assertEqual(sum(slope for _, slope, _, _ in street.road), 0)
-                self.assertTrue(all(abs(bend) < 230 and abs(slope) < 55 and 600 < width < 1200
-                                    for bend, slope, width, _ in street.road))
+                # Only the sprint has a jump, with a steep ramp and a gap. The road behind it is lower.
+                ramp, edge, land, rise = street.extras.get("jumps", [[0]*4])[0]
+                steep = range(ramp, land)
+                self.assertEqual(bool(steep), street.number == 1102)
+                self.assertEqual(street.gap, range(edge, land))
+                if steep:
+                    self.assertEqual(street.road[edge-1][1], rise)
+                else:
+                    self.assertEqual(sum(slope for _, slope, _, _ in street.road), 0)
+                self.assertTrue(all(abs(bend) < 230 and (abs(slope) < 55 or i in steep) and 600 < width < 1200
+                                    for i, (bend, slope, width, _) in enumerate(street.road)))
 
     def test_a_reversed_street_has_the_same_bends_backwards(self):
         ahead, back = (demo.Street(*next(row for row in demo.STREETS if row[0] == number)) for number in (1001, 2001))

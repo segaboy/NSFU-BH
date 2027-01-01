@@ -26,6 +26,9 @@ static int facing(int n) { return looks_back?-n:n; }
 static Drive driver;
 static int pack_spot[2];
 static unsigned lens[2*10240];
+#include "depth.h"
+static int camera_up(void) { return JOB->lift*2621>>8; }
+#define car_flies() 0
 /* What the rest of the foreground draws with. The car is hidden here, so it stays out of the list. */
 static int mount_x[4],mount_y[4],pipes,car_hidden=1;
 enum { LOOK_NEON };

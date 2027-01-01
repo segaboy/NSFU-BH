@@ -5,7 +5,8 @@ The builders keep a race program with the driver of src/line.h for each course. 
 late frame. The place, the hits and the points tell how the course drives, but they decide nothing here.
 
 With --menu it races each course again in the package of hub.py, with the rivals, the traffic, the sounds and
-the songs of its disc. That has to be the same race, again without a late frame.
+the songs of its disc. That has to be the same race, again without a late frame. Cameras at the roadside may show
+its jumps in slow motion, and the car has to leave the road wherever there is a gap.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -20,10 +21,12 @@ import courses
 import garage as g
 import hub
 import line
+import nsfu_machine as machine
 from replay import require
 
 COSTS = g.DRAM, 0x181000, 4*4096  # What each frame of a race program took, in microseconds.
 AFTER_S = 5                       # A load, the countdown, and a look at the results.
+SLOW_S = 4                        # What the slow motion adds to a race for each jump, at most.
 
 
 def about(state, event):
@@ -34,12 +37,15 @@ def about(state, event):
     return dict(facts, **{name: state["event"][name] for name in names})
 
 
-def from_menu(game, package, number, known, folder):
-    """The same race from the menu of game. package is a copy with the test driver, known the state of the first race."""
+def from_menu(game, package, number, known, jumps, folder):
+    """The same race from the menu of game. package is a copy with the test driver, known the state of the first race, and jumps has
+    the rows of course_jumps."""
     event, first = hub.event_of(number), 1000+number % 1000
     place = [game.courses[i]["name"] for i in game.forward(event)].index(str(first))
     keys, frame = menu.schedule([*menu.BOOT, *menu.OPEN_RACE, *menu.start(event, place, int(number != first)), (0, 1)])
-    run = menu.Run(package, "nsfu.images.json", keys, menu.moment(frame)+1e6*(AFTER_S+known["elapsed"]/60), folder, peek=[COSTS])
+    times = known["laps"]*len(jumps)
+    run = menu.Run(package, "nsfu.images.json", keys, menu.moment(frame)+1e6*(AFTER_S+known["elapsed"]/60+SLOW_S*times), folder,
+                   peek=[COSTS, menu.JUMPED])
     state = dict(run.state, event=dict(zip(known["event"], run.event)))
     require(game.courses[run.session["course"]]["name"] == str(number) and not run.session["error"],
             f"the menu leads to {game.courses[run.session['course']]['name']} instead of {number}")
@@ -49,7 +55,13 @@ def from_menu(game, package, number, known, folder):
     ours, theirs = ({k: v for k, v in about(row, event).items() if k != "slowest_ms"} for row in (state, known))
     require(state["phase"] in menu.RESULTS and ours == theirs, f"another race on {number} from the menu: {ours}, not {theirs}")
     costs = sorted(us for us, in struct.iter_unpack("<I", run.peeked[0]) if us)
-    return dict(slowest_ms=round(state["max_us"]/1000, 1), p95_ms=round(costs[len(costs)*95//100]/1000, 1))
+    facts = dict(slowest_ms=round(state["max_us"]/1000, 1), p95_ms=round(costs[len(costs)*95//100]/1000, 1))
+    if jumps:
+        _, flights, shown, *_ = struct.unpack("<5I", run.peeked[1])
+        gaps = known["laps"]*sum(land > edge for _, edge, land, _ in jumps)
+        require(flights >= gaps, f"the car has left the road {flights} times, and there are {gaps} gaps on {number}")
+        facts.update(jumps=flights, slow_pictures=shown)
+    return facts
 
 
 def check(package, numbers=None, jobs=2, keep=None, disc=None):
@@ -58,6 +70,8 @@ def check(package, numbers=None, jobs=2, keep=None, disc=None):
     known = sorted(int(path.stem) for path in (source.root/line.DRIVERS).glob("*.arm"))
     require(known, "build the package again, it has no test drivers")
     game = disc and menu.Game(disc, source.root)
+    listed = source.root/line.JUMPS
+    jumps = {int(number): row["jumps"] for number, row in machine.read(listed).items()} if listed.is_file() else {}
 
     with TemporaryDirectory(dir=source.root) as scratch, ThreadPoolExecutor(jobs) as pool:
         scratch = Path(scratch)
@@ -71,7 +85,9 @@ def check(package, numbers=None, jobs=2, keep=None, disc=None):
                 (keep/f"{number}.json").write_bytes(g.encoded(line.replay(presses)))
             require(not state["late"], f"{state['late']} frames came late on {number}")
             facts = about(state, hub.event_of(number))
-            return dict(facts, menu=from_menu(game, driven, number, state, scratch/f"{number}-menu")) if game else facts
+            if game:
+                facts["menu"] = from_menu(game, driven, number, state, jumps.get(number, ()), scratch/f"{number}-menu")
+            return facts
 
         running = {number: pool.submit(one, number) for number in numbers or known}
         for number, job in running.items():

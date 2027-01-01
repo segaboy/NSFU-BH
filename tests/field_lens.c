@@ -33,14 +33,16 @@ enum { BACK=0 };
 #define looks_back BACK
 static int facing(int n) { return FACING(n); }
 #define exhaust_flame() 0
+#define car_up() 0
 #include "chase.h"
 
 typedef struct { int x,y,w,s; } Projected;
 static Ground line[24];
 static int front,center,horizon;
 #define NSFU_AUX19
-static int lights,source_x[2],source_y[2];
+static int lights,shadows,source_x[2],source_y[2];
 static void fx(int x,int y,int w,int h,unsigned color,int mode,int streak) {
+    shadows+=mode==2;
     if(!streak) return;
     CHECK(lights<2 && w>0 && h>0 && mode==1 && color!=0);
     source_x[lights]=x;
@@ -50,6 +52,8 @@ static Projected point(int x,int z,int h,int w) {
     return (Projected){center+400*x/z,horizon+400*(VIEW->eye-h)/z,w,1024000/z};
 }
 static const View *view;
+static int focal=400, lip=4096, lip_z; // Of a ramp with a gap behind it. Here there is none at first.
+#define RAMP_HIDES(z,y) ((z)>lip_z && (y)>lip)
 #include "pursuit.h"
 
 static float value(unsigned bits) {
@@ -58,14 +62,14 @@ static float value(unsigned bits) {
     return f;
 }
 
-// The mock triangle of a car that goes straight ahead, some metres farther away from the lens than the player's.
+// The mock triangle of a car that goes straight ahead, some metres farther away from the lens than the player's, and maybe in the air.
 static void check_corners(int i,int metres) {
     static const int corner[3][3]={{-200,75,0},{200,75,0},{0,-75,125}}; // Forward, to the left and up, in cm.
     const unsigned *list=vram+(0x402000+((i<4?i:i+4)<<16))/4;
     for(int j=0;j<3;++j) {
         float z=view->lens+100*metres+((JOB->camera_z*100)>>10)+FACING(corner[j][0]);
         CHECK(fabsf(value(list[j*8+1])-(center-400*FACING(corner[j][1])/z))<1.5f);
-        CHECK(fabsf(value(list[j*8+2])-(horizon+400*(view->eye-corner[j][2])/z))<1.5f);
+        CHECK(fabsf(value(list[j*8+2])-(horizon+400*(view->eye-JOB->aloft[i]-corner[j][2])/z))<1.5f);
         CHECK(fabsf(value(list[j*8+3])-100/z)<.001f);
     }
 }
@@ -108,7 +112,8 @@ int main(void) {
     fclose(file);
     JOB->count=551;
     JOB->phase=2;
-    JOB->distance=551*2048;
+    JOB->focal=400;
+    JOB->eye_distance=JOB->distance=551*2048; // The lens goes along with the car.
 #ifdef NSFU_BACK
     pursuers();
     return 0;
@@ -185,6 +190,18 @@ int main(void) {
         CHECK(JOB->visible==1 && lights==2);
         check_corners(0,metres);
     }
+    // A car in the air keeps its shadow on the road, but its lamps no longer shine there. Behind a ramp with a gap nothing shines.
+    for(int flies=0;flies<2;++flies) for(int ramp=0;ramp<2;++ramp) for(int metres=8;metres<40;metres+=3) {
+        JOB->visible=lights=shadows=0;
+        JOB->aloft[0]=flies*160;
+        lip=ramp?0:4096;
+        JOB->scene[0].distance=JOB->distance+metres*256;
+        vehicle3d(0);
+        CHECK(JOB->visible==1 && shadows==!ramp && lights==(flies||ramp?0:2));
+        check_corners(0,metres);
+    }
+    JOB->aloft[0]=0;
+    lip=4096;
     for(int away=0;away<2;++away) {
         JOB->visible=0;
         JOB->scene[0].distance=JOB->distance+(((view->field-view->lens)*655)>>8)-away;

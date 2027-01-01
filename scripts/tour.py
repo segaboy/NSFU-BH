@@ -31,6 +31,9 @@ players.json      two players with a car and a career of their own, and a third 
 sparks.json       a free run in which the car leans on both walls, at last from the close camera
 smoke.json        a race with the nitrous going off before it starts, smoke behind the wheels of all cars, and two slides, one of them with
                   a look back
+blur.json         a race on a drag strip, where the blur of the city goes away for a moment in the pause
+jump.json         the switch for the cameras beside the road, then a race over the nearest jump. If that is far away, a film begins shortly
+                  before it
 
 Those from movies.json to players.json and quick.json begin with a save file of the same name. In the first two of them the movies are
 turned on.
@@ -45,10 +48,12 @@ import struct
 import subprocess
 
 import career as story
-from check_hub import (BEHIND, BLUR, BOOT, BRAKE, CAMERA, CHOICE, CIRCUIT, COAT, COUNTDOWN, DISPLAY, DOWN, DRAG, DRESS, DRIFT, EXTRAS, FIRST, FUMES,
-                       GAS, HAND, LEAD, LEFT, LOOK, NEON, NITRO, OPTIONS, PAUSE, RECORDS, RESULTS, RIGHT, RIM, RUN_WON, SHARP, SHELL, SPACE, SPRINT,
-                       UP, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner, bits, car_and_cash, career_page, chauffeur, dump, famous,
-                       gifts, moment, new_career, next_win, owing, prepare, quiet, reach, recorded, require, save_career, schedule, started, typed)
+from check_hub import (BEHIND, BLUR, BOOT, BRAKE, CAMERA, CHOICE, CIRCUIT, COAT, COUNTDOWN, DISPLAY, DOWN, DRAG, DRESS, DRIFT, EXTRAS, FIRST, FREE,
+                       FUMES, GAS, HAND, JUMPED, LEAD, LEFT, LOOK, NEON, NITRO, OPTIONS, PAUSE, RECORDS, RESULTS, RIGHT, RIM, RUN_WON, SHARP,
+                       SHELL, SHOWN, SPACE, SPRINT, UP, WATCHING, WINDOWS, Game, Labels, Loan, Palette, Run, Sheet, beginner, bits, car_and_cash,
+                       career_page, chauffeur, dump, famous, gifts, leaps, moment, new_career, next_win, owing, prepare, quiet, reach, recorded,
+                       require, save_career, schedule, started, typed)
+import hub
 import line
 import looks
 import nsfu_machine as machine
@@ -77,6 +82,7 @@ SCRAPED_S = 29            # Countdown and drive of the free run along the walls.
 SCRAPES_S = 9, 15, 23     # When the car turns to one of them.
 SMOKED_S = 27             # Countdown and drive of the race with the smoke.
 RUSHED_S, SHARP_S = 36, 20  # Countdown and drive of the race with the blur, and when it stops to turn that off for a moment.
+BEFORE_S = 14             # A film of a far jump begins so long before it.
 SEEN_S = 12, 6            # The most of a movie in the film: of one from the list, and in a career.
 LENT_S = 47               # The race in the car on loan may take that long with its countdown. The film leaves a longer one early.
 FIRST_S = 34              # Countdown and drive of the first race in a car of one's own.
@@ -148,11 +154,13 @@ def write(game, folder):
     return keep(game, "menu", keys, began+1e6*DRIFT_S)
 
 
-def keep(game, name, keys, until):
+def keep(game, name, keys, until, best=0):
+    """Returns the length of the tour in seconds. Should it be too long for a film, the second best comes before it, where one begins."""
     seconds = round(until/1e6, 1)
-    require(seconds <= LONGEST_S, f"the tour takes {seconds} s")
+    since = round(best, 1) if seconds > LONGEST_S else 0
+    require(seconds-since <= LONGEST_S, f"the tour takes {seconds-since} s")
     dump(game.root/f"{name}.json", line.replay([(us/1000, value) for us, value in keys]))
-    return seconds
+    return [since, seconds] if since else seconds
 
 
 def run(game, folder, name, keys, until, save=None, package=None, log=False, peek=()):
@@ -703,6 +711,24 @@ def rushing(game, folder):
     return keep(game, "blur", keys, film.until)
 
 
+def flying(game, folder):
+    """Write jump.json. Returns its length in seconds."""
+    # The last row of the instruments has the cameras. Behind the event and the course, the race page has the other direction.
+    metres, number = leaps(game)[0]
+    event, first = hub.event_of(number), 1000+number % 1000
+    place = [game.courses[i]["name"] for i in game.forward(event)].index(str(first))
+    steps = (BOOT+[(0, 30)]+press(UP, rest=20)+press(SPACE, rest=25)+press(DOWN, 4, 5)+press(SPACE, rest=20)+press(DOWN, len(SHOWN)+1, 4) +
+             press(RIGHT, rest=40)+press(PAUSE, 2, 12)+press(UP, 3, 6)+press(SPACE, rest=30)+press(DOWN, rest=10) +
+             (press(RIGHT, event) if event < DRIFT else press(LEFT, FREE+1-event))+press(DOWN)+press(RIGHT, place) +
+             (press(DOWN)+press(RIGHT)+press(UP) if number != first else [])+press(UP, 2, 8)+[(0, 12), (SPACE, 3)])
+    seconds = metres//25+11
+    keys, began, drive = race(game, folder, steps, number, seconds)
+    film = repeat(game, folder, keys, began+1e6*seconds, drive, peek=[JUMPED])
+    _, jumps, watched, since, _ = struct.unpack("<5I", film.peeked[0])
+    require(watched and film.records[OPTIONS] == WATCHING[1], f"{jumps} jumps, and {watched} pictures of them, options {film.records[OPTIONS]}")
+    return keep(game, "jump", keys, film.until, (film.stamps[0]+since*1e5/3)/1e6-BEFORE_S)
+
+
 def record(package, original, folder):
     """Write every tour that the package has the pages for. Returns the seconds of each, or why it has none."""
     game = Game(package, original)
@@ -720,8 +746,8 @@ def record(package, original, folder):
         (visitors, game.cast["sectors"]), (listening, drivers and game.sounds["sectors"]), (playing, drivers and game.songs["sectors"]),
         (screening, game.movies["sectors"]), (prologue, events), (beginning, events), (evening, events),
         (rewarded, body and len(unique) == 3),
-        (reading, events and many), (gathering, events and many), (scraping, drivers), (smoking, drivers), (rushing, drivers)),
-        strict=True) if possible}
+        (reading, events and many), (gathering, events and many), (scraping, drivers), (smoking, drivers), (rushing, drivers),
+        (flying, drivers and leaps(game))), strict=True) if possible}
 
     def tour(name):
         (folder/name).mkdir()

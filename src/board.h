@@ -46,8 +46,22 @@ typedef struct {
     int sparks; // How many have flown in this race. See sparks.h.
     int smoke,bangs,jets; // Clouds in this race, flames of a backfire and pictures with a purge. See smoke.h.
     unsigned mark; // What the ST018 tells the PS1 GPU in front of the street. See blur.h.
+    // How far the camera is above its place over the road, and each car of the scene, in cm. Then the first of the sectors
+    // where the road is gone, and how many there are: zero when no jump is near. See jumps.h.
+    int lift,aloft[6],gap,gaps;
+    // The place on the road that the camera belongs to. That is the one of the player's car, unless the camera stands at the
+    // roadside for a jump. And how long its lens is, in pixels. Only that one has another than 400.
+    int eye_distance,eye_lateral,eye_segment,focal;
+    // How often the player's car has left the road, the pictures that showed it from the roadside, the frame of the last
+    // jump that began so, and how many pictures the slow motion has added.
+    int jumps,watched,watched_from,added;
 #endif
 } RaceBus;
+#ifdef NSFU_PACK
+#define FROM(word) (JOB->eye_##word)
+#else
+#define FROM(word) (JOB->word)
+#endif
 /* The ST018 has one program for the street ahead and one for the look back, and room for one of them. The menu's board keeps
  * both here in the 3DO's memory. swap.c exchanges them. It has the last 32 bytes, and the stack begins below it. */
 enum { STREETS=0x1c7000, STREETS_BYTES=0x3d00, STREETS_SWAP=0x3fe0 };

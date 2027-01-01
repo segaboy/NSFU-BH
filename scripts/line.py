@@ -7,6 +7,7 @@ of presses would stop matching the track after every handling change. The
 builders keep such a program of every course in the folder drivers.
 """
 import argparse
+from collections import Counter
 from hashlib import sha256
 import json
 from math import ceil
@@ -33,6 +34,7 @@ PRO, ATTACK = ([(135, 64), (270, 0), (385, key), (520, 0), (670, 256), (790, 1)]
 ATTACK_S, TRACK_S = 64.5, 40  # From boot to the results of Drift Attack and of a lap of Drift Track 2.
 DRIVES = dict(race=(CLUB, 62), drift=(ATTACK, ATTACK_S))  # What each build records of itself.
 DRIVERS = "drivers"  # A race program with the test driver for every course, by its number.
+JUMPS = DRIVERS+"/jumps.json"  # And where the cars fly there.
 
 
 def compile_race(package, root, out, extra=()):
@@ -67,6 +69,19 @@ def keep(package, programs):
     folder.mkdir(exist_ok=True)
     for number, raw in programs.items():
         (folder/f"{number}.arm").write_bytes(raw)
+
+
+def tell(package, courses):
+    """Add courses to the list of jumps beside these programs. courses maps a number to what the converter says about the course. Each
+    has the rows of course_jumps, and the places that jumps.py left out. Returns how many there are of each."""
+    path = Path(package)/JUMPS
+    path.parent.mkdir(exist_ok=True)
+    told = json.loads(path.read_bytes()) if path.exists() else {}
+    for number, meta in courses.items():
+        told[str(number)] = dict(jumps=meta.get("jumps", []), left=meta.get("no_jumps", []))
+    path.write_text(json.dumps(told, indent=2, sort_keys=True)+"\n", encoding="ascii")
+    return dict(jumps=sum(len(meta.get("jumps", [])) for meta in courses.values()),
+                left=dict(Counter(row["reason"] for meta in courses.values() for row in meta.get("no_jumps", []))))
 
 
 def presses(keys):

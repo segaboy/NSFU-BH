@@ -24,7 +24,8 @@ static struct Port {
 #define JOB (&bus)
 #define NSFU_DRIFT
 static int inverse[2048];
-static int car_hidden, looks_back;
+static int car_hidden, looks_back, flies;
+static int car_flies() { return flies; }
 #include "spray.h"
 
 int main() {
@@ -85,9 +86,10 @@ int main() {
             if(frame==18) CHECK(changed==0);
         }
     }
-    // From the bumper and in front of the car there is no spray to see. Old
-    // spray does not hang in the air when the camera is behind the car again.
-    for(int run=0;run<3;run++) {
+    // From the bumper and in front of the car there is no spray to see, and none
+    // in a jump. Old spray does not hang in the air when the camera is behind the
+    // car again.
+    for(int run=0;run<4;run++) {
         spray_reset();
         bus.view=0;
         int left=0;
@@ -99,10 +101,11 @@ int main() {
             bus.slip_angle=frame<10?3584:0;
             car_hidden=run==1 && frame==9;
             looks_back=run==2 && frame==9;
+            flies=run==3 && frame==9;
             const auto before=gpu.gp0_words;
             spray_draw();
             CHECK(!gpu.pending());
-            if(car_hidden || looks_back) CHECK(gpu.gp0_words==before);
+            if(car_hidden || looks_back || flies) CHECK(gpu.gp0_words==before);
             left=ram!=clean;
         }
         CHECK(left==!run);

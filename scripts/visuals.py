@@ -333,6 +333,17 @@ def headers(data,track,diagnostics,ta=False):
     rear.bake(data,track,diagnostics/"rear_art.h")
 
 
+def route(data,number,diagnostics):
+    """The road of a course from the game's files, and what the converter says about it. Writes the headers above as well."""
+    from garage import local
+    data,track=Path(data).resolve(strict=True),convert.source(number)[0]
+    raw,stream=(convert.unpack(local(data,name).read_bytes()) for name in (f"Tracks/TRACKB{track}.lzc",convert.world(track)[0]))
+    meta=dict(course=str(number))
+    rows=convert.road_geometry(raw,stream,meta,number)
+    headers(data,number,diagnostics,ta=True)
+    return rows,meta
+
+
 def images(data,track,car,cache,diagnostics,ta=False,vdp2=False):
     headers(data,track,diagnostics,ta=ta)
     library = Library(data,cache,ta=ta,vdp2=vdp2)

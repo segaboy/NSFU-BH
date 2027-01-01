@@ -5,6 +5,7 @@
  */
 #pragma once
 #include "lineup.h"
+#include "flight.h"
 
 enum { PACK_RIVALS=3, PACK_TRAFFIC=3, PACK_PLAYER=6 };
 typedef struct {
@@ -177,6 +178,11 @@ static void pack_civilian(int i) {
         t->bias=-t->bias;
         t->cooldown=150+(int)(pack_random()&63);
     }
+#ifdef COURSE_JUMPS
+    // A ramp is for the racers. The others stop in front of it.
+    int ramp=jumps_ahead(t->distance)-10*256;
+    if(ramp<90*256 && cap>ramp>>1) cap=bound(ramp>>1,0,cap);
+#endif
     t->lane=bound(t->bias*edge+bound(turn*3,-420,420),-edge,edge);
     t->goal=cap;
 }
@@ -279,6 +285,15 @@ static void pack_step(void) {
 #ifdef NSFU_DRIFT
         if(elimination && c->done) continue;
 #endif
+#ifdef COURSE_JUMPS
+        const int was=c->distance;
+        if(flights[i].up) { // Nothing to push against.
+            c->distance+=drive_integral(c->speed,&c->forward_rem);
+            c->lateral+=drive_integral(c->side,&c->side_rem);
+            fly_step(flights+i,was,c->distance,c->speed);
+            continue;
+        }
+#endif
         int diff=c->goal-c->speed;
         int accel=c->accel;
         int stop=rival_blend(43,RIVAL_PRO_STOP,i<PACK_RIVALS?lineup.skill[i]:JOB->pro?SKILL_PRO:SKILL_CLUB);
@@ -296,6 +311,9 @@ static void pack_step(void) {
             c->lateral=c->lateral<0?-edge:edge;
             c->side=c->side_rem=0;
         }
+#ifdef COURSE_JUMPS
+        fly_step(flights+i,was,c->distance,c->speed);
+#endif
     }
 }
 
@@ -318,6 +336,9 @@ static void pack_hit(int i,int j,unsigned *active) {
     PackCar *a=pack_cars+i,*b=pack_cars+j;
     int dz=pack_gap(b->distance-a->distance);
     if(mag(dz)>1180 || a->done || b->done) return;
+#ifdef COURSE_JUMPS
+    if(mag(flights[i].air-flights[j].air)>120) return; // One of them is above the other.
+#endif
     int dx=b->lateral-a->lateral;
     if(mag(dx)>510) return;
     // Column j contains j distinct pairs. Pack all 21 into one word.
@@ -446,6 +467,9 @@ static void pack_rank(void) {
                 if(j!=i && mag(pack_gap(next-pack_cars[j].distance))<10*256) free=0;
             if(free) break;
         }
+#ifdef COURSE_JUMPS
+        next=jumps_clear(next);
+#endif
         t->distance=next;
         int edge=bound(pack_edge(section(t->distance)),320,860);
         t->bias=(pack_random()&1)?1:-1;

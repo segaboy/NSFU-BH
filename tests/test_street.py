@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run the whole ST018 street pass on a synthetic road and read its packets."""
+from collections import Counter
 from itertools import groupby
 import os
 from pathlib import Path
@@ -33,6 +34,9 @@ static uint8_t sectors[580*64];
 #define SATURN_LOW_BASE ((uintptr_t)sectors)
 #include "downtown.h"
 int main(int argc,char **argv) {
+#ifdef NSFU_BACK
+    focal=400;
+#endif
     if(argc>3) {
         // One street wall, or an upper tier, straight ahead on the right.
         inv=(const int *)(BASE+0x2000);
@@ -73,9 +77,18 @@ int main(int argc,char **argv) {
         for(int i=0;i<64;i++) old[i]=path[i];
         for(int i=0;i<64;i++) path[i]=(struct Route){-old[63-i].bend,-old[63-i].slope,old[(64-i)&63].width,3};
     }
+    int rise;
+    if(getenv("GAP") && sscanf(getenv("GAP"),"%d:%d:%d",&JOB->gap,&JOB->gaps,&rise)==3) {
+        // Four sectors up, and behind the gap the road goes on where it was.
+        for(int i=0;i<4;i++) path[JOB->gap-4+i].slope+=rise;
+        for(int i=0;i<JOB->gaps;i++) path[JOB->gap+i].slope-=4*rise/JOB->gaps;
+        if(getenv("CLOSED")) JOB->gaps=0;
+    }
     JOB->road=0x1000; JOB->inverse=0x2000; JOB->count=64; JOB->phase=2;
     JOB->distance=atoi(argv[1]); JOB->segment=(JOB->distance>>11)&63;
     JOB->lateral=atoi(argv[2]); JOB->camera_x=320; JOB->camera_y=steep?190:207;
+    JOB->eye_distance=JOB->distance; JOB->eye_lateral=JOB->lateral; JOB->eye_segment=JOB->segment; JOB->focal=400;
+    if(getenv("FOCAL")) JOB->focal=atoi(getenv("FOCAL"));
     if(getenv("VIEW")) JOB->view=atoi(getenv("VIEW"));
     if(getenv("MARK")) JOB->mark=0xe6000001;
     if(getenv("BACK")) JOB->camera_z=atoi(getenv("BACK"));
@@ -275,6 +288,52 @@ class Street(unittest.TestCase):
                     for step in range(0, 2048, 97):
                         rows = self.rows(10*2048+step, VIEW=view, STEEP=steep, BACK=back)
                         self.assertEqual(max(rows), 480, (view, steep, back, step))
+
+    def test_no_road_in_a_gap(self):
+        """Everything else stays as it was."""
+        for program, first, here in ((self.exe, 15, 11), (self.back, 7, 11)):
+            for step in range(0, 2048, 211):
+                closed, gone = (Counter(map(tuple, self.scene(here*2048+step, 0, program, STEEP=0, GAP=f"{first}:3:0", **more)))
+                                for more in (dict(CLOSED=1), {}))
+                self.assertFalse(gone-closed)
+                # Its two ends in cm from the lens, which is 6.7 m behind the middle of the car and 2.6 m above the road.
+                ends = [670+(1 if program == self.exe else -1)*(edge*2048-here*2048-step)*100/256 for edge in (first, first+3)]
+                top, bottom = sorted(190+400*260/z for z in ends)
+                # Barriers and rails stand with their last two corners on the kerb, which is 16 cm high.
+                lost = [[xy(p[k])[1] for k in range(5 if p[0] & 0xffffff in (BARRIER, RAIL) else 1, len(p), 2)]
+                        for p in (closed-gone) if p[0] >> 24 == 0x2c and p[4] >> 16 == ROAD]
+                self.assertGreater(len(lost), 3)
+                for rows in lost:
+                    self.assertTrue(top-4 <= min(rows) and max(rows) <= bottom+1.5, (rows, top, bottom))
+                kept = [rows for p in gone if p[0] >> 24 == 0x2c and p[4] >> 16 == ROAD and p[0] & 0xffffff not in (BARRIER, SIDE_STREET)
+                        for rows in [(xy(p[1])[1], xy(p[5])[1])]]
+                self.assertFalse([rows for rows in kept if top+1.5 < sum(rows)/2 < bottom-1.5])
+
+    def test_a_ramp_hides_the_lights_behind_it(self):
+        """The wet road below its end is out of sight, and what shone there would lie on the ramp."""
+        hidden = 0
+        for step in range(0, 3*2048, 173):
+            away = 670+(15*2048-10*2048-step)*100/256
+            # The car drives on level ground up to the ramp, which is 32 m long and 2.4 m high.
+            up = 60*max(0, (step/2048+10-11))
+            lip = 190+400*(260+up-240)/away
+            closed, gone = (self.scene(10*2048+step, 0, STEEP=0, GAP="15:3:60", **more) for more in (dict(CLOSED=1), {}))
+            lights = [[(xy(p[1])[1]+(xy(p[3])[0]-xy(p[1])[0])/4, 4*40000/max(1, xy(p[3])[0]-xy(p[1])[0])) for p in scene
+                       if p[0] >> 24 == 0x2e and p[4] >> 16 == 0xba and p[2] & 255 == 128 and xy(p[7])[0]-xy(p[5])[0] > xy(p[3])[0]-xy(p[1])[0] > 0]
+                      for scene in (closed, gone)]
+            behind = [[row for row in rows if row[1] > away*1.1] for rows in lights]
+            hidden += len(behind[0])-len(behind[1])
+            self.assertTrue(all(y <= lip+2.5 for y, _ in behind[1]), (step, lip, behind[1]))
+            self.assertEqual(*([row for row in rows if row[1] < away*.9] for rows in lights))
+        self.assertGreater(hidden, 20)
+
+    def test_a_longer_lens(self):
+        """The camera beside a jump sees what is twice as far away as large as the others, all around the same point."""
+        for step in range(0, 2048, 97):
+            plain, long = (self.rows(20*2048+step, program=self.back, STEEP=0, FOCAL=focal) for focal in (400, 800))
+            wanted = [190+2*(row-190) for row in plain if 200 < row < 330]
+            self.assertGreater(len(wanted), 6)
+            self.assertTrue(all(min(abs(row-other) for other in long) <= 2 for row in wanted), (step, wanted, sorted(long)))
 
     def test_close_camera(self):
         """It stands 1.3 m nearer and half a metre lower, so the car's own row does not move."""

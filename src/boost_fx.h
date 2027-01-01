@@ -40,7 +40,7 @@ static void boost_fx_draw(void) {
     int z=VIEW->lens-((f*100)>>8)+((JOB->camera_z*100)>>10);
     int bend=bound(course[j].bend,-220,220), dir=-((bend*f)>>11);
     int x=-((JOB->lateral*100)>>8)-((((2*dir+bend)*400)>>10)*f>>11);
-    int h=-((bound(course[j].slope,-55,55)*f)>>11);
+    int h=-((course[j].slope*f)>>11)-JOB->lift;
     int reach=boost_exposure+20;
     // At most three pairs of sources per side, even on a dense avenue.
     int left=3,right=3;
@@ -71,7 +71,7 @@ static void boost_fx_draw(void) {
         x+=((dir+next)*400)>>10;
         dir=next;
         z+=800;
-        h+=bound(r->slope,-55,55);
+        h+=r->slope;
         if(++j==COURSE_COUNT) j=0;
     }
     GP0=0xe1000000;

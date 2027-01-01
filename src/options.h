@@ -12,7 +12,8 @@ enum { OPTION_LEVER=1, OPTION_MILES=2, OPTION_NO_MAP=4, OPTION_NO_PLACES=8, OPTI
         * the gates, and the style points. The warnings always come. */
        OPTION_NO_GAUGES=1024, OPTION_NO_POSITION=2048, OPTION_NO_LAPS=4096, OPTION_NO_SPLITS=8192, OPTION_NO_STYLE=16384,
        OPTION_SHARP=32768, /* No blur at speed. */
-       OPTION_ALL=65535 };
+       OPTION_JUMPS=65536*3, /* Which jumps the camera at the roadside shows, as the distance to the usual ones. */
+       OPTION_ALL=262143 };
 
 /* The cameras for driving. The one at the bumper goes before the close one. */
 enum { CAMERA_FAR, CAMERA_CLOSE, CAMERA_BUMPER, CAMERAS };
@@ -23,6 +24,13 @@ static inline unsigned camera_turn(unsigned options,int step) {
     int next=(camera_choice(options)+CAMERAS+step)%CAMERAS;
     options&=~(unsigned)(OPTION_CLOSE|OPTION_BUMPER);
     return options|(next==CAMERA_CLOSE?OPTION_CLOSE:next==CAMERA_BUMPER?OPTION_BUMPER:0);
+}
+
+/* Which jumps have a camera of their own, from none to the short ones. */
+enum { JUMPS_NONE, JUMPS_LONG, JUMPS_USUAL, JUMPS_SHORT, JUMPS_CHOICES };
+static inline int jumps_choice(unsigned options) { return (int)(JUMPS_USUAL+options/65536)&3; }
+static inline unsigned jumps_turn(unsigned options,int step) {
+    return (options&~(unsigned)OPTION_JUMPS)|((unsigned)((int)(options/65536)+step)&3u)*65536u;
 }
 
 /* The buttons for driving, in the order of the controls page. Pause and

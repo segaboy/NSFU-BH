@@ -42,9 +42,11 @@ typedef struct {
     int x, y;                      /* Where the lens points. */
     int away, eye;                 /* From the lens to the middle of the car, and down to the road below it. */
     int tilt, roll;                /* Q14. Only small ones look right, and only in a race. */
-    int zoom;                      /* 256 is the lens of the race, which has no other. */
+    int zoom;                      /* 256 is the lens of a race. Only the camera at a jump has another one there. */
     int phase;                     /* How far the light goes around it, in 128 steps. */
     int all;                       /* Which of the points, and through which lens. See below. */
+    int aside, far;                /* Only in a race: how far to the right of the axis of the lens the car is, and how often its
+                                    * distance is halved, since the table of the lens ends at 13 m. */
 } Pose;
 enum { SHOW_CHASE,                 /* What the camera behind the car sees in a race. */
        SHOW_ROOM,                  /* Everything, through the lens of the showroom. */
@@ -53,30 +55,33 @@ enum { SHOW_CHASE,                 /* What the camera behind the car sees in a r
 
 /* Where a point shows, and its row in the table of the lens. */
 static inline int shape_look(const Pose *p,int x,int y,int z,int *sx,int *sy) {
-    int side=((p->sn*x-p->cs*y)>>14)*p->zoom>>8, down=(p->eye-z-((p->tilt*x+p->roll*y)>>14))*p->zoom>>8;
-    int row=bound(p->away+((p->cs*x+p->sn*y)>>14),3072,13311)-3072;
-    int scale=(int)lens[2*row];
+    int side=(p->aside+((p->sn*x-p->cs*y)>>14))*p->zoom>>8, down=(p->eye-z-((p->tilt*x+p->roll*y)>>14))*p->zoom>>8;
+    int row=bound((p->away+((p->cs*x+p->sn*y)>>14))>>p->far,3072,13311)-3072;
+    int scale=(int)lens[2*row]>>p->far;
     *sx=p->x+((side*scale)>>16);
     *sy=p->y+((down*scale)>>16);
     return row;
 }
 /* Where the points of a block show: x and y in pixels and one over the depth, as the PVR2 takes them. The lens
  * of a race does not zoom, and the car in the showroom stands level, so each leaves out what it does not need.
- * The close lens takes how far a point is to the side in quarters of the usual unit. */
+ * The close lens takes how far a point is to the side in quarters of the usual unit. A car far away looks like one of half the size
+ * at half the distance, and so on. */
+enum { LENS_RACE, LENS_ROOM, LENS_FAR };
 __attribute__((always_inline))
-static inline void shape_place(const int32_t *at,unsigned count,uint32_t *out,const Pose *p,int away,int aside,int eye,int room) {
+static inline void shape_place(const int32_t *at,unsigned count,uint32_t *out,const Pose *p,int away,int aside,int eye,int kind) {
     enum { ROWS=10240, LOW=7680 };
-    const int cs=p->cs, sn=p->sn, tilt=p->tilt, roll=p->roll, zoom=p->zoom, left=p->x, top=p->y;
+    const int cs=p->cs, sn=p->sn, tilt=p->tilt, roll=p->roll, zoom=p->zoom, left=p->x, top=p->y, far=p->far, room=kind==LENS_ROOM;
     if(!room) aside>>=2;
     for(;count;count--) {
         const int x=at[0], y=at[1], z=at[2];
         at+=3;
         const int side=aside+((sn*x-cs*y)>>(room?12:14)), down=eye-z-(room?0:(tilt*x+roll*y)>>14);
         int row=away+((cs*x+sn*y)>>14);
+        if(kind==LENS_FAR) row=((row+3072)>>far)-3072;
         if(__builtin_expect((unsigned)row>=ROWS,0)) row=row<0?0:ROWS-1;
         const unsigned *d=lens+2*row;
-        const int scale=room?(int)d[0]*zoom>>10:(int)d[0];
-        const uint32_t depth=d[1];
+        const int scale=room?(int)d[0]*zoom>>10:kind==LENS_FAR?((int)d[0]>>far)*zoom>>8:(int)d[0];
+        const uint32_t depth=kind==LENS_FAR?d[1]-((unsigned)far<<23):d[1];
         int sx=left+((side*scale)>>16), sy=top+((down*scale)>>(room?14:16));
         if(__builtin_expect((unsigned)sx>=ROWS,0)) sx=sx<0?0:ROWS-1;
         if(__builtin_expect((unsigned)sy>=LOW,0)) sy=sy<0?0:LOW-1;
@@ -138,12 +143,13 @@ static void shape_draw(const Shape *b,uint32_t *list,const Pose *p,const int32_t
     const uint32_t points=b->points, records=b->records;
     const unsigned count=points<<fold>>16, turn=(unsigned)p->phase;
     const int32_t *at=(const int32_t *)(b+1)+3*b->spots;
-    const int away=p->away-3072+((p->cs*shift[0]+p->sn*shift[1])>>14), aside=(p->sn*shift[0]-p->cs*shift[1])>>12;
+    const int away=p->away-3072+((p->cs*shift[0]+p->sn*shift[1])>>14), aside=4*p->aside+((p->sn*shift[0]-p->cs*shift[1])>>12);
     const int eye=p->eye-shift[2]-((p->tilt*shift[0]+p->roll*shift[1])>>14);
     if(p->all) at+=3*(points&65535)+(records&65535);
     if(p->all==SHOW_COVER) shape_aim(at,count,places,p,shift);
-    else if(p->all==SHOW_ROOM) shape_place(at,count,places,p,away,aside,eye,1);
-    else shape_place(at,count,places,p,away,aside,eye,0);
+    else if(p->all==SHOW_ROOM) shape_place(at,count,places,p,away,aside,eye,LENS_ROOM);
+    else if(p->far || p->zoom!=256) shape_place(at,count,places,p,away,aside,eye,LENS_FAR);
+    else shape_place(at,count,places,p,away,aside,eye,LENS_RACE);
     const uint32_t *place=places, *use=(const uint32_t *)at+3*count;
     /* The number of uses is a constant in each of these, so nothing counts them. */
     use=shape_light(list,turn,&place,use,b->uses[0]<<fold>>16,1);

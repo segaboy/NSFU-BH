@@ -209,10 +209,27 @@ static void sky(void) {
     }
 }
 
+static void jump(void) {
+    /* The camera beside a jump stands still, so its picture is sharp. The one behind the car has to catch up afterwards: it begins with
+     * as much blur as there can be, and a tenth goes in every picture. A pause has nothing of it. */
+    const int usual=blur_reach(blur_strength(60*MS));
+    fill(0x8421);
+    for(int paused=0;paused<2;paused++) {
+        bus.view=VIEW_JUMP; bus.phase=2;
+        for(int i=0;i<8;i++) assert(!step(60*MS));
+        bus.view=VIEW_FAR; bus.phase=paused?3:2;
+        int last=blur_reach(BLUR_MOST), pictures=0;
+        for(step(60*MS);blur_now>usual;step(60*MS),pictures++) { assert(blur_now<=last && (pictures || blur_now==last)); last=blur_now; }
+        assert(blur_now==usual && (paused?!pictures:pictures==10));
+    }
+    bus.phase=2;
+}
+
 int main(void) {
     bus.camera_x=320; bus.camera_y=207;
     light();
     rules();
+    jump();
     layers();
     sky();
     return 0;

@@ -20,7 +20,7 @@ import skins
 import style
 
 FIELDS = ("live", "purge", "speed", "slip", "time", "place", "racers", "gate", "lap", "hit", "car_hit", "traffic_hit",
-          "back", "valid", "gaining", "chain")
+          "back", "valid", "gaining", "chain", "air")
 CARS = 6
 AWAY = (1 << 20, 0, 0, 0)
 
@@ -29,7 +29,7 @@ def made_up(draw):
     """A table with rows of every kind."""
     items = []
     for i in range(style.ITEMS):
-        lasting = i in (style.SLIDE, style.DRAFT) or (i == style.PURGE and draw.random() < .5)
+        lasting = i in (style.SLIDE, style.AIR, style.DRAFT) or (i == style.PURGE and draw.random() < .5)
         rate = draw.uniform(20, 400)
         if i in (style.WALL, style.TRAFFIC):
             rate = -rate/(10 if i == style.WALL else 1)
@@ -48,6 +48,7 @@ def drive(draw, steps, countdown=162):
     speed, gate, chain, valid, now = 0., 0, 0, False, []
     careful = draw.random() < .3
     wave, swing = draw.uniform(.01, .05), draw.uniform(4, 24)
+    flight = steps  # When the car leaves the ground, and it is there again after .5 to 2 s.
     cars = [[draw.uniform(-40, 80), draw.uniform(-5, 5), draw.uniform(10, 50), draw.uniform(-2, 2)] for _ in range(CARS)]
     for step in range(steps):
         live = step >= countdown
@@ -68,6 +69,10 @@ def drive(draw, steps, countdown=162):
             valid = draw.random() > .002 if valid else draw.random() < .01
             chain = chain+draw.randrange(60) if valid else 0
             f.update(valid=int(valid), gaining=int(valid and draw.random() < .9), chain=chain)
+            if step > flight+120 or flight == steps:
+                flight, long = step+draw.randrange(400), draw.randrange(30, 120)
+            if 0 <= step-flight < long:
+                f["air"] = round(900*(step-flight)*(long-(step-flight))/3600)
         else:
             f["purge"] = int(draw.random() < .3)
         for car in cars:
@@ -82,7 +87,7 @@ def drive(draw, steps, countdown=162):
 
 def packed(f):
     cars = [*f["car"], *[AWAY]*(CARS-len(f["car"]))]
-    return struct.pack("<42i", *(f[name] for name in FIELDS), CARS, *(n for car in cars for n in car), f["side"])
+    return struct.pack("<43i", *(f[name] for name in FIELDS[:-1]), CARS, *(n for car in cars for n in car), f["side"], f["air"])
 
 
 def gaps(f):
@@ -143,7 +148,7 @@ class Rules(unittest.TestCase):
                     apart += abs(row[0]-total) > max(4, .02*sum(map(abs, wanted))) or [row[2], row[4]] != [item, level] or \
                         abs(row[3]-points) > max(2, .02*abs(points))
         self.assertLess(apart, 48*3000/200)
-        self.assertEqual(paid, {style.WALL, style.CHAIN, *range(style.LONG, style.LONG+5), style.SLIDE, style.VICTORY, style.PURGE,
+        self.assertEqual(paid, {style.WALL, style.CHAIN, *range(style.LONG, style.LONG+5), style.SLIDE, style.AIR, style.VICTORY, style.PURGE,
                                 style.TRAFFIC, style.LEAD, style.SECTION, style.LAP, style.RACE, style.MISS, style.DRAFT,
                                 style.TIME, style.START, style.WRECK, style.ENGINE})
 
@@ -183,6 +188,26 @@ class Rules(unittest.TestCase):
                                after_a_hit=dict(across=2.9, hit=65), not_past_yet=dict(across=2.9, steps=70)).items():
             with self.subTest(name):
                 self.assertEqual(self.pass_by(**more), 0)
+
+    def test_time_in_the_air(self):
+        """It counts from .5 s and .75 m on, until the car is down again, and not for one that ends in the gap."""
+        table = demo.style()
+        item = table["items"][style.AIR]
+
+        def jump(long, high, **more):
+            steps = [dict.fromkeys(FIELDS, 0) | dict(live=1, racers=2, place=2, time=i, speed=256*40, side=0, car=[]) for i in range(200)]
+            for i in range(long):
+                steps[50+i]["air"] = high
+            for i, name in more.values():
+                steps[i][name] = 256*9 if name == "hit" else 1
+            return self.race(table, steps, style.SPRINT)[2][style.AIR]
+
+        pays = item["rate"]/style.STEPS
+        self.assertAlmostEqual(jump(90, 200), 90*pays, delta=2*pays)
+        self.assertEqual([jump(15, 200), jump(90, 75), jump(90, 200, lost=(139, "back"))], [0, 0, 0])
+        # Who was just hit has to wait for half a second. Then a hit in the air changes nothing any more.
+        self.assertAlmostEqual(jump(90, 200, hit=(45, "hit")), 65*pays, delta=2*pays)
+        self.assertAlmostEqual(jump(90, 200, hit=(100, "hit")), 90*pays, delta=2*pays)
 
     def test_the_stars_of_a_car(self):
         draw = random.Random(3)

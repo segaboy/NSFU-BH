@@ -34,6 +34,10 @@ static void style_step(int live,int nitro) {
     f.car_hit=driver.knock[1];
     f.traffic_hit=driver.knock[2];
     f.back=driver.cooldown==120;
+    f.air=0;
+#ifdef COURSE_JUMPS
+    if(driver.aloft) f.air=player_flight.air;
+#endif
     f.valid=f.gaining=f.chain=f.cars=0;
 #ifdef NSFU_DRIFT_COURSE
     f.valid=slide.valid;

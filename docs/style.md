@@ -20,6 +20,7 @@ The points count all the same.
 | Near miss | A quick pass at less than 1.5 m without a touch |
 | Drafting | Driving in the slipstream of another car |
 | Powerslide | More than 5 degrees across at more than 25 m/s |
+| Hang time | Time in the air, more than 0.75 m above the road. Nothing for a car that ends in the gap |
 | Nitrous purge | **F** in the countdown of a circuit race or a sprint |
 | Time bonus | Seconds left on the clock of a time trial |
 | Long drift, chained drift | On a drift track: a drift with many points, and one that swings over to the other side |
@@ -98,7 +99,7 @@ The rules follow Michael Malura's re-nfsu, `engine/game/style_points.cpp` and
 | A near miss needs a large difference in speed, for example to oncoming traffic | Half of it, for all cars drive in the player's direction |
 | A chained drift swings from 23 degrees over to 15 on the other side | Two thirds of that, because the cars here turn 24 degrees at most |
 | The simulation knows the slipstream | It is worked out from the places of the cars, with the same limits |
-| Jumps, full spins, shortcuts and bonus zones pay | The courses have none of them |
+| Full spins, shortcuts and bonus zones pay | The courses have none of them |
 | No Drift Attack | It counts like a circuit race without a winner |
 | Free Run is a race like the others | It pays nothing, because it can go on for hours |
 | A tournament asks for a fixed number of stars | Never for more than the looks bring that are open by then |

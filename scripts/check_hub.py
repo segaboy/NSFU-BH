@@ -98,6 +98,7 @@ SIGHTS = {"visible", "four_frames", *(f"{name}_{count}" for name in METRO_NAMES 
 # These depend on the camera.
 EYES = SIGHTS | {"view", "camera_x", "camera_y", "camera_z", "horizon", "intersections", "wet_lights", "sidewalks", "returns"}
 FAR, CLOSE, BUMPER = (0, 0), (1, 32), (3, 256)  # The number of a view, and its bit among the options.
+JUMP = 4  # The view from the roadside has no such bit.
 # The rows of the page INSTRUMENTS: the bit that hides one, and where it is on the screen. The mirror is on another layer, and the
 # leader board has names that differ from race to race, but not its distances.
 SHOWN = dict(gauges=(1024, (478, 622, range(344, 464, 8)), (190, 450, (426, 430, 464))), map=(4, (20, 120, range(368, 456, 8))),
@@ -106,6 +107,7 @@ SHOWN = dict(gauges=(1024, (478, 622, range(344, 464, 8)), (190, 450, (426, 430,
              style=(16384, (486, 614, range(93, 108, 4))))
 HIDDEN = sum(bit for bit, *_ in SHOWN.values())
 SHARP = 32768  # The row behind them, which turns off the blur.
+WATCHING = {2: 131072, 1: 65536}  # And the last one: how many steps to the right lead to no camera for jumps, or to one for more of them.
 # These count from the start of a program.
 STEPS = {"request", "reply", "frame", "tick"}
 FIRST = 100000  # The first frame of a program that boots the board, in microseconds.
@@ -116,6 +118,9 @@ RACING, PAUSED, RESULTS = 2, 3, (4, 5)  # Phases.
 LOOKING = g.DRAM, 0x180000+4*(len(STATE)+3), 4  # Whether the player looks back, one of the words behind those of STATE.
 FUMES = g.DRAM, LOOKING[1]+8, 12  # The clouds of smoke since the start, the bangs in the exhaust, and the pictures with a purge.
 BLUR = g.DRAM, LOOKING[1]+20, 4  # What the PS1 GPU gets in front of the street: a mark for the blur, or nothing. As in src/blur.h.
+JUMPED = g.DRAM, LOOKING[1]+72, 20  # The lens in pixels, the jumps of the player's car, the pictures of them from the roadside, where the last
+# of these began, and how many pictures the slow motion has added. As in src/jumps.h.
+CARS = [("dreamcast.vram_8m", 0x500000+1280*y, 1280) for y in range(60, 440, 8)]  # Some lines of the layer with the cars.
 ROOM = g.DRAM, 0x180000+4*len(STATE), 4  # And what is behind the car in the menu: a street, one of the rooms, or a cover.
 BARE = g.DRAM, hub.AT["SESSION"]+len(hub.session([0]*len(hub.PARTS)))-24, 4  # Near the end of the session: the race has no instruments.
 RIMS = g.DRAM, BARE[1]+4, 8  # Behind it: what paint the rims in both rows of blocks have, as in src/rims.h.
@@ -1651,6 +1656,52 @@ def smeared(game, folder, seconds):
                 worst_us=max(run.costs), sharp_us=max(sharp.costs))
 
 
+def leaps(game):
+    """The courses on which cars fly, each with the metres from its start to the first jump. The nearest one comes first."""
+    path = game.original and game.original/line.JUMPS
+    if not (path and path.is_file()):
+        return []
+    edges = {number: [8*row[1] for row in told["jumps"]] for number, told in machine.read(path).items()}
+    return sorted((min(edges[row["name"]]), int(row["name"])) for row in game.courses if edges.get(row["name"]))
+
+
+def flown(game, folder, seconds):
+    """A jump. The car of the test driver leaves the road, and cameras at the roadside show that in slow motion, if the options ask for
+    short jumps too. Without these cameras it is the same race, to the last bit."""
+    def race(number, name, pictures, turns):
+        event, first = hub.event_of(number), 1000+number % 1000
+        place = [game.courses[i]["name"] for i in game.forward(event)].index(str(first))
+        page = tap(UP)+tap(SPACE)+tap(DOWN, 4)+tap(SPACE)+tap(DOWN, len(SHOWN)+1)+step(turns)+[(0, 8-4*turns)]+tap(PAUSE)*2+tap(UP, 3)
+        way = BOOT+page+tap(SPACE)+start(event, place, int(number != first))
+        run = play(game, way+[(0, pictures)], folder/f"{number}-{name}", package=package, peek=[LOOKING, JUMPED, *CARS])
+        on_course(game, run, course, event)
+        require(run.records[OPTIONS] == WATCHING[turns] and run.state["max_us"] < 33_000,
+                f"{name}: options {run.records[OPTIONS]}, {run.state['max_us']} us")
+        return run, *struct.unpack("<6I", b"".join(run.peeked[:2]))
+
+    for metres, number in leaps(game)[:3]:
+        course = [row["name"] for row in game.courses].index(str(number))
+        (folder/str(number)).mkdir()
+        package = chauffeur(game, folder/str(number), number)
+        pictures = COUNTDOWN+30*(metres//25+8)
+        run, _, _, jumps, watched, began, added = race(number, "run", pictures, 1)
+        if watched:
+            break
+    else:
+        raise ValueError(f"no camera has seen a jump on {[number for _, number in leaps(game)[:3]]}")
+    # The first of these cameras has the car for longer than that.
+    (half, back, lens, *_), (plain, *none) = (race(number, name, count, turns) for name, count, turns in (
+        ("half", pictures-run.state["frame"]+began+12, 1), ("plain", pictures-added, 2)))
+    dots = np.frombuffer(b"".join(half.peeked[2:]), "<u2").reshape(-1, 640) != 0
+    require((half.state["view"], back) == (JUMP, 1) and 400 <= lens <= 800 and dots.sum() > 60,
+            f"view {half.state['view']}, lens {lens}, {dots.sum()} dots of a car")
+    wrong = {k: (run.state[k], plain.state[k]) for k in STATE
+             if k not in CLOCKS | STEPS | EYES | {"alerts"} and run.state[k] != plain.state[k]}
+    require(not wrong and run.event == plain.event and none == [0, 400, jumps, 0, 0, 0], f"another race without them: {wrong}, {none}")
+    return dict(title=game.courses[course]["title"], metres=metres, jumps=jumps, pictures=watched, added=added, lens=lens,
+                dots=int(dots.sum()), worst_us=max(row.state["max_us"] for row in (run, half, plain)))
+
+
 def turned(game, folder, seconds):
     """A look back. The ST018 has the other program then, and its first one again as soon as the key is up. Its stack never comes
     close to them. The race stays the same, and no wall ahead has lost its picture."""
@@ -3120,6 +3171,8 @@ def cases(game, other=1):
         if game.career["sectors"]:
             found["story movies"] = staged
     found["stick"] = leaning
+    if leaps(game):
+        found["jump"] = flown
     for mode, name in ((DRIFT, "drift track"), (DRAG, "drag")):
         if game.forward(mode):
             found[name] = partial(event, mode=mode)
