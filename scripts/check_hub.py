@@ -2681,20 +2681,32 @@ def several(game, folder, seconds):
     return dict(players=["NOVA", "KIM"], slowest_us=max(run.costs))
 
 
+def climbed(me, ranks, win):
+    """Let a career win until two events have brought a place on the same page of the rankings. Returns it as it was when a page was still
+    without a place, which can be over by then, and as it is now, and the page with the two."""
+    early, won = deepcopy(me), []
+    while me.opened() and len(won) == len(set(won)):
+        win()
+        won = [page for event, (page, _) in ranks.items() if int(event) in me.won]
+        if len(set(won)) < papers.PAGES:
+            early = deepcopy(me)
+    return early, me, max(range(papers.PAGES), key=won.count)
+
+
 def ranked(game, folder, seconds):
     """The rankings show who stands where after the last event that the player has won, and there the player's name. A page on which
-    the player has no place yet says so. Space leads to the page for the name and back."""
-    table, me, won = game.printed(), new_career(game), []
+    the player has no place yet says so, if need be earlier in the career. Space leads to the page for the name and back."""
+    table, me, save, places = game.printed(), new_career(game), folder/"Test.sav", []
     car = [car["name"] for car in game.cars].index(me.car)
-    while me.opened() and len(won) == len({page for page, _ in won}):  # Until two events have brought a place on the same page.
-        next_win(me, game.offers(car))
-        won = [row for event, row in table["ranks"].items() if int(event) in me.won]
-    lists = table["lists"][papers.last(dict(events=me.events.values(), final=me.final), me.won)]
-    mine = [papers.place(table, me.won, page) for page in range(papers.PAGES)]
-    pages = [max(range(papers.PAGES), key=lambda page: [row[0] for row in won].count(page))]+[page for page, place in enumerate(mine) if not place][:1]
-    save, way = folder/"Test.sav", BOOT+OPEN_EVENTS+tap(DOWN, len(me.opened())+1)+tap(SPACE)
-    save_career(game, save, me)
-    for name, page in zip(("YOU", "NOVA 7"), pages):
+    early, late, often = climbed(me, table["ranks"], lambda: next_win(me, game.offers(car)))
+    for name, me in (("YOU", late), ("NOVA 7", early)):
+        lists = table["lists"][papers.last(dict(events=me.events.values(), final=me.final), me.won)]
+        mine = [papers.place(table, me.won, page) for page in range(papers.PAGES)]
+        page = often if me is late else mine.index(0)
+        way = BOOT+OPEN_EVENTS+tap(DOWN, len(me.opened())+1)+tap(SPACE)
+        save.unlink(missing_ok=True)
+        save_career(game, save, me)
+        places.append(mine)
         kind = next(mode for mode in papers.MODES if story.EVENTS[mode] == table["modes"][page]).upper()
         rows = [(86, 140+21*i, (name if i+1 == mine[page] else table["racers"][racer])+" ") for i, racer in enumerate(lists[page])]
         if not mine[page]:
@@ -2704,7 +2716,7 @@ def ranked(game, folder, seconds):
         run = play(game, keys, folder/name[:4], save=save, peek=sheet.peek)
         sheet.check(run)
     require(run.name == name and name.encode("ascii") in save.read_bytes(), f"another name: {run.name!r}")
-    return dict(events=sorted(me.won), places=mine)
+    return dict(events=sorted(late.won), places=places[0])
 
 
 def famous(game, events=1):

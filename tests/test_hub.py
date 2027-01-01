@@ -569,6 +569,15 @@ class Drives(unittest.TestCase):
                 self.assertEqual(check_hub.busy(run), busy, (frame, after))
                 self.assertAlmostEqual(check_hub.latest(run), check_hub.moment(frame), delta=1)
 
+    def test_a_page_without_a_place(self):
+        """A career may have a place on all four pages before two events bring one on the same page."""
+        for pages, before in (((0, 1, 2, 3, 2), 3), ((1, 0, 1), 3), ((0, 1, 2, 3), 3)):
+            me = SimpleNamespace(won=set())
+            me.opened = lambda me=me, pages=pages: {*range(len(pages))}-me.won
+            early, late, often = check_hub.climbed(me, {str(i): (page, 9) for i, page in enumerate(pages)}, lambda: me.won.add(len(me.won)))
+            self.assertEqual((len(early.won), len(late.won), often), (before, len(pages), max(pages, key=pages.count)))
+            self.assertLess(len({pages[i] for i in early.won}), 4)
+
     def test_neighbours_share_a_view_of_the_memory(self):
         places = [("ram", 9000, 100), ("ram", 100, 8), ("vram", 104, 8), ("ram", 4192, 4), ("ram", 4192, 8), ("ram", 104, 4)]
         shown, found = check_hub.views(places)
