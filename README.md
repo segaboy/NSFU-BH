@@ -22,7 +22,7 @@ from the game directory. The Windows folder includes the dashboard, game
 profiles and saved records. A [private cartridge](docs/cartridge.md)
 can carry the stock RX7 on Market Street with its board and default race.
 
-## Play 0.31.0
+## Play 0.32.0
 
 **One menu for the whole garage.** The package for board v22 starts in a menu.
 It changes the track, the event, the car, its tune and its paint while the game
@@ -89,6 +89,20 @@ road. See [the sparks](docs/handling.md#sparks).
 | Another player, another car | A wall at 130 km/h |
 | --- | --- |
 | ![A player is picked from the list, and their car takes the place of the one before](docs/images/players.gif) | ![The car leans on the wall, and bright sparks fly back along it](docs/images/sparks.gif) |
+
+**Feel the speed.** From about 125 km/h on the city smears past you, and the faster you go, the
+more it does. The cars and the end of the street stay sharp. SPEED BLUR in the options
+turns it off. See [the blur](docs/city.md#the-blur-at-speed).
+
+**Leave smoke behind.** Tyres smoke at the start, in a slide and under hard brakes, red in the
+light of the tail lamps. The exhaust bangs with a flame when the engine comes up again, and the
+nitrous hisses out of the hood if you let it off before GO. See [the smoke](docs/handling.md#smoke).
+
+| 230 km/h on a drag strip | The same street with and without the blur |
+| --- | --- |
+| ![Houses, signs and barriers of a drag strip smear past a sharp blue car](docs/images/blur.gif) | ![A switch of the options makes the city sharp for a moment and blurs it again](docs/images/blur-switch.gif) |
+| **A slide with the hand brake** | **Nitrous before GO** |
+| ![White and red smoke behind a car that slides through a bend](docs/images/smoke.gif) | ![Two white jets rise from the hood while the countdown runs](docs/images/purge.gif) |
 
 **Change the body.** The garage is a showroom now. The car turns in it and wears every
 bumper, skirt, hood, roof scoop, spoiler, light, rim and exhaust that the PC game has

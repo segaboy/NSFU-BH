@@ -300,6 +300,36 @@ its headlights first of all. The mirror and the arrows for cars beside the playe
 meanwhile, and so do spray, light trails and flames. A car that is on the left of the picture
 sounds from the left. The race itself never knows where the player looks.
 
+## The blur at speed
+
+From about 125 km/h on, the city smears away from the point that the car drives to, and the more the
+faster it is. The cars, the instruments and the barriers of a drag strip stay sharp, and so does
+the far end of the street. How strong the blur gets follows the PC game, as re-nfsu reads it in
+`speed_blur.cpp`: it grows from 90 km/h on, and the edge of the picture smears over 23 of its 320
+pixels at most.
+
+The PC game mixes sixteen places of the picture for every pixel. The PS1 GPU cannot do that, but
+its picture lies in the same memory as its textures, and it can mix two colors half and half. So it
+draws the finished street once more over itself, a little larger. Each time the way of a pixel
+doubles, and one to three times make two to eight places. The ARM60 asks for this in
+[blur.h](../src/blur.h) as soon as the ST018 has drawn the street, and before anything else goes
+on top of it. The other cars, the player's car and the sky come from other chips.
+
+| What was in the way | What the guest does |
+| --- | --- |
+| The chip mixes a texture only where its pixels have a mark | The ST018 turns the mark on in front of the street, and behind the pictures of the walls that it sends. The word for that comes from the ARM60 |
+| The chip draws from the top down and reads what it has just drawn. Over the sky a trail would never end, and it hid the skyline | Above the middle of the picture, each pixel comes from a line below that is still to be drawn. On the road the trails may get longer |
+| Black pixels of a wall are see-through, and the sky behind them gives the city its color. With the mark they are black | Before the blur, two tables of colors go over the picture. They turn black into the color of the night sky |
+| An average drops a half at every other pixel, so the road got darker with each layer | The same tables add what the layers will drop |
+
+At speed this takes 0.7 to 1 ms of a frame, and 1.8 ms at most. On the PC it costs nothing that
+can be measured since BootHush `59b7884`, which draws such layers in whole lines. Older revisions
+make the same pictures and take about 18 percent longer for a fast race. The switch is called SPEED BLUR and
+stands below the [instruments](menu.md#instruments) in the options. The v19 package has no options,
+so there the blur is always on. `tests/test_blur.py` has a small model of the chip and follows every
+pixel of every layer. The case `speed blur` of [`check_hub.py`](menu.md#checks) compares two races
+with and without it.
+
 ## Roadside
 
 [roadside.h](../src/roadside.h) adds barriers, posts and cabinets behind the

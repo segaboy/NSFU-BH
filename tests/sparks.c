@@ -34,6 +34,15 @@ static struct { int neon[1]; } looks;
 #define look_worn 0
 static unsigned look_get(int worn,int which) { return (unsigned)(worn+which); }
 static unsigned look_glow(const int *neon,int *beat) { return (unsigned)(*neon+*beat); }
+/* No tyre smokes here. */
+typedef struct { int lateral,distance,speed; } PackCar;
+static PackCar pack_cars[1];
+enum { PACK_RIVALS=1, solo=0, has_lever=0 };
+static int pack_absent(int i) { return i>=0; }
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "smoke.h"
+#pragma GCC diagnostic pop
 #include "sparks.h"
 #include "foreground.h"
 

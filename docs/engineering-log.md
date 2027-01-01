@@ -1,5 +1,68 @@
 # NSFU-BH engineering log
 
+## 2026-12-31 / 0.32.0
+
+### Smoke, bangs and a purge
+
+A car could slide through a whole bend and left nothing but a thin haze behind its tyres. Now
+they [smoke](handling.md#smoke), at the start those of the rivals too. The exhaust bangs when the
+engine comes up again, and the nitrous can go off before GO.
+
+| Question | Answer |
+| --- | --- |
+| When is there smoke? | re-nfsu has read this out of the PC game: from which slip on, how much, and that it grows in four steps of time. The slip itself is the port's own, because its driving model has two axles and no single wheels |
+| How can smoke lie on a car? | The PowerVR draws the cars above everything that comes from the PlayStation, so that smoke is always behind them. The Saturn's VDP1 lies above the cars. It draws those clouds once more that are between the car and the camera |
+| Why do these consist of dots? | The VDP1 can make a pixel half clear, not more and not less. So a cloud that gets thinner has fewer dots |
+| What went wrong? | The smoke of the rivals stood beside them, because the table of the lens ends at 13 metres. And a purge that rose above the horizon had a black edge there. The sky is on two other chips, and it shines through only where the PlayStation has drawn nothing at all. Now no cloud goes above the horizon |
+| What does it cost? | 1.4 ms in a picture full of smoke, and a quarter of a millisecond on average. The first version took 2.3 |
+
+### The blur at speed
+
+At 250 km/h the walls went by as sharp as in a photograph, and it did not feel like 250. Now the city
+[smears](city.md#the-blur-at-speed) from about 125 km/h on, and the cars stay sharp. SPEED BLUR among the
+instruments turns it off.
+
+| Question | Answer |
+| --- | --- |
+| How can the board do that? | The PlayStation's GPU has its picture in the same memory as its textures, and mixes two colors half and half. So it draws the finished street over itself, a little larger, once to three times |
+| Why did trees and signs get green lines? | The mark that an average needs also marked the pictures of the walls that the ST018 sends at the start of a frame. Now the ST018 turns it on behind them, with a word from the ARM60 |
+| Why did the skyline go dark? | The chip reads what it has just drawn. Next to the last house of a street a dark trail ran to the edge of the picture. Above the middle every pixel now reads from a line below that is still to be drawn |
+| Why did the road get darker? | An average drops the half of an odd sum, with each layer once more. Two tables of colors add that up front, and the same tables give the black parts of a wall the color of the sky, which shone through them before |
+| What does it cost? | 0.7 to 1 ms at speed, and 1.8 at most. BootHush took 18 percent longer for a fast race with it, and draws such layers in whole lines since `59b7884`, so that is gone |
+
+The first film also showed street lamps that turned into dull brown balls as soon as they left the middle. The
+blur had moved them up by six lines. It is half as many now, the least that the rule above allows.
+
+### 0.31.0 with the game data
+
+0.31.0 has met the data of the PC game and is the first version since 0.25.0 that passes everything with
+it: all 59 cases of the menu check and all 52 courses, without a late frame. The slowest one takes 29 ms.
+The test driver comes first on 51 courses. Covers, rankings, magazines, credits, records, players and
+sparks needed no repair in the game. Four faults were in the check:
+
+| What it said | What was wrong |
+| --- | --- |
+| A cover says C where an O belongs | The letters of the PC game are wider than the step from one to the next. So the O had ink of its neighbour. Such pixels do not count any more, and the check gives up rather than guess when the rest does not tell two letters apart |
+| There are sparks without a wall | The car without a wall went straight on into one at the end of its drive. This drive is shorter now and fails when it touches anything |
+| TRACK RECORD BEATEN is missing | The board notes the times of its first 1,024 frames only. A longer run could end while a picture was half drawn, and nobody noticed. The check now works out when the last frame came |
+| No page of the rankings is without a place | A real career has a place on every page earlier than the made-up one. The check now goes back to an earlier day of it |
+
+### Checks
+
+All of them ran on one build of the made-up game, without a display.
+
+| Check | Result |
+| --- | --- |
+| `check_hub.py`, 59 cases | All pass. The slowest frame takes 27.2 of 33.3 ms. The script then learned what is told above, and the 13 cases that this touches passed once more |
+| `check_hub.py` on the heavy garage, 28 cases | All pass. The slowest frame takes 32.5 ms, in a race with the car on loan |
+| `check_courses.py --menu`, seven courses from the launchers and again from the menu | The same place, time, hits and points on both ways and as in 0.31.0, and no late frame. The slowest one takes 27.8 ms |
+| `causal.py --fixture` | 40 of 40 processors change what the player sees or hears when they stop |
+| Unit tests | 659 in 82 modules, all pass. 21 of them need game data or programs that this machine does not have, and skip |
+
+The case `smoke` lets off nitrous before GO, starts, rolls, slides and brakes, and looks for the clouds
+in the lists of both chips. The case `speed blur` drives the same race with and without it: the same
+picture at 77 km/h, and at 153 km/h half of the edges at the sides of the street are gone.
+
 ## 2026-12-31 / 0.31.0
 
 ### Everybody has a game of their own

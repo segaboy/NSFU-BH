@@ -44,6 +44,8 @@ typedef struct {
     int towers; // How far the skyline has turned with the road.
     int back;   // The player looks back. See motion.h.
     int sparks; // How many have flown in this race. See sparks.h.
+    int smoke,bangs,jets; // Clouds in this race, flames of a backfire and pictures with a purge. See smoke.h.
+    unsigned mark; // What the ST018 tells the PS1 GPU in front of the street. See blur.h.
 #endif
 } RaceBus;
 /* The ST018 has one program for the street ahead and one for the look back, and room for one of them. The menu's board keeps

@@ -11,7 +11,7 @@ enum { PAGE_MAIN, PAGE_RACE, PAGE_GARAGE, PAGE_RECORDS, PAGE_OPTIONS, PAGE_PARTS
 enum { RACE_EVENT, RACE_TRACK, RACE_DIRECTION, RACE_LAPS, RACE_RIVALS, RACE_SKILL, RACE_TRAFFIC, RACE_CATCH, RACE_START, RACE_ROWS };
 enum { GARAGE_CAR, GARAGE_TUNE, GARAGE_PARTS, GARAGE_COAT, GARAGE_PAINT, GARAGE_VINYLS, GARAGE_DECALS, GARAGE_DONE, GARAGE_ROWS };
 enum { SET_GEARS, SET_SPEED, SET_CAMERA, SET_SHAKE, SET_PAGES, SET_NAME=SET_PAGES+4, SET_CREDITS, SET_ROWS }; /* The last rows open pages. */
-enum { SEE_GAUGES, SEE_MAP, SEE_MIRROR, SEE_POSITION, SEE_PLACES, SEE_LAPS, SEE_SPLITS, SEE_STYLE, SEE_ROWS };
+enum { SEE_GAUGES, SEE_MAP, SEE_MIRROR, SEE_POSITION, SEE_PLACES, SEE_LAPS, SEE_SPLITS, SEE_STYLE, SEE_BLUR, SEE_ROWS };
 enum { PAUSE_RESUME, PAUSE_AGAIN, PAUSE_OPTIONS, PAUSE_LEAVE, PAUSE_ROWS };
 enum { SOUND_MUSIC, SOUND_SONGS, SOUND_VOLUMES, SOUND_ROWS=SOUND_VOLUMES+5 };
 enum { SHOP_CAR, SHOP_PARTS, SHOP_COAT=SHOP_PARTS+PARTS, SHOP_LOOKS, SHOP_VINYLS, SHOP_DECALS }; /* Of career_menu.h. */
@@ -745,7 +745,7 @@ static void front_options(int down) {
 }
 /* The instruments of a race, each with a switch. */
 static const uint16_t front_seen[SEE_ROWS]={OPTION_NO_GAUGES,OPTION_NO_MAP,OPTION_NO_MIRROR,OPTION_NO_POSITION,OPTION_NO_PLACES,
-    OPTION_NO_LAPS,OPTION_NO_SPLITS,OPTION_NO_STYLE};
+    OPTION_NO_LAPS,OPTION_NO_SPLITS,OPTION_NO_STYLE,OPTION_SHARP};
 static void front_show(int down) {
     if(down&(512|60)) RECORDS->options^=front_seen[front_row];
 }
@@ -1202,9 +1202,9 @@ static void front_draw_options(void) {
     h_text(46,344,front_row!=SET_GEARS?hint[front_row]:option(OPTION_LEVER)?"SHIFT WITH THE ARROW KEYS":"THE CAR SHIFTS",H_COOL);
 }
 static void front_draw_show(void) {
-    static const char *const label[SEE_ROWS]={"GAUGES","MAP","MIRROR","POSITION","LEADER BOARD","LAP INFO","SPLITS","STYLE POINTS"};
+    static const char *const label[SEE_ROWS]={"GAUGES","MAP","MIRROR","POSITION","LEADER BOARD","LAP INFO","SPLITS","STYLE POINTS","SPEED BLUR"};
     static const char *const hint[SEE_ROWS]={"SPEED, GEAR AND NITROUS","WHERE YOU ARE ON THE COURSE","WHO IS BEHIND YOU","YOUR PLACE IN THE RACE",
-        "WHO DRIVES WHERE","LAPS, CLOCK AND WAY TO GO","THE GATES ON THE WAY","THEY COUNT EITHER WAY"};
+        "WHO DRIVES WHERE","LAPS, CLOCK AND WAY TO GO","THE GATES ON THE WAY","THEY COUNT EITHER WAY","THE CITY SMEARS AT SPEED"};
     for(int i=0;i<SEE_ROWS;i++) front_line(i,label[i],option(front_seen[i])?"OFF":"ON",0);
     h_text(46,344,hint[front_row],H_COOL);
 }
@@ -1248,7 +1248,7 @@ static void front_draw(void) {
         style_draw_stars(206,48,style_shine());
     }
     front_top=front_page==PAGE_EVENT?216:122;
-    front_pitch=front_page==PAGE_SHOP || front_page==PAGE_CONTROLS?21:front_page==PAGE_VINYLS || front_page==PAGE_RACE?26:front_page==PAGE_GARAGE || front_page==PAGE_SHOW?27:front_page==PAGE_OPTIONS || front_page==PAGE_PLAYERS?22:30;
+    front_pitch=front_page==PAGE_SHOP || front_page==PAGE_CONTROLS?21:front_page==PAGE_VINYLS || front_page==PAGE_RACE?26:front_page==PAGE_GARAGE?27:front_page==PAGE_SHOW?24:front_page==PAGE_OPTIONS || front_page==PAGE_PLAYERS?22:30;
     h_slash(36,76,wide?560:262,3,0x2d7f9c);
     if(!wide && !below) h_shade(20,front_page==PAGE_LOOKS?84:104,290,high[front_page]+(front_page==PAGE_MAIN && !front_first()?30:0));
     if(front_page==PAGE_MAIN) {

@@ -464,6 +464,7 @@ static void project(void) {
 #endif
     GP0=0x02000000; GP0=0; GP0=rawxy(640,480);
     GP0=0xe1000200;
+    GP0=JOB->mark;
 #ifdef OFFSET
     GP0=OFFSET;
 #endif

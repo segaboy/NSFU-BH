@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SIZES = {0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1, 0xe2: 1, 0xe5: 1}
+SIZES = {0: 1, 0x20: 4, 0x28: 5, 0x2c: 9, 0x2d: 9, 0x2e: 9, 0x02: 3, 0xe1: 1, 0xe2: 1, 0xe5: 1, 0xe6: 1}
 # Packet words hold blue, green and red.
 ROAD, KERB, BARRIER, SIDE_STREET, GROUND = 0x8a, 0x817977, 0xffffff, 0x615d60, 0x3c3d42
 RAIL = 0x988c83
@@ -77,6 +77,7 @@ int main(int argc,char **argv) {
     JOB->distance=atoi(argv[1]); JOB->segment=(JOB->distance>>11)&63;
     JOB->lateral=atoi(argv[2]); JOB->camera_x=320; JOB->camera_y=steep?190:207;
     if(getenv("VIEW")) JOB->view=atoi(getenv("VIEW"));
+    if(getenv("MARK")) JOB->mark=0xe6000001;
     if(getenv("BACK")) JOB->camera_z=atoi(getenv("BACK"));
     for(int i=0;i<6;i++) JOB->scene[i].speed=-1;
     project();
@@ -102,6 +103,10 @@ def packets(stream):
                 packet[k] = x | y << 16
         yield packet
     assert i == len(stream)
+
+
+def xy_word(x, y):
+    return x | y << 16
 
 
 def xy(word):
@@ -145,6 +150,14 @@ class Street(unittest.TestCase):
                    for k in range(1, len(p), 2 if p[0] >> 24 & 4 else 1)]
         self.assertTrue(all(-185 <= x <= 830 and -12 <= y <= 498 for x, y in corners))
         self.assertGreater(sum(x < 0 or y < 0 for x, y in corners), 100)
+
+    def test_mark_for_the_blur(self):
+        """The word that the ARM60 leaves for the chip goes to it behind the empty picture, and so behind what the walls send before."""
+        for program in (self.exe, self.back):
+            plain, marked = (self.words(5*2048, 100, program, **setting) for setting in ({}, dict(MARK=1)))
+            at = plain.index(0x02000000)
+            self.assertEqual(marked[at:at+5], [0x02000000, 0, xy_word(640, 480), 0xe1000200, 0xe6000001])
+            self.assertEqual([i for i, pair in enumerate(zip(plain, marked, strict=True)) if pair[0] != pair[1]], [at+4])
 
     def test_lane_dash_always_lies_on_an_edge(self):
         checked = 0

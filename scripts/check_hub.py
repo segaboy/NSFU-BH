@@ -105,13 +105,17 @@ SHOWN = dict(gauges=(1024, (478, 622, range(344, 464, 8)), (190, 450, (426, 430,
              laps=(4096, (484, 620, range(18, 40, 4))), splits=(8192, (508, 612, range(48, 60, 4))),
              style=(16384, (486, 614, range(93, 108, 4))))
 HIDDEN = sum(bit for bit, *_ in SHOWN.values())
+SHARP = 32768  # The row behind them, which turns off the blur.
 # These count from the start of a program.
 STEPS = {"request", "reply", "frame", "tick"}
 FIRST = 100000  # The first frame of a program that boots the board, in microseconds.
 LEAD = 30000  # From the start of a program to its first frame.
+STAMPS = 1024  # So many frames of a program have their times in its memory.
 COUNTDOWN = 81  # Frames from a restart to GO.
 RACING, PAUSED, RESULTS = 2, 3, (4, 5)  # Phases.
 LOOKING = g.DRAM, 0x180000+4*(len(STATE)+3), 4  # Whether the player looks back, one of the words behind those of STATE.
+FUMES = g.DRAM, LOOKING[1]+8, 12  # The clouds of smoke since the start, the bangs in the exhaust, and the pictures with a purge.
+BLUR = g.DRAM, LOOKING[1]+20, 4  # What the PS1 GPU gets in front of the street: a mark for the blur, or nothing. As in src/blur.h.
 ROOM = g.DRAM, 0x180000+4*len(STATE), 4  # And what is behind the car in the menu: a street, one of the rooms, or a cover.
 BARE = g.DRAM, hub.AT["SESSION"]+len(hub.session([0]*len(hub.PARTS)))-24, 4  # Near the end of the session: the race has no instruments.
 RIMS = g.DRAM, BARE[1]+4, 8  # Behind it: what paint the rims in both rows of blocks have, as in src/rims.h.
@@ -283,6 +287,7 @@ class Writing:
     """Texts that belong on the screen, each with its left edge, its upper edge and maybe its size. A space at the end of one
     makes sure that nothing follows. peek is for the run."""
     ROWS = 2, 14  # Of a letter. Hardly anything is above or below.
+    APART = 3  # Two letters with less than this between them look the same.
 
     def __init__(self, game, *texts):
         self.texts = [(*text, 1)[:4] for text in texts]
@@ -296,12 +301,40 @@ class Writing:
         # beside this one may be anywhere but in its middle.
         light = np.max([np.frombuffer(raw, "<u2", 256, 2048*511) >> shift & 31 for shift in (0, 5, 10)], 0)*(np.arange(256) > 0)/31
         middle = (np.arange(14) > 2) & (np.arange(14) < 10)
-        self.letters = {c: (self.clear(light[cell]), (0 < cell) & (cell < 160) | (cell == 0) & middle) for c, cell in cells.items()}
+        ink = {c: (0 < cell) & (cell < 160) for c, cell in cells.items()}
+        self.letters = {c: (self.clear(light[cell]), ink[c] | (cell == 0) & middle, ink[c]) for c, cell in cells.items()}
 
     @staticmethod
     def clear(light):
         """What is behind the letters may have some light of its own. This leaves it out."""
         return np.clip((light-.4)/.6, 0, 1)
+
+    @classmethod
+    def read(cls, letters, rows, at, text, size=1):
+        """The letters in these rows, from this column on. Each one in letters has its light, the pixels that count, and its ink.
+
+        A letter is wider than the step to the next one, so some of its pixels have the ink of the letters beside it. These do not
+        count, for any letter. If the rest cannot tell the right one from another, that is an error and not a guess. Where the right
+        one has ink, every other letter has to answer for it too."""
+        places, found = [], ""
+        for c in text:
+            places.append(at-4*(c == "." and size == 1))
+            at += broad(c, size)//size
+        for i, (x, c) in enumerate(zip(places, text)):
+            if c not in letters:
+                found += "?" if c == " " and rows[:, x+3:x+5].max() > .5 else c
+                continue
+            free = np.ones_like(letters[c][2])
+            for step, other in ((place-x, other) for j, (place, other) in enumerate(zip(places, text)) if j != i and other in letters):
+                if abs(step) < 14:
+                    free[:, max(step, 0):14+min(step, 0)] &= ~letters[other][2][:, max(-step, 0):14-max(step, 0)]
+            here, (usual, _, ink) = rows[:, x:][:, :14], letters[c]
+            wrong, apart = ({letter: float((abs(shade-seen)*((known | ink) & free)).sum()) for letter, (shade, known, _) in letters.items()}
+                            for seen in (here, usual))
+            same = [letter for letter in letters if letter != c and apart[letter] < cls.APART]
+            require(not same, f"nobody can tell {c!r} from {''.join(same)!r} in {text!r}, letter {i+1}")
+            found += min(wrong, key=wrong.get)
+        return found
 
     def check(self, run, first=0):
         """Read them again, with the widths of the letters that belong there."""
@@ -309,16 +342,9 @@ class Writing:
         light = np.pad(np.max([picture >> shift & 31 for shift in (0, 5, 10)], 0), ((0, 0), (4, 40)))
         for x, y, text, size in self.texts:
             rows = light[[self.lines.index(y+size*row) for row in range(*self.ROWS)], x % size::size]
-            at, found = (x+4)//size, ""
+            at = (x+4)//size
             rows = self.clear(rows/max(rows[:, at:at+broad(text, size)//size+4].max(), 12))
-            for c in text:
-                if c in self.letters:
-                    here = rows[:, at-4*(c == "." and size == 1):][:, :14]
-                    wrong = {letter: float((abs(shade-here)*known).sum()) for letter, (shade, known) in self.letters.items()}
-                    found += min(wrong, key=wrong.get)
-                else:
-                    found += "?" if c == " " and rows[:, at+3:at+5].max() > .5 else c
-                at += broad(c, size)//size
+            found = self.read(self.letters, rows, at, text, size)
             require(found == text, f"the screen says {found!r} in place of {text!r} at {x}, {y}")
 
 
@@ -811,11 +837,17 @@ def schedule(steps, frame=0):
     return events, frame
 
 
+def latest(run):
+    """When the last frame came, in microseconds. The board only notes the first 1,024 of a program, and none of the others is late."""
+    last = run.stamps[-1]
+    return last if len(run.stamps) < STAMPS else last+(run.until-last)//(1e5/3)*1e5/3
+
+
 def busy(run):
     """Whether the board was still at work on a frame when the run ended. Its memory then holds parts of two frames."""
     # A frame begins 33 ms after the one before, and that one waited LEAD for its place on the screen. What it costs is only known
     # when it is there, and it may be a little more than any frame before.
-    return 0 < run.until-(run.stamps[-1]-LEAD+1e5/3) < max(run.costs)+1000
+    return 0 < run.until-(latest(run)-LEAD+1e5/3) < max(run.costs)+1000
 
 
 def walls(game, run):
@@ -843,7 +875,7 @@ def play(game, steps, folder, expected=(), save=None, package=None, peek=(), man
             save.write_bytes(kept)
         elif save:
             save.unlink(missing_ok=True)
-        run = Run(package or game.root, manifest, events, run.stamps[-1]+1e5/3+1000, folder, expected, save, peek=peek)
+        run = Run(package or game.root, manifest, events, latest(run)+1e5/3+1000, folder, expected, save, peek=peek)
     state, session = run.state, run.session
     require(not state["fault"], f"guest fault {state['fault']}")
     if session["magic"]:
@@ -1504,7 +1536,7 @@ def handled(game, folder, seconds):
 
 def scraped(game, folder, seconds):
     """Sparks. A car that leans on a wall sends a shower of them back along it, and they are in the picture. Without a wall there are
-    none. The race is the same one from the bumper and with a look back."""
+    none, and that run ends before a bend brings one. The race is the same one from the bumper and with a look back."""
     header = (Path(__file__).resolve().parents[1]/"src"/"foreground.h").read_text(encoding="utf-8")
     embers = [int(word, 16) for word in re.search(r"ember\[\]=\{([^}]*)\}", header)[1].split(",")]
     embers = [(rgb >> 19 & 31) | (rgb >> 11 & 31) << 5 | (rgb >> 3 & 31) << 10 for rgb in embers]
@@ -1512,10 +1544,11 @@ def scraped(game, folder, seconds):
     peek = [flown, *(("ps1.vram_1m", 2048*y+2*330, 2*150) for y in range(270, 470, 4))]  # To the right of the car.
     way, lean = BOOT+OPEN_RACE+start(TO_FREE)+[(GAS, COUNTDOWN+150)], GAS | RIGHT
     runs = {}
-    for name, steps in (("run", [(lean, 80)]), ("without", [(GAS, 80)]), ("bumper", [(lean | CAMERA, 2), (lean, 18)]*2+[(lean, 40)]),
+    for name, steps in (("run", [(lean, 80)]), ("without", [(GAS, 30)]), ("bumper", [(lean | CAMERA, 2), (lean, 18)]*2+[(lean, 40)]),
                         ("back", [(lean, 60), (lean | BEHIND, 20)])):
         run = runs[name] = play(game, way+steps, folder/name, peek=peek)
         require(run.state["phase"] == RACING and max(run.costs) < 33_000, f"{name}: phase {run.state['phase']}, {max(run.costs)} us")
+    require(not runs["without"].state["hits"], "the drive without a wall hits something")
     many, none = ((struct.unpack("<I", run.peeked[0])[0], sum(int(np.isin(np.frombuffer(row, "<u2") & 32767, embers).sum())
                   for row in run.peeked[1:])) for run in (runs["run"], runs["without"]))
     require(many[0] > 20 and many[1] > 40 and not none[0] and many[1] > 4*none[1], f"sparks and their dots: {many} at a wall, {none} without")
@@ -1525,6 +1558,92 @@ def scraped(game, folder, seconds):
             f"another race: {ways}, view {runs['bumper'].state['view']}")
     return dict(sparks=many[0], dots=many[1], hits=runs["run"].state["hits"], kmh=runs["run"].state["speed"],
                 worst_us=max(max(run.costs) for run in runs.values()))
+
+
+def smoked(game, folder, seconds):
+    """Smoke. The nitrous that goes off before GO rises from both sides of the hood, the tyres smoke where they turn on the spot or
+    slide, and the exhaust bangs when the engine comes up again. A car that rolls leaves nothing. Some of it lies on the car, but not
+    from the bumper, and the race is the same one."""
+    street = [("ps1.vram_1m", 2048*y, 1280) for y in range(200, 480, 8)]
+    peek = [FUMES, ("saturn.vdp1_vram_512k", 0, 1536), *street]
+
+    def seen(name, *steps):
+        run = play(game, BOOT+OPEN_RACE+start(TO_FREE)+list(steps), folder/name, peek=peek)
+        require(max(run.costs) < 33_000, f"{name}: {max(run.costs)} us")
+        commands = [struct.unpack_from("<16H", run.peeked[1], at) for at in range(0, 1536, 32)]
+        commands = commands[:next(i for i, words in enumerate(commands) if words[0] >> 15)]
+        dots = np.frombuffer(b"".join(run.peeked[2:]), "<u2").reshape(-1, 640)
+        light = sum((dots >> shift & 31).astype(int) for shift in (0, 5, 10))
+        return run, *struct.unpack("<3I", run.peeked[0]), sum(words[4] >= 0x70000 >> 3 for words in commands), light
+
+    # While the car waits, nothing in the street but the nitrous gets lighter, and nothing darker.
+    waiting, *none, light = seen("waiting", (0, 40))
+    purge, clouds, bangs, jets, veils, lighter = seen("purge", (NITRO, 40))
+    require(waiting.state["phase"] == purge.state["phase"] == RACING-1, f"phases {waiting.state['phase']} and {purge.state['phase']}")
+    more, less = (int(np.count_nonzero(change > 2)) for change in (lighter-light, light-lighter))
+    require(not any(none) and jets > 20 and clouds == 2*jets and not bangs and more > 300 > 10*less,
+            f"purge: {jets} pictures with {clouds} clouds, {more} lighter dots and {less} darker ones, {none} without")
+    off, straight = [(GAS, COUNTDOWN+25)], [(GAS, COUNTDOWN+120)]
+    spun, rolled, still = (seen(name, *steps)[1:5] for name, steps in (("start", off), ("rolling", straight), ("straight", straight+[(GAS, 40)])))
+    require(spun[0] >= 6 and spun[3] and not any(spun[1:3]) and still[0] == rolled[0] and not still[3],
+            f"clouds, bangs, purges and those on the car: {spun} at the start, {rolled} and {still} behind it")
+    # A slide in both cameras. Then the brakes, and the pedal once more.
+    slide = GAS | RIGHT | HAND
+    (chase, *slid, _), (bumper, *hidden, _) = (seen(name, *straight, *turn) for name, turn in (
+        ("slide", [(slide, 18)]), ("bumper", [(slide | CAMERA, 2), (slide, 4)]*2+[(slide, 6)])))
+    moves = "distance", "lateral", "speed", "hits", "gear", "slip_angle"
+    ways = [[run.state[key] for key in moves] for run in (chase, bumper)]
+    require(slid[0] > still[0]+4 and slid[3] and slid[:3] == hidden[:3] and not hidden[3] and ways[0] == ways[1] and
+            bumper.state["view"] == BUMPER[0], f"a slide: {slid}, {hidden} from the bumper, {ways}, view {bumper.state['view']}")
+    again, _, bangs, *_ = seen("bang", *straight, (BRAKE, 45), (GAS, 60))
+    require(bangs >= 1, "no bang")
+    return dict(clouds=slid[0], on_the_car=max(spun[3], slid[3]), purges=jets, lighter_dots=more, bangs=bangs, kmh=chase.state["speed"],
+                worst_us=max(max(run.costs) for run in (waiting, purge, chase, bumper, again)))
+
+
+def smeared(game, folder, seconds):
+    """The blur at speed, and its switch behind those of the instruments. It is the same race without it, and the same picture as long
+    as the car is slow. At speed the sides of the street lose their edges, but not their light. Where the road leads to stays sharp,
+    and the sky behind the city can still be seen."""
+    lines = range(2, 480, 4)
+    peek = [BLUR, *(("ps1.vram_1m", 2048*y, 2*640) for y in lines)]
+    page = tap(UP)+tap(SPACE)+tap(DOWN, 4)+tap(SPACE)+tap(DOWN, len(SHOWN))+tap(SPACE)+tap(PAUSE)*2+tap(UP, 3)+tap(SPACE)
+    later = sum(frames for _, frames in page)-sum(frames for _, frames in OPEN_RACE)  # Lamps flash at the same time then.
+
+    def race(name, sharp, *steps):
+        run = play(game, BOOT+(page if sharp else [(0, later)]+OPEN_RACE)+start()+list(steps), folder/name, peek=peek)
+        mark, *rows = run.peeked
+        require(run.records[OPTIONS] == sharp*SHARP, f"{name}: options {run.records[OPTIONS]}")
+        dots = np.frombuffer(b"".join(rows), "<u2").reshape(-1, 640)
+        return run, int.from_bytes(mark, "little"), np.stack([dots >> shift & 31 for shift in (0, 5, 10)], 2).astype(int), dots > 0
+
+    slow, fast = [(GAS, COUNTDOWN+75)], [(GAS, 30*seconds), (GAS | NITRO, 90)]
+    (calm, none, *early), (same, never, *other) = (race(name, name == "calm", *slow) for name in ("calm", "slow"))
+    other = float((early[0] != other[0]).any(2).mean())  # The wind is another one each time, and it moves the rain.
+    require(not none and not never and calm.state["speed"] == same.state["speed"] < 90 and other < .002,
+            f"another picture at {same.state['speed']} km/h: {100*other:.2f} percent")
+    (sharp, none, clear, full), (run, mark, soft, more) = (race(name, name == "sharp", *fast) for name in ("sharp", "run"))
+    result = on_course(game, run, 0, CIRCUIT)
+    moves = {k: (run.state[k], sharp.state[k]) for k in ("distance", "lateral", "speed", "elapsed", "place") if run.state[k] != sharp.state[k]}
+    require(not moves and not none and mark == 0xe6000001, f"marks {none:#x} and {mark:#x}, another race: {moves}")
+
+    def part(y0, y1, *columns):  # No instrument is there.
+        rows = [i for i, y in enumerate(lines) if y0 <= y < y1]
+        return [np.concatenate([picture[rows][:, x0:x1] for x0, x1 in columns], 1) for picture in (clear, soft, full, more)]
+
+    edges, light = [], []
+    for picture in part(260, 340, (0, 200), (440, 640))[:2]:
+        edges.append(float(np.abs(np.diff(picture, axis=1)).mean()))
+        light.append(picture.mean((0, 1)))
+    brighter = float(np.abs(light[1]-light[0]).max())
+    require(edges[1] < .75*edges[0] and brighter < 1, f"edges {edges[0]:.2f}, now {edges[1]:.2f}, and the light is {brighter:.2f} of 31 off")
+    far, near, had, _ = part(150, 250, (256, 384))
+    moved = float((np.abs(near-far).max(2) > 1)[had].mean())
+    _, _, had, has = part(114, 200, (0, 256), (384, 640))
+    closed = float((has & ~had).sum()/max(1, (~had).sum()))
+    require(moved < .06 and closed < .5, f"{100*moved:.1f} percent of the far end and {100*closed:.0f} percent of the sky look different")
+    return dict(result, kmh=run.state["speed"], edges_percent=round(100*edges[1]/edges[0]), light_off=round(brighter, 2),
+                worst_us=max(run.costs), sharp_us=max(sharp.costs))
 
 
 def turned(game, folder, seconds):
@@ -2651,20 +2770,32 @@ def several(game, folder, seconds):
     return dict(players=["NOVA", "KIM"], slowest_us=max(run.costs))
 
 
+def climbed(me, ranks, win):
+    """Let a career win until two events have brought a place on the same page of the rankings. Returns it as it was when a page was still
+    without a place, which can be over by then, and as it is now, and the page with the two."""
+    early, won = deepcopy(me), []
+    while me.opened() and len(won) == len(set(won)):
+        win()
+        won = [page for event, (page, _) in ranks.items() if int(event) in me.won]
+        if len(set(won)) < papers.PAGES:
+            early = deepcopy(me)
+    return early, me, max(range(papers.PAGES), key=won.count)
+
+
 def ranked(game, folder, seconds):
     """The rankings show who stands where after the last event that the player has won, and there the player's name. A page on which
-    the player has no place yet says so. Space leads to the page for the name and back."""
-    table, me, won = game.printed(), new_career(game), []
+    the player has no place yet says so, if need be earlier in the career. Space leads to the page for the name and back."""
+    table, me, save, places = game.printed(), new_career(game), folder/"Test.sav", []
     car = [car["name"] for car in game.cars].index(me.car)
-    while me.opened() and len(won) == len({page for page, _ in won}):  # Until two events have brought a place on the same page.
-        next_win(me, game.offers(car))
-        won = [row for event, row in table["ranks"].items() if int(event) in me.won]
-    lists = table["lists"][papers.last(dict(events=me.events.values(), final=me.final), me.won)]
-    mine = [papers.place(table, me.won, page) for page in range(papers.PAGES)]
-    pages = [max(range(papers.PAGES), key=lambda page: [row[0] for row in won].count(page))]+[page for page, place in enumerate(mine) if not place][:1]
-    save, way = folder/"Test.sav", BOOT+OPEN_EVENTS+tap(DOWN, len(me.opened())+1)+tap(SPACE)
-    save_career(game, save, me)
-    for name, page in zip(("YOU", "NOVA 7"), pages):
+    early, late, often = climbed(me, table["ranks"], lambda: next_win(me, game.offers(car)))
+    for name, me in (("YOU", late), ("NOVA 7", early)):
+        lists = table["lists"][papers.last(dict(events=me.events.values(), final=me.final), me.won)]
+        mine = [papers.place(table, me.won, page) for page in range(papers.PAGES)]
+        page = often if me is late else mine.index(0)
+        way = BOOT+OPEN_EVENTS+tap(DOWN, len(me.opened())+1)+tap(SPACE)
+        save.unlink(missing_ok=True)
+        save_career(game, save, me)
+        places.append(mine)
         kind = next(mode for mode in papers.MODES if story.EVENTS[mode] == table["modes"][page]).upper()
         rows = [(86, 140+21*i, (name if i+1 == mine[page] else table["racers"][racer])+" ") for i, racer in enumerate(lists[page])]
         if not mine[page]:
@@ -2674,7 +2805,7 @@ def ranked(game, folder, seconds):
         run = play(game, keys, folder/name[:4], save=save, peek=sheet.peek)
         sheet.check(run)
     require(run.name == name and name.encode("ascii") in save.read_bytes(), f"another name: {run.name!r}")
-    return dict(events=sorted(me.won), places=mine)
+    return dict(events=sorted(late.won), places=places[0])
 
 
 def famous(game, events=1):
@@ -2943,7 +3074,7 @@ def cases(game, other=1):
     found = {"another circuit": partial(there, other=other, tracks=other), "back again": partial(back, other=other),
              "another car": fitted, "drift attack": partial(event, mode=ATTACK), "knockout": partial(event, mode=KNOCKOUT),
              "race options": ruled, "pause": halted, "save file": kept, "options": chosen, "instruments": displayed,
-             "camera": seated, "hand brake": handled, "sparks": scraped, "look back": turned, "damaged disc": damaged}
+             "camera": seated, "hand brake": handled, "sparks": scraped, "smoke": smoked, "speed blur": smeared, "look back": turned, "damaged disc": damaged}
     if game.cars[0]["mixes"]["sectors"]:
         found["own parts"] = own_parts
     if game.looks["sectors"]:

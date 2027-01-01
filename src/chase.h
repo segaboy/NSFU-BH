@@ -218,9 +218,13 @@ static void draw_car(void) {
         part(0x64000+(light>=3)*0x1000,48,24,x-24,y-8-light,0xa8,16+2*light);
         if(JOB->backup) part(0x66000,48,24,x-24,y,0xa8,11);
     }
-    if(JOB->flame && lamps)
+    const int flame=exhaust_flame();
+    if(flame && lamps)
         for(int j=2;j<2+pipes;j++)
-            part(0x67000,32,48,mount_x[j]-16,mount_y[j]-4,0xa8,10+JOB->flame*3+((JOB->frame*7)&7));
+            part(0x67000,32,48,mount_x[j]-16,mount_y[j]-4,0xa8,10+flame*3+((JOB->frame*7)&7));
+#ifdef NSFU_HUB
+    if(!JOB->room) car_list=(volatile uint16_t *)veil_draw((volatile uint32_t *)car_list,(volatile uint32_t *)SATPTR(0x600));
+#endif
     *car_list=0x8000;
     FENCE();
     SATREG(0x20)=64; SATREG(0x22)=224; SATREG(0x24)=1; SATREG(4)=1;

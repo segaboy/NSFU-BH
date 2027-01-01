@@ -17,6 +17,7 @@ typedef struct {
 static Drag drag;
 #ifdef NSFU_HUB
 static void style_step(int live,int nitro);
+static void smoke_step(int gas,int brake,int nitro);
 static void sounds_step(void);
 #endif
 /* A rival has the player's car and rules, with a gearbox and two seconds of
@@ -367,6 +368,7 @@ static void drag_frame(int down,int gas,int brake,int turn) {
         drag_contact();
 #ifdef NSFU_HUB
         style_step(1,0);
+        smoke_step(gas,brake,0);
         sounds_step();
 #endif
     }
