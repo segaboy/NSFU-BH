@@ -110,6 +110,15 @@ class Heights(unittest.TestCase):
             heights = survey(*way)[0]
             self.assertLess(max(map(abs, (heights if way is pieces else [0, *heights[::-1]])[49:58])), .2)
 
+    def test_it_hops_to_no_other_road(self):
+        """The road goes on at one side, a little higher all the way. A slope in the middle comes up to it again, and is close below it soon."""
+        for deep in (1, 1.5, 2):
+            pieces = (0, 420, 0, 0, -9, 9), (420, 440, 0, .4, 7, 14), (421, 440, -deep, .4, -9, 5), (440, 960, .4, .4, -9, 14)
+            for way in pieces, turned(pieces):
+                road = hills.follow(street(*way), 960, False)[0]
+                road = road if way is pieces else road[::-1]
+                self.assertGreater(min(b-a for a, b in zip(road, road[1:])), -.01, deep)
+
     def test_a_long_hole_in_a_climb(self):
         """Behind it lies the upper end of the climb, and a lower road comes up to that from one side. This begins a bit later."""
         pieces = ((0, 360, 0, 0), (360, 392, 0, 4, -9, 2), (392, 400, 4, 5, -14, -6), (480, 500, 15, 15, -14, -11), (500, 512, 15, 15, -14, -5),
@@ -126,6 +135,12 @@ class Heights(unittest.TestCase):
         for way in ground, lambda metre, aside: ground(959-metre, -aside):
             _, solid, _ = hills.follow(way, 960, False)
             self.assertIn(solid.count(False), range(39, 46))
+
+    def test_a_seam_in_the_road(self):
+        """The road behind a hole begins far to one side. Before it is in the middle, two metres of it are missing."""
+        pieces = (0, 400, 0, 0), (455, 480, 0, 0, -14, -11), (483, 960, 0, 0, -14, 9)
+        for way in pieces, turned(pieces):
+            self.assertEqual(hills.follow(street(*way), 960, False)[1].count(False), 56)
 
     def test_it_stays_on_a_road_that_goes_on(self):
         """Beside the road there is another one, a little higher, and for some metres one more below that. Cars stand on the upper

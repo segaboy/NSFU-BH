@@ -22,14 +22,16 @@ from pathlib import Path
 SECTOR = 8                   # Metres from one row of the road table to the next.
 SIDES = (0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6, 8, -8, 10, -10, 12, -12)  # Beside the middle.
 SAME = .25                   # Two heights so close to each other are one.
-BESIDE = 2                   # A surface goes on no further to one side than that from metre to metre.
+BESIDE = 2                   # A place no further from the line than that is in the middle. A wider gap parts two surfaces.
+DRIFT = 3                    # A surface goes on no further to one side than that from metre to metre.
 # What the ways cost. A metre without the road costs 1.
 STEP, STEEP, LEVEL = 2, .45, 20  # From one metre to the next the road climbs so much for nothing. A step costs this, and that for each metre more.
 SLOPE, BRIDGE, SINK = .1, .3, 5  # Across a hole the first slope is free. Up to the second one each metre of height costs this, and beyond it LEVEL.
 LIFT, ROOM = 8, 4            # Each metre that it climbs more than the road would, if that went on as the last metres in front of its lower end.
 ASIDE, TURN, HIDDEN = .02, 1, .03  # A metre beside the middle, a metre to one side, and a surface with another one somewhere above it.
 VARY = 4                     # Each metre of height beside the middle, if no road is close to it there. So nobody goes down a lane beside a hole.
-LEAVE = 5                    # A hole or a step costs that if the road in front of it goes on, and once more if the one behind it was there before.
+LEAVE = 5                    # A hole, a step or a hop to another road costs that if the road in front of it goes on, and once more if the one behind
+                             # it was there before.
 CLOSE, BELOW = 2, 30         # Cars stand on the higher one of two surfaces that are so close to each other. It costs that to be on the lower one,
 BOX = 64                     # but not where the higher one begins with a wall and is no longer than that.
 END, TALL = 6, 1.3           # A box may have a slope at each end, too. Over so many metres it climbs at least that much. Most of it is level,
@@ -53,7 +55,7 @@ FAST = 40                    # Metres per second.
 @lru_cache(None)
 def _near(sides, others):
     """Whether a surface at some sides goes on at others, a metre further."""
-    return any(abs(side-other) <= BESIDE for side in sides for other in others)
+    return any(abs(side-other) <= DRIFT for side in sides for other in others)
 
 
 def _places(ground, metre):
@@ -125,8 +127,11 @@ def _settle(way, stations):
         fresh, near, far = {}, ends[end], ends[1-end]
         place, good = places[near], (near, far)
         while len(fresh) <= most:
-            there = near+step
-            place = _onward(stations[there], place) if 0 <= there < len(stations) else None
+            for there in range(near+step, near+step*ROOM, step):  # A seam in the ground is no end.
+                onward = _onward(stations[there], place) if 0 <= there < len(stations) else None
+                if onward:
+                    break
+            place = onward
             low = 0 if place and place[0] >= floor else low+1
             if place is None or low > ROOM:  # The edge of a road that crosses at a slant is lower for a moment.
                 break
@@ -196,16 +201,16 @@ def follow(ground, metres, closed):
     best, least = [], []
     for i, station in enumerate(stations):
         row = []
-        for n, (height, price, aside, *_) in enumerate(station):
+        for n, (height, price, aside, sides, _) in enumerate(station):
             cost, origin = i, None  # Nothing before it.
             for back in range(1, i+1):
                 if least[i-back]+back-1 >= cost:
                     break
-                for k, (other, _, beside, *_) in enumerate(stations[i-back]):
+                for k, (other, _, beside, others, _) in enumerate(stations[i-back]):
                     total = best[i-back][k][0]+back-1+_way(height-other, back)+TURN*abs(aside-beside)
                     if alone[i][n] or alone[i-back][k]:
                         total += VARY*abs(height-other)
-                    if total < cost and (back > 1 or abs(height-other) > STEEP):  # Nobody gets up there from a level road.
+                    if total < cost and (back > 1 or abs(height-other) > STEEP or not _near(sides, others)):  # Nobody gets up there from a level road.
                         ramp = lead(i-back, k, -1) if other < height else lead(i, n, 1)
                         total += LIFT*max(0, abs(height-other)-ramp*back)+LEAVE*(onward[i-back][k]+before[i][n])
                         if under[i] > under[i-back+1]:
