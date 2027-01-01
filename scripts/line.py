@@ -101,10 +101,10 @@ def replay(events):
         for ms, value in events])
 
 
-def play(package, manifest, sources, start, seconds, out):
+def play(package, manifest, sources, start, seconds, out, film=()):
     """Let the test driver play a manifest whose race program holds it.
 
-    sources maps the image paths of the manifest to files on this PC.
+    sources maps the image paths of the manifest to files on this PC. film has the options of BootHush for a film of the drive.
     """
     images = [dict(image, path=os.path.relpath(sources[image["path"]], out).replace(os.sep, "/"),
                    sha256=sha256(sources[image["path"]].read_bytes()).hexdigest())
@@ -114,7 +114,7 @@ def play(package, manifest, sources, start, seconds, out):
     names = machine.read(package/"diagnostics"/"events.json")["fields"]
     result = subprocess.run([
         package/machine.CLI, "--machine", "custom", "--board", package/"nsfu.bhm", "--strict-full",
-        "--images", out/"images.json", "--input", out/"start.json", "--check-stream",
+        "--images", out/"images.json", "--input", out/"start.json", *(film or ["--check-stream"]),
         "--ticks", str(ceil(seconds*80_000_000)), "--until-us", str(round(seconds*1e6)),
         "--timeout-ms", str(ceil(seconds*10_000)),
         "--inspect-bank", f"3do.dram_2m:0x180000:{4*len(FIELDS)}",

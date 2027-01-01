@@ -115,9 +115,9 @@ static void shape_aim(const int32_t *at,unsigned count,uint32_t *out,const Pose 
         out[2]=d[1]-((unsigned)twice<<23);
     }
 }
-/* Give the records of some points their place and their light. All of these points have as many uses. */
+/* Give the records of some points their place, and the lit ones their light. All of these points have as many uses. */
 __attribute__((always_inline))
-static inline const uint32_t *shape_light(uint32_t *list,unsigned turn,const uint32_t **place,const uint32_t *use,unsigned count,int uses) {
+static inline const uint32_t *shape_light(uint32_t *list,unsigned turn,const uint32_t **place,const uint32_t *use,unsigned count,int uses,int lit) {
     const uint32_t *at=*place;
     for(;count;count--) {
         const uint32_t x=at[0], y=at[1], depth=at[2];
@@ -125,19 +125,34 @@ static inline const uint32_t *shape_light(uint32_t *list,unsigned turn,const uin
         for(int i=0;i<uses;i++) {
             const uint32_t word=*use++;
             uint32_t *v=(uint32_t *)((char *)list+(word>>15));
-            const unsigned *tint=(const unsigned *)((const char *)finish_lut+((word+turn)<<1&0xfff8));
             v[1]=x; v[2]=y; v[3]=depth;
-            v[6]=tint[0]; v[7]=tint[1];
+            if(lit) {
+                const unsigned *tint=(const unsigned *)((const char *)finish_lut+((word+turn)<<1&0xfff8));
+                v[6]=tint[0]; v[7]=tint[1];
+            }
         }
     }
     *place=at;
     return use;
 }
+/* The same for all points of a block. The number of uses is a constant in each of these loops, so nothing counts them. */
+__attribute__((always_inline))
+static inline void shape_lights(const Shape *b,uint32_t *list,unsigned turn,const uint32_t *place,const uint32_t *use,int fold,int lit) {
+    use=shape_light(list,turn,&place,use,b->uses[0]<<fold>>16,1,lit);
+    use=shape_light(list,turn,&place,use,b->uses[1]<<fold>>16,2,lit);
+    use=shape_light(list,turn,&place,use,b->uses[2]<<fold>>16,3,lit);
+    use=shape_light(list,turn,&place,use,b->uses[3]<<fold>>16,4,lit);
+    use=shape_light(list,turn,&place,use,b->uses[4]<<fold>>16,5,lit);
+    use=shape_light(list,turn,&place,use,b->uses[5]<<fold>>16,6,lit);
+    use=shape_light(list,turn,&place,use,b->uses[6]<<fold>>16,7,lit);
+    shape_light(list,turn,&place,use,b->uses[7]<<fold>>16,8,lit);
+}
 /* Write a block into its list of triangles. shift moves it, as an exhaust to its place at the bumper. This is
  * where most of the time for the car goes: 7 us for a point and 1.9 us for each of its uses. So its loops are
- * compiled for each case, and in a function of their own, where they have more registers. */
+ * compiled for each case, and in a function of their own, where they have more registers. A block that is not lit
+ * keeps its light from the picture before, and a use takes 0.8 us. */
 __attribute__((noinline))
-static void shape_draw(const Shape *b,uint32_t *list,const Pose *p,const int32_t *shift) {
+static void shape_draw(const Shape *b,uint32_t *list,const Pose *p,const int32_t *shift,int lit) {
     static uint32_t places[3*SHAPE_POINTS];
     const int fold=p->all?0:16;
     const uint32_t points=b->points, records=b->records;
@@ -150,16 +165,9 @@ static void shape_draw(const Shape *b,uint32_t *list,const Pose *p,const int32_t
     else if(p->all==SHOW_ROOM) shape_place(at,count,places,p,away,aside,eye,LENS_ROOM);
     else if(p->far || p->zoom!=256) shape_place(at,count,places,p,away,aside,eye,LENS_FAR);
     else shape_place(at,count,places,p,away,aside,eye,LENS_RACE);
-    const uint32_t *place=places, *use=(const uint32_t *)at+3*count;
-    /* The number of uses is a constant in each of these, so nothing counts them. */
-    use=shape_light(list,turn,&place,use,b->uses[0]<<fold>>16,1);
-    use=shape_light(list,turn,&place,use,b->uses[1]<<fold>>16,2);
-    use=shape_light(list,turn,&place,use,b->uses[2]<<fold>>16,3);
-    use=shape_light(list,turn,&place,use,b->uses[3]<<fold>>16,4);
-    use=shape_light(list,turn,&place,use,b->uses[4]<<fold>>16,5);
-    use=shape_light(list,turn,&place,use,b->uses[5]<<fold>>16,6);
-    use=shape_light(list,turn,&place,use,b->uses[6]<<fold>>16,7);
-    shape_light(list,turn,&place,use,b->uses[7]<<fold>>16,8);
+    const uint32_t *use=(const uint32_t *)at+3*count;
+    if(lit) shape_lights(b,list,turn,places,use,fold,1);
+    else shape_lights(b,list,turn,places,use,fold,0);
 }
 /* Exchange the places of the paint on the texture of the block with the ones on the picture for the whole car. */
 static inline void shape_swap(const Shape *b,uint32_t *list) {

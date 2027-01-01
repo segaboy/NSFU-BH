@@ -216,12 +216,12 @@ class Guest(unittest.TestCase):
                        check=True, timeout=60)
         cls.light = np.array(list(polygons.colours()), np.uint32).reshape(-1, 64, 2)
 
-    def draw(self, raw, turn, away, eye, tilt=0, roll=0, phase=0, everything=0, shift=(0, 0, 0), x=320, y=207, zoom=1., aside=0, far=0):
-        """The list of a block as the guest writes it, and the same with floating point."""
+    def draw(self, raw, turn, away, eye, tilt=0, roll=0, phase=0, everything=0, shift=(0, 0, 0), x=320, y=207, zoom=1., aside=0, far=0, before=()):
+        """The list of a block as the guest writes it, and the same with floating point. before is the phase of a picture whose light stays."""
         (self.folder/"block").write_bytes(raw)
         numbers = [round(16384*np.cos(turn)), round(16384*np.sin(turn)), 16*x, 16*y, round(1024*away), round(1024*eye),
                    round(16384*tilt), round(16384*roll), round(256*zoom), phase, everything, round(1024*aside), far,
-                   *(round(1024*v) for v in shift)]
+                   *(round(1024*v) for v in shift), *before]
         run = subprocess.run([self.folder/"shape", self.folder/"block", self.folder/"list", *map(str, numbers)],
                              capture_output=True, text=True, check=True, timeout=20)
         listed = np.frombuffer((self.folder/"list").read_bytes(), "<u4").reshape(-1, 8)
@@ -263,6 +263,11 @@ class Guest(unittest.TestCase):
                 np.testing.assert_allclose(seen[:, 2], wanted[:last, 2], rtol=2e-3)
                 row, turn = block["light"][:last].T
                 np.testing.assert_array_equal(listed[:last, 6:], self.light[row, (turn+case.get("phase", 0)) >> 2])
+                # In a picture with little time the points move, and the light stays.
+                before = case.get("phase", 0)+24 & 127
+                _, kept, _, _ = self.draw(raw, **case, before=[before])
+                np.testing.assert_array_equal(kept[:, :6], listed[:, :6])
+                np.testing.assert_array_equal(kept[:last, 6:], self.light[row, (turn+before) >> 2])
                 if "shift" not in case:
                     for spot, place in zip(spots, block["mount"], strict=True):
                         depth = case["away"]+np.cos(case["turn"])*place[0]+np.sin(case["turn"])*place[1]

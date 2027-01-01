@@ -68,8 +68,8 @@ def length(race):
     return 8*len(hub.about(race)[2])
 
 
-def drive(package, number, out):
-    """Let the test driver race a course to its finish line. Returns its presses and the state of the results."""
+def drive(package, number, out, film=()):
+    """Let the test driver race a course to its finish line. Returns its presses and the state of the results. film is as in line.play()."""
     source, program = hub.Package(package), Path(package)/line.DRIVERS/f"{number}.arm"
     manifest = source.course(number)
     profile, race = machine.read(source.root/manifest), source.profile(manifest)["race.arm"]["path"]
@@ -77,7 +77,7 @@ def drive(package, number, out):
     # At this many metres per second it arrives in time.
     pace = {hub.DRAG: 45, hub.DRIFT: 8}.get(hub.event_of(number), 30)
     presses, state = line.play(source.root, profile, {at: program if file == race else file for at, file in files.items()},
-                               line.CLUB, length(race.read_bytes())/pace+8, out)
+                               line.CLUB, length(race.read_bytes())/pace+8, out, film)
     require(state["phase"] in (4, 5) and state["lap"], f"the test driver did not reach the finish line of {number}")
     return presses, state
 

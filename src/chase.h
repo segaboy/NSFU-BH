@@ -109,7 +109,7 @@ static void pvr_transform(void) {
         }
 #endif
         if(JOB->room) room_pose(&pose);
-        blocks_turn(&pose);
+        blocks_turn(&pose,batch && !JOB->room); // The worker batch takes up to 5 ms.
         return;
     }
 #endif

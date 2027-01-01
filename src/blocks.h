@@ -30,20 +30,24 @@ static inline int block_next(int kind) {
 static inline const Shape *block_tail(void) { return block_at(block_worn>>BLOCK_REAR&1?BLOCK_REAR:BLOCK_BODY); }
 
 /* Turn every block and light it, unless the last picture was the same. The camera of a cover takes longer for a point, but nothing
- * moves there. So a large car comes onto it in two frames, and nobody sees the first one. */
-static void blocks_turn(const Pose *pose) {
+ * moves there. So a large car comes onto it in two frames, and nobody sees the first one. In a picture with little time, the car
+ * keeps the light of the last one for once. */
+static void blocks_turn(const Pose *pose,int hurry) {
     enum { AT_ONCE=600 };              /* So many points behind a block, and the others wait. */
     static const int32_t still[3]={0,0,0};
     static Pose last;
     static unsigned last_look,last_car;
     static int done=-1;                /* The last block of the frame before, on a cover that lacks some. */
+    static int lit;                    /* Whether the last picture has a light of its own. */
     unsigned points=0;
-    if(car_hidden) return;
+    if(car_hidden) { lit=0; return; }
     const int *now=&pose->cs;
     int *old=&last.cs, other=last_look!=light_changes || last_car!=block_changes;
+    const int keep=hurry && lit && !other && last.all==pose->all;
     for(unsigned i=0;i<sizeof(Pose)/sizeof(int);i++) if(old[i]!=now[i]) { old[i]=now[i]; other=1; }
     if(other) done=-1;
-    else if(done<0) return;
+    else if(done<0 && lit) return;
+    lit=!keep;
     last_look=light_changes; last_car=block_changes;
     const Shape *rear=block_tail();
     const int lamps=pose->all==SHOW_ROUND?BLOCK_HEADLIGHTS:BLOCK_TAILLIGHTS;
@@ -54,7 +58,7 @@ static void blocks_turn(const Pose *pose) {
         int copies=kind==BLOCK_EXHAUST?(int)rear->pipes:1;
         for(int i=0;i<copies;i++)
             shape_draw(b,(uint32_t *)((char *)PVR2_VRAM_BASE+block_offset(kind)+b->list+(unsigned)i*b->stride),pose,
-                       kind==BLOCK_EXHAUST?rear->pipe[i]:still);
+                       kind==BLOCK_EXHAUST?rear->pipe[i]:still,lit);
         if(pose->all==SHOW_COVER) { /* Nothing shines there. */
             points+=b->points>>16;
             if(done<0 && points>=AT_ONCE) { done=kind; car_hidden=1; return; }

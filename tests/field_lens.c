@@ -23,7 +23,7 @@ static union { RaceBus bus; char page[0x1000]; } race; // The street program kee
 #define SATREG(n) ports[(n)/4]
 #define part(...) ((void)0)
 static unsigned *car_list;
-static int spare;
+static int spare, batch;
 #ifdef NSFU_BACK
 enum { BACK=1 };
 #else
@@ -103,6 +103,43 @@ static void pursuers(void) {
     }
 }
 #endif
+
+// The car takes its light from the picture before when there is little time, but never twice, and only if nothing else has changed.
+static void check_light(void) {
+    enum { NEW, OLD, TURN=16 };
+    Shape *b=(Shape *)((char *)vram+block_offset(BLOCK_BODY));
+    // One point with one use, for the camera behind the car and for all others.
+    *b=(Shape){.points=65537,.records=65537,.list=sizeof(Shape)+32,.uses={65537}};
+    const unsigned *v=(const unsigned *)((char *)b+b->list);
+    memset(b+1,0,32);
+    block_worn=1;
+    car_hidden=0;
+    Pose pose={.cs=16384,.x=320*16,.y=207*16,.away=7000,.eye=2000,.zoom=256};
+    unsigned turned=0;
+    #define PICTURE(hurry,light) do { \
+        const unsigned place=v[3], turned_to=(unsigned)pose.phase>>2; \
+        blocks_turn(&pose,hurry); \
+        if((light)==NEW) turned=turned_to; \
+        CHECK(v[6]==finish_lut[2*turned] && v[7]==finish_lut[2*turned+1]); \
+        moved=v[3]!=place; \
+    } while(0)
+    #define GO() (pose.phase+=TURN,pose.away+=100)
+    int moved;
+    PICTURE(1,NEW); CHECK(moved);
+    GO(); PICTURE(1,OLD); CHECK(moved);
+    GO(); PICTURE(1,NEW); CHECK(moved);
+    GO(); PICTURE(0,NEW); CHECK(moved);
+    GO(); PICTURE(1,OLD); CHECK(moved);
+    PICTURE(1,NEW); CHECK(!moved);                        // The car stands now.
+    GO(); pose.all=SHOW_ROUND; PICTURE(1,NEW); CHECK(moved); // Another side of it.
+    GO(); light_changes++; PICTURE(1,NEW); CHECK(moved);
+    GO(); block_changes++; PICTURE(1,NEW); CHECK(moved);
+    GO(); PICTURE(1,OLD); CHECK(moved);
+    GO(); PICTURE(0,NEW); CHECK(moved);
+    car_hidden=1; GO(); PICTURE(1,OLD); CHECK(!moved);
+    car_hidden=0; PICTURE(1,NEW); CHECK(moved);
+    block_worn=0;
+}
 
 int main(void) {
     base_address=(uintptr_t)&race-STATE;
@@ -211,5 +248,6 @@ int main(void) {
     // The results of the menu end at row 286. After the finish a roof 1.45 m high begins below them, even
     // with the camera pulled back by a metre and the front of the roof half a metre before the middle of the car.
     CHECK(207+400*(view_of[VIEW_BACK].eye-145)/(view_of[VIEW_BACK].lens+150)>286);
+    check_light();
     return 0;
 }

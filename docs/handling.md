@@ -38,6 +38,7 @@ sideways up to its grip, and the two pushes turn the car.
 | Barrier impact | The nearest corner of the car touches first, so a hit turns the nose or the tail along the rail. Restitution is 0.1 and friction 0.3, as upstream. Nose and tail count as one contact. Rubbing along the barrier takes over a third of the speed in a second. A car that leans on the barrier outside a bend stays there until you steer off or it has slowed to 54 km/h, and loses three quarters in a second, except in a drift event. Upstream has no such rules, but with keys alone a player could otherwise hold the throttle and let the barrier steer. **Space** clears slip, rotation and spring motion along with the normal recovery. |
 | Other cars | A push away from the centre of the car turns it. See [the field](pack.md). |
 | Grade and acceleration | The change in road rise at each eight-metre sample excites the vertical spring. Forward acceleration raises the nose. Braking pitches it down. Cornering loads the outside of the car. |
+| Hills | On a slope the weight of the car pulls it back or pushes it on. A car without a pedal rolls out and stays where it stops. Over a sharp crest or a gap it [flies](jumps.md#the-flight), and no pedal does anything until it is down again. |
 
 Body pitch and roll are signed Q8 degrees, clamped to three degrees
 either way. Positive roll lowers the right side. Positive pitch raises

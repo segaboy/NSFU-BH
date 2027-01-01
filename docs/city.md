@@ -272,6 +272,21 @@ one place. `_places` gives each picture a place for every stretch of the road th
 it, the large ones first. It never moves during one. If one of them finds no place
 that is large enough, `_shapes` has to make do with less on that stretch.
 
+## Hills
+
+Each sector of the road climbs or falls by its own slope, and the camera [tips with the road](jumps.md#what-the-picture-shows).
+`JOB->tilt` says how much of every slope it takes along, so a long hill looks like a level road from there, and the
+place where the picture vanishes stays on the same row. What belongs to the far distance moves instead: the clouds,
+the towers and the dark ground. `sky_step()` in `src/motion.h` works out where, and the ST018 writes it to three chips.
+
+The street program draws from the far end to the near one, so a crest covers the street behind it by itself. Not so
+the lights, which are added at the end. `crest()` keeps the highest row that the nearer road has reached, and
+no lamp, no pool of light and no light of a car below it is drawn if it lies farther away. In a
+[gap](jumps.md#the-flight) the program leaves out the road with its kerbs, barriers and rails, and the sides of the street go on.
+
+Both programs are nearly full: the one ahead has 15,512 of its 15,616 bytes, and the one for the look back 15,588.
+The rows of the road lie in the ARM60's memory behind the lights for that reason.
+
 ## The look back
 
 While the key for it is down, the camera stands in front of the player's car and looks
@@ -281,7 +296,8 @@ is a second program, made from the same source with `NSFU_BACK`, in which the ro
 other way and left and right change places. Both wait in the ARM60's memory at `0x1c7000`,
 with 15,616 bytes for each. The last 32 bytes of the ST018 have the routine that copies one of
 them over the other, [swap.c](../src/swap.c). That takes 0.55 ms, once when the key goes down and
-once when it comes up. The stack lies between the two, 736 bytes for the 632 that it needs.
+once when it comes up. The stack lies between the two, 736 bytes for the 592 that it needs.
+The camera at the roadside for [long jumps](jumps.md) uses the second program, too.
 
 The second program does more than turn the coordinates:
 
@@ -327,8 +343,9 @@ At speed this takes 0.7 to 1 ms of a frame, and 1.8 ms at most. On the PC it cos
 can be measured since BootHush `59b7884`, which draws such layers in whole lines. Older revisions
 make the same pictures and take about 18 percent longer for a fast race. The switch is called SPEED BLUR and
 stands below the [instruments](menu.md#instruments) in the options. The v19 package has no options,
-so there the blur is always on. `tests/test_blur.py` has a small model of the chip and follows every
-pixel of every layer. The case `speed blur` of [`check_hub.py`](menu.md#checks) compares two races
+so the blur is always on in the races of its garage and its courses. Its first race comes from the
+small program without a menu, which has no blur, no smoke and no sparks. `tests/test_blur.py` has a
+small model of the chip and follows every pixel of every layer. The case `speed blur` of [`check_hub.py`](menu.md#checks) compares two races
 with and without it.
 
 ## Roadside
@@ -354,3 +371,16 @@ no two tiles share a pixel.
 ~~~powershell
 python -B -m unittest discover -s tests -p 'test_city*.py' -v
 ~~~
+
+## Look at all streets
+
+No check says whether a street looks right. `scripts/survey.py` lets the [test driver](menu.md#checks) race the
+courses of a finished v19 package and puts a picture of every fourth second on one sheet for each course:
+
+```powershell
+python -B scripts/survey.py $pkg "$local\sheets" --jobs 4
+```
+
+A sheet of a two-minute race has thirty pictures, each with the second of its race. `--courses` takes the numbers of
+some courses, and `--every` another number of seconds. Sheets of the real game show its streets, so keep them on
+your PC.

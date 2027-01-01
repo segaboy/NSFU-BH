@@ -108,6 +108,7 @@ SHOWN = dict(gauges=(1024, (478, 622, range(344, 464, 8)), (190, 450, (426, 430,
 HIDDEN = sum(bit for bit, *_ in SHOWN.values())
 SHARP = 32768  # The row behind them, which turns off the blur.
 WATCHING = {2: 131072, 1: 65536}  # And the last one: how many steps to the right lead to no camera for jumps, or to one for more of them.
+UNWATCHED = WATCHING[2]
 # These count from the start of a program.
 STEPS = {"request", "reply", "frame", "tick"}
 FIRST = 100000  # The first frame of a program that boots the board, in microseconds.
@@ -2093,7 +2094,7 @@ def bits(numbers, words=1):
 
 
 def career_page(game, me, level=0, races=0, score=0, off=0xffffffff, name="", issues=(), fresh=(), layers=(0,)*skins.LAYERS,
-                labels=(0,)*stickers.WORDS, place=0):
+                labels=(0,)*stickers.WORDS, place=0, options=0):
     """The save page of a career that has come as far as me, a career.Career, maybe without a car yet. score are the player's
     style points, and off has a bit for each movie that is turned off. issues are the numbers of the magazines that the player has,
     and fresh those that are new. layers and labels are the words for the vinyls and the stickers of the car, and place is the
@@ -2101,7 +2102,7 @@ def career_page(game, me, level=0, races=0, score=0, off=0xffffffff, name="", is
     page = [0]*RECORDS
     safety, chances = ([number for number, event in sorted(me.events.items()) if test(event)]
                        for test in (lambda event: event["kind"] == story.SAFETY, story.prizes))
-    page[0], page[2] = int.from_bytes(saves.MAGIC, "little"), 1
+    page[0], page[2], page[OPTIONS] = int.from_bytes(saves.MAGIC, "little"), 1, options
     page[CAREER:CAREER+CAREER_WORDS] = (
         me.car and 1+[car["name"] for car in game.cars].index(me.car) or 0, level, me.cash, me.earned,
         *bits(3*part+step-1 for part, step in me.bought), sum(step << 2*part for part, step in enumerate(me.fitted)),
@@ -2182,10 +2183,14 @@ def new_career(game):
     return me
 
 
-def quiet(game, path, off=0xffffffff, told=()):
+def quiet(game, path, off=0xffffffff, told=(), options=0):
     """A save file for a game that nobody has played. off has a bit for each movie that is turned off, and told has other words for
     the statistics."""
     page = bytearray(saves.PAGE)
+    if options:
+        struct.pack_into("<4s", page, 0, saves.MAGIC)
+        for word, value in ((2, 1), (OPTIONS, options)):
+            struct.pack_into("<I", page, 4*word, value)
     struct.pack_into("<4s", page, 4*RECORDS, b"NHE1")
     struct.pack_into("<I", page, 4*(RECORDS+FILMED), off)
     struct.pack_into(f"<{len(told)}I", page, 4*(RECORDS+TOLD), *told)
@@ -2334,7 +2339,8 @@ def retold(game, folder, mode, stages, purse, stars=0, prizes=()):
     The car has so many stars, or as many as its looks can bring. The event can have prizes. The third result is the career.Career.
 
     The car is the one of the recorded drives, and the rivals are those of a quick race in Club. The event in the car on loan
-    is the same one. Its purse pays for the first car, and for no other.
+    is the same one. Its purse pays for the first car, and for no other. No camera watches a jump: behind its slow motion the
+    recorded keys would come too early.
     """
     cars, courses = [car["name"] for car in game.cars], [row["name"] for row in game.courses]
     event = dict(id=1, kind=int(len(stages) > 1), mode=mode, title="A TEST", text="It pays, or it does not.", needs=[], any=False,
@@ -2356,7 +2362,7 @@ def retold(game, folder, mode, stages, purse, stars=0, prizes=()):
     me.fitted[Levels._fields.index("nitrous")] = 1
     if stars:
         me.groom(game.offers(0), stars)
-    save_career(game, folder/"Test.sav", me)
+    save_career(game, folder/"Test.sav", me, options=UNWATCHED)
     return copy(game, folder, change), folder/"Test.sav", me
 
 
@@ -2396,14 +2402,18 @@ def driven(game, name):
 
 
 def race(game, folder, name, choices, last, then=()):
-    """Choose a race, replay a recorded drive to its finish line and go on with more steps to the last course."""
+    """Choose a race, replay a recorded drive to its finish line and go on with more steps to the last course. No camera watches a
+    jump, as in retold()."""
     seconds, steps = machine.read(game.original/DRIVES)[name]["seconds"], BOOT+OPEN_RACE+start(**choices)
-    began = play(game, steps+[(0, 45)], folder/"start").stamps[0]-LEAD
+    save = quiet(game, folder/"Test.sav", off=0, options=UNWATCHED)
+    kept = save.read_bytes()
+    began = play(game, steps+[(0, 45)], folder/"start", save=save).stamps[0]-LEAD
+    save.write_bytes(kept)
     done, (more, frames) = began+1e6*seconds, schedule(then)
     keys = [*schedule(steps)[0], *recorded(game.original/f"{name}.json", began, seconds),
             *((done+us-FIRST, value) for us, value in more)]
     (folder/"run").mkdir()
-    run = Run(game.root, "nsfu.images.json", keys, done+frames*1e5/3, folder/"run", game.scenery(last), folder/"Test.sav")
+    run = Run(game.root, "nsfu.images.json", keys, done+frames*1e5/3, folder/"run", game.scenery(last), save)
     require(run.session["late"] == run.state["late"] == 0, "a frame came late")
     return run
 

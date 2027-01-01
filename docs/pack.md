@@ -67,7 +67,7 @@ version.
 The three civilians start 140, 174 and 210 m from the line, clear of the
 starting grid. Their cruise targets are 18, 14 and 23 m/s before subtracting
 the Jaguar speed adjustment. They use separate acceleration limits and
-staggered merge timers. A driver scans ahead and behind over the nearest
+staggered merge timers. They stop in front of a [ramp with a gap](jumps.md#the-flight). A driver scans ahead and behind over the nearest
 arc of the route, waits for the road to clear before changing sides and
 brakes when approaching a slower or stopped vehicle in the same lane.
 The legacy traffic sensor reports the nearest forward civilian to the
@@ -139,7 +139,8 @@ python -B scripts/race_lab.py "$local\races-01.json" --data "$local\media\data" 
 The second command races made-up drivers of different skill on the eight
 circuits and prints their wins and places. It runs the guest's driving, rival
 and contact code on the PC with stand-ins for the worker replies. Leave out
-`--data` for synthetic roads. `--event attack` runs a minute of Drift Attack
+`--data` for synthetic roads. On a course with hills every car flies and feels the slope, as in the game. `--event attack` runs a minute of Drift Attack
 instead, and `--define RIVAL_PRO_GRIP=90` tries another value for a constant
 of the guest. `test_race_lab.py` keeps Club easy, Pro winnable and the
-barriers slower than the brakes on six synthetic roads.
+barriers slower than the brakes on six synthetic roads, and the same drivers in front when
+these have hills and gaps.

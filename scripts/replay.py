@@ -58,7 +58,8 @@ def dump(path, value):
     path.write_text(json.dumps(value,indent=2)+"\n",encoding="utf-8")
 
 
-def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps=15, exe=None, whole_trace=True):
+def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps=15, exe=None, whole_trace=True, since=0):
+    """Run the guest for so many seconds. A film can begin later than the run does."""
     package = package.resolve(strict=True)
     output = output.resolve()
     output.mkdir(exist_ok=False,parents=True)
@@ -101,7 +102,9 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
         require(0<len(names)<=40, "invalid event inspection")
         args += ["--inspect-bank",f"3do.dram_2m:0x187000:{4*len(names)}"]
     if film:
-        args += ["--extended-audio","--evidence",output/"movie","--video-fps",str(fps)]
+        args += ["--evidence",output/"movie","--video-fps",str(fps)]
+        # The sound begins with the run in any case. encode() leaves out what comes before the film.
+        args += ["--capture-seconds",str(ceil(seconds)),"--video-from-us",str(round(since*1e6))] if since else ["--extended-audio"]
         if panel == "paint":
             args += ["--dashboard-frames",output/"panels"]
     else:
@@ -167,7 +170,7 @@ def run(package, output, seconds, inputs="drive", panel="stats", film=False, fps
     return stat
 
 
-def encode(output,fps):
+def encode(output,fps,since=0):
     movie = output/"movie"
     with (output/"panels"/"000001.bmp").open("rb") as f:
         size=struct.unpack_from("<ii",f.read(32),18)
@@ -178,7 +181,8 @@ def encode(output,fps):
     subprocess.run(["ffmpeg","-nostdin","-loglevel","error","-n","-filter_complex_threads","2",
                    "-framerate",str(fps),"-start_number","0","-i",movie/"frames"/"frame_%04d.ppm",
                    "-framerate",str(fps),"-start_number","1","-i",output/"panels"/"%06d.bmp",
-                   "-i",movie/"mix.wav","-filter_complex",graph,"-map","[v]","-map","2:a",
+                   *(["-ss",str(since)] if since else []),"-i",movie/"mix.wav",
+                   "-filter_complex",graph,"-map","[v]","-map","2:a",
                    "-c:v","libx264","-preset","veryfast","-crf","15","-threads","3",
                    "-c:a","aac","-b:a","192k","-movflags","+faststart",output/"NSFU-BH.mp4"],
                    check=True,creationflags=NO_WINDOW,timeout=300)
@@ -220,6 +224,8 @@ if __name__=="__main__":
     p.add_argument("--seconds",type=float,default=10)
     p.add_argument("--input",choices=["gas","idle","drive","race","drift","knockout","drift-track","drag",*COURSE_DRIVES,*TOURS],default="drive")
     p.add_argument("--fps",type=int,choices=[10,15,30],default=15)
+    p.add_argument("--from",dest="since",type=float,default=0,metavar="SECONDS",
+                   help="begin the film that late in the run (needs a BootHush that knows --video-from-us)")
     comparison=p.add_mutually_exclusive_group()
     comparison.add_argument("--compare-exe",type=Path)
     comparison.add_argument("--baseline",type=Path,help="prior package with the same drive.json")
@@ -227,14 +233,15 @@ if __name__=="__main__":
     g.add_argument("--film",action="store_true")
     g.add_argument("--benchmark",type=int,choices=range(2,11))
     args=p.parse_args()
-    require(.3<=args.seconds<=(60 if args.film else 600),"duration outside supported bounds")
+    require(args.since>=0 and (args.film or not args.since),"--from needs --film")
+    require(.3<=args.seconds-args.since<=(60 if args.film else 600) and not (args.film and args.seconds>240),"duration outside supported bounds")
     if args.benchmark:
         benchmark(args.package,args.output,args.seconds,args.benchmark,args.compare_exe,args.baseline)
     elif args.baseline or args.compare_exe:
         p.error("comparison requires --benchmark")
     else:
-        run(args.package,args.output,args.seconds,args.input,"paint",args.film,args.fps)
+        run(args.package,args.output,args.seconds,args.input,"paint",args.film,args.fps,since=args.since)
         if args.film:
-            encode(args.output,args.fps)
+            encode(args.output,args.fps,args.since)
             from compact_video import compact
             compact(args.output/'NSFU-BH.mp4')

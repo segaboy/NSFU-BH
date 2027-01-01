@@ -74,14 +74,27 @@ class Images(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("BOOTHUSH_ROOT") and os.environ.get("NSFU_EXE") and ARM,
                      "set BOOTHUSH_ROOT and NSFU_EXE and install Clang for ARM for the live drive")
 class Drive(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.root = Path(folder.name)
+        subprocess.run([sys.executable, "-B", ROOT/"scripts"/"build.py", "--demo", "--skip-drives", "--v19",
+                        "--crew", "--ensemble", "--records", "--boothush", os.environ["BOOTHUSH_ROOT"],
+                        "--exe", os.environ["NSFU_EXE"], "--out", cls.root/"game"], check=True, capture_output=True, timeout=120)
+
+    def test_a_film_can_begin_late(self):
+        words = [os.environ["NSFU_EXE"], "--machine", "custom", "--video-from-us", "0"]
+        if "supply --video-from-us" not in subprocess.run(words, capture_output=True, text=True).stdout:
+            self.skipTest("this BootHush has no --video-from-us yet")
+        whole, late = (replay.run(self.root/"game", self.root/f"film-{since}", 3, "drive", "paint", True, 10, since=since) for since in (0, 2))
+        self.assertEqual((whole["state_sha256"], whole["video"]["captured_frames"]), (late["state_sha256"], 29))
+        pictures = [sorted(path.read_bytes() for path in (self.root/f"film-{since}"/"movie"/"frames").glob("*.ppm")) for since in (0, 2)]
+        self.assertEqual((len(pictures[1]), set(pictures[1]) <= set(pictures[0])), (9, True))
+
     def test_four_cars_race_without_game_data(self):
-        with TemporaryDirectory() as tmp:
-            package = Path(tmp)/"game"
-            subprocess.run([sys.executable, "-B", ROOT/"scripts"/"build.py", "--demo", "--skip-drives", "--v19",
-                            "--crew", "--ensemble", "--records", "--boothush", os.environ["BOOTHUSH_ROOT"],
-                            "--exe", os.environ["NSFU_EXE"], "--out", package], check=True, capture_output=True, timeout=120)
-            self.assertFalse((package/"drift.json").exists())
-            result = replay.run(package, Path(tmp)/"drive", 8, "drive", "off")
+        self.assertFalse((self.root/"game"/"drift.json").exists())
+        result = replay.run(self.root/"game", self.root/"drive", 8, "drive", "off")
         state = result["state"]
         self.assertEqual((state["phase"], result["late"], result["frames"]), (2, 0, 237))
         self.assertGreater(state["distance"], 60*256)

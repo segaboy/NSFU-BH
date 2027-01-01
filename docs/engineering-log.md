@@ -1,5 +1,77 @@
 # NSFU-BH engineering log
 
+## 2027-01-01 / 0.33.0
+
+### Streets as steep as they are
+
+Up to 0.32.0 no street climbed by more than 7 percent, because the picture could not show more, and no
+car ever left the road. The PC game has streets that fall by more than a quarter of their length, and ramps
+that end in the air. Now the port has [both](jumps.md), and its cars fly.
+
+| Question | Answer |
+| --- | --- |
+| How does a car fly? | It has a height above the line of the road and a speed up or down, and gravity takes from that. Nothing decides that a car should jump now. The road falls away below it, or it does not. Crests, ramps and gaps are all the same to it |
+| Why does nobody turn over? | The driving model has two axles in the plane of the road. A car in the air keeps its way, and its nose follows that. The PC game rights no car either, it only damps the spin |
+| What does a hill cost in a race? | The weight of the car works along the slope, for the rivals as well. In the race model the same drivers win on twelve roads with hills of up to 30 percent and with gaps as on level ones |
+| How does slow motion leave the race alone? | A picture shows one of its two steps, and the other one comes with the next picture. The first try took a new look at the keys for each step, and the rivals planned at other times than without the camera. Now both steps of a pair share their keys and their plans, and the case `jump` compares the race value by value |
+| Why did the first picture of a jump glow white? | The camera at the roadside stood so high that the halo of a street lamp filled it. It now stands 2.5 m above its usual height at most |
+| What happens in a gap? | There is no road to come down on. 1.5 m below its edges the car is lost and goes on behind it, and the points for the time in the air are gone |
+
+### How high is a street?
+
+The data of the PC game has no height for a road. It has polygons, several above each other where
+streets cross, and none where the line of a race cuts a corner. The old converter took the one
+below the line and smoothed what was left over. With hills that is not enough: a wrong height is a wall
+or a hole now. So `scripts/hills.py` [looks for the way](jumps.md#where-the-heights-come-from) along the
+whole course that leaves out the least and jumps the least. Nine versions of it met the 40 courses of the
+real game. What they got wrong is a made-up road in `tests/test_hills.py` now:
+
+| What the way did | Why | Now |
+| --- | --- | --- |
+| It went down a lane beside a hole and came up again at its end | The lane was cheaper than the hole | Nobody goes lower than the lower end of a hole, and height costs, too |
+| It ran along below the road | Metres left out under a surface cost nothing | They cost what lies close above them |
+| The foot of a steep hill was a step of half a metre | A lower plate reaches below the hill, and the way stayed on that to its end | What it climbs more than the road in front of it costs 8 for each metre |
+| Cars drove over a box on the street | Its ends are slopes of 26 percent and no walls, like a ramp | A box is level over most of its length, with the road below it. A ramp is not |
+| It went down a lane that comes to lie under the line, while the road itself goes on 12 m to the left | It only looked that far to the side where nothing was closer | It looks to both sides everywhere |
+| It left a complete road for a few metres | Two plates above each other, 8 m beside it, made the road count as covered | What covers a road lies above it. Each surface has its sides now |
+| A ramp was no ramp any more | On one side its edge goes on flat for 3 m, and the slope counts from there | Cars fly from where the ramp stops climbing |
+| Where two roads climb a hill side by side, it changed to the other one through a dip | Height cost nothing in the middle, and 3 for each metre beside it | It costs nothing beside a road in the middle either. To leave a road that goes on costs 5 |
+| It followed a road that climbs away at one side, and came down from it at its end | The upper one of two levels went on as far as it could, and took the other one along | It does so in the middle only |
+| It went down the lane at one side of a hole, though the road goes on at the other | Both begin at the same height, so they counted as one road, and its nearer side was the lane | What is not connected is not the same road |
+| It crossed a long hole to a lower road, though the upper one begins sooner | Each metre of height across a hole had its price | Only what is steep costs there |
+| A hole ended far behind the place where the road begins | The road comes from one side at a slant, and its edge is a little lower for a moment | It can be lower for 4 m |
+| It went down to a road 12 m beside it, in small steps from one side to the other | No single step was higher than 45 cm | A hop to a road that is not connected costs as much as a step |
+
+### What a hill looks like
+
+The camera stood level, so a street that falls by 30 percent was out of sight behind its crest.
+Now the camera tips with the road. The clouds, the towers and the ground at their feet lie on three other
+chips and go along.
+
+| Question | Answer |
+| --- | --- |
+| Why did cars shine through a hill? | The PowerVR draws them above everything that the PlayStation has drawn. A black sheet in front of them lets the street through there, so one hangs behind every crest. A test then found round hills without a sheet: behind them each row of the road lies only one pixel lower than the one before, and the sheet waited for two at once |
+| Why did lamps shine on the way up to a crest? | Their light on the wet road is added when the street is finished, also where it lies behind the crest. The street program now remembers how high the nearer road reaches, and leaves it out |
+| Was there room for it? | Not at first. The program for the look back has 28 bytes left. The rows of the road moved out of the ST018's own memory for that, into that of the ARM60 |
+| What does it cost? | Nothing on a course without hills, which runs the same code as before. With hills the slowest frame of a race takes as long as without them |
+
+### Light for every second picture
+
+The check with a garage as heavy as the real one found two pictures of 33.5 ms, which is 0.2 ms too long, in the
+first race of a career. A copy of BootHush that counts the cycles of each ARM60 instruction showed why. The player's car takes
+18 ms of such a picture: 11 for the places of its points and 7 for their light. Every second picture also waits 2.8 ms
+for the other processors, and those were the long ones.
+
+So in these the car [keeps its light](bodywork.md#from-the-pc-game-to-the-board) for once. The slowest picture of that check now takes 30.4 ms. Two
+runs with the same keys, one with each program, ended at the same place to the centimetre, and their pictures only
+differ in how bright the shine on the car is.
+
+### A film of the second minute
+
+The jumps of the real courses come after one or two minutes, and a film began with power-on and ended after
+one. BootHush can begin to record late since `48547fe`. `replay.py --from` [uses that](demo.md), and
+`hub.py` prints both ends for a tour that takes longer than a minute.
+
 ## 2026-12-31 / 0.32.0
 
 ### Smoke, bangs and a purge
